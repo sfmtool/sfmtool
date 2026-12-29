@@ -524,7 +524,7 @@ fn quiet_waiting(state: &AppState) -> usize {
         .queue(Queue::Fast)
         .waiting
         .iter()
-        .filter(|task| task.operation.quiet)
+        .filter(|task| task.quiet())
         .count()
 }
 

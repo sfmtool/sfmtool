@@ -53,6 +53,7 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         ),
         ("get_colour_model", json!({})),
         ("get_colour_records", json!({ "offset": 0, "limit": 10 })),
+        ("get_colour_residuals", json!({ "offset": 0, "limit": 10 })),
         ("get_point", json!({ "point": 0 })),
         (
             "find_points",
@@ -1193,6 +1194,7 @@ fn integer_arguments_below_their_schema_minimum_are_refused() {
     for (tool, key) in [
         ("list_camera_images", "limit"),
         ("get_colour_records", "limit"),
+        ("get_colour_residuals", "limit"),
         ("get_action_log", "limit"),
         ("screenshot", "max_dimension"),
     ] {
@@ -1720,6 +1722,7 @@ fn only_the_reads_are_annotated_read_only() {
             "get_intrinsic_adjustments",
             "get_colour_model",
             "get_colour_records",
+            "get_colour_residuals",
             "get_point",
             "find_points",
             "get_point_reference_pixel",
@@ -1747,10 +1750,10 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Thirty-three JSON reads, the one read that hands back a picture,
+    // Thirty-four JSON reads, the one read that hands back a picture,
     // one hundred and six writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 150, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 151, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()

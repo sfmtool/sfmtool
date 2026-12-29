@@ -4,8 +4,8 @@
 //! The normal step a gesture or a wire call asks for: a member of the
 //! `track_normal` op family (`sfmtool_ops`) with its params. Track View's
 //! normal buttons, the *Refine All Normals* submenu and the two MCP tools all
-//! give one, and it supplies the names the Action Log, the version labels and
-//! the background task use for the step.
+//! give one, and it supplies the names the Action Log and the version labels use
+//! for the step, and the description of the background task that runs it.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use sfmtool_ops::{
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::Params;
 
-use crate::background::Operation;
+use crate::background::TaskDescription;
 use crate::state::edits::ConfiguredOp;
 
 #[cfg(test)]
@@ -94,15 +94,10 @@ impl NormalStep {
         format!("{noun} of {label}")
     }
 
-    /// The background operation the step runs as on one bench track.
-    pub(crate) fn operation(&self) -> Operation {
-        match self.op {
-            "grown_plane_normal" => Operation::BENCH_GROWN_PLANE_NORMAL,
-            "masked_plane_normal" => Operation::BENCH_MASKED_PLANE_NORMAL,
-            // A test names every member of the family, so one with no
-            // operation of its own fails there.
-            other => unreachable!("the normal op {other} has no background operation"),
-        }
+    /// What a background task that runs the step on one bench track is, by what
+    /// its op declares, or why the op says too little for a task of it.
+    pub(crate) fn operation(&self) -> Result<TaskDescription, &'static str> {
+        TaskDescription::of_op(self.member().op)
     }
 
     fn member(&self) -> &'static TrackNormalMember {

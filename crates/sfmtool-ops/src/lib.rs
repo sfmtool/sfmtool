@@ -76,7 +76,7 @@ pub use normal::{
     TrackOutputs,
 };
 pub use object::{Object, ObjectType, ObjectValue};
-pub use op::{Op, OpMeta};
+pub use op::{CostClass, Op, OpMeta};
 pub use output::{IndexMaps, OutputValue, Replaced};
 pub use port::{Inputs, Outputs, Port, PortRole};
 pub use prune_covered::PruneCoveredObservations;

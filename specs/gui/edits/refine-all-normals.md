@@ -216,8 +216,8 @@ clear, or an undo past its put, and when the node is closed.
 
 ## Mechanism
 
-The operation is `Operation::REFINE_ALL_NORMALS` (`Refine all normals`,
-cancellable, `Kind::Edit`, on the slow queue, locking the node), one operation
+The operation is the background task `Refine all normals` (cancellable,
+`Kind::Edit`, on the slow queue, locking the node), one operation
 for both steps, started by `AppState::start_op` with the op Refine All Normals,
 as every op that edits a reconstruction is ([../../ops.md](../../ops.md) §
 "The surfaces"). On the GUI thread the start asks the gate and clones

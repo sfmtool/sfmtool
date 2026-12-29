@@ -59,7 +59,7 @@ fn find_points_fills_the_cache_for_the_version_at_the_cursor() {
     let live = table.point_indexes().len();
 
     let record = finished(&state, task);
-    assert_eq!(record.operation, Operation::FIND_POINTS);
+    assert_eq!(record.operation, Operation::FIND_POINTS.into());
     assert!(!record.changed, "a read pushes no version");
     let found = record.found_points.as_ref().expect("found");
     assert_eq!(found.matched.len(), live);

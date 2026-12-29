@@ -4688,7 +4688,8 @@ fn the_refine_entry_is_greyed_for_the_refit_s_reasons() {
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::REFINE_ALL_NORMALS,
+            crate::state::edits::operation_of(&sfmtool_ops::RefineAllNormals)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();
@@ -4925,7 +4926,8 @@ fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy()
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::EXPAND_ALL_TRACK_VIEWS,
+            crate::state::edits::operation_of(&sfmtool_ops::ExpandAllTrackViews)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();
@@ -4991,7 +4993,8 @@ fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::PRUNE_COVERED_OBSERVATIONS,
+            crate::state::edits::operation_of(&sfmtool_ops::PruneCoveredObservations)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();

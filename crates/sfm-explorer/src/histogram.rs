@@ -175,6 +175,35 @@ impl Histogram {
         edges
     }
 
+    /// The plot's axis across `from` to `to` on screen, over the drawn edges
+    /// `edges`; `None` for a histogram of no values.
+    fn axis(edges: &[f64], from: f32, to: f32) -> Option<Scale> {
+        Some(Scale {
+            lo: *edges.first()?,
+            hi: *edges.last()?,
+            screen_lo: from + 1.0,
+            screen_hi: to - 1.0,
+        })
+    }
+
+    /// Where `value` stands in the histogram drawn across `from` to `to` on
+    /// screen: at its place on the axis, and in the middle of the end bin for
+    /// one that an end bin holds. `None` for a histogram of no values.
+    pub(crate) fn place_of(&self, value: f64, from: f32, to: f32) -> Option<f32> {
+        let edges = self.drawn_edges();
+        let x = Self::axis(&edges, from, to)?;
+        let inner = self.inner_edges();
+        let middle = |k: usize| (edges[k] + edges[k + 1]) / 2.0;
+        let shown = if self.ends[0] && value < *inner.first()? {
+            middle(0)
+        } else if self.ends[1] && value >= *inner.last()? {
+            middle(edges.len() - 2)
+        } else {
+            value
+        };
+        Some(x.at(shown))
+    }
+
     /// How many items each bin holds.
     #[cfg(any(test, feature = "mcp"))]
     pub(crate) fn counts(&self) -> Vec<usize> {
@@ -447,7 +476,8 @@ pub(crate) fn show_histogram(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::hover());
     let edges = histogram.drawn_edges();
     let inner = histogram.inner_edges();
-    let (Some(&lo), Some(&hi)) = (edges.first(), edges.last()) else {
+    let bars = Rect::from_min_size(rect.min, Vec2::new(rect.width(), BARS_HEIGHT));
+    let Some(x) = Histogram::axis(&edges, bars.left(), bars.right()) else {
         return out;
     };
     let on_axis = |value: f64| match inner {
@@ -455,13 +485,6 @@ pub(crate) fn show_histogram(
         _ => false,
     };
     let palette = Palette::resolve(ui.visuals());
-    let bars = Rect::from_min_size(rect.min, Vec2::new(rect.width(), BARS_HEIGHT));
-    let x = Scale {
-        lo,
-        hi,
-        screen_lo: bars.left() + 1.0,
-        screen_hi: bars.right() - 1.0,
-    };
     let decimals = edge_decimals(inner);
     let fullest = histogram
         .bins

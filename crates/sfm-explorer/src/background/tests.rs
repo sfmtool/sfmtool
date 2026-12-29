@@ -26,13 +26,29 @@ use sfmtool_core::bench::StageKind;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{BundleAdjustOptions, SfmrReconstruction};
 
-use crate::action_log::{ActionLog, Actor, Entry};
+use crate::action_log::{ActionLog, Actor, Entry, Kind};
 use crate::normal_step::NormalStep;
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
 
-use super::{Finished, Job, Operation, Queue, QuietJob, QuietRank, QuietSource, TaskState};
+use sfmtool_ops::{registry, ObjectType, Port, PortRole};
+
+use super::description::kind_and_lock;
+use super::{
+    Finished, Job, Operation, Queue, QueueRule, QuietJob, QuietRank, QuietSource, TaskDescription,
+    TaskState,
+};
+
+/// What a task that prunes covered observations is.
+fn prune_task() -> TaskDescription {
+    TaskDescription::of_op(&sfmtool_ops::PruneCoveredObservations).expect("it writes an object")
+}
+
+/// What a task that runs Grown Plane Normal on a bench track is.
+fn grown_plane_task() -> TaskDescription {
+    TaskDescription::of_op(&sfmtool_ops::GrownPlaneNormal).expect("it writes an object")
+}
 
 /// A state holding one node an adjustment can actually run on, and its id.
 ///
@@ -401,11 +417,7 @@ fn a_waiting_task_locks_its_node_from_the_moment_it_is_queued() {
     );
     let mut refused = Gate::new();
     assert_eq!(
-        state.start_background_task(
-            Operation::PRUNE_COVERED_OBSERVATIONS,
-            other,
-            waiting_job(refused.held())
-        ),
+        state.start_background_task(prune_task(), other, waiting_job(refused.held())),
         Err(waiting.to_string()),
         "a locking task in the same queue",
     );
@@ -685,54 +697,47 @@ fn the_finished_tasks_are_kept_in_a_ring() {
     );
 }
 
-/// Each operation's declared queue rule, lock and quiet value are the ones the
-/// spec's table gives (`specs/gui/background-tasks.md` § "Two queues").
+/// The queue rule and the lock of each operation that is not an op yet are the
+/// ones the spec's table gives (`specs/gui/background-tasks.md` § "Two queues").
+/// Those of the ops are in [`a_task_of_an_op_is_what_its_constant_said`].
 #[test]
-fn each_operation_declares_the_spec_s_queue_rule_lock_and_quiet_value() {
-    use super::QueueRule::{
-        Fast, Slow, SlowToBuildClusterPatches, SlowToBuildIndexFiles, SlowToBuildSiftIndex,
-    };
+fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
+    use QueueRule::{Fast, Slow, SlowToBuildIndexFiles, SlowToBuildSiftIndex};
     let table = [
-        ("Bundle adjust", Slow, true, false),
-        ("Convert to embedded patches", Slow, true, false),
-        ("Convert to patch surfaces", Slow, true, false),
-        ("Drop patch surfaces", Slow, true, false),
-        ("Calibrate colour model", Slow, true, false),
-        ("Calibrate images not calibrated", Slow, true, false),
-        ("Drop colour model", Slow, true, false),
-        ("Clear inconsistent colour", Slow, true, false),
-        ("Retriangulate all points", Slow, true, false),
+        ("Bundle adjust", Slow, true),
+        ("Convert to embedded patches", Slow, true),
+        ("Convert to patch surfaces", Slow, true),
+        ("Drop patch surfaces", Slow, true),
+        ("Calibrate colour model", Slow, true),
+        ("Calibrate images not calibrated", Slow, true),
+        ("Drop colour model", Slow, true),
+        ("Clear inconsistent colour", Slow, true),
+        ("Retriangulate all points", Slow, true),
         (
             "Retriangulate all points with the consensus fit",
             Slow,
             true,
-            false,
         ),
-        ("Refit all points", Slow, true, false),
-        ("Refine all normals", Slow, true, false),
-        ("Fill surface gaps", Slow, true, false),
-        ("Expand all track views", Slow, true, false),
-        ("Switch camera model", Slow, true, false),
-        ("Prune covered observations", Slow, true, false),
-        ("Resect image", SlowToBuildClusterPatches, true, false),
-        ("Add image to tracks", Slow, true, false),
-        ("Add images", Slow, true, false),
-        ("Open", Fast, false, false),
-        ("Load demo data", Fast, false, false),
-        ("Fit track", Fast, true, false),
-        ("Set track stage", Fast, true, false),
-        ("Grown plane normal", Fast, true, false),
-        ("Masked plane normal", Fast, true, false),
-        ("Search descriptors", SlowToBuildSiftIndex, true, false),
-        ("Geometry search", Fast, true, false),
-        ("Create track at pixel", SlowToBuildIndexFiles, true, false),
-        ("Find nearby tracks", SlowToBuildIndexFiles, true, false),
-        ("Find points", Fast, false, false),
-        ("Live evaluation", Fast, false, true),
-        ("Camera model proposal", Fast, false, true),
-        ("Track Table columns", Fast, false, true),
-        ("Track Table reference picks", Fast, false, true),
-        ("Build mipmaps", Fast, false, true),
+        ("Refit all points", Slow, true),
+        ("Fill surface gaps", Slow, true),
+        ("Switch camera model", Slow, true),
+        ("Add image to tracks", Slow, true),
+        ("Add images", Slow, true),
+        ("Open", Fast, false),
+        ("Load demo data", Fast, false),
+        ("Fit track", Fast, true),
+        ("Set track stage", Fast, true),
+        ("Search descriptors", SlowToBuildSiftIndex, true),
+        ("Geometry search", Fast, true),
+        ("Create track at pixel", SlowToBuildIndexFiles, true),
+        ("Find nearby tracks", SlowToBuildIndexFiles, true),
+        ("Find points", Fast, false),
+        ("Compute colour residuals", Slow, false),
+        ("Live evaluation", Fast, false),
+        ("Camera model proposal", Fast, false),
+        ("Track Table columns", Fast, false),
+        ("Track Table reference picks", Fast, false),
+        ("Build mipmaps", Fast, false),
     ];
     assert_eq!(
         table.len(),
@@ -745,11 +750,95 @@ fn each_operation_declares_the_spec_s_queue_rule_lock_and_quiet_value() {
             .find(|(name, ..)| *name == operation.name)
             .unwrap_or_else(|| panic!("{} is not in the table", operation.name));
         assert_eq!(
-            (operation.queue, operation.locks, operation.quiet),
-            (row.1, row.2, row.3),
+            (operation.queue, operation.locks),
+            (row.1, row.2),
             "{}",
             operation.name
         );
+    }
+}
+
+/// What a task of each registered op is, from the op's declaration, written out:
+/// for the six ops that had an [`Operation`] constant, what the constant said. A
+/// new op fails here until its row is added, here and in the spec's table.
+#[test]
+fn a_task_of_an_op_is_what_its_constant_said() {
+    use QueueRule::{Fast, Slow, SlowToBuildClusterPatches};
+    let expected = [
+        (
+            "grown_plane_normal",
+            "Grown plane normal",
+            Kind::Bench,
+            Fast,
+        ),
+        (
+            "masked_plane_normal",
+            "Masked plane normal",
+            Kind::Bench,
+            Fast,
+        ),
+        ("refine_all_normals", "Refine all normals", Kind::Edit, Slow),
+        (
+            "expand_all_track_views",
+            "Expand all track views",
+            Kind::Edit,
+            Slow,
+        ),
+        (
+            "prune_covered_observations",
+            "Prune covered observations",
+            Kind::Edit,
+            Slow,
+        ),
+        (
+            "resect_image",
+            "Resect image",
+            Kind::Edit,
+            SlowToBuildClusterPatches,
+        ),
+    ]
+    .map(|(id, name, kind, queue)| {
+        let description = TaskDescription {
+            name,
+            cancellable: true,
+            kind,
+            queue,
+            locks: true,
+        };
+        (id, Ok(description))
+    });
+    let ops = registry::OPS.iter().copied();
+    let declared: Vec<_> = ops
+        .map(|op| (op.id(), TaskDescription::of_op(op)))
+        .collect();
+    assert_eq!(declared, expected);
+}
+
+/// The kind of a run's row and the node lock follow from the output ports: also
+/// for the ports that no registered op has, a new track, a new reconstruction and
+/// several outputs, whose order does not matter. A run with no output has neither.
+#[test]
+fn the_kind_and_the_lock_follow_from_the_output_ports() {
+    let port = |object_type, role| Port {
+        name: "output",
+        object_type,
+        doc: "An output.",
+        role: Some(role),
+    };
+    let next = port(ObjectType::Reconstruction, PortRole::Replaces("input"));
+    let new = port(ObjectType::Reconstruction, PortRole::New);
+    let next_track = port(ObjectType::Track, PortRole::Replaces("input"));
+    let new_track = port(ObjectType::Track, PortRole::New);
+    for (outputs, expected) in [
+        (&[next][..], Some((Kind::Edit, true))),
+        (&[next_track], Some((Kind::Bench, true))),
+        (&[new_track], Some((Kind::Bench, true))),
+        (&[new], Some((Kind::File, false))),
+        (&[new_track, next], Some((Kind::Edit, true))),
+        (&[new, new_track], Some((Kind::Bench, true))),
+        (&[], None),
+    ] {
+        assert_eq!(kind_and_lock(outputs), expected, "{outputs:?}");
     }
 }
 
@@ -803,18 +892,23 @@ fn a_cancelled_operation_writes_a_failed_entry_and_pushes_nothing() {
     assert_eq!(centres, after);
 }
 
-/// `cancellable` is a declaration, so every operation that makes it is held to
-/// it: cancelled, each one stops.
+/// `cancellable` is a declaration, so every registered op and every operation
+/// that is not an op yet that makes it is held to it: cancelled, each one stops.
 #[test]
 fn every_operation_that_says_it_is_cancellable_really_is() {
-    for operation in Operation::ALL {
-        if !operation.cancellable {
-            continue;
-        }
+    let ops =
+        (registry::OPS.iter()).map(|op| TaskDescription::of_op(*op).expect("it writes an object"));
+    let constants = Operation::ALL.map(TaskDescription::from);
+    let operations: Vec<_> = ops.chain(constants).collect();
+    // An operation that becomes an op leaves one list and joins the other, and
+    // each says that it can be cancelled, so the walk skips none.
+    assert_eq!(operations.len(), 36);
+    assert!(operations.iter().all(|operation| operation.cancellable));
+    for operation in operations {
         // A quiet task writes no row, so its claim is held on its answer.
-        if operation.quiet {
+        if let Some(stops) = quiet_job_stops(operation) {
             assert!(
-                quiet_job_stops(operation),
+                stops,
                 "{} claims to be cancellable and did not stop",
                 operation.name
             );
@@ -847,13 +941,14 @@ fn every_operation_that_says_it_is_cancellable_really_is() {
     }
 }
 
-/// Whether the quiet `operation`'s real work, run with the cancel flag already
-/// set, stops rather than answering.
+/// Whether the real work of `operation`, run with the cancel flag already set,
+/// stops rather than answering; `None` for one that the viewer does not start as
+/// a quiet task, whose work is [`real_task`]'s.
 ///
 /// Run through the job builder rather than the queue, since the queue hands a
 /// quiet task's answer to its source and keeps nothing of it.
-fn quiet_job_stops(operation: Operation) -> bool {
-    match operation.name {
+fn quiet_job_stops(operation: TaskDescription) -> Option<bool> {
+    let stops = match operation.name {
         // An evaluation of a track on the bench fixture, whose photographs it
         // would otherwise decode and render.
         "Live evaluation" => {
@@ -883,8 +978,9 @@ fn quiet_job_stops(operation: Operation) -> bool {
         // A chunk of one out-of-core photograph whose mipmap it would
         // otherwise make.
         "Build mipmaps" => crate::state::build_mipmaps::job_stops_when_cancelled(),
-        other => panic!("{other} has no starter here; add one"),
-    }
+        _ => return None,
+    };
+    Some(stops)
 }
 
 /// Start `operation`'s real work with the cancel flag already set, and drive it
@@ -895,7 +991,12 @@ fn quiet_job_stops(operation: Operation) -> bool {
 /// fixture solves. Cancelling *after* a start would be a bet on the machine
 /// being slower than the test.
 #[track_caller]
-fn cancel_before_it_runs(state: &mut AppState, id: ReconId, operation: Operation, job: Job) {
+fn cancel_before_it_runs(
+    state: &mut AppState,
+    id: ReconId,
+    operation: impl Into<TaskDescription>,
+    job: Job,
+) {
     let mut gate = Gate::new();
     let held = gate.held();
     state
@@ -930,10 +1031,10 @@ struct RealTask {
 
 /// The work `operation` really does, over a fixture that can actually do it.
 ///
-/// The `match` is exhaustive on purpose: a new [`Operation`] fails here until
-/// somebody says how to start it, which is what keeps the walk over
-/// [`Operation::ALL`] honest.
-fn real_task(operation: Operation) -> RealTask {
+/// The `match` is exhaustive on purpose: a new op or [`Operation`] fails here
+/// until somebody says how to start it, which is what keeps the walk over
+/// [`registry::OPS`] and [`Operation::ALL`] honest.
+fn real_task(operation: TaskDescription) -> RealTask {
     match operation.name {
         // The open, over a saved file with photographs and patch frames: its
         // job is the one File > Open starts, reading, building thumbnails and
@@ -1092,7 +1193,7 @@ fn real_task(operation: Operation) -> RealTask {
         "Retriangulate all points" | "Retriangulate all points with the consensus fit" => {
             use crate::state::edits::RetriangulateFit;
             let (state, id) = adjustable();
-            let fit = if operation == Operation::RETRIANGULATE_ALL_POINTS {
+            let fit = if operation == Operation::RETRIANGULATE_ALL_POINTS.into() {
                 RetriangulateFit::AllObservations
             } else {
                 RetriangulateFit::CONSENSUS
@@ -1347,6 +1448,20 @@ fn real_task(operation: Operation) -> RealTask {
                     None,
                 )
                 .expect("the fixture is a posed embedded_patches node");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // Every view of the demo scene, whose photographs are in the cache.
+        "Compute colour residuals" => {
+            use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+            let (state, id) = colour_state_of(calibrated_demo().clone());
+            let job = state
+                .colour_residuals_job(id)
+                .expect("the scene is calibrated");
             RealTask {
                 state,
                 id,
@@ -1631,7 +1746,8 @@ fn counted_job(gate: mpsc::Receiver<()>, said: mpsc::Sender<()>) -> Job {
 /// Start the fake work for `operation` on `id` and come back once it has
 /// reported everything it means to, so the panel is read at an instant the test
 /// chose rather than one the scheduler did.
-fn running(state: &mut AppState, id: ReconId, operation: Operation) -> Gate {
+fn running(state: &mut AppState, id: ReconId, operation: impl Into<TaskDescription>) -> Gate {
+    let operation = operation.into();
     let mut gate = Gate::new();
     let (said, heard) = mpsc::channel();
     let job: Job = if operation.cancellable {
@@ -1652,10 +1768,9 @@ fn running(state: &mut AppState, id: ReconId, operation: Operation) -> Gate {
 const NOT_CANCELLABLE: Operation = Operation {
     name: "Fake solve",
     cancellable: false,
-    kind: crate::action_log::Kind::Edit,
-    queue: super::QueueRule::Slow,
+    kind: Kind::Edit,
+    queue: QueueRule::Slow,
     locks: true,
-    quiet: false,
 };
 
 /// While a run builds a cache that it reads, its queue's line names that in place
@@ -2177,8 +2292,8 @@ fn every_cancel_button_is_named_by_its_glyph_and_cancel() {
     let fast = running(&mut state, other, Operation::BENCH_FIT);
     let mut held = Vec::new();
     for operation in [
-        Operation::RETRIANGULATE_ALL_POINTS,
-        Operation::BENCH_GROWN_PLANE_NORMAL,
+        Operation::RETRIANGULATE_ALL_POINTS.into(),
+        grown_plane_task(),
     ] {
         let node = third_node(&mut state);
         let mut waiting = Gate::new();
@@ -2243,7 +2358,7 @@ fn waiting_tasks_take_one_line_a_queue_and_leave_the_newest_stage_shown() {
     heard.recv().expect("the worker reported");
     let fast = running(&mut state, other, Operation::BENCH_FIT);
     let mut held = Vec::new();
-    let mut queue = |state: &mut AppState, operation: Operation| {
+    let mut queue = |state: &mut AppState, operation: TaskDescription| {
         let node = third_node(state);
         let mut gate = Gate::new();
         state
@@ -2251,8 +2366,8 @@ fn waiting_tasks_take_one_line_a_queue_and_leave_the_newest_stage_shown() {
             .expect("a busy queue queues the task");
         held.push(gate);
     };
-    queue(&mut state, Operation::RETRIANGULATE_ALL_POINTS);
-    queue(&mut state, Operation::BENCH_GROWN_PLANE_NORMAL);
+    queue(&mut state, Operation::RETRIANGULATE_ALL_POINTS.into());
+    queue(&mut state, grown_plane_task());
     state.poll_background_tasks();
 
     let frame = |state: &mut AppState, height: f32| {
@@ -2305,8 +2420,8 @@ fn waiting_tasks_take_one_line_a_queue_and_leave_the_newest_stage_shown() {
     }
 
     // Two more behind the slow queue's next: still one line, counting them.
-    queue(&mut state, Operation::REFIT_ALL_POINTS);
-    queue(&mut state, Operation::PRUNE_COVERED_OBSERVATIONS);
+    queue(&mut state, Operation::REFIT_ALL_POINTS.into());
+    queue(&mut state, prune_task());
     let texts = frame(&mut state, 170.0);
     assert!(texts.iter().any(|text| text == "+2"), "{texts:?}");
     assert!(
@@ -2424,7 +2539,7 @@ fn an_idle_panel_keeps_the_cost_clear_of_a_long_label() {
 #[test]
 fn a_running_line_cuts_a_long_name_rather_than_overlapping() {
     let (mut state, id) = adjustable();
-    let gate = running(&mut state, id, Operation::PRUNE_COVERED_OBSERVATIONS);
+    let gate = running(&mut state, id, prune_task());
     // The left column's width in a 1280 px window.
     let spans = painted_spans(&mut state, 230.0);
     let row = spans
@@ -3766,7 +3881,7 @@ fn fast_waiting(state: &AppState) -> Vec<(u64, bool)> {
         .queue(Queue::Fast)
         .waiting
         .iter()
-        .map(|task| (task.id, task.operation.quiet))
+        .map(|task| (task.id, task.quiet()))
         .collect()
 }
 
@@ -3851,11 +3966,7 @@ fn asked_for_tasks_start_ahead_of_quiet_ones_and_a_source_keeps_one_entry() {
 
     let mut second_gate = Gate::new();
     let second = state
-        .start_background_task(
-            Operation::BENCH_GROWN_PLANE_NORMAL,
-            c,
-            waiting_job(second_gate.held()),
-        )
+        .start_background_task(grown_plane_task(), c, waiting_job(second_gate.held()))
         .expect("a busy queue queues the task");
     assert_eq!(
         fast_waiting(&state),

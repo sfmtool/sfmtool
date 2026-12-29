@@ -323,7 +323,9 @@ keypoint lie past it: 6% to 24% of the levels are over twice their uncertainty.
   over a population: every reduction is a median or a sum over three channels.
 - **The points are read in parallel** and collected in order. No value depends
   on another point, so the result is the same on any number of threads. The
-  phase `read colour residuals` counts points and checks for a cancel at each.
+  phase `read colour residuals` counts points. `ColourResidualReader::read` looks
+  for a cancel before each view, so a cancelled call ends within the read of one
+  view a thread.
 
 ## Testing
 
@@ -352,6 +354,6 @@ checks the binding.
 - Storing the residuals. They are out of date after an edit of a keypoint, an
   observation or a normal, and are read again when asked for.
 - Showing them. SfM Explorer shows those of one track, in Track View
-  ([gui/track-view.md § The observation table](../../gui/track-view.md#the-observation-table));
-  showing those of a whole reconstruction is proposed in
-  [drafts/colour-model-view.md](../../drafts/colour-model-view.md).
+  ([gui/track-view.md § The observation table](../../gui/track-view.md#the-observation-table)),
+  and those of a whole reconstruction, in the Colour Model panel
+  ([gui/colour-model-panel.md § Residuals](../../gui/colour-model-panel.md#residuals)).

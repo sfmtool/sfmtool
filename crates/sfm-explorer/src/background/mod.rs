@@ -18,10 +18,11 @@
 //!
 //! ## The shape
 //!
-//! - [`Operation`] is what a background operation is and what it claims about
-//!   itself; [`Job`] is the work, as a function of the [`Progress`] it reports
-//!   through.
-//! - [`Queue`] is where an operation runs from, slow or fast. Each queue runs
+//! - [`TaskDescription`] is what a task is and what is claimed about it, made
+//!   from what an op of `sfmtool-ops` declares or from an [`Operation`], a
+//!   constant for work that is not an op yet; [`Job`] is the work, as a
+//!   function of the [`Progress`] it reports through.
+//! - [`Queue`] is where a task runs from, slow or fast. Each queue runs
 //!   one task at a time and the two run at the same time; a task started while
 //!   its queue is busy waits behind the ones already waiting there.
 //!   [`QueueState`] is one queue's, held by [`AppState`] so the busy check is
@@ -30,8 +31,8 @@
 //!   that is running, and [`FinishedTask`] the record of one that has finished
 //!   or was cancelled before it started, kept in a ring of the last
 //!   [`FINISHED_KEPT`]. All three are found by id ([`AppState::task`]).
-//! - A **quiet task** ([`Operation::quiet`]) is work the viewer starts by
-//!   itself to keep a panel current: the bench's live evaluation, a camera
+//! - A **quiet task** ([`AppState::start_quiet_task`]) is work the viewer
+//!   starts by itself to keep a panel current: the bench's live evaluation, a camera
 //!   model proposal's job, or the Track Table's table job and reference picks.
 //!   It is queued by its source with [`AppState::start_quiet_task`] as a
 //!   [`QuietJob`] that answers on the source's own channel. Each source says
@@ -75,13 +76,18 @@ use crate::scene::ReconId;
 use crate::sift_index::on_look_threads;
 use crate::state::AppState;
 
+mod description;
 pub(crate) mod panel;
+
+pub(crate) use description::TaskDescription;
 
 #[cfg(test)]
 mod tests;
 
-/// One kind of background operation: what it is called, and what it claims
-/// about itself.
+/// One kind of background operation that is not an op of `sfmtool-ops` yet:
+/// what it is called, and what it claims about itself. A task of one is
+/// described by the [`TaskDescription`] made from it, and nothing past the start
+/// functions reads it.
 ///
 /// `cancellable` is a **declaration**, not something discovered: a kernel that
 /// never polls the flag is indistinguishable from one that has not reached a
@@ -108,17 +114,9 @@ pub(crate) struct Operation {
     /// Every operation that pushes a version of its node locks it; an open
     /// makes a new node and locks none.
     pub(crate) locks: bool,
-    /// Whether it is work the viewer starts by itself to keep a panel
-    /// current, rather than work someone asked for: a **quiet task**
-    /// (`specs/gui/background-tasks.md` § "Quiet tasks"). A quiet task gives
-    /// way to every task someone asks for, writes no Action Log row for
-    /// running, leaves no record in the ring and is not reported on the wire.
-    /// It is started with [`AppState::start_quiet_task`], never with
-    /// [`AppState::start_task`].
-    pub(crate) quiet: bool,
 }
 
-/// How a task of an [`Operation`] is given its [`Queue`].
+/// How a task is given its [`Queue`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum QueueRule {
     /// Always the slow queue.
@@ -203,7 +201,7 @@ pub(crate) struct WaitingTask {
     /// The id it keeps when it starts, and in the ring once it is over.
     pub(crate) id: u64,
     /// What it is.
-    pub(crate) operation: Operation,
+    pub(crate) operation: TaskDescription,
     /// The queue it waits in and will run from.
     pub(crate) queue: Queue,
     /// The node it will install into and, when the operation locks, the node
@@ -351,6 +349,11 @@ impl WaitingTask {
         }
     }
 
+    /// Whether it is a quiet task ([`AppState::start_quiet_task`]).
+    pub(crate) fn quiet(&self) -> bool {
+        self.quiet_source().is_some()
+    }
+
     /// The source that queued it, when it is quiet.
     fn quiet_source(&self) -> Option<QuietSource> {
         match &self.job {
@@ -394,7 +397,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One node converted from `sift_files` to `embedded_patches`, the minimal
@@ -415,7 +417,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One node given an unmeasured patch surface per point, the conversion
@@ -431,7 +432,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One node's patch surfaces dropped, its measured points rendered and
@@ -448,7 +448,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One node's colour model calibrated jointly from its photographs, as
@@ -465,7 +464,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// The images of one node's colour model that are not calibrated,
@@ -482,7 +480,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One node's colour model dropped, leaving the identity model, as `sfm
@@ -496,7 +493,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One node's inconsistent colour cleared: every view of every point
@@ -514,7 +510,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// Every point of one node re-solved from its own observations, at the
@@ -531,7 +526,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// [`Self::RETRIANGULATE_ALL_POINTS`] by the consensus fit: each point
@@ -547,7 +541,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// Every point of one node fitted to the render of its reference
@@ -565,26 +558,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
-    };
-
-    /// Every finite point of one node turned to its grown-plane or
-    /// masked-plane normal, as Track View's *Grown Plane Normal* or *Masked
-    /// Plane Normal* and *Commit* do for one track
-    /// (`specs/gui/edits/refine-all-normals.md`).
-    ///
-    /// Cancellable because the photographs are decoded with the flag polled
-    /// between them, and `sfmtool_core::bench::refine_normals` polls it in
-    /// front of each stage and of each point's step and inside the step,
-    /// and hands back `RefineNormalsError::Cancelled` rather than a value
-    /// some of whose points were turned.
-    pub(crate) const REFINE_ALL_NORMALS: Operation = Operation {
-        name: "Refine all normals",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-        quiet: false,
     };
 
     /// A measured patch added between each pair of one node's neighbouring
@@ -602,26 +575,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
-    };
-
-    /// Every point of one node given an observation in each image that sees
-    /// its patch and that its track's thresholds take in, as Track View's
-    /// *Geometry Search* and *Commit* do for one track
-    /// (`specs/gui/edits/expand-all-track-views.md`).
-    ///
-    /// Cancellable because the photographs are decoded with the flag polled
-    /// between them, and `sfmtool_core::bench::expand_track_views` polls it
-    /// in front of each stage and of each point and inside the point's steps,
-    /// and hands back `ExpandTrackViewsError::Cancelled` rather than a value
-    /// some of whose tracks were expanded.
-    pub(crate) const EXPAND_ALL_TRACK_VIEWS: Operation = Operation {
-        name: "Expand all track views",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-        quiet: false,
     };
 
     /// One camera of one node switched to the camera model its proposal was
@@ -640,51 +593,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
-    };
-
-    /// The operation an op started through `AppState::start_op` runs as, by the
-    /// op's id, or `None` for an op with none.
-    pub(crate) fn of_op(op_id: &str) -> Option<Operation> {
-        match op_id {
-            "refine_all_normals" => Some(Self::REFINE_ALL_NORMALS),
-            "expand_all_track_views" => Some(Self::EXPAND_ALL_TRACK_VIEWS),
-            "prune_covered_observations" => Some(Self::PRUNE_COVERED_OBSERVATIONS),
-            "resect_image" => Some(Self::RESECT_IMAGE),
-            _ => None,
-        }
-    }
-
-    /// One node's coarse observations retired where a finer tracked one covers
-    /// them (`specs/gui/edits/prune-covered-observations.md`).
-    ///
-    /// Cancellable because
-    /// `sfmtool_core::reconstruction::prune_covered_observations` polls the
-    /// flag between its stages and hands back `PruneCoveredError::Cancelled`
-    /// rather than a value some of whose tracks were shortened.
-    pub(crate) const PRUNE_COVERED_OBSERVATIONS: Operation = Operation {
-        name: "Prune covered observations",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-        quiet: false,
-    };
-
-    /// One image's pose estimated again against structure held out from it
-    /// (`specs/gui/edits/resect-image.md`), from the tracks and the workspace's
-    /// cluster patches, which the run builds where they are missing.
-    ///
-    /// Cancellable because the builds poll the flag in every phase but the write
-    /// of the cluster patches, and the op polls it on either side of the
-    /// resection, which itself takes under a second and cannot be stopped.
-    pub(crate) const RESECT_IMAGE: Operation = Operation {
-        name: "Resect image",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::SlowToBuildClusterPatches,
-        locks: true,
-        quiet: false,
     };
 
     /// One image added to the tracks of its node it can see
@@ -701,7 +609,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// Photographs of the workspace appended to a node as unposed images
@@ -717,7 +624,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Slow,
         locks: true,
-        quiet: false,
     };
 
     /// One bench track fitted: localized, re-triangulated, its reference
@@ -735,7 +641,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::Fast,
         locks: true,
-        quiet: false,
     };
 
     /// One bench track moved between the cluster and the track stage.
@@ -748,40 +653,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::Fast,
         locks: true,
-        quiet: false,
-    };
-
-    /// One bench track's patch turned to the one plane its views agree on,
-    /// fitted to the photographs (`sfmtool_core::bench::grown_plane_normal`).
-    ///
-    /// Cancellable on either side of the decode, inside the step, which polls
-    /// the flag in front of every pick, every window stage of a view's growth
-    /// and every shift-only fit, and inside the reading it ends with. A cancel
-    /// leaves the track as it was.
-    pub(crate) const BENCH_GROWN_PLANE_NORMAL: Operation = Operation {
-        name: "Grown plane normal",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: QueueRule::Fast,
-        locks: true,
-        quiet: false,
-    };
-
-    /// One bench track's patch turned by Grown Plane Normal and then to the
-    /// plane fitted to only the cells of a square three patch widths across that
-    /// lie on it (`sfmtool_core::bench::masked_plane_normal`).
-    ///
-    /// Cancellable on either side of the decode and inside the step, which
-    /// polls the flag in its Grown Plane stage as Grown Plane Normal does and
-    /// between the rounds and views of its masked fit. A cancel leaves the
-    /// track as it was.
-    pub(crate) const BENCH_MASKED_PLANE_NORMAL: Operation = Operation {
-        name: "Masked plane normal",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: QueueRule::Fast,
-        locks: true,
-        quiet: false,
     };
 
     /// One bench track searched from, in the node's SIFT index
@@ -800,7 +671,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::SlowToBuildSiftIndex,
         locks: true,
-        quiet: false,
     };
 
     /// One track-stage bench patch projected and photometrically vetted in
@@ -816,7 +686,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::Fast,
         locks: true,
-        quiet: false,
     };
 
     /// A track built at one pixel of a posed photograph by the track-at-pixel
@@ -835,7 +704,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::SlowToBuildIndexFiles,
         locks: true,
-        quiet: false,
     };
 
     /// The tracks near one pixel of a posed photograph found, put on the
@@ -858,7 +726,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::SlowToBuildIndexFiles,
         locks: true,
-        quiet: false,
     };
 
     /// The track table columns a `find_points` call needs and the track table
@@ -877,7 +744,24 @@ impl Operation {
         kind: Kind::Query("find_points"),
         queue: QueueRule::Fast,
         locks: false,
-        quiet: false,
+    };
+
+    /// The colour residual of every view of every point of the version at the
+    /// cursor, read from the photographs ([`crate::colour_residuals`]).
+    ///
+    /// It locks nothing, since it pushes no version: it reads the value at the
+    /// cursor when it was queued and keeps its answer in the colour residual
+    /// cache. In the slow queue because it reads every calibrated photograph
+    /// and renders every view on every core. Cancellable because the reads of
+    /// the photographs poll the flag between images, and the residuals before
+    /// each view. Its row is filed under the `get_colour_residuals` read, the
+    /// tool that asks for it as the Colour Model panel's button does.
+    pub(crate) const COMPUTE_COLOUR_RESIDUALS: Operation = Operation {
+        name: "Compute colour residuals",
+        cancellable: true,
+        kind: Kind::Query("get_colour_residuals"),
+        queue: QueueRule::Slow,
+        locks: false,
     };
 
     /// One or more `.sfmr` files read and made nodes, with the columns a file
@@ -896,7 +780,6 @@ impl Operation {
         kind: Kind::File,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: false,
     };
 
     /// The demo scene rendered, written as a workspace in a temporary
@@ -914,7 +797,6 @@ impl Operation {
         kind: Kind::File,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: false,
     };
 
     /// One track evaluated against its current inputs by the bench's live
@@ -932,7 +814,6 @@ impl Operation {
         kind: Kind::Bench,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: true,
     };
 
     /// A camera model proposal's job ([`crate::camera_model_proposal::job`]):
@@ -952,7 +833,6 @@ impl Operation {
         kind: Kind::Edit,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: true,
     };
 
     /// The Track Table panel's table job
@@ -973,7 +853,6 @@ impl Operation {
         kind: Kind::Display,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: true,
     };
 
     /// The Track Table panel's reference picks
@@ -994,7 +873,6 @@ impl Operation {
         kind: Kind::Display,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: true,
     };
 
     /// *Build mipmaps* (`state/build_mipmaps.rs`): one chunk of the
@@ -1014,18 +892,17 @@ impl Operation {
         kind: Kind::Display,
         queue: QueueRule::Fast,
         locks: false,
-        quiet: true,
     };
 
-    /// Every operation that can go to the background.
+    /// Every operation that can go to the background and is not an op yet.
     ///
     /// A list rather than a set of constants used one at a time, so the tests
-    /// that hold each `cancellable: true` to its claim, and each queue, lock
-    /// and quiet value to the spec's table, have something to walk: a
+    /// that hold each `cancellable: true` to its claim, and each queue and lock
+    /// value to the spec's table, have something to walk: a
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 35] = [
+    pub(crate) const ALL: [Operation; 30] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1039,23 +916,18 @@ impl Operation {
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::RETRIANGULATE_ALL_POINTS_CONSENSUS,
         Operation::REFIT_ALL_POINTS,
-        Operation::REFINE_ALL_NORMALS,
         Operation::FILL_SURFACE_GAPS,
-        Operation::EXPAND_ALL_TRACK_VIEWS,
         Operation::SWITCH_CAMERA_MODEL,
-        Operation::PRUNE_COVERED_OBSERVATIONS,
-        Operation::RESECT_IMAGE,
         Operation::ADD_IMAGE_TO_TRACKS,
         Operation::ADD_IMAGES,
         Operation::BENCH_FIT,
         Operation::BENCH_SET_STAGE,
-        Operation::BENCH_GROWN_PLANE_NORMAL,
-        Operation::BENCH_MASKED_PLANE_NORMAL,
         Operation::BENCH_SEARCH,
         Operation::BENCH_GEOMETRY_SEARCH,
         Operation::CREATE_TRACK_AT_PIXEL,
         Operation::FIND_NEARBY_TRACKS,
         Operation::FIND_POINTS,
+        Operation::COMPUTE_COLOUR_RESIDUALS,
         Operation::LIVE_EVALUATION,
         Operation::CAMERA_MODEL_PROPOSAL,
         Operation::TRACK_TABLE_COLUMNS,
@@ -1084,14 +956,14 @@ pub(crate) struct BackgroundTask {
     /// [`AppState::task`] finds it by, running or finished.
     pub(crate) id: u64,
     /// What it is, for the refusals, and what it claims about itself.
-    pub(crate) operation: Operation,
+    pub(crate) operation: TaskDescription,
     /// The queue it was given as it was started, and runs from.
     pub(crate) queue: Queue,
     /// The source that queued it, for a quiet task, and `None` for one
     /// someone asked for.
     quiet_source: Option<QuietSource>,
     /// The node it will install its answer into, and the node it locks when
-    /// [`Operation::locks`] says it does: `None` for an open, whose node does
+    /// [`TaskDescription::locks`] says it does: `None` for an open, whose node does
     /// not exist until it finishes.
     pub(crate) node: Option<ReconId>,
     /// That node's label, for the sentences that name it, or for an open the
@@ -1113,7 +985,7 @@ pub(crate) struct BackgroundTask {
     pub(crate) collector: Arc<Collector>,
     /// Set to ask the operation to stop. The kernel polls it through the
     /// `Progress` built over `collector`; one that never polls is not
-    /// cancellable, and [`Operation::cancellable`] says so.
+    /// cancellable, and [`TaskDescription::cancellable`] says so.
     pub(crate) cancel: Arc<AtomicBool>,
     /// What the worker sends, drained by [`AppState::poll_background_tasks`].
     reports: Receiver<Report>,
@@ -1129,6 +1001,11 @@ pub(crate) struct BackgroundTask {
 }
 
 impl BackgroundTask {
+    /// Whether it is a quiet task ([`AppState::start_quiet_task`]).
+    pub(crate) fn quiet(&self) -> bool {
+        self.quiet_source.is_some()
+    }
+
     /// Whether it has been asked to stop and is still running, on its way to
     /// the next point where its kernel reads the flag.
     ///
@@ -1240,6 +1117,12 @@ pub(crate) enum Finished {
     /// ([`crate::track_table`]). A run for a serial the node has left is
     /// dropped with a failed row.
     FoundPoints(Box<crate::track_table::FindPointsRun>),
+    /// A *Compute colour residuals* run: the colour residuals of the document
+    /// serial the job read.
+    ///
+    /// Not a version: the GUI thread puts them in the colour residual cache
+    /// and writes the row ([`crate::colour_residuals`]).
+    ColourResiduals(Box<crate::colour_residuals::ColourResidualsRun>),
     /// The files an open read, each with what it filled in for display, and
     /// the ones it could not read.
     ///
@@ -1355,7 +1238,7 @@ pub(crate) struct FinishedTask {
     /// Which task this is about.
     pub(crate) id: u64,
     /// What it was, by the name the panel and the refusals call it.
-    pub(crate) operation: Operation,
+    pub(crate) operation: TaskDescription,
     /// The queue it ran from, or waited in.
     pub(crate) queue: Queue,
     /// The label of the node it ran on, as it read when the operation started.
@@ -1559,7 +1442,7 @@ impl AppState {
         self.queue(queue)
             .running
             .as_ref()
-            .filter(|task| !task.operation.quiet)
+            .filter(|task| !task.quiet())
     }
 
     /// The quiet task `queue` is running, if it runs one.
@@ -1567,7 +1450,7 @@ impl AppState {
         self.queue(queue)
             .running
             .as_ref()
-            .filter(|task| task.operation.quiet)
+            .filter(|task| task.quiet())
     }
 
     /// The tasks someone asked for that wait in `queue`, in the order they
@@ -1576,7 +1459,7 @@ impl AppState {
         self.queue(queue)
             .waiting
             .iter()
-            .filter(|task| !task.operation.quiet)
+            .filter(|task| !task.quiet())
     }
 
     /// Every task someone asked for running off the GUI thread, the slow
@@ -1681,7 +1564,7 @@ impl AppState {
     /// from.
     pub(crate) fn busy_refusal(&self, id: ReconId) -> Option<String> {
         let locks =
-            |operation: Operation, node: Option<ReconId>| operation.locks && node == Some(id);
+            |operation: TaskDescription, node: Option<ReconId>| operation.locks && node == Some(id);
         if let Some(task) = self
             .running_tasks()
             .find(|task| locks(task.operation, task.node))
@@ -1743,10 +1626,11 @@ impl AppState {
     /// ends, by [`AppState::poll_background_tasks`].
     pub(crate) fn start_background_task(
         &mut self,
-        operation: Operation,
+        operation: impl Into<TaskDescription>,
         id: ReconId,
         job: Job,
     ) -> Result<u64, String> {
+        let operation = operation.into();
         if let Some(why) = self.start_refusal(operation, Some(id)) {
             return Err(why);
         }
@@ -1770,10 +1654,10 @@ impl AppState {
     /// the task waits in it.
     pub(crate) fn start_refusal(
         &self,
-        operation: Operation,
+        operation: impl Into<TaskDescription>,
         node: Option<ReconId>,
     ) -> Option<String> {
-        if !operation.locks {
+        if !operation.into().locks {
             return None;
         }
         node.and_then(|node| self.busy_refusal(node))
@@ -1784,7 +1668,7 @@ impl AppState {
     /// for those of the version at the node's cursor, on the threads of
     /// [`on_look_threads`], and costs a few stats for each image and one for each
     /// file; the metadata of a `.sift` file is read where it has changed.
-    fn queue_of(&self, operation: Operation, node: Option<ReconId>) -> Queue {
+    fn queue_of(&self, operation: TaskDescription, node: Option<ReconId>) -> Queue {
         let (index, patches) = match operation.queue {
             QueueRule::Slow => return Queue::Slow,
             QueueRule::Fast => return Queue::Fast,
@@ -1818,15 +1702,12 @@ impl AppState {
     /// [`Self::start_open`](crate::state::AppState::start_open) share.
     pub(crate) fn start_task(
         &mut self,
-        operation: Operation,
+        operation: impl Into<TaskDescription>,
         node: Option<ReconId>,
         label: String,
         job: Job,
     ) -> Result<u64, String> {
-        debug_assert!(
-            !operation.quiet,
-            "a quiet task starts through start_quiet_task"
-        );
+        let operation = operation.into();
         if let Some(why) = self.start_refusal(operation, node) {
             return Err(why);
         }
@@ -1849,7 +1730,7 @@ impl AppState {
             let waiting = &mut self.queue_mut(queue).waiting;
             let at = waiting
                 .iter()
-                .position(|task| task.operation.quiet)
+                .position(|task| task.quiet())
                 .unwrap_or(waiting.len());
             waiting.insert(at, task);
             return Ok(id);
@@ -1872,7 +1753,7 @@ impl AppState {
     /// flag, so a queue still runs one task at a time, and the task that
     /// displaced it starts once it reports that it has stopped. Its source
     /// queues it again, behind the task, when its cancelled answer comes back.
-    fn give_way_to(&self, operation: Operation, its_queue: Queue, node: Option<ReconId>) {
+    fn give_way_to(&self, operation: TaskDescription, its_queue: Queue, node: Option<ReconId>) {
         for queue in Queue::ALL {
             let Some(task) = self.quiet_running_in(queue) else {
                 continue;
@@ -1905,14 +1786,15 @@ impl AppState {
     /// for running and leaves no record in the ring of finished tasks.
     pub(crate) fn start_quiet_task(
         &mut self,
-        operation: Operation,
+        operation: impl Into<TaskDescription>,
         source: QuietSource,
         rank: QuietRank,
         node: Option<ReconId>,
         label: String,
         job: QuietJob,
     ) -> Result<u64, String> {
-        debug_assert!(operation.quiet && !operation.locks);
+        let operation = operation.into();
+        debug_assert!(!operation.locks, "a quiet task locks no node");
         let queue = self.queue_of(operation, node);
         if let Some(at) = self
             .queue(queue)
@@ -1967,7 +1849,7 @@ impl AppState {
             let waiting = &mut self.queue_mut(queue).waiting;
             if let Some(at) = waiting
                 .iter()
-                .position(|task| task.operation.quiet && task.id == id)
+                .position(|task| task.quiet() && task.id == id)
             {
                 let task = waiting.remove(at).expect("just found");
                 task.drop_unrun();
@@ -2102,8 +1984,9 @@ impl AppState {
             };
             let (id, operation, label, actor) =
                 (task.id, task.operation, task.label.clone(), task.actor);
+            let quiet = task.quiet();
             if let Err(message) = self.begin(task) {
-                if !operation.quiet {
+                if !quiet {
                     self.end_before_start(id, operation, queue, label, actor, message, false);
                 }
             }
@@ -2118,7 +2001,7 @@ impl AppState {
             let waiting = &mut self.queue_mut(queue).waiting;
             let Some(index) = waiting
                 .iter()
-                .position(|task| !task.operation.quiet && task.id == id)
+                .position(|task| !task.quiet() && task.id == id)
             else {
                 continue;
             };
@@ -2147,7 +2030,7 @@ impl AppState {
     fn end_before_start(
         &mut self,
         id: u64,
-        operation: Operation,
+        operation: TaskDescription,
         queue: Queue,
         label: String,
         actor: Actor,
@@ -2277,7 +2160,7 @@ impl AppState {
             // A quiet task's answers are on its source's channel already, sent
             // before its worker reported this, so there is nothing to install,
             // no row to write and no record to keep.
-            if !task.operation.quiet {
+            if !task.quiet() {
                 polled.installed.extend(self.finish(task, finished));
             }
             // After the landed task's row, so the log reads in the order the
@@ -2602,6 +2485,18 @@ impl AppState {
                     }
                 }
             }
+            // The residuals go into their cache, whatever version the cursor
+            // has moved to meanwhile, since they are those of the version they
+            // are kept under.
+            Finished::ColourResiduals(run) => {
+                match self.scene.iter().position(|n| Some(n.id) == locked) {
+                    None => Err(format!(
+                        "{} of {label} finished, but it is no longer loaded.",
+                        operation.name
+                    )),
+                    Some(index) => Ok(self.land_colour_residuals(index, *run)),
+                }
+            }
             // Each file becomes a node in the order it was asked for, and the
             // row names every one; a file the worker could not read is a failed
             // row of its own under the same actor. Nothing is installed into
@@ -2884,7 +2779,7 @@ impl AppState {
 /// A struct rather than five captures, so the `spawn` closure is one line and
 /// what crosses the boundary is written down in one place.
 struct Worker {
-    operation: Operation,
+    operation: TaskDescription,
     job: Job,
     collector: Arc<Collector>,
     cancel: Arc<AtomicBool>,

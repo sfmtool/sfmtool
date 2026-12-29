@@ -1224,6 +1224,11 @@ pub(super) fn background_reply(
             (super::Answer::FoundPoints(page), Ok(_)) => {
                 super::find_points::found_points_reply(state, page, outcome.found_points.as_deref())
             }
+            // A `get_colour_residuals` answers with its page of what the run
+            // left in the cache.
+            (super::Answer::ColourResiduals(page), Ok(_)) => {
+                super::colour_model::colour_residuals_reply(state, page)
+            }
             (&super::Answer::Opened { already_open }, Ok(_)) => {
                 super::write::opened_reply(state, outcome.opened, already_open)
                     .map(super::ToolOutput::Json)

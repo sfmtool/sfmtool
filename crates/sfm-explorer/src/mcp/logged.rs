@@ -33,6 +33,7 @@ impl Command {
             Command::GetIntrinsicAdjustments { .. } => "get_intrinsic_adjustments",
             Command::GetColourModel { .. } => "get_colour_model",
             Command::GetColourRecords { .. } => "get_colour_records",
+            Command::GetColourResiduals { .. } => "get_colour_residuals",
             Command::GetPoint { .. } => "get_point",
             Command::ListMeasurements { .. } => "list_measurements",
             Command::GetMeasurementScale { .. } => "get_measurement_scale",
@@ -480,6 +481,7 @@ impl Command {
             | Command::GetIntrinsicAdjustments { .. }
             | Command::GetColourModel { .. }
             | Command::GetColourRecords { .. }
+            | Command::GetColourResiduals { .. }
             | Command::GetPoint { .. }
             | Command::ListMeasurements { .. }
             | Command::GetMeasurementScale { .. }
@@ -720,6 +722,15 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             limit,
         } => format!(
             "get_colour_records {} {offset}..{}",
+            named(reconstruction_label),
+            offset.saturating_add(*limit)
+        ),
+        Command::GetColourResiduals {
+            reconstruction_label,
+            offset,
+            limit,
+        } => format!(
+            "get_colour_residuals {} {offset}..{}",
             named(reconstruction_label),
             offset.saturating_add(*limit)
         ),

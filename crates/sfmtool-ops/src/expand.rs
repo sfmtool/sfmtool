@@ -15,7 +15,7 @@ use sfmtool_progress::Progress;
 
 use crate::context::{OpContext, PhotographScope};
 use crate::error::OpError;
-use crate::op::{Op, OpMeta};
+use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
 use crate::photographs::{note_region_reads, read_views};
 use crate::reconstruction::{of_the_input, ReconstructionInput};
@@ -55,12 +55,18 @@ impl Op for ExpandAllTrackViews {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Expand All Track Views",
+            task_name: "Expand all track views",
             doc: "For each point, find the images that see its patch and that its track does \
                   not observe, and add an observation in each one that the track's thresholds \
                   take in. The images come from the geometry, from the workspace's SIFT index, \
                   or from both. No observation a point has is removed or moved. A run that adds \
                   none leaves the reconstruction unchanged.",
             good_for: "",
+            // The build of the SIFT index and the read of the photographs poll
+            // the flag, and `expand_track_views` in front of each stage and of
+            // each point and inside the point's steps.
+            cancellable: true,
+            cost: CostClass::Slow,
         }
     }
 

@@ -33,9 +33,10 @@ fn every_member_of_the_family_has_its_names_and_its_operation() {
         assert_eq!(step.noun(), noun);
         assert_eq!(step.verb(), format!("take the {noun} of"));
         assert_eq!(step.version_label("a"), label);
-        assert_eq!(step.operation().name, operation);
+        let task = step.operation().expect("the op writes a track");
+        assert_eq!(task.name, operation);
         step.configured().expect("the defaults are taken");
-        operations.push(step.operation().name);
+        operations.push(task.name);
     }
     operations.dedup();
     assert_eq!(operations.len(), registry::TRACK_NORMAL.len());

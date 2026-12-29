@@ -160,6 +160,13 @@ pub(crate) enum Command {
         offset: usize,
         limit: usize,
     },
+    /// The colour residual of every view, a page at a time, computed where the
+    /// cache has none of the version at the cursor.
+    GetColourResiduals {
+        reconstruction_label: Option<String>,
+        offset: usize,
+        limit: usize,
+    },
     /// The track table query: the points that pass the bounds, a page at a
     /// time, with the values asked for.
     FindPoints {
@@ -1653,6 +1660,9 @@ pub(crate) enum Answer {
     /// The page of points a `find_points` call asked for, read from the track
     /// table cache its *Find points* filled.
     FoundPoints(Box<find_points::FindPointsPage>),
+    /// The page of views a `get_colour_residuals` call asked for, read from
+    /// the colour residual cache its *Compute colour residuals* filled.
+    ColourResiduals(Box<colour_model::ColourResidualsPage>),
     /// The reconstruction the open made, as `open_reconstruction` answers, with
     /// whether the path was already open when the call was made.
     Opened { already_open: bool },
@@ -1781,6 +1791,16 @@ pub(crate) fn apply_with_window(
             offset,
             limit,
         )),
+        Command::GetColourResiduals {
+            reconstruction_label,
+            offset,
+            limit,
+        } => colour_model::get_colour_residuals(
+            state,
+            reconstruction_label.as_deref(),
+            offset,
+            limit,
+        ),
         Command::GetPoint { point } => done(read::get_point(state, &point)),
         Command::ListMeasurements {
             reconstruction_label,

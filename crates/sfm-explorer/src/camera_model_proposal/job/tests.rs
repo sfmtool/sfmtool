@@ -434,7 +434,7 @@ fn quiet_waiting(state: &AppState) -> Vec<u64> {
         .queue(Queue::Fast)
         .waiting
         .iter()
-        .filter(|task| task.operation.quiet)
+        .filter(|task| task.quiet())
         .map(|task| task.id)
         .collect()
 }
