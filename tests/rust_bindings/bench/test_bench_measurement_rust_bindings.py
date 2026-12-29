@@ -140,9 +140,19 @@ def test_setting_the_label_gives_a_new_item_and_commits(edited):
     assert report["wrote"] is True
     labels = nxt.materialize()[0].measurements["distance"]["labels"]
     assert labels == ["tape across the base", "plinth"]
-    for empty in ["", "  "]:
-        with pytest.raises(ValueError, match="needs a label"):
-            set_measurement_label(item, empty)
+    for label in ["façade 正面 🏠", "é" * 512]:
+        assert set_measurement_label(item, label).label == label
+    for label, message in [
+        ("", "must not be empty or only white space"),
+        ("  ", "must not be empty or only white space"),
+        ("é" * 513, "at most 512 characters, and this one has 513"),
+        ("a\0b", "control character, and this one holds U.0000 at index 1"),
+        ("a\nb", "control character, and this one holds U.000A at index 1"),
+        ("a\u2028b", "one line of text, and this one holds .* U.2028 at index 1"),
+        ("a\ud800b", "surrogates not allowed"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            set_measurement_label(item, label)
 
 
 def test_setting_the_stated_distance_gives_a_new_item_or_refuses(edited):

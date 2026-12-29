@@ -116,6 +116,23 @@ pub enum OpError {
     /// Prune Covered Observations refused the reconstruction or its
     /// settings.
     PruneCovered(PruneCoveredError),
+    /// Convert to Patch Surfaces was given a reconstruction that holds patch
+    /// surfaces.
+    HoldsPatchSurfaces,
+    /// Convert to Patch Surfaces was given a reconstruction whose points have
+    /// no patch frames.
+    NoFramesForPatchSurfaces,
+    /// Drop Patch Surfaces was given a reconstruction that holds none.
+    NoPatchSurfaces,
+    /// Drop Colour Model was given a reconstruction that holds the identity
+    /// model.
+    IdentityColourModel,
+    /// Core does not support the operation on the reconstruction, in core's
+    /// words.
+    Unsupported(String),
+    /// A photograph that the run had opened could not be read while it
+    /// rendered from it, in core's words.
+    Photograph(String),
     /// A run finished and gave something on an output port that the caller does
     /// not take, such as a new object where it takes the next version of a
     /// reconstruction: a fault of the op or of the caller, not of the request.
@@ -158,6 +175,32 @@ impl OpError {
         Some((path, text))
     }
 
+    /// What the error says of the one reconstruction the op was given, as the
+    /// words that follow its name ("holds no patch surfaces"); `None` for any
+    /// other error.
+    fn of_the_reconstruction(&self) -> Option<&'static str> {
+        match self {
+            OpError::HoldsPatchSurfaces => Some("already holds patch surfaces"),
+            OpError::NoFramesForPatchSurfaces => {
+                Some("has no patch frames for a patch surface to be stated against")
+            }
+            OpError::NoPatchSurfaces => Some("holds no patch surfaces"),
+            OpError::IdentityColourModel => Some(
+                "holds the identity colour model: no image is calibrated and no camera has a \
+                 vignetting curve or a response",
+            ),
+            _ => None,
+        }
+    }
+
+    /// The error's text with `name` in the place of "the reconstruction", for
+    /// an error whose text starts with those words and says what that
+    /// reconstruction holds or lacks; `None` for any other error.
+    pub fn with_name(&self, name: &str) -> Option<String> {
+        let said = self.of_the_reconstruction()?;
+        Some(format!("{name} {said}"))
+    }
+
     /// Whether the op refused the request, its settings or its inputs, or a
     /// run of them that would need too much memory: the same request is refused
     /// again until one of them changes. `false` for a run that failed or was
@@ -176,10 +219,16 @@ impl OpError {
             | OpError::NoSuchImage { .. }
             | OpError::TooFewPosedImages { .. }
             | OpError::ResectionRefused { .. }
+            | OpError::HoldsPatchSurfaces
+            | OpError::NoFramesForPatchSurfaces
+            | OpError::NoPatchSurfaces
+            | OpError::IdentityColourModel
+            | OpError::Unsupported(_)
             | OpError::NoViewSource { .. } => true,
             OpError::WorkspaceCache(_)
             | OpError::NoClusterPatches(_)
             | OpError::ResectionFailed { .. }
+            | OpError::Photograph(_)
             | OpError::UnexpectedOutput { .. }
             | OpError::Cancelled => false,
             OpError::Normal(e) => match e {
@@ -342,6 +391,15 @@ impl fmt::Display for OpError {
             ),
             OpError::ExpandTrackViews(e) => e.fmt(f),
             OpError::PruneCovered(e) => e.fmt(f),
+            OpError::HoldsPatchSurfaces
+            | OpError::NoFramesForPatchSurfaces
+            | OpError::NoPatchSurfaces
+            | OpError::IdentityColourModel => write!(
+                f,
+                "the reconstruction {}",
+                self.of_the_reconstruction().unwrap_or_default()
+            ),
+            OpError::Unsupported(why) | OpError::Photograph(why) => f.write_str(why),
             OpError::UnexpectedOutput { op, port, got } => write!(
                 f,
                 "the op {op} gave {got} on its output port `{port}`, which cannot be used here"
@@ -477,6 +535,28 @@ mod tests {
         );
     }
 
+    /// An error about the reconstruction reads with a name in its place, and
+    /// any other has no such text.
+    #[test]
+    fn a_name_takes_the_place_of_the_reconstruction() {
+        for error in [
+            OpError::HoldsPatchSurfaces,
+            OpError::NoFramesForPatchSurfaces,
+            OpError::NoPatchSurfaces,
+            OpError::IdentityColourModel,
+        ] {
+            let text = error.to_string();
+            let rest = text.strip_prefix("the reconstruction ").expect(&text);
+            assert_eq!(error.with_name("bull"), Some(format!("bull {rest}")));
+        }
+        assert_eq!(
+            OpError::NoPatchSurfaces.with_name("bull").as_deref(),
+            Some("bull holds no patch surfaces")
+        );
+        let other = OpError::PruneCovered(PruneCoveredError::NoPatchFrames);
+        assert_eq!(other.with_name("bull"), None);
+    }
+
     /// The kinds a surface has to tell apart: what the user asked for, and
     /// what went wrong while it ran.
     #[test]
@@ -495,6 +575,11 @@ mod tests {
             OpError::RefineNormals(RefineNormalsError::NoKeypoints),
             OpError::ExpandTrackViews(ExpandTrackViewsError::NoPosedImage),
             OpError::PruneCovered(PruneCoveredError::NoPatchFrames),
+            OpError::HoldsPatchSurfaces,
+            OpError::NoFramesForPatchSurfaces,
+            OpError::NoPatchSurfaces,
+            OpError::IdentityColourModel,
+            OpError::Unsupported("no".into()),
             OpError::PruneCovered(PruneCoveredError::Rule(CoveredByFinerError::BadRatio(0.5))),
             OpError::Normal(NormalError::AtInfinity),
             OpError::Normal(NormalError::Evaluate(EvaluateError::TooLarge {
@@ -518,6 +603,7 @@ mod tests {
                 expected: 2,
             }),
             OpError::Normal(NormalError::Photograph(photograph())),
+            OpError::Photograph("changed".into()),
             OpError::UnexpectedOutput {
                 op: "op",
                 port: "mesh",

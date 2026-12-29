@@ -138,11 +138,7 @@ pub fn default_edge_label(bench: &Bench, edited: &EditedReconstruction) -> Strin
 pub fn set_annotation_label(
     item: &EditableAnnotation,
     label: &str,
-) -> Result<EditableAnnotation, AnnotationLabelRefusal>;
-
-pub enum AnnotationLabelRefusal {
-    Empty, // empty or only white space
-}
+) -> Result<EditableAnnotation, StoredLabelError>;
 
 /// `index` is the index the new vertex takes: the number of vertices for one
 /// at the end, `k` from 1 for one between vertices `k - 1` and `k`.
@@ -253,7 +249,7 @@ impl AnnotationCommit {
 }
 
 pub enum AnnotationCommitRefusal {
-    EmptyLabel,
+    Label(StoredLabelError),
     TooFewVertices { vertex_count: usize },
     NoSuchImage { vertex: usize, image: u32, image_count: usize },
     PixelOutsideImage { vertex: usize, image: u32, pixel: [f64; 2], width: u32, height: u32 },
@@ -331,12 +327,12 @@ commit button with `commit_annotation_preconditions`, which the commit asks
 first.
 
 **The annotation's code is its own.** It shares with the editable
-measurement the label rule (`is_valid_measurement_label`, which the format
-applies to both sections) and the bench, and nothing else: the types, the
-vertex check and the commit are written beside the measurement's and not
-over a common part, so `MeasurementKind`, `EditableMeasurement` and their
-refusals are unchanged and a refusal here names a vertex by its index where
-the measurement's names endpoint A or B.
+measurement the label rule (`validate_stored_label` and its
+`StoredLabelError`, which the format applies to every label) and the bench, and
+nothing else: the types, the vertex check and the commit are written beside the
+measurement's and not over a common part, so `MeasurementKind`,
+`EditableMeasurement` and their refusals are unchanged and a refusal here names
+a vertex by its index where the measurement's names endpoint A or B.
 
 ### Example
 
@@ -423,10 +419,12 @@ must be finite and not zero"*.
   tangents and flags as they are. The vertex before it and the vertex after
   it become neighbours. The only vertex of an edge is refused as
   `OnlyVertex`.
-- **`set_annotation_label`** sets the label. Any text is one, kept as given,
-  except one that is empty or only white space (`str::trim`), refused as
-  `AnnotationLabelRefusal::Empty` in the commit's sentence, *"an annotation
-  needs a label, and this one is empty or only white space"*.
+- **`set_annotation_label`** sets the label, kept as given. One that breaks
+  the file's rule for a label
+  ([../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#labels))
+  is refused with the `StoredLabelError` of the format crate's
+  `validate_stored_label`, in the commit's sentence, such as *"a label has at
+  most 512 characters, and this one has 513"*.
 
 A vertex index past the vertices is `NoSuchVertex` in each step that names
 one: *"the edge has 3 vertices, 0 to 2, so there is no vertex 3"*.
@@ -476,16 +474,16 @@ removed. A caller that wants the offer again calls the function again.
 
 ## The commit
 
-The commit checks, in order, that the label is not empty or only white
-space; that the edge has at least two vertices (`EDGE_MIN_VERTEX_COUNT`);
-for each vertex, that it names an image of the reconstruction and a pixel
-inside that image as the `float32` the file will hold, that its tangent is
-finite and of unit length within the format's tolerance
-(`EDGE_TANGENT_LENGTH_TOLERANCE`), which a tangent set by a step always is
-and one written into the item's field by hand may not be, and that at least
-one of its side flags is set; and that `origin_row`, where given, is a row
-of the item's kind. Each refusal's `Display` is the sentence a person reads:
-*"a stored edge has at least 2 vertices, and this one has 1"*.
+The commit checks, in order, that the label follows the file's rule; that the
+edge has at least two vertices (`EDGE_MIN_VERTEX_COUNT`); for each vertex, that
+it names an image of the reconstruction and a pixel inside that image as the
+`float32` the file will hold, that its tangent is finite and of unit length
+within the format's tolerance (`EDGE_TANGENT_LENGTH_TOLERANCE`), which a
+tangent set by a step always is and one written into the item's field by hand
+may not be, and that at least one of its side flags is set; and that
+`origin_row`, where given, is a row of the item's kind. Each refusal's
+`Display` is the sentence a person reads: *"a stored edge has at least 2
+vertices, and this one has 1"*.
 
 It does not check a tangent against the neighbouring vertices, it takes two
 neighbouring vertices at one pixel, and it does not ask whether any square

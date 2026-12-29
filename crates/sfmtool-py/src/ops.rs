@@ -47,14 +47,17 @@ create_exception!(
 /// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:"; what the
 /// workspace's cache could not answer is raised as [`workspace_cache_err`] raises
 /// it; what a resection could not read is an `OSError`, as from `resect_images`;
-/// an output that [`run_op`] cannot return, a fault of the op, is a `RuntimeError`;
+/// a photograph that could not be read while the run rendered from it, and an
+/// output that [`run_op`] cannot return, a fault of the op, are each a `RuntimeError`;
 /// and any other error is raised as [`kernel_err`] raises a kernel's.
 pub(crate) fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
         OpError::WorkspaceCache(e) => workspace_cache_err(e),
         e @ OpError::ResectionFailed { .. } => os_err(e),
-        e @ OpError::UnexpectedOutput { .. } => PyRuntimeError::new_err(e.to_string()),
+        e @ (OpError::Photograph(_) | OpError::UnexpectedOutput { .. }) => {
+            PyRuntimeError::new_err(e.to_string())
+        }
         e if e.is_refusal() => OpRefusedError::new_err(e.to_string()),
         e => kernel_err(e),
     }
@@ -218,7 +221,10 @@ impl PyOpRun {
 /// exist, ``OSError`` for one that cannot be read, ``RuntimeError`` for a
 /// workspace file with an invalid ``mipmap_options`` and for a photograph that
 /// changed while the op read it, ``InterruptedError`` where ``progress`` was
-/// cancelled, and the exception a signal handler or ``on_event`` raised.
+/// cancelled, and the exception a signal handler or ``on_event`` raised. Drop
+/// Patch Surfaces does not fail where the file of a photograph does not exist,
+/// cannot be read, by an invalid ``mipmap_options`` included, or is not its
+/// camera's size: it runs without photographs, and its ``values`` say so.
 #[pyfunction(name = "run")]
 #[pyo3(signature = (
     op_id, reconstruction, params = None, *, images = None, cache = None, progress = None

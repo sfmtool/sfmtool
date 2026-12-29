@@ -1014,7 +1014,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "What the run of an operation that made one version of one \
                           reconstruction reported, with its record of each point asked about: \
                           for a version made by refine_all_normals, expand_all_track_views, \
-                          prune_covered_observations or resect_camera_image, or by the menu \
+                          prune_covered_observations, resect_camera_image, \
+                          convert_to_patch_surfaces, drop_patch_surfaces or \
+                          drop_colour_model, or by the menu \
                           entry for one of them. serial is the version the run made, op the operation, label the \
                           version's label and cursor the version the viewer shows. values is \
                           what the run's own reply carried: the values of the whole run, with \

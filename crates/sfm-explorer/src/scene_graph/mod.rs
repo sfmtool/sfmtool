@@ -235,16 +235,6 @@ pub(crate) struct SceneGraphResponse {
     /// one, so `AppState::start_convert_to_embedded_patches` sends it to a
     /// worker after the frame.
     pub(crate) convert_to_embedded_patches: Option<ReconId>,
-    /// `Convert to Patch Surfaces` chosen from a reconstruction's context
-    /// menu: give every point an unmeasured patch surface, as the node's next
-    /// version, through `AppState::start_convert_to_patch_surfaces`, which
-    /// sends it to a worker after the frame.
-    pub(crate) convert_to_patch_surfaces: Option<ReconId>,
-    /// `Drop Patch Surfaces` chosen from a reconstruction's context menu:
-    /// discard every patch surface, measured ones included, as the node's next
-    /// version, through `AppState::start_drop_patch_surfaces`, which sends it
-    /// to a worker after the frame.
-    pub(crate) drop_patch_surfaces: Option<ReconId>,
     /// `Calibrate Colour Model` or `Calibrate Images Not Calibrated` chosen
     /// from a reconstruction's context menu: calibrate the node's colour model
     /// jointly, or only its images that are not calibrated, as the node's next
@@ -253,11 +243,6 @@ pub(crate) struct SceneGraphResponse {
     /// frame.
     pub(crate) calibrate_colour_model:
         Option<(ReconId, crate::state::edits::ColourCalibrationKind)>,
-    /// `Drop Colour Model` chosen from a reconstruction's context menu: reset
-    /// the node's colour model to the identity model, as its next version,
-    /// through `AppState::start_drop_colour_model`, which sends it to a worker
-    /// after the frame.
-    pub(crate) drop_colour_model: Option<ReconId>,
     /// `Clear Inconsistent Colour` chosen from a reconstruction's context
     /// menu: judge every view of the node by colour and retire those that
     /// differ over too much of their patch, as its next version. It reads

@@ -904,11 +904,12 @@ keeps its own account of which row each bench item came from.
 ### What the decisions leave open
 
 - **Two stored measurements whose ordered endpoints and labels are all
-  equal.** The format requires every row to have a label that is not empty
+  equal.** The format requires every row to have a label
+  ([../formats/sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels))
   and does not require labels to be unique. A new measurement's own label is
   minted to differ from every stored and bench measurement's
   (`default_measurement_label`), but `set_measurement_label` accepts any text
-  that is not empty, and
+  that follows the format's rule, and
   [gui/measurement-view.md](../gui/measurement-view.md) § "Auto-Commit" says
   of *Duplicate* that "the copy has no origin, so its commit would store the
   same measurement twice". The bench's rule that item labels are unique on a

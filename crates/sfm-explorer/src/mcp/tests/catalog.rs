@@ -1187,6 +1187,25 @@ fn schema_driven_unknown_argument_errors_remain_compatible() {
     );
 }
 
+/// Both tools that set a stored label state the format's rule: the schema has
+/// its longest length, and the description, which spells the number out, the
+/// same one.
+#[test]
+fn the_label_tools_state_the_format_s_limit() {
+    let limit = sfmtool_core::STORED_LABEL_MAX_CHARACTERS;
+    for tool in ["set_bench_annotation_label", "set_bench_measurement_label"] {
+        let spec = tools::catalog()
+            .iter()
+            .find(|spec| spec.name == tool)
+            .expect("a tool in the catalog");
+        let label = &spec.schema["properties"]["label"];
+        assert_eq!(label["maxLength"], json!(limit), "{tool}");
+        assert_eq!(label["minLength"], json!(1), "{tool}");
+        let stated = format!("more than {limit} characters");
+        assert!(spec.description.contains(&stated), "{tool}");
+    }
+}
+
 /// A whole number below its schema's `"minimum"` is refused at the parse, and
 /// the minimum itself is taken.
 #[test]
@@ -1334,7 +1353,7 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
 
 /// Every registered op has a tool, or is the choice of one: the tool of an op
 /// `AppState::start_op` takes is named by its id and gives the op's doc and its
-/// settings. Resect Image's is `resect_camera_image`. Two tools have a description
+/// settings. Resect Image's is `resect_camera_image`. Five tools have a description
 /// written for them, and
 /// `refine_all_normals` takes a normal step in place of its op's settings
 /// (`specs/ops.md` § "The surfaces").
@@ -1345,7 +1364,13 @@ fn every_op_has_a_tool() {
         let spec = tools::catalog().iter().find(|spec| spec.name == name);
         spec.unwrap_or_else(|| panic!("there is no tool {name}"))
     };
-    let own_description = ["refine_all_normals", "expand_all_track_views"];
+    let own_description = [
+        "refine_all_normals",
+        "expand_all_track_views",
+        "convert_to_patch_surfaces",
+        "drop_patch_surfaces",
+        "drop_colour_model",
+    ];
     for op in registry::OPS {
         let id = op.id();
         if registry::track_normal_member(id).is_some() {

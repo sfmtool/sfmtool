@@ -304,6 +304,20 @@ fn edited_label_schema() -> Value {
     })
 }
 
+/// The label of a measurement or an annotation, the text the `.sfmr` file
+/// stores for it. `what` names whose label it is. The step refuses a label the
+/// format's `validate_stored_label` refuses, and the lengths here are its.
+fn stored_label_schema(what: &str) -> Value {
+    json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": sfmtool_core::STORED_LABEL_MAX_CHARACTERS,
+        "description": format!(
+            "{what}: one line of text, not only white space, with no control character."
+        ),
+    })
+}
+
 /// One track table column, by its wire name.
 fn track_table_column_schema() -> Value {
     json!({

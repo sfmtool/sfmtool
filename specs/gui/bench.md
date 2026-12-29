@@ -1700,11 +1700,10 @@ item stays on the bench and focused, its origin re-seated on the row written,
 which is selected. A commit of what the row already holds pushes no version
 and writes the no-effect row. It is refused while a background task or a
 camera model proposal holds the node, on a view-only bench, and with core's
-refusals (an empty label, a placed endpoint's image past the image set or its
-pixel outside its image), each in one sentence
+refusals (a label the file does not store, a placed endpoint's image past the
+image set or its pixel outside its image), each in one sentence
 (`measurement_commit_refusal`, which greys Measurement View's *Commit*). An
-endpoint not placed and no stated distance are written as absent, not
-refused.
+endpoint not placed and no stated distance are written as absent, not refused.
 
 **Deleting a stored measurement** (`AppState::delete_measurement`) is a direct
 edit of the reconstruction, not a bench step: one version (`Deleted distance #2
@@ -1722,8 +1721,8 @@ stated distance of distance #2 to 4.2 cm`), with one `Bench` row, and leaves
 the reconstruction alone while Measurement View's **Auto-Commit** is clear.
 A value the item holds already pushes no version and writes the no-effect
 row. Both are refused while a background task holds the
-node and on a view-only bench, and the label where it is empty or only white
-space ([`measurement-view.md`](measurement-view.md) § "The label and the
+node and on a view-only bench, and the label where it breaks the file's rule
+for one ([`measurement-view.md`](measurement-view.md) § "The label and the
 stated distance").
 
 **Moving an endpoint** (`AppState::set_bench_measurement_endpoint`) is a bench
@@ -1844,10 +1843,10 @@ by that selection. A
 commit of what the row already holds pushes no version and writes the
 no-effect row. It is refused while a background task or a camera model
 proposal holds the node, on a view-only bench, and with core's refusals (an
-edge with fewer than two vertices, an empty label, a vertex's image past the
-image set or its pixel outside its image). **An annotation item is committed
-only by this call**: Measurement View's Auto-Commit is that panel's setting
-for measurement items and does not apply to it.
+edge with fewer than two vertices, a label the file does not store, a vertex's
+image past the image set or its pixel outside its image). **An annotation item
+is committed only by this call**: Measurement View's Auto-Commit is that
+panel's setting for measurement items and does not apply to it.
 
 **Deleting a stored annotation** (`AppState::delete_annotation`) is a direct
 edit of the reconstruction, not a bench step: one version (`Deleted edge #2 in
@@ -1909,9 +1908,9 @@ item or an item of another kind, and with core's refusals in core's sentence
 after what the step was (`Cannot move vertex 1 of edge #1: …`): a vertex past
 the vertices, an image past the image set, a pixel outside its image or not
 finite, a tangent that is zero or not finite, both flags clear, a move to
-another image with no tangent, the only vertex of an edge removed, and an
-empty label. A camera model proposal does not refuse a step, since it writes
-no reconstruction. The wire's eight step tools make them
+another image with no tangent, the only vertex of an edge removed, and a
+label the file does not store. A camera model proposal does not refuse a step,
+since it writes no reconstruction. The wire's eight step tools make them
 ([mcp-server.md](mcp-server.md) § "The edge item's step tools"); no viewer
 gesture does
 ([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),

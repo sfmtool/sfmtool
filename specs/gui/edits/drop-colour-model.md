@@ -37,9 +37,9 @@ patch surfaces. Undo takes the model back.
 
 Right-click a reconstruction's row in the Scene Graph and choose `Drop Colour
 Model`, directly under `Calibrate Images Not Calibrated`. It acts on the node
-the menu was opened on, so the panel reports it as
-`SceneGraphResponse::drop_colour_model` and `dock.rs` answers with
-`AppState::start_drop_colour_model`. Its hover text says what it does and then
+the menu was opened on, so the panel reports the node and the op in
+`SceneGraphResponse::run_op`, as every op's entry does, and `dock.rs` answers
+with `AppState::start_op`. Its hover text says what it does and then
 what the model holds now (`state::edits::colour_model_state`):
 
 > Reset the colour model to the identity model, as one version: every image
@@ -56,15 +56,15 @@ cameras whose response is calibrated of the reconstruction's cameras, and
 reads *"No image is calibrated."* for a model whose only fitted part is a
 curve, or *"No image is calibrated; cameras with a calibrated response: 1
 of 1."* where some camera's response is calibrated. It is greyed, with the
-reason as hover text, by
-`state::edits::drop_colour_model_refusal`
-([`colour_model.rs`](../../../crates/sfm-explorer/src/state/edits/colour_model.rs)),
-which the menu entry, the wire's tool and the operation itself all ask:
+reason as hover text, by `op_refusal`
+([`run_op.rs`](../../../crates/sfm-explorer/src/state/edits/run_op.rs)),
+which the menu entry, the wire's tool and the start itself all ask:
 
 1. an operation is already running on the node (the busy sentence);
 2. a camera model proposal is open on the node (*"Apply or cancel the camera
    model proposal first."*);
-3. the node holds the identity model, which leaves nothing to drop:
+3. the node holds the identity model, which leaves nothing to drop, as the op's
+   own check finds:
    *"‹label› holds the identity colour model: no image is calibrated and no
    camera has a vignetting curve or a response."*
 
@@ -80,20 +80,22 @@ and comes back with the version.
 
 ## Mechanism
 
-The operation is `Operation::DROP_COLOUR_MODEL` (`Drop colour model`,
-cancellable, `Kind::Edit`, slow queue, locking its node), started by
-`AppState::start_drop_colour_model` with the job
-`AppState::drop_colour_model_job`. On the worker the job reads the cancel flag,
-folds the overlay in where it is not empty, in a `materialise` phase, and calls
+The edit is the op `drop_colour_model` of `sfmtool-ops`
+([`colour_model.rs`](../../../crates/sfmtool-ops/src/colour_model.rs),
+[../../ops.md](../../ops.md#the-ops)), which has no settings. The viewer runs it
+through `AppState::start_op` as the background task `Drop colour model`
+(cancellable, `Kind::Edit`, slow queue, locking its node). On the worker the op
+reads the cancel flag, folds the overlay in where it is not empty, in a
+`materialise` phase, reads the flag again and calls
 `SfmrReconstruction::drop_colour_model`, which returns the value with the
 identity model and a `DroppedColourModel`: how many images the model held as
 calibrated, how many cameras had a curve and how many had a calibrated
 response. The drop is one copy of the value with no poll inside it, so the
-flag is read in front of it only. It runs on a worker as the patch surface
+flag is not read during it. It runs on a worker as the patch surface
 pair does, since the copy is of every column of the value.
 
-It answers with `Finished::Produced`, whose `map` is the identity after the
-fold, since no point moves.
+The op's output is always the next version, whose map is the fold's, since no
+point moves, and its values are the counts, with those of the images and cameras.
 
 ---
 
@@ -119,7 +121,8 @@ failed entry beginning `Drop colour model of seoul_bull refused:`.
 In
 [`colour_model/tests.rs`](../../../crates/sfm-explorer/src/state/edits/colour_model/tests.rs),
 beside the calibrations' tests ([calibrate-colour-model.md](calibrate-colour-model.md)
-§ "Testing"):
+§ "Testing"), but for the words, which are in
+[`sfmtool-ops/tests/run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs):
 
 - **The drop** of a calibrated demo scene pushes one version labelled
   `Dropped the colour model of demo`, whose entry counts the five calibrated

@@ -195,7 +195,8 @@ A description comes from one of two places
   node where it pushes a version of it, so for each of these but `File`. An op with no
   output has no description, since a run that only measures may be a `Query` or a
   `Display`. The ops are Refine all normals, Expand all track views, Prune covered
-  observations and Resect image, which `AppState::start_op` runs
+  observations, Resect image, Convert to patch surfaces, Drop patch surfaces and
+  Drop colour model, which `AppState::start_op` runs
   ([../ops.md](../ops.md#the-surfaces)), and the bench's Grown plane normal and
   Masked plane normal.
 - **A constant of `background::Operation`**, for every other operation in the table. The

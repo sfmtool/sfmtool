@@ -3796,11 +3796,18 @@ fn the_convert_entry_is_greyed_while_the_node_is_busy() {
 
 // -- Convert to Patch Surfaces and Drop Patch Surfaces ---------------------
 
+/// The node and the id of the op that `response` runs with no dialog.
+fn runs(
+    response: &crate::scene_graph::SceneGraphResponse,
+) -> Option<(crate::scene::ReconId, &'static str)> {
+    (response.run_op.as_ref()).map(|(id, op)| (*id, op.id()))
+}
+
 /// Whether a click on each of the two entries of `id`'s menu reports the node,
 /// as `(convert, drop)`; each entry is asserted drawn, live or greyed.
 fn patch_surface_clicks(state: &mut AppState, id: crate::scene::ReconId) -> (bool, bool) {
     let mut reported = [false; 2];
-    for (k, name) in ["to_patch_surfaces", "drop_patch_surfaces"]
+    for (k, name) in ["convert_to_patch_surfaces", "drop_patch_surfaces"]
         .into_iter()
         .enumerate()
     {
@@ -3811,11 +3818,7 @@ fn patch_surface_clicks(state: &mut AppState, id: crate::scene::ReconId) -> (boo
             "the menu drew no {name} entry"
         );
         let response = click(&mut panel, &ctx, state, row_id(id, name));
-        let field = [
-            response.convert_to_patch_surfaces,
-            response.drop_patch_surfaces,
-        ][k];
-        reported[k] = field == Some(id);
+        reported[k] = runs(&response) == Some((id, name));
     }
     (reported[0], reported[1])
 }
@@ -3838,7 +3841,7 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
     };
     let (embedded, convert, drop) = (
         rect("to_embedded_patches"),
-        rect("to_patch_surfaces"),
+        rect("convert_to_patch_surfaces"),
         rect("drop_patch_surfaces"),
     );
     assert!(
@@ -3849,7 +3852,10 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
 
     assert_eq!(patch_surface_clicks(&mut state, id), (true, false));
     state
-        .start_convert_to_patch_surfaces(id)
+        .start_op(
+            id,
+            &ConfiguredOp::at_defaults(&sfmtool_ops::ConvertToPatchSurfaces),
+        )
         .expect("a framed node");
     state.finish_background_tasks();
     assert_eq!(patch_surface_clicks(&mut state, id), (false, true));
@@ -3883,7 +3889,7 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
             "calibrate_images_not_calibrated" => {
                 response.calibrate_colour_model == Some((id, ImagesNotCalibrated))
             }
-            _ => response.drop_colour_model == Some(id),
+            _ => runs(&response) == Some((id, name)),
         }
     })
 }
@@ -4133,7 +4139,7 @@ fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
     // Greyed on the identity model.
     let greyed = row_id(id, "drop_colour_model");
     let refused = click(&mut panel, &ctx, &mut state, greyed);
-    assert_eq!(refused.drop_colour_model, None);
+    assert_eq!(runs(&refused), None);
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
     let entry = row_id(id, "calibrate_colour_model");
     assert!(panel.hit_rect(entry).is_some(), "the menu closed");

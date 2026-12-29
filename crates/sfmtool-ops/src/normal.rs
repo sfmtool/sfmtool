@@ -236,6 +236,7 @@ macro_rules! normal_op {
                 OpText {
                     label: version_label($title),
                     outcome: report.to_string(),
+                    sentence: None,
                 }
             }
         }

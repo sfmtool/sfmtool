@@ -548,10 +548,7 @@ fn an_item_with_no_stated_distance_reads_as_a_ruler() {
     let commit = &panel.toolbar()[0];
     assert_eq!(
         commit.1.as_deref(),
-        Some(
-            "Cannot commit distance #0: a measurement needs a label, and this one is empty or \
-             only white space."
-        )
+        Some("Cannot commit distance #0: a label must not be empty or only white space.")
     );
 }
 
@@ -632,6 +629,46 @@ fn the_label_field_commits_on_enter() {
     assert_eq!(entered.set_distance, None);
     let after = run_frame(&mut panel, &ctx, &state, Vec::new());
     assert_eq!(after.set_label, None, "the commit was reported twice");
+}
+
+/// A pasted newline becomes a space in the field, where the person sees it
+/// before committing, and nothing else pasted is changed: a tab, a line
+/// separator and a text past the longest label reach the label step whole, for
+/// it to refuse.
+#[test]
+fn the_label_field_takes_a_paste_on_one_line_and_whole() {
+    for (pasted, committed) in [
+        ("paw\nwidth", "paw width".to_string()),
+        ("paw\twidth", "paw\twidth".to_string()),
+        ("paw\u{2028}width", "paw\u{2028}width".to_string()),
+        (&"é".repeat(600), "é".repeat(600)),
+    ] {
+        let (mut state, id) = measured_state(Some("m"));
+        let (mut panel, ctx) = editing(&mut state, id);
+        let at = panel
+            .field_rect(HeaderField::Label)
+            .expect("the field was drawn")
+            .center();
+        clicks(
+            &mut panel,
+            &ctx,
+            &state,
+            at,
+            egui::PointerButton::Primary,
+            1,
+        );
+        let events = vec![
+            key(egui::Key::A, egui::Modifiers::COMMAND),
+            egui::Event::Paste(pasted.to_string()),
+        ];
+        run_frame(&mut panel, &ctx, &state, events);
+        let enter = vec![key(egui::Key::Enter, egui::Modifiers::default())];
+        let entered = run_frame(&mut panel, &ctx, &state, enter);
+        assert_eq!(
+            entered.set_label,
+            Some((id, "distance #0".to_string(), committed))
+        );
+    }
 }
 
 /// Typing a distance and clicking elsewhere, which takes the focus from the

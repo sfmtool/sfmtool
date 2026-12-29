@@ -5646,7 +5646,12 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
             // Dropped from the node, the surfaces are no longer a commit's to
             // write, though the track still carries its own.
             state
-                .start_drop_patch_surfaces(id)
+                .start_op(
+                    id,
+                    &crate::state::edits::ConfiguredOp::at_defaults(
+                        &sfmtool_ops::DropPatchSurfaces,
+                    ),
+                )
                 .expect("a node with patch surfaces");
             state.finish_background_tasks();
             assert!(!state.node(id).expect("loaded").edited().has_patch_surface());

@@ -645,6 +645,26 @@ fn the_measurement_header_fields_reach_their_steps() {
         "Cannot set the stated distance of distance #0: the stated distance is 0, which must \
          be finite and strictly positive."
     );
+    // A label the file does not store is a failed row too, and the item
+    // keeps the label it had.
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.apply_measurement_view_response(
+            ui,
+            crate::measurement_view::MeasurementViewResponse {
+                set_label: Some((id, "distance #0".into(), "x".repeat(513))),
+                ..Default::default()
+            },
+        );
+    });
+    let last = state.action_log.entries().last().expect("a row");
+    assert!(last.failed);
+    assert_eq!(
+        last.text,
+        "Cannot set the label of distance #0: a label has at most 512 characters, and this one \
+         has 513."
+    );
+    let item = state.bench_measurement(id, "distance #0").unwrap();
+    assert_eq!(item.label, "paw width");
 }
 
 /// A row of the *Switch image…* popup reaches its step through the dock: one
