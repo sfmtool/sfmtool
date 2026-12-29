@@ -2625,5 +2625,5 @@ measurement tool refusing an annotation item.
   ([`viewer-3d-bench-layer.md`](viewer-3d-bench-layer.md)).
 - **Wire tools for the searches.** The three tools that would drive a descriptor
   search, a view sweep and a pull-in wait on the core steps behind them, and are
-  proposed in the same draft. The forty tools for the steps that exist
+  proposed in the same draft. The forty-three tools for the steps that exist
   are § "The wire".

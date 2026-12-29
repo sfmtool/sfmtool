@@ -34,16 +34,20 @@ a measurement delete, and calls the track commit the bench's one edit**
 catalog, and it was wrong before this change**
 
 - **Location:** `specs/gui/bench.md` § "The wire", "through forty-three MCP
-  tools"; `crates/sfm-explorer/src/mcp/tests/catalog.rs`,
+  tools", and § "Non-goals", "The forty-three tools for the steps that
+  exist"; `crates/sfm-explorer/src/mcp/tests/catalog.rs`,
   `the_spec_s_counts_are_the_catalog_s_and_the_panels`.
 - **Problem:** the test counts the bench family in the catalog (every tool
   whose name contains `bench`, with `create_track_at_pixel` and
   `find_nearby_tracks`) and requires `specs/gui/mcp-server.md` § "The bench
   family" to state that count in three places. It does not read `bench.md`.
   At the base of this branch (`d6e84c2ca`) the catalog and `mcp-server.md`
-  said forty and `bench.md` said forty-three. This change adds three tools
-  to the family, so the two specs agree now, by coincidence; the next tool
-  added to the family will make `bench.md` wrong again with no test failing.
+  said forty, and `bench.md` said forty-three in § "The wire" and forty in
+  § "Non-goals". This change adds three tools to the family, so § "The wire"
+  agrees with the catalog now, by coincidence, and the change's audit set
+  the count in § "Non-goals" to forty-three; the next tool added to the
+  family will make both sentences of `bench.md` wrong again with no test
+  failing.
 - **Proposed fix:** have `bench.md` cite the family without a number ("the
   bench family of MCP tools"), or have the test read `bench.md` too.
 - **Effort:** small.
