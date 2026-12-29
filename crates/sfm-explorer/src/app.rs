@@ -30,7 +30,6 @@ use crate::dock::{self, TabContext};
 mod tests;
 use crate::platform;
 use crate::progress::Collector;
-use crate::scene::ImageRef;
 use crate::scene_renderer::{NodeDisplay, PickTarget, Uploaded};
 use crate::App;
 
@@ -1949,23 +1948,8 @@ fn sync_track_rays(
         // the base's rows, since a deleted point draws no rays and an added
         // one is past that bound.
         Some((point, node)) if ray_source.is_some() => {
-            let (id, recon, transform) = (node.id, node.recon(), node.transform().clone());
-            let edited = node.edited();
-            // Pre-populate SIFT cache for all images in the track
-            // (sift_files only; embedded_patches has no `.sift`
-            // files and reads its keypoints inline).
-            if recon.feature_indexes().is_some() {
-                for img_idx in edited.track_image_indices(point.point) {
-                    let read_count = recon.point_set.max_track_feature_index[img_idx] as usize + 1;
-                    crate::state::ensure_sift_cached(
-                        &mut state.sift_cache,
-                        recon,
-                        ImageRef::new(id, img_idx),
-                        read_count,
-                        &rays,
-                    );
-                }
-            }
+            let (edited, transform) = (node.edited(), node.transform().clone());
+            crate::state::cache_track_sift(&mut state.sift_cache, edited, point, &rays);
             renderer.upload_track_rays(device, queue, edited, point, &state.sift_cache, &transform);
         }
         _ => renderer.clear_track_rays(device, queue),

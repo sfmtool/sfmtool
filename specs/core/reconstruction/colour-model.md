@@ -30,9 +30,13 @@ change its images, and the operations that calibrate, store and drop it,
 all in `sfmtool-core`. A `.sfmr` file stores the model
 in its `colour_model/` section
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
-No score or mask is computed through the model: every one is computed on
-tiles as rendered. Outside its calibrations the model is applied in two
-places, both pictures. Track View's *Colour Correction* box draws each row's
+Outside its calibrations the model is applied in four places, and every other
+score and mask is computed on tiles as rendered. Clearing inconsistent colour
+judges views through it, and the masked-plane normal takes that step's colour
+test ([clear-inconsistent-colour.md](clear-inconsistent-colour.md)). The colour
+residual gives, for one view, what it shows less what the model predicts for it
+([colour-residual.md](colour-residual.md)). The other two are pictures. Track
+View's *Colour Correction* box draws each row's
 tile in the reference photograph's colours, through `tile_in_common_colour`
 and then the reference photograph's record
 ([gui/track-view.md § "Colour Correction"](../../gui/track-view.md#colour-correction)).
@@ -1184,6 +1188,8 @@ third gives what the 3D view draws a patch from another direction by
 The rest serve Track View, which draws a point's term as a picture and its tiles
 through it
 ([gui/track-view.md § View Direction](../../gui/track-view.md#view-direction)).
+The colour residual takes a point's term off each of its views
+([colour-residual.md § The definition](colour-residual.md#the-definition)).
 No other operation reads the terms.
 
 The file holds the terms in the colour model's section. In memory they are
@@ -4508,7 +4514,8 @@ and `NaN` for no count.
   it to fall with the radius.
 - A leftover per photograph or per viewing angle. The calibration reports
   one set of figures per reconstruction.
-- Changing any reading. No score, mask or search reads the model.
+- Changing any reading. Calibrating changes no stored score, reading or
+  visibility bit.
 - Fitting or refitting a camera's vignetting or response from added
   images, and moving any settled record when images are added. A joint
   calibration does both.

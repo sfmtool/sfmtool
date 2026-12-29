@@ -456,7 +456,7 @@ fn the_embedded_overlay_skips_a_deleted_point_and_shows_an_addition() {
     // whose fate we change is seen in.
     let image = loaded.track_image_indices(3)[0];
     let features_in = |edited: &sfmtool_core::EditedReconstruction| -> Vec<u32> {
-        super::embedded_image_features(edited, image)
+        super::inline_image_features(edited, image)
             .iter()
             .map(|f| f.point_index)
             .collect()
@@ -544,7 +544,7 @@ fn deleting_a_point_takes_its_features_out_of_the_overlay() {
             .collect()
     };
 
-    overlay_frame(&mut detail, &ctx, &node, &sift, &image, &display);
+    overlay_frame(&mut detail, &ctx, &node, Some(&sift), &image, &display);
     assert!(
         offered(&detail).contains(&point),
         "the point is in the overlay before it is deleted",
@@ -555,7 +555,7 @@ fn deleting_a_point_takes_its_features_out_of_the_overlay() {
     node.history
         .push(next, PointMap::Removed(vec![point]), "deleted".to_string());
 
-    overlay_frame(&mut detail, &ctx, &node, &sift, &image, &display);
+    overlay_frame(&mut detail, &ctx, &node, Some(&sift), &image, &display);
     assert!(
         !offered(&detail).contains(&point),
         "the deleted point is still offered by the overlay: {:?}",
@@ -571,8 +571,22 @@ fn overlay_frame(
     detail: &mut ImageDetail,
     ctx: &egui::Context,
     node: &SceneNode,
-    sift: &crate::state::CachedSiftFeatures,
+    sift: Option<&crate::state::CachedSiftFeatures>,
     image: &ImageU8,
+    feature_display: &FeatureDisplaySettings,
+) {
+    let photograph = crate::test_support::HeldPhotograph::new(image);
+    overlay_frame_of(detail, ctx, node, 0, sift, &photograph, feature_display);
+}
+
+/// [`overlay_frame`] for image `index`, shown from `photograph`.
+fn overlay_frame_of(
+    detail: &mut ImageDetail,
+    ctx: &egui::Context,
+    node: &SceneNode,
+    index: usize,
+    sift: Option<&crate::state::CachedSiftFeatures>,
+    photograph: &crate::test_support::HeldPhotograph,
     feature_display: &FeatureDisplaySettings,
 ) {
     let mut intrinsics_display = IntrinsicsDisplaySettings::default();
@@ -586,20 +600,229 @@ fn overlay_frame(
             node.edited(),
             node.id,
             node.history.current_version().serial,
-            Some(0),
+            Some(index),
             None,
             None,
             None,
             super::BenchMenu::default(),
             &[],
             &crate::platform::ScrollInput::default(),
-            Some(sift),
-            Some(crate::test_support::HeldPhotograph::new(image).source()),
+            sift,
+            Some(photograph.source()),
             feature_display,
             &mut intrinsics_display,
             None,
         );
     });
+}
+
+/// An image of a `sift_files` reconstruction whose `.sift` file gives no
+/// features still shows the features its tracks observe, at the keypoints the
+/// reconstruction carries, in every overlay mode; without those keypoints it
+/// shows none.
+#[test]
+fn an_image_without_a_usable_sift_file_shows_its_inline_keypoints() {
+    use crate::state::OverlayMode;
+
+    let recon = sfmtool_core::SfmrReconstruction::demo(24);
+    assert!(recon.feature_indexes().is_some(), "a sift_files value");
+    let keypoints = recon.keypoints_xy().expect("inline keypoints");
+    let mut expected: Vec<(u32, [f32; 2])> = recon
+        .point_set
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, observation)| observation.image_index == 0)
+        .map(|(row, observation)| {
+            (
+                observation.point_index,
+                [keypoints[[row, 0]], keypoints[[row, 1]]],
+            )
+        })
+        .collect();
+    expected.sort_by_key(|&(point, _)| point);
+    assert!(!expected.is_empty());
+
+    let image = pixels(1920, 1080);
+    let shown = |recon: sfmtool_core::SfmrReconstruction, overlay_mode: OverlayMode| {
+        let node = SceneNode::from_path(std::path::Path::new("/runs/inline.sfmr"), recon);
+        let display = FeatureDisplaySettings {
+            overlay_mode,
+            ..Default::default()
+        };
+        let mut detail = ImageDetail::new();
+        overlay_frame(
+            &mut detail,
+            &egui::Context::default(),
+            &node,
+            None,
+            &image,
+            &display,
+        );
+        let overlay = detail
+            .feature_overlay
+            .expect("a frame prepared the overlay");
+        let mut features: Vec<_> = overlay
+            .features
+            .iter()
+            .map(|f| (f.point_index, f.position))
+            .collect();
+        features.sort_by_key(|&(point, _)| point);
+        features
+    };
+    for mode in [OverlayMode::None, OverlayMode::Features] {
+        assert_eq!(shown(recon.clone(), mode), expected, "{mode:?}");
+        let keypointless = crate::test_support::without_inline_keypoints(recon.clone());
+        assert_eq!(shown(keypointless, mode), [], "{mode:?}");
+    }
+}
+
+/// The position and point of every feature the panel's overlay holds, in the
+/// order of the positions.
+fn overlay_marks(detail: &ImageDetail) -> Vec<([f32; 2], u32)> {
+    let overlay = detail
+        .feature_overlay
+        .as_ref()
+        .expect("a frame prepared the overlay");
+    let mut marks: Vec<_> = overlay
+        .features
+        .iter()
+        .map(|f| (f.position, f.point_index))
+        .collect();
+    marks.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    marks
+}
+
+/// What the overlay of image `index` holds when it is built from
+/// [`sift_of`]'s features: every one, or the tracked ones alone.
+fn sift_marks(node: &SceneNode, index: usize, tracked_only: bool) -> Vec<([f32; 2], u32)> {
+    let points = &node.recon().point_set.image_feature_to_point[index];
+    let mut marks: Vec<_> = (0..sift_of(node, index).positions_xy.len())
+        .map(|feature| {
+            let point = points.get(&(feature as u32)).copied();
+            (feature_pixel(feature), point.unwrap_or(super::UNTRACKED))
+        })
+        .filter(|&(_, point)| !tracked_only || point != super::UNTRACKED)
+        .collect();
+    marks.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    marks
+}
+
+/// An overlay built from the inline keypoints while the image's `.sift` file
+/// gave nothing is built again from the file's features on the frame that has
+/// them, though neither the image, the version nor a setting changed.
+#[test]
+fn a_restored_sift_file_replaces_the_inline_keypoints_of_the_overlay() {
+    use crate::state::OverlayMode;
+
+    let node = demo_node("/runs/restored.sfmr");
+    let sift = sift_of(&node, 0);
+    let image = pixels(1920, 1080);
+    for mode in [OverlayMode::None, OverlayMode::Features] {
+        let display = FeatureDisplaySettings {
+            overlay_mode: mode,
+            tracked_only: false,
+            ..Default::default()
+        };
+        let expected = sift_marks(&node, 0, mode == OverlayMode::None);
+        let has_untracked = expected.iter().any(|mark| mark.1 == super::UNTRACKED);
+        assert_eq!(has_untracked, mode == OverlayMode::Features);
+        let ctx = egui::Context::default();
+        let mut detail = ImageDetail::new();
+        overlay_frame(&mut detail, &ctx, &node, None, &image, &display);
+        assert_ne!(overlay_marks(&detail), expected, "{mode:?}");
+        overlay_frame(&mut detail, &ctx, &node, Some(&sift), &image, &display);
+        assert_eq!(overlay_marks(&detail), expected, "{mode:?}");
+    }
+}
+
+/// While the previous image is kept as the selected one loads, its `.sift`
+/// features are not looked up. Its overlay stays as it was built, and one
+/// that a changed setting builds meanwhile, from the inline keypoints, is
+/// built again from the file once that image is the selected one.
+#[test]
+fn a_kept_previous_image_keeps_the_overlay_of_its_sift_file() {
+    use crate::state::OverlayMode;
+
+    let node = demo_node("/runs/kept.sfmr");
+    let (sift_0, sift_1) = (sift_of(&node, 0), sift_of(&node, 1));
+    let drawn = crate::test_support::HeldPhotograph::new(&pixels(1920, 1080));
+    let loading = crate::test_support::HeldPhotograph::dropped();
+    let mut display = FeatureDisplaySettings {
+        overlay_mode: OverlayMode::Features,
+        tracked_only: false,
+        ..Default::default()
+    };
+    let expected = sift_marks(&node, 1, false);
+    let ctx = egui::Context::default();
+    let mut detail = ImageDetail::new();
+    let kept_image = |detail: &ImageDetail| detail.feature_overlay.as_ref().unwrap().image.index();
+
+    overlay_frame_of(&mut detail, &ctx, &node, 1, Some(&sift_1), &drawn, &display);
+    assert_eq!(overlay_marks(&detail), expected);
+
+    overlay_frame_of(
+        &mut detail,
+        &ctx,
+        &node,
+        0,
+        Some(&sift_0),
+        &loading,
+        &display,
+    );
+    assert_eq!(kept_image(&detail), 1, "image 1 is still drawn");
+    assert_eq!(overlay_marks(&detail), expected, "the kept overlay changed");
+
+    display.max_features = Some(1000);
+    overlay_frame_of(
+        &mut detail,
+        &ctx,
+        &node,
+        0,
+        Some(&sift_0),
+        &loading,
+        &display,
+    );
+    assert_eq!(kept_image(&detail), 1, "image 1 is still drawn");
+    assert_ne!(overlay_marks(&detail), expected, "no feature was looked up");
+
+    overlay_frame_of(&mut detail, &ctx, &node, 1, Some(&sift_1), &drawn, &display);
+    assert_eq!(overlay_marks(&detail), expected);
+}
+
+/// `max_features` takes the largest features and `max_feature_size` then
+/// drops the ones above it, for inline keypoints as for a `.sift` file's
+/// features: a cap of two whose larger one is too large leaves one.
+#[test]
+fn the_inline_overlay_caps_the_features_before_dropping_the_large_ones() {
+    use crate::state::OverlayMode;
+
+    let recon = crate::state::edits::tests::embedded_demo(40);
+    let node = SceneNode::from_path(std::path::Path::new("/runs/capped.sfmr"), recon);
+    let mut sizes: Vec<(f32, u32)> = super::inline_image_features(node.edited(), 0)
+        .iter()
+        .map(|f| (super::feature_size(&f.affine_shape), f.point_index))
+        .collect();
+    sizes.sort_by(|a, b| b.0.total_cmp(&a.0));
+    assert!(sizes[0].0 > sizes[1].0 && sizes[1].0 > sizes[2].0);
+    let display = FeatureDisplaySettings {
+        overlay_mode: OverlayMode::Features,
+        max_features: Some(2),
+        max_feature_size: Some((sizes[0].0 + sizes[1].0) / 2.0),
+        ..Default::default()
+    };
+    let mut detail = ImageDetail::new();
+    let ctx = egui::Context::default();
+    overlay_frame(
+        &mut detail,
+        &ctx,
+        &node,
+        None,
+        &pixels(1920, 1080),
+        &display,
+    );
+    let points: Vec<u32> = overlay_marks(&detail).iter().map(|mark| mark.1).collect();
+    assert_eq!(points, [sizes[1].1]);
 }
 
 // ── The context menu's two bench entries ────────────────────────────────
@@ -3582,7 +3805,7 @@ fn a_click_on_a_handle_over_a_feature_of_another_point_selects_no_point() {
     let (unseen, feature) = (0..node.edited().image_count())
         .filter(|&i| track.observations.iter().all(|o| o.image as usize != i))
         .find_map(|i| {
-            super::embedded_image_features(node.edited(), i)
+            super::inline_image_features(node.edited(), i)
                 .into_iter()
                 .find(|f| f.is_tracked() && f.point_index != track_point)
                 .map(|f| (i, f))

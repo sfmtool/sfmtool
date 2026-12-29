@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What `SfmrReconstruction.clear_inconsistent_colour` takes and returns:
-//! its settings, and its report as a dict of counts and read-only arrays.
+//! its settings, and its report as a dict of counts and read-only arrays;
+//! and the dict of arrays `SfmrReconstruction.colour_residuals` returns.
 //!
-//! The step is `sfmtool_core::reconstruction::inconsistent_colour`
-//! (`specs/core/reconstruction/clear-inconsistent-colour.md`); this module
-//! only converts.
+//! The step and the residuals are
+//! `sfmtool_core::reconstruction::inconsistent_colour`
+//! (`specs/core/reconstruction/clear-inconsistent-colour.md` and
+//! `specs/core/reconstruction/colour-residual.md`); this module only
+//! converts.
 
 use numpy::IntoPyArray;
 use pyo3::prelude::*;
@@ -14,7 +17,8 @@ use pyo3::types::PyDict;
 
 use sfmtool_core::reconstruction::inconsistent_colour::{
     ClearInconsistentColourOptions, ClearInconsistentColourReport, ColourDecision,
-    ColourDecisionCounts, ColourDirection, NotJudgedReason, ReferenceOutcome, RemadeBitmaps,
+    ColourDecisionCounts, ColourDirection, ColourResidual, NoColourResidualReason, NotJudgedReason,
+    ObservationColourResidual, ReferenceOutcome, RemadeBitmaps,
 };
 
 use crate::helpers::read_only;
@@ -38,8 +42,8 @@ const REFERENCE_OUTCOME_NAMES: [&str; 5] = [
 ];
 
 /// The code of an observation column that has no value for the view: the
-/// not-judged reason of a judged view and the direction of a view with no
-/// flagged texel.
+/// not-judged reason of a judged view, the direction of a view with no
+/// flagged texel, and the reason a view that has a colour residual has none.
 const NONE_CODE: u8 = 255;
 
 fn decision_code(decision: ColourDecision) -> u8 {
@@ -289,5 +293,63 @@ pub(crate) fn report_to_py<'py>(
         },
     )?;
     d.set_item("changed", report.changed)?;
+    Ok(d)
+}
+
+/// The dict of columns the colour residuals are in Python, one entry per
+/// observation of `residuals`: what `SfmrReconstruction.colour_residuals`
+/// returns. A figure of a view with no residual is NaN, and a count `0`.
+pub(crate) fn residuals_to_py<'py>(
+    py: Python<'py>,
+    residuals: &[ObservationColourResidual],
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let o = residuals;
+    d.set_item("observation_indexes", column(py, o, |o| o.observation))?;
+    d.set_item("point_indexes", column(py, o, |o| o.point))?;
+    d.set_item("image_indexes", column(py, o, |o| o.image))?;
+    let stops = |f: fn(&ColourResidual) -> f32| {
+        column(py, o, move |o| o.residual.as_ref().map_or(f32::NAN, f))
+    };
+    let counts =
+        |f: fn(&ColourResidual) -> u32| column(py, o, move |o| o.residual.as_ref().map_or(0, f));
+    d.set_item("level_stops", stops(|r| r.level_stops))?;
+    d.set_item("chroma_stops", stops(|r| r.chroma_stops))?;
+    d.set_item(
+        "stops_rgb",
+        read_only(
+            ndarray::Array2::from_shape_fn((o.len(), 3), |(i, c)| {
+                o[i].residual.map_or(f32::NAN, |r| r.stops_rgb[c])
+            })
+            .into_pyarray(py),
+        ),
+    )?;
+    d.set_item(
+        "level_uncertainty_stops",
+        stops(|r| r.level_uncertainty_stops),
+    )?;
+    d.set_item(
+        "chroma_uncertainty_stops",
+        stops(|r| r.chroma_uncertainty_stops),
+    )?;
+    d.set_item("read_texels", counts(|r| r.read_texels))?;
+    d.set_item("view_counts", counts(|r| r.view_count))?;
+    d.set_item(
+        "no_residual_reasons",
+        column(py, o, |o| match o.residual {
+            Ok(_) => NONE_CODE,
+            Err(reason) => NoColourResidualReason::ALL
+                .iter()
+                .position(|&r| r == reason)
+                .map_or(NONE_CODE, |k| k as u8),
+        }),
+    )?;
+    d.set_item(
+        "no_residual_reason_names",
+        NoColourResidualReason::ALL
+            .iter()
+            .map(|r| r.name())
+            .collect::<Vec<_>>(),
+    )?;
     Ok(d)
 }

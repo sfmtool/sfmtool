@@ -2401,6 +2401,95 @@ impl PySfmrReconstruction {
         .map(|e| e.to_string())
     }
 
+    /// What each view of a point shows less what the stored colour model
+    /// predicts for it, in stops, positive where the view is brighter. See
+    /// ``specs/core/reconstruction/colour-residual.md``.
+    ///
+    /// Each view is rendered at its stored keypoint, through its point's
+    /// measured surface where it has one, and taken into the common colour
+    /// space; its brightness in each channel is read against the median of
+    /// its point's views, the point's view-direction term is taken off, and
+    /// what is left is given relative to the median over the views. Nothing
+    /// is judged and the reconstruction is not changed.
+    ///
+    /// Args:
+    ///     images: One ``HxW[xC]`` ``uint8`` numpy array per image, or an
+    ///         :class:`ImagePyramidSet` of them, as
+    ///         :meth:`clear_inconsistent_colour` takes them.
+    ///     points: The indexes of the points to read, or ``None`` (the
+    ///         default) for every point.
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phase ``read colour residuals`` and can cancel the call.
+    ///
+    /// Returns:
+    ///     A dict of read-only arrays with one entry per observation of the
+    ///     points asked for, in the order of ``points`` and each point's in
+    ///     track order, so with ``points=None`` entry ``i`` is observation
+    ///     ``i`` of the reconstruction: ``observation_indexes``,
+    ///     ``point_indexes`` and ``image_indexes`` (uint32);
+    ///     ``level_stops``, the mean of the three channels' residuals, and
+    ///     ``chroma_stops``, the root mean square of what is left of each
+    ///     (float32); ``stops_rgb``, each channel's residual (``(N, 3)``
+    ///     float32); ``level_uncertainty_stops`` and
+    ///     ``chroma_uncertainty_stops``, the sizes expected of the two
+    ///     (float32); ``read_texels``, the texels the view was compared on,
+    ///     and ``view_counts``, the views its point's level was taken over
+    ///     (uint32); and ``no_residual_reasons`` (uint8 codes indexing the
+    ///     list ``no_residual_reason_names``: ``"image_not_calibrated"``,
+    ///     ``"no_photograph"``, ``"no_patch"``,
+    ///     ``"too_few_calibrated_views"``, ``"no_texel_read"``; 255 for a
+    ///     view that has a residual). A view with none has NaN for its
+    ///     figures in stops and ``0`` for its counts.
+    ///
+    /// Raises:
+    ///     ValueError: The colour model has no calibrated image (calibrate it
+    ///         first with :meth:`calibrate_colour_model`), the reconstruction
+    ///         stores no inline keypoints, ``images`` is not one image per
+    ///         image, a point is past the reconstruction's points, or the
+    ///         patch frames do not agree with the points.
+    ///     TypeError: ``points`` is not a sequence of integers.
+    ///     OverflowError: An entry of ``points`` is negative or over 32 bits.
+    ///     RuntimeError: A photograph could not be read.
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (images, points = None, *, progress = None))]
+    fn colour_residuals<'py>(
+        &self,
+        py: Python<'py>,
+        images: &Bound<'py, PyAny>,
+        points: Option<Vec<u32>>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        use crate::progress::{run, Watch};
+        use sfmtool_core::camera::sampler::RegionPool;
+        use sfmtool_core::reconstruction::inconsistent_colour::{
+            can_read_colour_residuals, colour_residuals_at_views,
+        };
+
+        // Refuse a reconstruction and points that cannot be read before the
+        // photographs are decoded; the core function refuses both itself.
+        can_read_colour_residuals(&self.inner, points.as_deref())
+            .map_err(crate::helpers::kernel_err)?;
+        let posed = crate::patches::views::PosedViews::from_reconstruction(&self.inner);
+        let pyramids = crate::patches::views::resolve_pyramids(&posed, images)?;
+        let views: Vec<_> = crate::bench::views_of(&posed, &pyramids)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let recon = &self.inner;
+        // The points are rendered on the rayon pool.
+        let residuals = run(py, progress.as_deref(), Watch::Polled, |p| {
+            colour_residuals_at_views(
+                recon,
+                &views,
+                points.as_deref(),
+                &RegionPool::for_kernel_call(),
+                p,
+            )
+        })?
+        .map_err(crate::helpers::kernel_err)?;
+        crate::inconsistent_colour::residuals_to_py(py, &residuals)
+    }
+
     /// Decide every point with the point-or-bearing test and store it the way
     /// its verdict says, returning a new reconstruction and what changed.
     ///

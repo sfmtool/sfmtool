@@ -148,6 +148,35 @@ const PAN_MARGIN: f32 = 50.0;
 /// [`view::Look::Reveal`].
 const REVEAL_MARGIN: f32 = 0.05;
 
+/// Where the features of the image a frame draws come from.
+#[derive(Clone, Copy)]
+enum FeatureSource<'a> {
+    /// The image's `.sift` file.
+    Sift(&'a CachedSiftFeatures),
+    /// The reconstruction's inline keypoints: it is an `embedded_patches` one,
+    /// or the image's `.sift` file is missing, unreadable or not the one the
+    /// reconstruction was built from.
+    Inline,
+    /// Not looked up on this frame: the image is the previous one, kept while
+    /// the selected one loads, and the features the panel was handed are the
+    /// selected one's. An overlay already built stays, whatever it was built
+    /// from; one that has to be built takes the inline keypoints, and is built
+    /// again from the `.sift` file, if there is one, once the image is the
+    /// selected one.
+    NotLookedUp,
+}
+
+impl FeatureSource<'_> {
+    /// Whether `overlay` was built from this source.
+    fn built(&self, overlay: &FeatureOverlayState) -> bool {
+        match self {
+            FeatureSource::Sift(_) => overlay.from_sift,
+            FeatureSource::Inline => !overlay.from_sift,
+            FeatureSource::NotLookedUp => true,
+        }
+    }
+}
+
 /// Prepared feature overlay state for the current image in the detail panel.
 struct FeatureOverlayState {
     /// The image this overlay was built for. A ref, so a file replacement that
@@ -161,6 +190,10 @@ struct FeatureOverlayState {
     /// a cursor move back onto an old one both arrive here as a different
     /// value.
     version: VersionSerial,
+    /// Whether the features are the image's `.sift` file's rather than the
+    /// reconstruction's inline keypoints. A file that appears, or is put back,
+    /// changes nothing else here.
+    from_sift: bool,
     overlay_mode: OverlayMode,
     tracked_only: bool,
     max_features: Option<usize>,
@@ -1022,7 +1055,11 @@ impl ImageDetail {
             pending_look,
         );
         let building = matches!(shown, Shown::Coarsest);
-        let (image_ref, photograph, look, sift_features, holding) = match shown {
+        let source = match sift_features {
+            Some(cached) if edited.has_feature_indexes() => FeatureSource::Sift(cached),
+            _ => FeatureSource::Inline,
+        };
+        let (image_ref, photograph, look, source, holding) = match shown {
             Shown::Requested | Shown::Coarsest => {
                 // A look asked for while the previous image was held is for
                 // this one, and is applied on the frame that first draws it.
@@ -1037,13 +1074,13 @@ impl ImageDetail {
                 // the photograph does, but none of the photograph's tiles is
                 // asked for while its mipmap is made.
                 let photograph = photograph.filter(|_| !building);
-                (requested, photograph, look.or(held), sift_features, false)
+                (requested, photograph, look.or(held), source, false)
             }
             Shown::Previous(previous) => {
                 if let Some(look) = look {
                     self.held_look = Some((requested, look));
                 }
-                (previous, None, None, None, true)
+                (previous, None, None, FeatureSource::NotLookedUp, true)
             }
             Shown::Nothing => {
                 if let Some(look) = look {
@@ -1074,10 +1111,12 @@ impl ImageDetail {
         // in the key because an edit that renumbers nothing still moves what
         // the overlay says: a deleted point's features have to stop being drawn
         // and stop being selectable, or a click lands on an index the version
-        // no longer has a point at.
+        // no longer has a point at. So is the source, since a `.sift` file can
+        // appear or be put back under an overlay of the inline keypoints.
         let cache_valid = self.feature_overlay.as_ref().is_some_and(|c| {
             c.image == image_ref
                 && c.version == version
+                && source.built(c)
                 && c.overlay_mode == feature_display.overlay_mode
                 && c.tracked_only == feature_display.tracked_only
                 && c.max_features == feature_display.max_features
@@ -1085,15 +1124,14 @@ impl ImageDetail {
                 && c.max_feature_size == feature_display.max_feature_size
         });
         if show_features && !cache_valid {
-            self.load_display_features(edited, image_ref, version, sift_features, feature_display);
+            self.load_display_features(edited, image_ref, version, source, feature_display);
         } else if !show_features {
             // In None mode, still load tracked features for selected point display
-            let tracked_overlay_valid = self
-                .feature_overlay
-                .as_ref()
-                .is_some_and(|c| c.image == image_ref && c.version == version && c.tracked_only);
+            let tracked_overlay_valid = self.feature_overlay.as_ref().is_some_and(|c| {
+                c.image == image_ref && c.version == version && source.built(c) && c.tracked_only
+            });
             if !tracked_overlay_valid {
-                self.load_tracked_features(edited, image_ref, version, sift_features);
+                self.load_tracked_features(edited, image_ref, version, source);
             }
         }
 
@@ -1458,31 +1496,31 @@ impl ImageDetail {
         response
     }
 
-    /// Build tracked-only feature list from the shared SIFT cache (for None overlay mode).
+    /// Build the tracked-only feature list from `source` (for None overlay mode).
     fn load_tracked_features(
         &mut self,
         edited: &EditedReconstruction,
         image: ImageRef,
         version: VersionSerial,
-        cached_sift: Option<&CachedSiftFeatures>,
+        source: FeatureSource<'_>,
     ) {
         let recon = &*edited.base;
         let img_idx = image.index();
-        // Embedded-patches reconstructions keep keypoints inline (no `.sift`
-        // cache, empty `image_feature_to_point`); build the tracked-feature list
-        // from the per-observation keypoints. Every embedded observation belongs
-        // to a point, so all are tracked.
-        if recon.feature_indexes().is_none() {
-            let features = embedded_image_features(edited, img_idx);
+        // With no `.sift` features, build the tracked-feature list from the
+        // reconstruction's inline keypoints. Every observation belongs to a
+        // point, so all are tracked.
+        let FeatureSource::Sift(cached) = source else {
+            let features = inline_image_features(edited, img_idx);
             let tree = build_feature_tree(&features);
             log::info!(
-                "Loaded {} embedded tracked features for image {}",
+                "Loaded {} inline tracked features for image {}",
                 features.len(),
                 img_idx,
             );
             self.feature_overlay = Some(FeatureOverlayState {
                 image,
                 version,
+                from_sift: false,
                 overlay_mode: OverlayMode::None,
                 tracked_only: true,
                 max_features: None,
@@ -1492,24 +1530,9 @@ impl ImageDetail {
                 tree,
             });
             return;
-        }
+        };
 
         let feature_to_point = &recon.point_set.image_feature_to_point[img_idx];
-        if feature_to_point.is_empty() || cached_sift.is_none() {
-            self.feature_overlay = Some(FeatureOverlayState {
-                image,
-                version,
-                overlay_mode: OverlayMode::None,
-                tracked_only: true,
-                max_features: None,
-                min_feature_size: None,
-                max_feature_size: None,
-                features: Vec::new(),
-                tree: PointCloud2::<f32>::new(&[], 0),
-            });
-            return;
-        }
-        let cached = cached_sift.unwrap();
         let num_features = cached.positions_xy.len();
         let mut features = Vec::with_capacity(feature_to_point.len());
         for (&feat_idx, &point_idx) in feature_to_point {
@@ -1541,6 +1564,7 @@ impl ImageDetail {
         self.feature_overlay = Some(FeatureOverlayState {
             image,
             version,
+            from_sift: true,
             overlay_mode: OverlayMode::None,
             tracked_only: true,
             max_features: None,
@@ -1557,23 +1581,18 @@ impl ImageDetail {
         edited: &EditedReconstruction,
         image: ImageRef,
         version: VersionSerial,
-        cached_sift: Option<&CachedSiftFeatures>,
+        source: FeatureSource<'_>,
         settings: &FeatureDisplaySettings,
     ) {
         let recon = &*edited.base;
         let img_idx = image.index();
-        // Embedded-patches: build features from the inline per-observation
-        // keypoints, with affine shapes derived by projecting each point's patch
-        // frame. Every embedded observation is tracked (no untracked keypoints),
-        // so `tracked_only` is a no-op; size filters and the max-features cap
-        // apply just like the SIFT path.
-        if recon.feature_indexes().is_none() {
-            let mut features = embedded_image_features(edited, img_idx);
-            features.retain(|f| {
-                let size = feature_size(&f.affine_shape);
-                settings.min_feature_size.is_none_or(|mn| size >= mn)
-                    && settings.max_feature_size.is_none_or(|mx| size <= mx)
-            });
+        // With no `.sift` features, build them from the inline per-observation
+        // keypoints, with affine shapes derived by projecting each point's
+        // patch frame. Every one is tracked (no untracked keypoints), so
+        // `tracked_only` is a no-op; the max-features cap and then the size
+        // filters apply just like the SIFT path.
+        let FeatureSource::Sift(cached) = source else {
+            let mut features = inline_image_features(edited, img_idx);
             // Keep the largest features when capping, mirroring the SIFT path
             // (whose cache is pre-sorted by decreasing size).
             if let Some(max) = settings.max_features {
@@ -1584,10 +1603,15 @@ impl ImageDetail {
                     features.truncate(max);
                 }
             }
+            features.retain(|f| {
+                let size = feature_size(&f.affine_shape);
+                settings.min_feature_size.is_none_or(|mn| size >= mn)
+                    && settings.max_feature_size.is_none_or(|mx| size <= mx)
+            });
             populate_feature_diagnostics(&mut features, edited, settings.overlay_mode);
             let tree = build_feature_tree(&features);
             log::info!(
-                "Loaded {} embedded features for image {} (mode: {:?})",
+                "Loaded {} inline features for image {} (mode: {:?})",
                 features.len(),
                 img_idx,
                 settings.overlay_mode,
@@ -1595,6 +1619,7 @@ impl ImageDetail {
             self.feature_overlay = Some(FeatureOverlayState {
                 image,
                 version,
+                from_sift: false,
                 overlay_mode: settings.overlay_mode,
                 tracked_only: settings.tracked_only,
                 max_features: settings.max_features,
@@ -1602,21 +1627,6 @@ impl ImageDetail {
                 max_feature_size: settings.max_feature_size,
                 features,
                 tree,
-            });
-            return;
-        }
-
-        let Some(cached) = cached_sift else {
-            self.feature_overlay = Some(FeatureOverlayState {
-                image,
-                version,
-                overlay_mode: settings.overlay_mode,
-                tracked_only: settings.tracked_only,
-                max_features: settings.max_features,
-                min_feature_size: settings.min_feature_size,
-                max_feature_size: settings.max_feature_size,
-                features: Vec::new(),
-                tree: PointCloud2::<f32>::new(&[], 0),
             });
             return;
         };
@@ -1696,6 +1706,7 @@ impl ImageDetail {
         self.feature_overlay = Some(FeatureOverlayState {
             image,
             version,
+            from_sift: true,
             overlay_mode: settings.overlay_mode,
             tracked_only: settings.tracked_only,
             max_features: settings.max_features,
@@ -1735,8 +1746,10 @@ fn build_feature_tree(features: &[DisplayFeature]) -> PointCloud2<f32> {
     PointCloud2::<f32>::new(&flat, features.len())
 }
 
-/// Feature list for an `embedded_patches` reconstruction: every observation
-/// landing in `img_idx`, as a tracked feature at its inline keypoint. The affine
+/// Feature list for an image whose `.sift` features are not at hand (see
+/// [`FeatureSource`]): every observation landing in `img_idx`, as a tracked
+/// feature at its inline keypoint, and none where the reconstruction carries no
+/// keypoints. The affine
 /// shape is derived by projecting the point's patch frame into this image
 /// (`observation_affine_shape`); it falls back to a degenerate (zero) shape when
 /// the point has no usable patch frame, in which case `draw_feature_ellipse`
@@ -1748,7 +1761,7 @@ fn build_feature_tree(features: &[DisplayFeature]) -> PointCloud2<f32> {
 /// base points less the deleted set, then the additions. A point this version
 /// deleted contributes no feature, and one it added or modified contributes the
 /// track it holds now.
-fn embedded_image_features(edited: &EditedReconstruction, img_idx: usize) -> Vec<DisplayFeature> {
+fn inline_image_features(edited: &EditedReconstruction, img_idx: usize) -> Vec<DisplayFeature> {
     if !edited.has_keypoints() {
         return Vec::new();
     }

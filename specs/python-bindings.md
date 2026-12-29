@@ -795,6 +795,32 @@ numbering; how the bitmaps and readings were left (`remade`) and whether
 anything changed. Its arrays are read-only. The
 method's docstring lists every key.
 
+### Colour residuals
+
+`SfmrReconstruction.colour_residuals(images, points=None, *, progress=None)`
+runs the `sfmtool-core` function `colour_residuals_at_views`: what each view of
+a point shows less what the stored colour model predicts for it, in stops
+([core/reconstruction/colour-residual.md](core/reconstruction/colour-residual.md)).
+`images` and `progress` are as `clear_inconsistent_colour` takes them, and
+`points` is a sequence of point indexes, or `None` for every point.
+
+It returns a dict of read-only arrays with one entry per observation of the
+points asked for, in the order of `points` and each point's in track order, so
+with `points=None` entry `i` is observation `i`: `observation_indexes`,
+`point_indexes`, `image_indexes`, `level_stops`, `chroma_stops`, `stops_rgb`
+(`(N, 3)`), `level_uncertainty_stops`, `chroma_uncertainty_stops`,
+`read_texels`, `view_counts`, and `no_residual_reasons`, a `uint8` code
+indexing the list `no_residual_reason_names`, 255 for a view that has a
+residual. The figures in stops are `float32`, NaN for a view with no residual,
+and the indexes and counts `uint32`, a count `0` there.
+
+A colour model with no calibrated image, a reconstruction with no inline
+keypoints and a point past the reconstruction's raise `ValueError` before a
+list of images is built into pyramids (`can_read_colour_residuals`). A
+cancelled `Progress` raises `InterruptedError` and a photograph that cannot be
+read `RuntimeError` (the core's `ColourResidualError` goes through
+`kernel_err`).
+
 ## Signal handlers during a run
 
 Every binding that takes `progress` runs Python's signal handlers while its
@@ -1042,6 +1068,7 @@ Paths in the *Source* column are relative to
 | | `SfmrReconstruction.point_view_direction_coefficients`, `point_view_direction_status` | [colour-model.md](core/reconstruction/colour-model.md) (§ "The view-direction terms"); § "The colour model" above |
 | | `SfmrReconstruction.colour_model`, `calibrate_colour_model`, `calibrate_uncalibrated_images`, `drop_colour_model`, with the dicts and settings in [colour_model.rs](../crates/sfmtool-py/src/colour_model.rs) | [colour-model.md](core/reconstruction/colour-model.md); § "The colour model" above |
 | | `SfmrReconstruction.clear_inconsistent_colour`, `clear_inconsistent_colour_refusal`, with the report and settings in [inconsistent_colour.rs](../crates/sfmtool-py/src/inconsistent_colour.rs) | [clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md); § "Clearing inconsistent colour" above |
+| | `SfmrReconstruction.colour_residuals`, with the dict in [inconsistent_colour.rs](../crates/sfmtool-py/src/inconsistent_colour.rs) | [colour-residual.md](core/reconstruction/colour-residual.md); § "Colour residuals" above |
 | [reconstruction/edited.rs](../crates/sfmtool-py/src/reconstruction/edited.rs) | `EditedReconstruction`, `PointMap` | [edited-reconstruction.md](core/reconstruction/edited-reconstruction.md) |
 | | `EditedReconstruction.bundle_adjust` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | | `EditedReconstruction.move_camera` | [move-camera.md](core/reconstruction/move-camera.md) |

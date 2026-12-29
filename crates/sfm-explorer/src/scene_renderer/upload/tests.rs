@@ -131,6 +131,12 @@ fn demo(points: usize) -> SfmrReconstruction {
     recon
 }
 
+/// [`demo`] without its inline keypoints, whose track rays are cast through the
+/// SIFT cache's features.
+fn demo_without_keypoints(points: usize) -> SfmrReconstruction {
+    crate::test_support::without_inline_keypoints(demo(points))
+}
+
 /// A reconstruction wrapped as a version with no edits, for the reads that go
 /// through the overlay accessor.
 fn edited_of(recon: &SfmrReconstruction) -> sfmtool_core::EditedReconstruction {
@@ -1301,7 +1307,7 @@ fn place(end: [f32; 4]) -> nalgebra::Point3<f64> {
 
 #[test]
 fn track_rays_are_built_through_the_owning_nodes_transform() {
-    let recon = demo(4);
+    let recon = demo_without_keypoints(4);
     let cache = sift_cache(recon.image_set.images.len(), 8);
     let t = similarity(2.0);
 
@@ -1331,7 +1337,7 @@ fn track_rays_are_built_through_the_owning_nodes_transform() {
 /// its end and the point is the reprojection error.
 #[test]
 fn a_finite_point_s_rays_end_at_the_nearest_point_to_it() {
-    let recon = demo(4);
+    let recon = demo_without_keypoints(4);
     let cache = sift_cache(recon.image_set.images.len(), 8);
     let edited = edited_of(&recon);
     let rays = track_ray_instances(&edited, point(0), &cache, &identity());
@@ -1362,7 +1368,7 @@ fn a_finite_point_s_rays_end_at_the_nearest_point_to_it() {
 /// do not move a direction. Nothing stops them at a length.
 #[test]
 fn a_point_at_infinity_s_rays_end_at_a_direction_turned_by_the_rotation_only() {
-    let mut recon = demo(4);
+    let mut recon = demo_without_keypoints(4);
     recon.point_set.points[0].w = 0.0;
     assert!(recon.point_set.points[0].is_at_infinity());
     let cache = sift_cache(recon.image_set.images.len(), 8);
@@ -1407,7 +1413,7 @@ fn a_ray_to_a_point_at_infinity_ends_on_the_point_s_splat() {
     use super::super::bench_track::{bench_track_uniforms, OverlayView};
     use super::super::uniforms::model_matrix;
 
-    let mut recon = demo(4);
+    let mut recon = demo_without_keypoints(4);
     let cache = sift_cache(recon.image_set.images.len(), 8);
     recon.point_set.points[0].w = 0.0;
     let seen = track_ray_instances(&edited_of(&recon), point(0), &cache, &identity())[0].b;
@@ -1460,7 +1466,7 @@ fn a_ray_to_a_point_at_infinity_ends_on_the_point_s_splat() {
 /// finite point and for a point at infinity alike.
 #[test]
 fn track_rays_are_held_unpulled_segments_in_the_rays_orange() {
-    let mut recon = demo(4);
+    let mut recon = demo_without_keypoints(4);
     recon.point_set.points[1].w = 0.0;
     let cache = sift_cache(recon.image_set.images.len(), 8);
     for p in [0, 1] {
@@ -1480,7 +1486,7 @@ fn track_rays_are_held_unpulled_segments_in_the_rays_orange() {
 fn upload_track_rays_writes_one_ray_per_cached_observation_into_the_store() {
     use super::super::overlay_ribbons::{OverlayTarget, ProducerId};
     let (device, queue) = device();
-    let recon = demo(4);
+    let recon = demo_without_keypoints(4);
     // Point 3, not 0: demo sets feature_indexes[i] = i, so a non-zero point
     // makes the obs_start + k -> feature_indexes -> cache lookup chain
     // load-bearing rather than always resolving index 0.
@@ -1517,7 +1523,7 @@ fn upload_track_rays_writes_one_ray_per_cached_observation_into_the_store() {
 #[test]
 fn upload_track_rays_skips_observations_with_no_cached_features() {
     let (device, queue) = device();
-    let recon = demo(4);
+    let recon = demo_without_keypoints(4);
     let mut r = SceneRenderer::new();
 
     // Empty cache — a missing `.sift` companion must draw no ray at all
@@ -1537,7 +1543,7 @@ fn upload_track_rays_skips_observations_with_no_cached_features() {
 #[test]
 fn upload_track_rays_skips_feature_indexes_past_a_truncated_cache() {
     let (device, queue) = device();
-    let recon = demo(4);
+    let recon = demo_without_keypoints(4);
     // Cache present but holding zero features, so every lookup misses.
     let cache = sift_cache(recon.image_set.images.len(), 0);
     let mut r = SceneRenderer::new();
@@ -1572,6 +1578,34 @@ fn upload_track_rays_reads_inline_keypoints_without_a_sift_cache() {
     // Embedded-patch reconstructions carry keypoints inline, so no cache is
     // consulted and the rays still build.
     assert_eq!(r.track_ray_count(), 2);
+}
+
+/// A `sift_files` reconstruction that carries its keypoints draws its rays
+/// through them, whether the `.sift` files gave nothing or the cache holds
+/// features at other pixels.
+#[test]
+fn track_rays_read_a_sift_files_reconstructions_inline_keypoints_first() {
+    let mut recon = demo(4);
+    let observations = recon.point_set.tracks.len();
+    recon.point_set.keypoints_xy = Some(Array2::from_elem((observations, 2), 100.0));
+    assert!(recon.feature_indexes().is_some(), "a sift_files value");
+    let rays = |recon: &SfmrReconstruction, cache: &HashMap<_, _>| {
+        endpoints(&track_ray_instances(
+            &edited_of(recon),
+            point(3),
+            cache,
+            &identity(),
+        ))
+    };
+    let elsewhere = sift_cache(recon.image_set.images.len(), 8);
+    let expected = rays(&with_embedded_keypoints(demo(4)), &HashMap::new());
+    assert_eq!(expected.len(), 2);
+
+    assert_eq!(rays(&recon, &HashMap::new()), expected);
+    assert_eq!(rays(&recon, &elsewhere), expected);
+    // The cache alone draws them somewhere else.
+    let keypointless = crate::test_support::without_inline_keypoints(recon);
+    assert_ne!(rays(&keypointless, &elsewhere), expected);
 }
 
 /// The ends of one build, in a shape that compares.
@@ -1662,7 +1696,7 @@ fn track_rays_follow_a_committed_track_to_its_new_index() {
 fn clear_track_rays_empties_their_region_and_keeps_its_room() {
     use super::super::overlay_ribbons::{OverlayTarget, ProducerId};
     let (device, queue) = device();
-    let recon = demo(4);
+    let recon = demo_without_keypoints(4);
     let cache = sift_cache(recon.image_set.images.len(), 8);
     let mut r = SceneRenderer::new();
     r.upload_track_rays(
@@ -3957,7 +3991,7 @@ fn the_background_mesh_is_built_through_its_image_s_own_intrinsics() {
 /// ray from the adjusted image moves and the other image's does not.
 #[test]
 fn track_rays_leave_through_their_image_s_own_intrinsics() {
-    let (shared, adjusted, own) = adjusted_triple(demo(4));
+    let (shared, adjusted, own) = adjusted_triple(demo_without_keypoints(4));
     let cache = sift_cache(shared.image_set.images.len(), 8);
     let rays = |recon: &SfmrReconstruction| {
         let edges = track_ray_instances(&edited_of(recon), point(3), &cache, &identity());
@@ -3980,7 +4014,10 @@ fn track_rays_leave_through_their_image_s_own_intrinsics() {
 #[test]
 fn zero_adjustments_draw_exactly_the_shared_camera() {
     use crate::test_support::with_adjustment;
-    for recon in [demo(4), with_camera_model(demo(4), fisheye())] {
+    for recon in [
+        demo_without_keypoints(4),
+        with_camera_model(demo_without_keypoints(4), fisheye()),
+    ] {
         let listed = with_adjustment(recon.clone(), ADJUSTED, Default::default());
         assert!(listed.image_set.camera_per_image_adjustments(0).any());
         assert_eq!(
@@ -4134,7 +4171,7 @@ fn the_background_mesh_is_built_through_its_image_s_lens_corrections() {
 #[test]
 fn track_rays_leave_through_their_image_s_lens_corrections() {
     for scanlines in SCANLINES {
-        let (shared, corrected, own) = corrected_triple(demo(4), scanlines);
+        let (shared, corrected, own) = corrected_triple(demo_without_keypoints(4), scanlines);
         let cache = sift_cache(shared.image_set.images.len(), 8);
         let rays = |recon: &SfmrReconstruction| {
             let edges = track_ray_instances(&edited_of(recon), point(3), &cache, &identity());
@@ -4159,7 +4196,7 @@ fn track_rays_leave_through_their_image_s_lens_corrections() {
 fn zero_lens_corrections_draw_exactly_the_shared_camera() {
     use crate::test_support::{as_sfmtool_pinhole, with_lens_corrections};
     for scanlines in SCANLINES {
-        let recon = as_sfmtool_pinhole(demo(4));
+        let recon = as_sfmtool_pinhole(demo_without_keypoints(4));
         let listed = with_lens_corrections(recon.clone(), ADJUSTED, Default::default(), scanlines);
         let varies = listed.image_set.camera_per_image_adjustments(0);
         assert!(varies.radial_bspline && varies.rolling_shutter);

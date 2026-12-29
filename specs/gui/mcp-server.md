@@ -964,6 +964,8 @@ looking at is the one at the cursor, and this block reports it.
     "size_stops": 0.326, "range_stops": 0.11 },     // the range is null with no calibrated view
   "track": [ { "camera_image_index": 3, "name": "images/IMG_0042.jpg",
                "xy": [131.4, 208.9], "reproj_error": 0.44,
+               // both null, with "xy_unavailable_reason", where the
+               // observation's pixel cannot be read
                // with the file's observation readings only; null where not
                // measured or not read
                "stored_reading": {
@@ -1183,11 +1185,22 @@ Both can be absent, and say so rather than inventing a number.
 computed. The source reads the observed pixels from the reconstruction's
 inline keypoints when it has them, which every `embedded_patches`
 reconstruction does, and otherwise from the image's `.sift` file, which a
-`sift_files` reconstruction whose workspace has moved cannot find. A track observation's `reproj_error` is
-`null` where that camera's model has no pixel for the point's ray, which the
-metric reports as `NaN` and JSON cannot carry. For a perspective model that is
-a point behind the camera; a fisheye observation more than 90° off the axis has
-an error like any other.
+`sift_files` reconstruction whose workspace has moved cannot find.
+
+A track observation's `xy` is read in the same order, by
+[`observation_xy`](../../crates/sfm-explorer/src/state/observation_xy.rs): the
+inline keypoint, and the `.sift` feature the observation names only in a
+reconstruction without inline keypoints (a version 16 `sift_files` file written
+without them and opened while its `.sift` files could not be read). Where that
+file is missing, cannot be read, is not the one the reconstruction was built
+from or does not hold the feature, the row's `xy` and `reproj_error` are `null`
+and its `xy_unavailable_reason` is the sentence that says so, as in *"The .sift
+file of images/IMG_0042.jpg is not the one the reconstruction was built
+from."*. A row with a pixel has no `xy_unavailable_reason`. A row's
+`reproj_error` is also `null`, beside a pixel, where that camera's model has no
+pixel for the point's ray, which the metric reports as `NaN` and JSON cannot
+carry. For a perspective model that is a point behind the camera; a fisheye
+observation more than 90° off the axis has an error like any other.
 
 `params` is a name→value map rather than the model's positional parameter
 vector, because a positional vector is unreadable without also shipping the
@@ -2520,7 +2533,8 @@ otherwise.
   being looked at, and a track that holds no sighting there is a refusal naming
   `get_point`, which lists the camera images the track does hold. A point
   target that moved the selection would answer a question the caller did not
-  ask.
+  ask. A sighting whose pixel cannot be read, a row `get_point` gives a null
+  `xy`, is refused with that row's `xy_unavailable_reason`.
 - **`bench_observation` does**, because a sighting *is* a place in a particular
   photograph; so walking a track's observations takes one argument per step.
   A `camera_image` given beside it still wins, as the paragraph above says: the
@@ -8032,10 +8046,10 @@ Scene panel shows lives on `AppState::mcp`, beside the port, so the panel and
 the window title read one thing.
 
 **Read tools take `&mut AppState`.** That looks wrong for a read and is not:
-resolving a `.sfmr` observation to a pixel means reading the `.sift` file it
-points into, and the viewer memoizes that in `AppState::sift_cache`. Reading
-through the cache is what makes the number reported here the same number the
-Track View shows, rather than a second implementation of it.
+resolving an observation of a reconstruction without inline keypoints to a
+pixel means reading the `.sift` file it points into, and the viewer memoizes
+that in `AppState::sift_cache`. The pixel reported here and the one the 3D
+view's track ray is cast through are one function's, `observation_xy`.
 
 ## Transport and protocol
 

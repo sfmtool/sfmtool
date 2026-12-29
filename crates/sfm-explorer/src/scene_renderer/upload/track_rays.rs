@@ -11,6 +11,7 @@ use super::super::gpu_types::OverlayInstance;
 use super::super::overlay_ribbons::{OverlayTarget, ProducerId};
 use super::super::SceneRenderer;
 use crate::scene::{ImageRef, PointRef};
+use crate::state::observation_xy;
 use sfmtool_core::{EditedReconstruction, Se3Transform};
 
 /// The rays' orange, sRGB-encoded with straight alpha, which the shader
@@ -49,10 +50,11 @@ pub(super) const TRACK_RAY_HALF_WIDTH: f32 = 0.75;
 /// to either side, held at `BEHIND_OPACITY` where the scene hides it and not
 /// pulled toward the eye.
 ///
-/// `sift_cache` is the shared SIFT position cache from `AppState`; the caller
-/// has cached the track's images with `ensure_sift_cached`. An observation
-/// whose keypoint is not there (a missing or truncated `.sift` file) draws no
-/// ray rather than a misleading one.
+/// The keypoint is [`observation_xy`]'s: the one the reconstruction carries,
+/// or the `.sift` feature's in one that carries none. `sift_cache` is the
+/// shared SIFT position cache from `AppState`, which the caller has filled with
+/// [`cache_track_sift`](crate::state::cache_track_sift). An observation whose
+/// keypoint cannot be read draws no ray rather than a misleading one.
 ///
 /// The rays are built in the reconstruction's own coordinates and put through
 /// `transform`, the owning node's similarity, since the store has no per-node
@@ -75,13 +77,8 @@ pub(super) fn track_ray_instances(
     let point_pos = point.position;
     let at_infinity = point.is_at_infinity();
 
-    // The observation keypoint lives in one of two places: SIFT feature
-    // positions read from `.sift` companions (`sift_files`, indexed through
-    // `feature_indexes` into the shared cache) or keypoints stored inline in
-    // the reconstruction (`embedded_patches`). Both are photometrically
-    // placed and need not point exactly at the 3D point, so the ray is
-    // unprojected from whichever the reconstruction carries.
-    let feature_indexes = view.feature_indexes();
+    // A keypoint is photometrically placed and need not point exactly at the
+    // 3D point, so the ray is unprojected from the keypoint.
     let observations = view.observations();
     observations
         .iter()
@@ -95,16 +92,9 @@ pub(super) fn track_ray_instances(
             let camera = recon.image_set.image_intrinsics(obs.image_index as usize);
             let center = image.camera_center();
 
-            let obs_pixel: [f64; 2] = if let Some(fis) = feature_indexes {
-                let fi = fis[k] as usize;
-                let cached =
-                    sift_cache.get(&ImageRef::new(point_ref.recon, obs.image_index as usize))?;
-                let xy = cached.positions_xy.get(fi)?;
-                [xy[0] as f64, xy[1] as f64]
-            } else {
-                let xy = view.keypoint_xy(k)?;
-                [xy[0] as f64, xy[1] as f64]
-            };
+            let obs_pixel = observation_xy(sift_cache, edited, point_ref, &view, k)
+                .ok()?
+                .map(f64::from);
 
             // Unproject the keypoint to a camera-local unit ray, then rotate
             // to world space: d_world = R^T * d_cam.

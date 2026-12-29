@@ -299,3 +299,31 @@ fn a_step_without_features_says_whether_the_file_is_another_extraction() {
     let missing = format!("No .sift file could be read for {name}.");
     assert_eq!(ask(&mut state), Some(missing));
 }
+
+/// A cached prefix of a `.sift` file says nothing of the features past it:
+/// when the file is gone before a longer read, the reason is that no file
+/// could be read, while a feature the prefix holds keeps its pixel.
+#[test]
+fn a_feature_past_the_cached_prefix_of_a_deleted_sift_file_could_not_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = edits::tests::convertible_state(dir.path());
+    let image = ImageRef::new(id, 0);
+    let name = state.image_name(image);
+    state.sift_feature(image, 0).expect("the file is there");
+    std::fs::remove_file(state.scene[0].recon().sift_path_for_image(0)).unwrap();
+
+    // Points 0 and 8 are features 0 and 8 of images 0 and 1.
+    let mut ask = |index: u32| {
+        let point = PointRef::new(id, index as usize);
+        let edited = state.scene[0].edited();
+        cache_track_sift(&mut state.sift_cache, edited, point, &Progress::none());
+        let view = edited.point(index).expect("a live point");
+        assert_eq!(view.observations()[0].image_index, 0);
+        observation_xy(&state.sift_cache, edited, point, &view, 0)
+    };
+    assert_eq!(ask(0), Ok([100.0, 200.0]));
+    assert_eq!(
+        ask(8),
+        Err(format!("No .sift file could be read for {name}."))
+    );
+}

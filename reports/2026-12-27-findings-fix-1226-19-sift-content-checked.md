@@ -58,3 +58,12 @@ branch `fix-1226-19-sift-content-checked`, outside that change.
   when neither can be read.
 - **Effort:** Small.
 - **Risk:** Low: `xy` becomes nullable in the tool's reply.
+
+> _Status (2026-12-27): **Done** — confirmed with tests that failed before the
+> change. `get_point`, Image Detail's `point` target and the track rays read an
+> observation's pixel through one function, `state::observation_xy`: the inline
+> keypoint, then the `.sift` feature. Where neither can be read, `get_point`
+> gives a null `xy` and `reproj_error` with an `xy_unavailable_reason`, and the
+> `point` target is refused with that reason. Image Detail's feature overlay
+> had the same defect and now draws the inline keypoints of an image whose
+> `.sift` file gives nothing. Branch `fix-1226-21-observation-pixel-inline`._
