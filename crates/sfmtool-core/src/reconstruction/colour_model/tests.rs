@@ -17,7 +17,7 @@ mod stored;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
 
@@ -40,7 +40,7 @@ use crate::patch::reference_view::{render_view_tile, view_tile_sample_positions,
 use crate::patch::PatchCloud;
 use crate::progress::{Event, Progress};
 use crate::reconstruction::data::default_demo_scene;
-use crate::SfmrReconstruction;
+use crate::{PatchSurfaceColumns, SfmrReconstruction};
 
 // ---- Random numbers and truths ----
 
@@ -126,7 +126,16 @@ struct Synthetic {
     seed: u64,
 }
 
-const TEXELS: usize = 64;
+/// The texels of a synthetic tile: a few more than the fewest a view is used
+/// with. What a tile says of a view is one gain, which these determine to
+/// well under the error the tests give a view, and a calibration's time is in
+/// proportion to them.
+const TEXELS: usize = 24;
+
+/// The texels whose light is drawn for each texture, of which a tile holds the
+/// first: with a fixed number of draws, the images, radii and errors of the
+/// views do not depend on how many texels a test asks for.
+const DRAWN_TEXELS: usize = 64;
 
 /// The tiles of points photographed through `truth`: each point is a random
 /// texture, and each view of it is that texture multiplied by the gain of
@@ -144,13 +153,27 @@ fn synthetic_tiles_of_brightness(
     spec: &Synthetic,
     brightness: f64,
 ) -> Rendered {
+    synthetic_tiles_of_texels(truth, spec, brightness, TEXELS)
+}
+
+/// [`synthetic_tiles_of_brightness`] with tiles of `texels` texels, no more
+/// than [`DRAWN_TEXELS`].
+fn synthetic_tiles_of_texels(
+    truth: &ColourModel,
+    spec: &Synthetic,
+    brightness: f64,
+    texels: usize,
+) -> Rendered {
+    assert!(texels <= DRAWN_TEXELS);
     let curves: Vec<ResponseCurve> = truth.response().iter().map(|r| r.curve()).collect();
     let mut state = spec.seed;
     let mut points = Vec::new();
     let texture = |state: &mut u64| -> Vec<[f64; 3]> {
-        (0..TEXELS)
+        let mut drawn: Vec<[f64; 3]> = (0..DRAWN_TEXELS)
             .map(|_| [0; 3].map(|_| brightness * (0.04 + 0.26 * uniform(state))))
-            .collect()
+            .collect();
+        drawn.truncate(texels);
+        drawn
     };
     for point in 0..spec.points {
         let set = &spec.image_sets[point % spec.image_sets.len()];
@@ -179,7 +202,7 @@ fn synthetic_tiles_of_brightness(
                 } else {
                     surface.clone()
                 };
-                let mut rgb = Vec::with_capacity(TEXELS * 3);
+                let mut rgb = Vec::with_capacity(texels * 3);
                 let error = [0; 3].map(|_| spec.noise_stops * normal(&mut state));
                 for texel in &shown {
                     let light = [0, 1, 2].map(|c| {
@@ -201,14 +224,14 @@ fn synthetic_tiles_of_brightness(
         points.push(PointTiles {
             directions: None,
             point: point as u32,
-            texels: TEXELS,
+            texels,
             views,
             own: Vec::new(),
         });
     }
     Rendered {
         points,
-        common_texel_count: (spec.points * TEXELS) as u64,
+        common_texel_count: (spec.points * texels) as u64,
         clipped_texel_count: 0,
     }
 }
@@ -477,7 +500,7 @@ fn a_calibration_covers_the_radii_its_views_reach_and_holds_the_curve_past_them(
     let spec = Synthetic {
         image_sets: vec![(0..10).collect()],
         image_cameras: image_cameras.clone(),
-        points: 400,
+        points: 200,
         views: 5,
         noise_stops: 0.0,
         wrong_surface_share: 0.0,
@@ -853,16 +876,9 @@ fn the_view_spread_of_a_calibration_is_one_view_s_error_at_any_view_count() {
             max_radius: 1.0,
             seed: 40 + views as u64,
         };
-        let mut rendered = synthetic_tiles(&truth, &spec);
         // A view's error is one gain of its whole tile, so a few texels read
         // it.
-        for point in &mut rendered.points {
-            point.texels = 16;
-            for view in &mut point.views {
-                view.rgb.truncate(3 * 16);
-            }
-        }
-        rendered
+        synthetic_tiles_of_texels(&truth, &spec, 1.0, 16)
     };
     // The leftover, which holds the noise of the other views, is 1.2 to 2
     // times the views' own variance on these.
@@ -942,15 +958,9 @@ fn a_record_s_squared_error_is_its_squared_standard_error() {
                     max_radius: 1.0,
                     seed: 1000 + seed,
                 };
-                let mut tiles = synthetic_tiles(&truth, &spec);
                 // A view's error is one gain of its whole tile, so a few
                 // texels read it.
-                for point in &mut tiles.points {
-                    point.texels = 16;
-                    for view in &mut point.views {
-                        view.rgb.truncate(3 * 16);
-                    }
-                }
+                let tiles = synthetic_tiles_of_texels(&truth, &spec, 1.0, 16);
                 let c = calibrate_tiles(&tiles, &image_cameras, 1, &options);
                 let records: Vec<([f64; 3], [f64; 2])> = (c.model.images().iter())
                     .zip(&c.image_record_standard_errors)
@@ -1273,7 +1283,7 @@ fn brighter_views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_
     let spec = |wrong_surface_share: f64| Synthetic {
         image_sets: vec![(0..10).collect()],
         image_cameras: image_cameras.clone(),
-        points: 400,
+        points: 200,
         views: 6,
         noise_stops: 0.02,
         wrong_surface_share,
@@ -1289,7 +1299,7 @@ fn brighter_views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_
     // One view in five of images 0, 1 and 2 shows another texture, one stop
     // brighter than its point's. All of them push those three images'
     // records the same way: fitted with every Huber weight at 1, they come
-    // out 0.14 stops from the truth, and with the weights 0.014.
+    // out 0.15 stops from the truth, and with the weights 0.012.
     let spoiled = calibrate_tiles(
         &synthetic_tiles(&truth, &spec(0.2)),
         &image_cameras,
@@ -1441,20 +1451,83 @@ fn demo_photographs_through(truth: &ColourModel) -> Vec<TiledPhotograph> {
         .collect()
 }
 
-fn calibrate_demo(
-    truth: &ColourModel,
-    progress: &Progress<'_>,
-) -> Result<ColourCalibration, ColourCalibrationError> {
-    let recon = demo_recon();
-    let photographs = Photographs::new(recon, demo_photographs_through(truth));
+/// `recon` with patch tiles of [`COARSE`] texels a side, a quarter of the
+/// texels of its own: it holds no bitmap, and patch surfaces of that
+/// resolution, none of them measured, so every tile is of the flat patch.
+fn with_coarse_tiles(recon: &SfmrReconstruction) -> SfmrReconstruction {
+    let mut coarse = recon.clone_for_edit();
+    let set = &mut coarse.point_set;
+    let has_patch: Vec<bool> = (0..set.points.len())
+        .map(|p| (set.stored_patch_frame(p)).is_some_and(|frame| frame.has_patch_surface()))
+        .collect();
+    let point_indexes: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
+    set.patch_bitmaps_y_x_rgba = None;
+    set.patch_surface =
+        PatchSurfaceColumns::default_rows(COARSE, &has_patch, &point_indexes).map(Arc::new);
+    set.validate_patch_surface().unwrap();
+    assert_eq!(set.default_bitmap_resolution() as usize, COARSE);
+    coarse
+}
+
+/// The texels a side of [`with_coarse_tiles`]'s tiles: 144 a tile, seven
+/// times the fewest a view is used with. A calibration's time is in
+/// proportion to them.
+const COARSE: usize = 12;
+
+/// [`demo_recon`] with coarse tiles, made once: for the tests of a
+/// calibration of the scene that do not turn on the size of a tile.
+fn coarse_demo() -> &'static SfmrReconstruction {
+    static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
+    RECON.get_or_init(|| with_coarse_tiles(demo_recon()))
+}
+
+/// The demo scene's photographs as they are, made once.
+fn plain_photographs() -> &'static Photographs {
+    static PHOTOGRAPHS: OnceLock<Photographs> = OnceLock::new();
+    PHOTOGRAPHS
+        .get_or_init(|| Photographs::new(demo_recon(), default_demo_scene().tiled_photographs()))
+}
+
+/// The demo scene's photographs through [`demo_truth`] with image 0 `0.35`
+/// stops brighter than the common space, where hardly a texel clips, made
+/// once.
+fn mild_photographs() -> &'static Photographs {
+    static PHOTOGRAPHS: OnceLock<Photographs> = OnceLock::new();
+    PHOTOGRAPHS
+        .get_or_init(|| Photographs::new(demo_recon(), demo_photographs_through(&demo_truth(0.35))))
+}
+
+/// [`mild_photographs`] with image 0 `2.6` stops brighter than the common
+/// space, which clips many of its texels, made once. The other four are the
+/// same photographs.
+fn bright_photographs() -> &'static Photographs {
+    static PHOTOGRAPHS: OnceLock<Photographs> = OnceLock::new();
+    PHOTOGRAPHS
+        .get_or_init(|| Photographs::new(demo_recon(), demo_photographs_through(&demo_truth(2.6))))
+}
+
+fn calibrate_demo(photographs: &Photographs) -> ColourCalibration {
     calibrate_colour_model_at_views(
-        recon,
+        coarse_demo(),
         &photographs.views(),
         None,
         test_pool(),
         &converged(),
-        progress,
+        &Progress::none(),
     )
+    .unwrap()
+}
+
+/// The calibration of the demo scene on [`mild_photographs`], run once.
+fn mild_demo_calibration() -> &'static ColourCalibration {
+    static CALIBRATION: OnceLock<ColourCalibration> = OnceLock::new();
+    CALIBRATION.get_or_init(|| calibrate_demo(mild_photographs()))
+}
+
+/// `recon` with the points whose index `keep` accepts.
+fn with_points(recon: &SfmrReconstruction, keep: impl Fn(usize) -> bool) -> SfmrReconstruction {
+    let mask: Vec<bool> = (0..recon.point_count()).map(keep).collect();
+    recon.filter_points_by_mask(&mask)
 }
 
 /// Five records for the demo scene's five images, and falloff for its one
@@ -1481,7 +1554,7 @@ fn demo_truth(brightest: f32) -> ColourModel {
 #[test]
 fn the_calibration_recovers_a_record_applied_to_the_demo_photographs() {
     let truth = demo_truth(0.35);
-    let calibration = calibrate_demo(&truth, &Progress::none()).unwrap();
+    let calibration = mild_demo_calibration();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert_eq!(calibration.image_connected_sets, vec![0; 5]);
     assert!(calibration.point_count > 100, "{}", calibration.point_count);
@@ -1516,10 +1589,10 @@ fn clipped_samples_are_left_out_of_the_fit_and_counted() {
     // channel that clips most: fitted with them, image 0's red gain is 0.07
     // stops off. With them left out the record is recovered.
     let truth = demo_truth(2.6);
-    let calibration = calibrate_demo(&truth, &Progress::none()).unwrap();
-    let mild = calibrate_demo(&demo_truth(0.35), &Progress::none()).unwrap();
+    let calibration = calibrate_demo(bright_photographs());
+    let mild = mild_demo_calibration();
     assert!(
-        mild.clipped_texel_count < 100,
+        mild.clipped_texel_count < 25,
         "{}",
         mild.clipped_texel_count
     );
@@ -1552,8 +1625,17 @@ fn the_calibration_reports_its_phases_and_counts_in_order_and_stops_when_cancell
         _ => {}
     };
     let progress = Progress::to(&sink).cancelled_by(&flag);
-    let truth = demo_truth(0.35);
-    calibrate_demo(&truth, &progress).unwrap();
+    // What is reported does not depend on how many points there are, so a
+    // sixth of them do.
+    let recon = with_points(coarse_demo(), |p| p % 6 == 0);
+    let views = mild_photographs().views();
+    let options = ColourCalibrationOptions::default();
+    let calibrate =
+        || calibrate_colour_model_at_views(&recon, &views, None, test_pool(), &options, &progress);
+    assert_eq!(
+        calibrate().unwrap().state,
+        ColourCalibrationState::Calibrated
+    );
     {
         let events = events.lock().unwrap();
         let render = events.iter().position(|e| e == "render tiles").unwrap();
@@ -1574,25 +1656,19 @@ fn the_calibration_reports_its_phases_and_counts_in_order_and_stops_when_cancell
     // its end.
     counts.lock().unwrap().clear();
     cancel_at_fit.store(true, Ordering::Relaxed);
-    assert_eq!(
-        calibrate_demo(&truth, &progress),
-        Err(ColourCalibrationError::Cancelled)
-    );
+    assert_eq!(calibrate(), Err(ColourCalibrationError::Cancelled));
+    assert!(counts.lock().unwrap().iter().any(|c| c.0 == "points"));
     assert!(counts.lock().unwrap().iter().all(|c| c.0 != "fits"));
     // Cancelled before it starts: nothing is rendered.
     counts.lock().unwrap().clear();
-    assert_eq!(
-        calibrate_demo(&truth, &progress),
-        Err(ColourCalibrationError::Cancelled)
-    );
+    assert_eq!(calibrate(), Err(ColourCalibrationError::Cancelled));
     assert!(counts.lock().unwrap().is_empty());
 }
 
 #[test]
 fn invalid_options_and_views_are_errors() {
     let recon = demo_recon();
-    let photographs = Photographs::new(recon, default_demo_scene().tiled_photographs());
-    let views = photographs.views();
+    let views = plain_photographs().views();
     let run = |options: ColourCalibrationOptions, views: &[Option<ProjectedImage<'_>>]| {
         calibrate_colour_model_at_views(
             recon,
@@ -1717,8 +1793,7 @@ fn demo_observation(image: u32) -> (usize, [f64; 2]) {
 fn a_tile_through_the_identity_model_is_the_tile_and_reads_the_same() {
     let recon = demo_recon();
     let scene = default_demo_scene();
-    let photographs = Photographs::new(recon, scene.tiled_photographs());
-    let views = photographs.views();
+    let views = plain_photographs().views();
     let view = views[2].as_ref().unwrap();
     let (point, keypoint) = demo_observation(2);
     let cloud = PatchCloud::from_stored_patch_frames(recon)
@@ -1836,22 +1911,31 @@ fn seoul_bull_copy() -> (tempfile::TempDir, SfmrReconstruction) {
     (dir, recon)
 }
 
+/// The calibration of [`seoul_bull_copy`]'s reconstruction at the default
+/// options, through a photograph cache, run once for the tests that read it.
+fn seoul_bull_calibration() -> &'static ColourCalibration {
+    static CALIBRATION: OnceLock<ColourCalibration> = OnceLock::new();
+    CALIBRATION.get_or_init(|| {
+        let (_dir, recon) = seoul_bull_copy();
+        let cache = PhotographCache::new(PhotographCacheOptions {
+            budget_bytes: 1 << 30,
+            ..Default::default()
+        });
+        calibrate_colour_model(
+            &recon,
+            &cache,
+            None,
+            test_pool(),
+            &ColourCalibrationOptions::default(),
+            &Progress::none(),
+        )
+        .unwrap()
+    })
+}
+
 #[test]
 fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop() {
-    let (_dir, recon) = seoul_bull_copy();
-    let cache = PhotographCache::new(PhotographCacheOptions {
-        budget_bytes: 1 << 30,
-        ..Default::default()
-    });
-    let calibration = calibrate_colour_model(
-        &recon,
-        &cache,
-        None,
-        test_pool(),
-        &ColourCalibrationOptions::default(),
-        &Progress::none(),
-    )
-    .unwrap();
+    let calibration = seoul_bull_calibration();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert_eq!(calibration.image_connected_sets, vec![0; 17]);
     // Every image has 46 observations or more, which determine its record,
@@ -1859,7 +1943,7 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
     // quarter of the leftover.
     assert!(calibration.model.images().iter().all(|r| r.calibrated));
     for errors in &calibration.image_record_standard_errors {
-        for (error, leftover) in errors.to_array().into_iter().zip(floors(&calibration)) {
+        for (error, leftover) in errors.to_array().into_iter().zip(floors(calibration)) {
             assert!(error < 0.25 * leftover, "{errors:?}");
         }
     }
@@ -2658,38 +2742,46 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
 
 // ---- Calibrating the images that are not calibrated, on photographs ----
 
-/// The demo scene through `truth`, calibrated jointly with image 0's
-/// photograph withheld, and then image 0 calibrated against that.
+/// The joint calibration of the demo scene with image 0's photograph
+/// withheld, run once. It is the one of [`mild_photographs`] and of
+/// [`bright_photographs`], which differ in image 0 alone.
+fn demo_calibration_without_image_0() -> &'static ColourCalibration {
+    static CALIBRATION: OnceLock<ColourCalibration> = OnceLock::new();
+    CALIBRATION.get_or_init(|| {
+        let mut views = mild_photographs().views();
+        views[0] = None;
+        calibrate_colour_model_at_views(
+            coarse_demo(),
+            &views,
+            None,
+            test_pool(),
+            &converged(),
+            &Progress::none(),
+        )
+        .unwrap()
+    })
+}
+
+/// Image 0 of the demo scene, on `photographs`, calibrated against
+/// [`demo_calibration_without_image_0`].
 fn add_demo_image_0(
-    truth: &ColourModel,
+    photographs: &Photographs,
     progress: &Progress<'_>,
-) -> (
-    ColourCalibration,
-    Result<UncalibratedImageCalibration, ColourCalibrationError>,
-) {
-    let recon = demo_recon();
-    let photographs = Photographs::new(recon, demo_photographs_through(truth));
-    let views = photographs.views();
-    let mut without = views.clone();
-    without[0] = None;
-    let joint = calibrate_colour_model_at_views(
-        recon,
-        &without,
-        None,
+) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
+    calibrate_uncalibrated_images_at_views(
+        coarse_demo(),
+        &photographs.views(),
         test_pool(),
-        &converged(),
-        &Progress::none(),
-    )
-    .unwrap();
-    let added = calibrate_uncalibrated_images_at_views(
-        recon,
-        &views,
-        test_pool(),
-        &settled(&joint),
+        &settled(demo_calibration_without_image_0()),
         &ColourCalibrationOptions::default(),
         progress,
-    );
-    (joint, added)
+    )
+}
+
+/// [`add_demo_image_0`] on [`mild_photographs`], run once.
+fn mild_demo_image_0_added() -> &'static UncalibratedImageCalibration {
+    static ADDED: OnceLock<UncalibratedImageCalibration> = OnceLock::new();
+    ADDED.get_or_init(|| add_demo_image_0(mild_photographs(), &Progress::none()).unwrap())
 }
 
 #[test]
@@ -2697,8 +2789,8 @@ fn an_image_added_to_the_demo_scene_is_calibrated_with_its_clipped_samples_left_
     use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated};
     // Image 0 is 0.35 stops brighter than the common space.
     let truth = demo_truth(0.35);
-    let (joint, added) = add_demo_image_0(&truth, &Progress::none());
-    let mild = added.unwrap();
+    let joint = demo_calibration_without_image_0();
+    let mild = mild_demo_image_0_added();
     assert!(!joint.model.images()[0].calibrated);
     assert!(joint.model.images()[1..].iter().all(|r| r.calibrated));
     assert_eq!(mild.image_outcomes[0], NewlyCalibrated);
@@ -2710,7 +2802,7 @@ fn an_image_added_to_the_demo_scene_is_calibrated_with_its_clipped_samples_left_
     assert!(mild.point_count > 50, "{}", mild.point_count);
     assert_eq!(mild.observation_count, mild.point_count);
     assert!(
-        mild.clipped_texel_count < 100,
+        mild.clipped_texel_count < 25,
         "{}",
         mild.clipped_texel_count
     );
@@ -2720,8 +2812,7 @@ fn an_image_added_to_the_demo_scene_is_calibrated_with_its_clipped_samples_left_
     // counted, and the record is recovered; a gain read with them in would
     // come out low.
     let truth = demo_truth(2.6);
-    let (joint, added) = add_demo_image_0(&truth, &Progress::none());
-    let bright = added.unwrap();
+    let bright = add_demo_image_0(bright_photographs(), &Progress::none()).unwrap();
     assert_eq!(bright.common_texel_count, mild.common_texel_count);
     let share = bright.clipped_texel_count as f64 / bright.common_texel_count as f64;
     assert!(
@@ -2753,8 +2844,7 @@ fn calibrating_an_added_image_reports_its_phases_and_counts_and_stops_when_cance
         _ => {}
     };
     let progress = Progress::to(&sink).cancelled_by(&flag);
-    let truth = demo_truth(0.35);
-    add_demo_image_0(&truth, &progress).1.unwrap();
+    add_demo_image_0(mild_photographs(), &progress).unwrap();
     {
         let events = events.lock().unwrap();
         let render = events.iter().position(|e| e == "render tiles").unwrap();
@@ -2776,14 +2866,14 @@ fn calibrating_an_added_image_reports_its_phases_and_counts_and_stops_when_cance
     counts.lock().unwrap().clear();
     cancel_at_fit.store(true, Ordering::Relaxed);
     assert_eq!(
-        add_demo_image_0(&truth, &progress).1,
+        add_demo_image_0(mild_photographs(), &progress),
         Err(ColourCalibrationError::Cancelled)
     );
     assert!(counts.lock().unwrap().iter().all(|c| c.0 != "images"));
     // Cancelled before it starts: nothing is rendered.
     counts.lock().unwrap().clear();
     assert_eq!(
-        add_demo_image_0(&truth, &progress).1,
+        add_demo_image_0(mild_photographs(), &progress),
         Err(ColourCalibrationError::Cancelled)
     );
     assert!(counts.lock().unwrap().is_empty());
@@ -2792,8 +2882,7 @@ fn calibrating_an_added_image_reports_its_phases_and_counts_and_stops_when_cance
 #[test]
 fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     let recon = demo_recon();
-    let photographs = Photographs::new(recon, default_demo_scene().tiled_photographs());
-    let views = photographs.views();
+    let views = plain_photographs().views();
     let run = |model: &ColourModel,
                sets: &[u32],
                leftover: [f32; 2],
@@ -2883,25 +2972,22 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
     let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
     let views = read.available_views();
     assert!(views.iter().all(|view| view.is_some()));
-    let calibrate = |views: &[Option<ProjectedImage<'_>>]| {
-        calibrate_colour_model_at_views(
-            &recon,
-            views,
-            None,
-            test_pool(),
-            &options,
-            &Progress::none(),
-        )
-        .unwrap()
-    };
     // Every image calibrated together, and the same with three withheld.
-    let all = calibrate(&views);
+    let all = seoul_bull_calibration();
     let withheld = [2usize, 9, 14];
     let mut without = views.clone();
     for &image in &withheld {
         without[image] = None;
     }
-    let joint = calibrate(&without);
+    let joint = calibrate_colour_model_at_views(
+        &recon,
+        &without,
+        None,
+        test_pool(),
+        &options,
+        &Progress::none(),
+    )
+    .unwrap();
     for (image, record) in joint.model.images().iter().enumerate() {
         assert_eq!(record.calibrated, !withheld.contains(&image));
     }
