@@ -229,6 +229,12 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
         op.params_schema().check_defaults().unwrap();
         op.params_schema().check_conditions().unwrap();
         assert!(!op.meta().title.is_empty() && op.meta().doc.ends_with('.'));
+        // The task name is the title in sentence case.
+        let title = op.meta().title;
+        assert_eq!(
+            op.meta().task_name,
+            format!("{}{}", &title[..1], title[1..].to_lowercase())
+        );
         let mut replaced = Vec::new();
         for port in op.outputs() {
             let at = format!("{}'s output {}", op.id(), port.name);

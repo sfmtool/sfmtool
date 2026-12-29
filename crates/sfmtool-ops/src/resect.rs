@@ -15,7 +15,7 @@ use sfmtool_progress::Progress;
 
 use crate::context::OpContext;
 use crate::error::OpError;
-use crate::op::{Op, OpMeta};
+use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
 use crate::port::Inputs;
 use crate::reconstruction::ReconstructionInput;
@@ -110,12 +110,18 @@ impl Op for ResectImage {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Resect Image",
+            task_name: "Resect image",
             doc: "Estimate one image's pose again against structure triangulated without it, from \
                   its tracks and the clusters of the workspace's cluster patches, and triangulate \
                   the points it observes again at the new pose. An image with no pose is given one. \
                   The files that the clusters need and the workspace does not have are built first: \
                   the SIFT features, the SIFT index and the cluster patches.",
             good_for: "",
+            // The builds poll the flag in every phase but the write of the
+            // cluster patches, and the run on either side of the resection,
+            // which takes under a second and cannot be stopped.
+            cancellable: true,
+            cost: CostClass::SlowToBuildClusterPatches,
         }
     }
 

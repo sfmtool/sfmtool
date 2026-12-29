@@ -147,8 +147,8 @@ up, moves it to that node. No MCP tool opens it, as none opens the Bundle Adjust
 
 ## Mechanism
 
-The operation is `Operation::EXPAND_ALL_TRACK_VIEWS` (`Expand all track
-views`, cancellable, `Kind::Edit`, on the slow queue, locking the node),
+The operation is the background task `Expand all track views` (cancellable,
+`Kind::Edit`, on the slow queue, locking the node),
 started by `AppState::start_op`, as every op that edits a reconstruction is
 ([../../ops.md](../../ops.md) § "The surfaces").
 It is on the slow queue for the reason Refit All Points and Refine All
