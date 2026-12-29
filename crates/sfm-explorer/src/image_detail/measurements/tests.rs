@@ -289,7 +289,7 @@ pub(in crate::image_detail) fn assert_a_new_image_abandons_a_press<
 /// or after the panel has drawn a photograph again. The frame draws nothing
 /// for want of a selected image, as another reconstruction's image loads or
 /// with the panel not shown, and image 0 is drawn after it; or image 0 is
-/// deleted, and it draws the image that took its index.
+/// deleted, or sorted to the end, and it draws the image that took its index.
 pub(in crate::image_detail) fn assert_a_gap_abandons_a_press(
     new_state: impl Fn() -> AppState,
     from: egui::Pos2,
@@ -299,10 +299,13 @@ pub(in crate::image_detail) fn assert_a_gap_abandons_a_press(
     let loading = HeldPhotograph::dropped();
     let to = from + by;
     let mut applied = Vec::new();
-    for gap in ["none selected", "loading", "not shown", "deleted"] {
+    for gap in ["none selected", "loading", "not shown", "deleted", "sorted"] {
         for released_in_gap in [true, false] {
             let case = format!("{gap}, released in the gap: {released_in_gap}");
             let mut state = new_state();
+            // The name that a sort by name puts last.
+            let base = &mut state.scene[0].history.current_mut().base;
+            std::sync::Arc::make_mut(base).image_set.images[0].name = "z.jpg".into();
             let recon = state.scene[0].recon().clone();
             // Pushed, as `append_node` would take the focus off the item.
             state.scene.push(crate::scene::SceneNode::from_path(
@@ -348,12 +351,18 @@ pub(in crate::image_detail) fn assert_a_gap_abandons_a_press(
                     false
                 }
                 _ => {
-                    let image = crate::scene::ImageRef::new(state.scene[0].id, 0);
-                    state.delete_image(image).unwrap();
+                    let id = state.scene[0].id;
+                    if gap == "deleted" {
+                        let image = crate::scene::ImageRef::new(id, 0);
+                        state.delete_image(image).unwrap();
+                    } else {
+                        state.sort_images_by_name(id).unwrap();
+                    }
                     run(&state, shot(0, Some(0)), &photograph, events)
                 }
             };
-            assert_eq!(drawn, gap == "deleted", "test setup: {case}");
+            let replaced = ["deleted", "sorted"].contains(&gap);
+            assert_eq!(drawn, replaced, "test setup: {case}");
             // The pointer goes on before the photograph is drawn again.
             let on = vec![egui::Event::PointerMoved(to + egui::vec2(50.0, 0.0))];
             assert!(run(&state, shot(0, Some(0)), &photograph, on), "{case}");

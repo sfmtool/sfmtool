@@ -181,14 +181,15 @@ still move it, and the view they leave carries over to the picture that
 replaces it. Once the selected picture is
 drawn, G1 to G12 apply to it as usual.
 
-In Image Detail, a press on a mark or a line of a measurement or an edge lives
-only from one frame to the next in which the panel draws the photograph the
-press was made on, as the selected one. Any other frame abandons it for good:
-one that keeps the photograph while another loads, draws another photograph or
-none, or does not show the panel. What the press moved is drawn back, and its
-release does nothing, also where the photograph is drawn again by then. The
-photograph is known by its image's name as well as its index, so an image that
-takes a deleted one's index is another photograph.
+In Image Detail, a press on a mark, an arrow's tip or a line of a measurement
+or an edge, or on the indicator of a measurement off screen, lives only from
+one frame to the next in which the panel draws the photograph the press was
+made on, as the selected one. Any other frame abandons it for good: one that
+keeps the photograph while another loads, draws another photograph or none, or
+does not show the panel. What the press moved is drawn back, and its release
+does nothing, also where the photograph is drawn again by then. The photograph
+is known by its image's name as well as its index, so an image that takes its
+index, after a delete or a sort, is another photograph.
 
 ## Where the rules live in the code
 
@@ -223,6 +224,9 @@ rule stays one code path (G8):
   `ImageDetail::what_to_show`, which keeps the previous photograph while the
   selected one loads, and the hover-only sense `ImageDetail::show` gives the
   panel meanwhile (G13).
+- [image_detail/measurements.rs](../../crates/sfm-explorer/src/image_detail/measurements.rs):
+  `ImageDetail::carry_measurement_press`, which abandons a press on a
+  measurement or an edge unless the frame before drew the same photograph (G13).
 - [state.rs](../../crates/sfm-explorer/src/state.rs): `AppState::own_hover`,
   through which the panel that has the pointer sets the hover it produces and
   clears the other, and `AppState::forget_unowned_hover`, which clears both

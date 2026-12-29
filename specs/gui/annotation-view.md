@@ -2187,8 +2187,8 @@ at-infinity case is covered by the Rust tests.
   Escape abandoning a held handle with no step, and another image selected
   while it is held doing the same, and a frame with no image selected, with
   another reconstruction's image loading or without the panel, and the image
-  deleted; the drag carried on through a second pass, a resize and a photograph
-  read again; a measurement with
+  deleted or sorted to another index; the drag carried on through a second pass,
+  a resize and a photograph read again; a measurement with
   mismatched columns and a pixel that is not a number drawn without a panic,
   that pixel with no mark and no line;
   no handle on a view-only bench; the indicator pointing to the endpoints
