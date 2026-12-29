@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use ndarray::{Array1, Array2, Array4, ArrayView2};
 use serde::{Deserialize, Serialize};
-use sfmtool_archive_io::version_no_longer_read_message;
+use sfmtool_archive_io::{version_no_longer_read_message, version_no_longer_read_reason};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -97,6 +97,26 @@ pub enum SfmrError {
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);
 sfmtool_archive_io::impl_archive_file_error!(SfmrError, kept: VersionNoLongerRead, kept: Cancelled);
+
+impl SfmrError {
+    /// What is wrong, without the path of the file, for a report that gives the
+    /// path beside the reason. The error's own message names the file.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::IoPath {
+                operation, source, ..
+            } => format!("{operation}: {source}"),
+            Self::InFile { source, .. } => source.reason(),
+            Self::VersionNoLongerRead { version, .. } => version_no_longer_read_reason(
+                ".sfmr",
+                *version,
+                SFMR_OLDEST_READ_VERSION,
+                SFMR_LAST_RELEASE_READING_OLDER_VERSIONS,
+            ),
+            other => other.to_string(),
+        }
+    }
+}
 
 /// Check that every camera has exactly its model's parameters, each with a value
 /// the model can use, in the form current files store. The reader, the writer

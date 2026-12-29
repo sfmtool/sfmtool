@@ -17,7 +17,11 @@ from .._workspace_init_options import (
     create_workspace,
     workspace_init_options,
 )
-from ..workspace import find_workspace_for_path, upgrade_workspace
+from ..workspace import (
+    clean_workspace,
+    find_workspace_for_path,
+    upgrade_workspace,
+)
 
 
 @click.group("ws")
@@ -266,6 +270,59 @@ def mipmaps(paths, check, prune):
         raise click.exceptions.Exit(1)
 
 
+@ws.command("clean")
+@click.help_option("--help", "-h")
+@click.argument("path", required=False, type=click.Path(exists=True))
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Print what the run would delete, deleting nothing.",
+)
+def clean(path, dry_run):
+    """Delete the SIFT indexes, cluster patches and mipmaps nothing uses.
+
+    Runs that need them build these files in .sfm-sift-indexes/,
+    .sfm-cluster-patches/ and .sfm-mipmaps/ at the workspace root, and each new
+    set of images, extraction of features or file version leaves the old ones.
+
+    The workspace is found from PATH (or the current directory) by the upward
+    search for .sfm-workspace.json, and the run cleans it and every workspace
+    nested in it. A SIFT index or cluster-patches file is in use when a .sfmr
+    file in that tree has its images and features as they are now; every
+    other one is deleted. So are the mip level files that sfm ws mipmaps
+    --prune deletes, and temporary files a build left over an hour ago.
+
+    Nothing else is deleted, and no link is entered. Deleting one of these files
+    loses no work: the next run that needs it builds it again. That includes one
+    used only by a reconstruction that is not saved in the tree.
+
+    Example usage:
+
+        sfm ws clean --dry-run
+
+        sfm ws clean my_workspace
+    """
+    try:
+        with _echo_progress() as progress:
+            report = clean_workspace(
+                Path(path) if path else Path("."), dry_run=dry_run, progress=progress
+            )
+    except InterruptedError, KeyboardInterrupt:
+        raise click.ClickException(
+            "The run was stopped. What it deleted before it stopped stays deleted."
+        )
+    except (ValueError, OSError) as e:
+        message = str(e)
+        raise click.ClickException(message[:1].upper() + message[1:])
+    lines, failed = clean_lines(report)
+    for line in lines:
+        click.echo(line)
+    for line in failed:
+        click.echo(f"Warning: {line}", err=True)
+    if failed:
+        raise click.ClickException(f"{len(failed)} path(s) failed; see the warnings.")
+
+
 def _images_line(report: dict) -> str:
     out_of_core = sum(len(report[k]) for k in ("made", "current", "missing", "stale"))
     total = out_of_core + len(report["in_core"]) + len(report["failed"])
@@ -391,6 +448,66 @@ _KINDS = {
     "camrig": ".camrig",
     "kdf": ".kdf",
 }
+
+
+# How the report names each kind of file `sfm ws clean` judges, in its order.
+_CACHE_FILE_KINDS = {
+    "sift_index": "SIFT indexes",
+    "cluster_patches": "Cluster patches",
+    "mip_level": "Mipmaps",
+}
+
+
+def clean_lines(report: dict) -> tuple[list[str], list[str]]:
+    """The lines ``sfm ws clean`` prints for the report
+    ``sfmtool.workspace.clean_workspace`` returns, with each path in the tree
+    relative to its root, and its warnings."""
+    root = report["workspace_dir"]
+
+    def rel(path: str) -> str:
+        try:
+            return Path(path).relative_to(root).as_posix()
+        except ValueError:
+            return path
+
+    def problem(entry: dict) -> str:
+        reason = entry["reason"].replace(root + os.sep, "")
+        return f"{rel(entry['path'])}: {reason}"
+
+    lines = []
+    if report["dry_run"]:
+        lines.append("Dry run: nothing was deleted.")
+    lines.append(f"Workspace tree: {root}")
+    nested = report["workspaces"][1:]
+    if nested:
+        lines.append("Nested workspaces:")
+        lines.extend(f"  {rel(w)}" for w in nested)
+
+    deleted = [f for f in report["files"] if f["outcome"] == "deleted"]
+    if deleted:
+        verb = "Would delete" if report["dry_run"] else "Deleted"
+        lines.append(f"{verb} {len(deleted)} file(s):")
+        lines.extend(f"  {problem(f)}" for f in deleted)
+    else:
+        lines.append("Nothing to delete.")
+    kept = Counter(f["kind"] for f in report["files"] if f["outcome"] == "kept")
+    if kept:
+        lines.append("Kept:")
+        lines.extend(
+            f"  {name}: {kept[kind]} file(s)"
+            for kind, name in _CACHE_FILE_KINDS.items()
+            if kept[kind]
+        )
+    if report["refused"]:
+        lines.append(
+            "Refused by the reader, so no SIFT index or cluster patches are in use "
+            "with them:"
+        )
+        lines.extend(f"  {problem(f)}" for f in report["refused"])
+    if report["links"]:
+        lines.append("Links, not entered:")
+        lines.extend(f"  {rel(p)}" for p in report["links"])
+    return lines, [problem(f) for f in report["failed"]]
 
 
 def report_lines(report: dict) -> list[str]:

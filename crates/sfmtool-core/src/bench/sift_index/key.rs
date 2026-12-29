@@ -11,6 +11,7 @@ use std::sync::Arc;
 use rayon::prelude::*;
 use serde::Serialize;
 use sfmtool_archive_io::{canonical_json_bytes, compare_image_names, format_hash, parse_hash};
+use sfmtool_sift_format::SiftError;
 use xxhash_rust::xxh3::xxh3_128;
 
 use super::build::{settle, Tally};
@@ -175,7 +176,7 @@ impl SiftIndexKey {
 
     /// The key of `images`, each a name and its `.sift` file's content hash, in
     /// any order.
-    pub(super) fn of_images(
+    pub(crate) fn of_images(
         feature_prefix_dir: &str,
         mut images: Vec<(&str, u128)>,
         kdf_version: u32,
@@ -224,14 +225,21 @@ pub(super) fn sift_sources(recon: &SfmrReconstruction) -> Vec<(&str, PathBuf)> {
     sources
 }
 
-/// The content hash the `.sift` file at `path` records.
+/// The content hash the `.sift` file at `path` records, read by
+/// [`read_sift_content_hash`], its error naming the file.
 fn content_hash(path: &Path) -> Result<u128, KdfError> {
-    let (_, _, hashes) = sfmtool_sift_format::read_sift_metadata(path).map_err(|e| match e {
-        sfmtool_sift_format::SiftError::Io(e)
-        | sfmtool_sift_format::SiftError::IoPath { source: e, .. } => KdfError::Io(e).in_file(path),
+    read_sift_content_hash(path).map_err(|e| match e {
+        SiftError::Io(e) | SiftError::IoPath { source: e, .. } => KdfError::Io(e).in_file(path),
         // The reader's message names the file.
         other => KdfError::InvalidFormat(other.to_string()),
-    })?;
+    })
+}
+
+/// The content hash the `.sift` file at `path` records, which is what a key
+/// holds of the file. It reads the file's metadata and decodes no feature. An
+/// error's message names the file.
+pub(crate) fn read_sift_content_hash(path: &Path) -> Result<u128, SiftError> {
+    let (_, _, hashes) = sfmtool_sift_format::read_sift_metadata(path)?;
     parse_hash(&hashes.content_xxh128)
-        .map_err(|e| KdfError::InvalidFormat(format!("{}: content hash {e}", path.display())))
+        .map_err(|e| SiftError::InvalidFormat(format!("content hash {e}")).in_file(path))
 }

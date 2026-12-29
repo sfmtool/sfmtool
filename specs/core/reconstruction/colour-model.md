@@ -1758,8 +1758,11 @@ records, the rounds and the time is measured in that section.
    coloured pixel, such as a saturated green whose blue is `0`, it can stand
    for a value below `0` after the camera's colour conversion, by an amount
    the photograph does not say; the pixel's other channels still hold their
-   values, and leaving the pixel out loses them. What a pixel at `0` changes
-   is measured in
+   values, and leaving the pixel out loses them. The colour test and the
+   colour residual read such a pixel too
+   ([colour-residual.md § The definition](colour-residual.md#the-definition)
+   says what a zero gives where a logarithm is taken). What a pixel at `0`
+   changes is measured in
    [clear-inconsistent-colour-measurements.md](clear-inconsistent-colour-measurements.md#a-pixel-at-0-read).
 
 ### The gain of a view

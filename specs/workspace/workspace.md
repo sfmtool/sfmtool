@@ -386,7 +386,9 @@ and the readers refuse a version 1 `.sift` file, so a command could do such
 work in a version 1 workspace only with version 2 files a hand put there;
 requiring version 2 gives one answer for every command. `sfm ws upgrade`
 refuses a version 1 workspace too, with a message of its own
-([ws-upgrade-command.md § Errors](../cli/workspace/ws-upgrade-command.md#errors)).
+([ws-upgrade-command.md § Errors](../cli/workspace/ws-upgrade-command.md#errors)),
+and so does `sfm ws clean`
+([ws-clean-command.md § Errors](../cli/workspace/ws-clean-command.md#errors)).
 
 The check is made in two places, both in
 [`_workspace.py`](../../src/sfmtool/_workspace.py), with the same message:
@@ -627,7 +629,7 @@ for a named image list whose every match is left out gives the first directory
 only, and counts files of every kind.
 
 The searches for other files are not affected: the ones for `.camrig` and
-`.sfmr` files, and `sfm ws upgrade`, enter these directories.
+`.sfmr` files, `sfm ws upgrade` and `sfm ws clean` enter these directories.
 
 **Which commands mark a directory.** `sfm sift --draw`, `sfm epipolar
 --pairs-dir`, `sfm heatmap`, `sfm render-patches`, `sfm motion
@@ -709,14 +711,16 @@ file, whatever it is called and wherever in the workspace it is saved, and one w
 images span several image directories still has one index.
 
 It is a cache directory: it holds a `CACHEDIR.TAG` and can be deleted at any time.
-`sfm ws upgrade` does not enter it. The files are optional and nothing creates one
+`sfm ws upgrade` does not enter it, and
+[`sfm ws clean`](../cli/workspace/ws-clean-command.md) deletes the indexes in it that no
+`.sfmr` file in the workspace uses. The files are optional and nothing creates one
 as part of `sfm ws init` or `sfm sift`. A run of an op that reads the index, from the SfM
 Explorer, Python or `sfm xform`, or of a step of SfM Explorer that does, finds the one
 of its reconstruction's images, and builds it where it is missing, with the `.sift`
 files that the images lack
 ([`../core/workspace/workspace-cache.md`](../core/workspace/workspace-cache.md#the-sift-index)).
-The SfM Explorer says on the node's Scene tree row whether there is one, and offers to
-build one in advance ([`../gui/sift-index.md`](../gui/sift-index.md)).
+The SfM Explorer says on the node's Scene tree row whether there is one
+([`../gui/sift-index.md`](../gui/sift-index.md)).
 
 ### The Cluster Patches
 
@@ -732,8 +736,8 @@ settings, the workspace's `mipmap_options` and the `.matches` format version
 ```
 
 It is a cache directory as the SIFT index's is: it holds a `CACHEDIR.TAG`, can be
-deleted at any time, and is not entered by `sfm ws upgrade`. SfM Explorer's *Build
-Index Files* writes a file there, and so does a run that reads one and finds none: of
+deleted at any time, is not entered by `sfm ws upgrade`, and is cleaned by `sfm ws
+clean`. A run that reads a file there and finds none writes it: of
 *Resect Image*, there or from Python, and of SfM Explorer's *Create Track Here* and *Find
 Nearby Tracks*. `sfm cluster-patches` writes its output where it is told to and
 neither reads nor writes this directory.
