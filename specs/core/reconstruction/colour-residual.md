@@ -63,7 +63,8 @@ pub struct ColourResidual {
     pub level_uncertainty_stops: f32,
     pub chroma_uncertainty_stops: f32,
     pub read_texels: u32,
-    pub view_count: u32,                // the views the level was taken over
+    pub view_count: u32,                // the views the level was taken over, in the
+                                        // channel with the fewest
 }
 
 pub enum NoColourResidualReason {
@@ -157,13 +158,14 @@ r_jc = x_jc − b · d_j − s_c                               stops
 - `L_jc(t)` is the view's light at texel `t` in the common colour space
   ([colour-model.md](colour-model.md)), read at the view's stored keypoint.
 - `M_c(t)` is the median of that light over the point's `in` views that read
-  the texel, view `j` among them where it is `in`.
+  the texel with light above zero in channel `c`, view `j` among them where it
+  is `in`.
 - `b` is the point's stored view-direction term and `d_j` the unit direction
   from the patch to the camera, along the axes of the patch's frame, with the
   patch slid onto the view's keypoint
   ([colour-model.md § The view-direction terms](colour-model.md#the-view-direction-terms)).
   `b` is zero where the point has no term.
-- `s_c` is the point's level, over its `in` views that read a texel. The file
+- `s_c` is the point's level, over its `in` views that have an `x_jc`. The file
   does not store it.
 
 `r_jc` is what the view shows less what the stored model predicts for it. The
@@ -174,8 +176,8 @@ from the rest. The residual is split as the calibration's leftover is:
 - **level**, the mean of `r_jc` over the three channels;
 - **chroma**, the root mean square over the channels of `r_jc` less the level.
 
-**The texels** a view is compared on are those where all of these hold. They
-are the same for the three channels.
+**The texels** a view is compared on in channel `c` are those where all of these
+hold.
 
 - The view **reads** the texel as the colour test does
   ([clear-inconsistent-colour.md § What is judged](clear-inconsistent-colour.md#what-is-judged)):
@@ -184,11 +186,36 @@ are the same for the three channels.
   geometry lets the camera see the texel. The stored visibility bits are not
   read. At the edge of a photograph a texel whose sample falls outside is not
   read.
-- Its light is above zero in every channel, since zero has no logarithm. The
-  calibration and the colour test, which take no logarithm of a single channel's
-  light, read a texel with a channel at zero.
-- At least two `in` views read the texel. A texel only one view reads has no
-  median to be compared with and is not used.
+- Its light in channel `c` is above zero, since zero has no logarithm.
+- At least two `in` views meet the first two conditions there. A texel only one
+  view has light at has no median to be compared with and is not used.
+
+**A channel at zero.** A pixel with a channel stored at `0` is read, as the
+calibration and the colour test read it
+([colour-model.md § What is used](colour-model.md#what-is-used), under
+"Clipping"). Those two compare a single channel by differences and by
+least-squares gains, in which a zero is a value like any other. Where they take
+the logarithm of a view's light, for the gain of a tile, it is of the light
+summed over the channels, and a view whose sum is zero at a texel is left out
+there, of the median and of its own ratios. The residual takes the logarithm
+of each channel by itself through the same function, `read_light_gains`, so the
+same rule leaves a zero channel out of that channel's median and ratios at that
+texel, and the texel's other channels are read. No small value stands in for the
+zero.
+
+- A view's three channels can therefore be compared on different texels.
+  `read_texels` counts those of the summed light: a texel black in all three
+  channels is not among them, and one with a channel at zero is.
+- A view that holds no light in one channel at any texel has no `x_jc` in it and
+  no residual, since the level and the chroma are of three channels. Its other
+  channels are still in the medians and the levels of the point's other views,
+  as a calibration fit uses a view's channels one by one.
+- The three `s_c` can therefore be over different numbers of views.
+  `view_count` is the smallest, which is at least 2 for a view with a residual.
+- In a channel where some views store `0` and others a level or two at the same
+  texels, the zeros are left out of the median there, which then lies above the
+  middle of all the views, and a view's `x_jc` is read from the texels where it
+  holds light.
 
 **A view has no residual** where, in the order they are looked for,
 
@@ -198,7 +225,7 @@ are the same for the three channels.
 | `image_not_calibrated` | its image is not calibrated in the colour model |
 | `no_photograph` | its image's photograph is not to hand, or is not the size its camera says |
 | `too_few_calibrated_views` | its point has fewer than two `in` views in calibrated images with photographs |
-| `no_texel_read` | no texel meets the conditions above |
+| `no_texel_read` | in one channel or more, no texel meets the conditions above |
 
 A point at infinity has residuals and no term. So does a point held or ranged by
 a constraint, with its term: the colour test does not judge such a point because
@@ -261,20 +288,21 @@ read, so it holds the noise of the readings.
   uncertainty where nothing is wrong with the view.
 
 **On photographs**, the four ground truths of `test-data`, each calibrated with
-its default options and every observation read (stops; the last two columns are
-the residual over its uncertainty):
+its default options and every observation read, on photographs decoded by the
+library's own reader (stops; the last two columns are the residual over its
+uncertainty):
 
 | | level, median / 90% | chroma, median / 90% | level uncertainty, median | chroma uncertainty, median | level over its own, median / 90% | chroma over its own, median / 90% |
 |---|---|---|---|---|---|---|
-| `seoul_bull_sculpture` `_v02`, 1220 views | 0.019 / 0.075 | 0.020 / 0.063 | 0.044 | 0.043 | 0.42 / 1.60 | 0.48 / 1.48 |
-| `dino_dog_toy` `_v01`, 23432 views | 0.048 / 0.160 | 0.046 / 0.142 | 0.069 | 0.056 | 0.69 / 2.30 | 0.81 / 2.51 |
-| `seattle_backyard` `_v01`, 2377 views | 0.024 / 0.086 | 0.023 / 0.076 | 0.024 | 0.036 | 1.01 / 3.20 | 0.63 / 2.10 |
-| `kerry_park` `_v02`, 3602 views | 0.057 / 0.224 | 0.026 / 0.088 | 0.101 | 0.041 | 0.55 / 2.18 | 0.63 / 2.11 |
+| `seoul_bull_sculpture` `_v02`, 1220 views | 0.019 / 0.074 | 0.021 / 0.063 | 0.042 | 0.042 | 0.43 / 1.64 | 0.49 / 1.51 |
+| `dino_dog_toy` `_v01`, 23432 views | 0.048 / 0.160 | 0.046 / 0.142 | 0.069 | 0.056 | 0.70 / 2.31 | 0.81 / 2.52 |
+| `seattle_backyard` `_v01`, 2377 views | 0.024 / 0.086 | 0.022 / 0.076 | 0.024 | 0.036 | 1.00 / 3.19 | 0.61 / 2.08 |
+| `kerry_park` `_v02`, 3602 views | 0.056 / 0.224 | 0.026 / 0.089 | 0.101 | 0.042 | 0.55 / 2.17 | 0.64 / 2.13 |
 
 A normal error of the stated size has a median of 0.67 and a 90% quantile of
 1.64 in the level's column, before a view's pull on its own point. The
 uncertainty is a robust spread, so views with glare, an occluder or a poor
-keypoint lie past it: 5% to 24% of the levels are over twice their uncertainty.
+keypoint lie past it: 6% to 24% of the levels are over twice their uncertainty.
 
 ## Implementation notes
 
@@ -303,10 +331,13 @@ keypoint lie past it: 5% to 24% of the levels are over twice their uncertainty.
 checks values worked out by hand on photographs of one grey each, where the
 definition gives them exactly: a view a stop brighter among two, four and five
 views, records whose channels differ, a term, an `out` view, clipped pixels, a
-measured surface and a point at infinity. It checks each reason and each error,
-that one thread and four give the same residuals, that views off by errors of the
-stated size have residuals of about that size, and that at least 19 in 20 of
-those of the calibrated demo scene are within their uncertainty. On
+measured surface and a point at infinity. On photographs of one colour each it
+checks a view with a channel at zero over part of its tile and over all of it, a
+channel in which most views are zero, and a black view. It checks each reason
+and each error, that one thread and four give the same residuals, that views off
+by errors of the stated size have residuals of about that size, and that at
+least 19 in 20 of those of the calibrated demo scene are within their
+uncertainty. On
 `seoul_bull_sculpture`'s photographs, read through a photograph cache, it
 compares the residuals and their uncertainties with a second implementation of
 the definition written in the test, which takes each view's tile from the same

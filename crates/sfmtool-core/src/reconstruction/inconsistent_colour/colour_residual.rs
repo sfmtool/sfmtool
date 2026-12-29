@@ -57,10 +57,13 @@ pub struct ColourResidual {
     /// view spread and the squared standard error of the image's channel
     /// offsets.
     pub chroma_uncertainty_stops: f32,
-    /// The texels the view was compared on.
+    /// The texels the view was compared on: those where it and at least
+    /// two `in` views read light, summed over the channels, above zero. A
+    /// channel that holds no light at some of them is compared on the rest.
     pub read_texels: u32,
-    /// The views the point's level was taken over: the `in` views of the
-    /// point that have a residual, this one among them where it is `in`. At
+    /// The views the point's level was taken over: its `in` views with a
+    /// reading, this one among them where it is `in`; where the channels'
+    /// levels were taken over different numbers of views, the smallest. At
     /// few views a residual is smaller than the same error gives at many,
     /// since each view is part of what it is compared with.
     pub view_count: u32,
@@ -79,8 +82,10 @@ pub enum NoColourResidualReason {
     /// The view's point has fewer than two `in` views in calibrated images
     /// with photographs, so there is nothing to compare the view with.
     TooFewCalibratedViews,
-    /// No texel of the view was compared: its tile carries no data that is
-    /// not clipped, or fewer than two `in` views read each texel it reads.
+    /// In at least one channel, no texel of the view was compared: its tile
+    /// carries no data that is not clipped, it holds no light in the channel,
+    /// or fewer than two `in` views hold light in it at each texel where the
+    /// view does.
     NoTexelRead,
 }
 
@@ -385,8 +390,7 @@ impl ColourResidualReader {
             pool,
         };
         // Per readable view and texel, the light of each channel; `None`
-        // where the view does not read the texel, or where a channel holds no
-        // light, which has no logarithm.
+        // where the view does not read the texel.
         let mut lights: Vec<Vec<Option<[f32; 3]>>> = Vec::with_capacity(readable.len());
         let mut predicted: Vec<f32> = Vec::with_capacity(readable.len());
         for &(k, photograph, record) in &readable {
@@ -405,8 +409,7 @@ impl ColourResidualReader {
             lights.push(
                 (view.read.iter().zip(&view.encoded))
                     .map(|(&read, encoded)| {
-                        let light = encoded.map(sfmtool_sfmr_format::colour_srgb_decode);
-                        (read && light.iter().all(|&l| l > 0.0)).then_some(light)
+                        read.then(|| encoded.map(sfmtool_sfmr_format::colour_srgb_decode))
                     })
                     .collect(),
             );
@@ -416,6 +419,9 @@ impl ColourResidualReader {
         }
 
         // ---- x_jc, and the reading the noise is stated from ----
+        // Zero light has no logarithm: `read_light_gains` leaves out a texel
+        // where the light it is given is zero, so a channel at zero is left
+        // out of that channel's reading alone.
         let is_in = |j: usize| views[readable[j].0].is_in;
         let gains = |light: &dyn Fn([f32; 3]) -> f32| -> Vec<Option<GainReading>> {
             read_light_gains(
@@ -430,23 +436,25 @@ impl ColourResidualReader {
         let summed = gains(&|light: [f32; 3]| light.iter().sum());
 
         // ---- s_c, and the residuals ----
-        // Every channel is read at the same texels, so a view has a reading
-        // in all three or in none.
-        let above: Vec<Option<[f32; 3]>> = (0..readable.len())
-            .map(|j| {
-                let [r, g, b] = [0, 1, 2].map(|c| channels[c][j].map(|x| x.gain - predicted[j]));
-                Some([r?, g?, b?])
-            })
-            .collect();
-        let of_in: Vec<[f32; 3]> = (0..readable.len())
-            .filter(|&j| is_in(j))
-            .filter_map(|j| above[j])
-            .collect();
-        let level = [0, 1, 2].map(|c| median(&of_in.iter().map(|v| v[c]).collect::<Vec<_>>()));
+        // A channel's level is over the `in` views with a reading in that
+        // channel, whatever they have in the others. Where any view has a
+        // reading, at least two `in` views have one.
+        let above = |c: usize, j: usize| channels[c][j].map(|x| x.gain - predicted[j]);
+        let of_in = [0, 1, 2].map(|c| -> Vec<f32> {
+            (0..readable.len())
+                .filter(|&j| is_in(j))
+                .filter_map(|j| above(c, j))
+                .collect()
+        });
+        let level = [0, 1, 2].map(|c| median(&of_in[c]));
+        let view_count = of_in[0].len().min(of_in[1].len()).min(of_in[2].len());
         for (j, &(k, ..)) in readable.iter().enumerate() {
-            let (Some(above), Some(reading)) = (above[j], &summed[j]) else {
+            let ([Some(red), Some(green), Some(blue)], Some(reading)) =
+                ([0, 1, 2].map(|c| above(c, j)), &summed[j])
+            else {
                 continue;
             };
+            let above = [red, green, blue];
             let stops_rgb = [0, 1, 2].map(|c| above[c] - level[c]);
             let level_stops = stops_rgb.iter().sum::<f32>() / 3.0;
             let chroma2 = (stops_rgb.iter())
@@ -464,7 +472,7 @@ impl ColourResidualReader {
                 .sqrt(),
                 chroma_uncertainty_stops: (self.chroma_leftover2 + record.channel).sqrt(),
                 read_texels: reading.texels as u32,
-                view_count: of_in.len() as u32,
+                view_count: view_count as u32,
             });
         }
         Ok(residuals)

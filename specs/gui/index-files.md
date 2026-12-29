@@ -21,7 +21,8 @@ the file is made from (§ "The key of the cluster patches"). So reconstructions 
 workspace with the same images share both files, and an edit that moves no image keeps
 them. Both directories hold a `CACHEDIR.TAG`, as the mipmap directory does, so backup
 tools can skip them, and both can be deleted: the next step that reads a file builds it
-again. The viewer
+again. [`sfm ws clean`](../cli/workspace/ws-clean-command.md) deletes the files in both
+that no `.sfmr` file in the workspace uses. The viewer
 spells both paths in the platform's own separator, for the reason of
 [sift-index.md](sift-index.md) § "Building one".
 

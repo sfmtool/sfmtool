@@ -51,6 +51,7 @@ pub use file::{ExpectedMipLevel, MipLevelFile};
 pub(crate) use layout::is_out_of_core_size;
 pub use layout::PyramidLayout;
 pub use location::{mip_level_file_name, mipmap_location, MipmapLocation, CACHEDIR_TAG};
+pub(crate) use prune::{delete_cache_file, left_temporary, real_dir, Linked};
 pub use prune::{prune_mipmaps, MipmapPruneReport, PruneMipmapsOptions, TEMPORARY_FILE_MAX_AGE};
 pub use record::{MipLevelRecord, MipmapSource, MIP_LEVEL_RECORD_VERSION};
 pub use region::{region_layout, NotRegionReadable, RegionLayout};

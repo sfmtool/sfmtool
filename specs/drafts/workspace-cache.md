@@ -26,8 +26,9 @@ the cache in its context ([ops.md](../ops.md)), every op that reads photographs,
 index or the cluster patches loads them through it, and the declarations are gone.
 *Resect Image* is such an op. The viewer's descriptor search, *Create Track Here* and
 *Find Nearby Tracks*, which are not ops, read and build the files through it too, and the
-viewer's menu entries that built them are gone. This draft proposes the rest: a command
-that deletes old files, and the request for one photograph.
+viewer's menu entries that built them are gone. `sfm ws clean` deletes the files that no
+reconstruction of the workspace uses. This draft proposes the rest: the request for one
+photograph.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -48,9 +49,6 @@ The draft would change these specs when built:
   [gui/scene-graph.md](../gui/scene-graph.md) and
   [gui/mcp-server.md](../gui/mcp-server.md): the
   entries, tools and background operations that are removed.
-- A new spec under `specs/cli/workspace/` for the command that
-  [removes old entries](#growth-and-cleanup), with its row in
-  [cli/README.md](../cli/README.md).
 
 The maintainer's direction is a cache at the level of the workspace, of which
 the photograph cache and possibly the SIFT index are parts, and which loads on
@@ -852,14 +850,15 @@ reconstruction a few at a time, so the first cost above matters most to it.
 ### Growth and cleanup
 
 Each new set of images, each new extraction and each new format version makes a
-new file at the next run that asks, and nothing removes the old ones. With one index for each exact set of
+new file at the next run that asks, and no build removes the old ones. With one index for each exact set of
 images, a person who adds images in ten steps and runs a step that asks after each
 leaves ten indexes, each holding every descriptor of its images, and as many
 cluster-patches files if the step reads those.
 
 **Decided by the maintainer:** a workspace command removes old indexes and cluster
 patches. The answer to what removes them was: "sfm ws clean, or something like what
-mipmaps had". The command's shape below is the draft's proposal.
+mipmaps had". The command's shape below is the draft's proposal. It is built as proposed,
+as [ws-clean-command.md](../cli/workspace/ws-clean-command.md) describes.
 
 **What mipmaps have.** `sfm ws mipmaps PATHS --prune` deletes the **orphan** files of
 `.sfm-mipmaps/`, those that no photograph would read as the workspace is now, and
@@ -922,7 +921,8 @@ directory does that.
 A bound on a directory's size, applied by a build, is not proposed: it needs an order in
 which to delete, and nothing records when an entry was last used.
 
-The command's exact name and options are an [open question](#open-questions).
+The maintainer has not ruled on the command's exact name and options, which are an
+[open question](#open-questions).
 
 ### Format and versions
 
@@ -940,7 +940,7 @@ looked for. The release notes say so and that the old files can be deleted.
 **`sfm ws upgrade` skips the directory.** The key holds the format version, so
 an index upgraded in place could not be found by its name
 ([The format version in the keys](#the-format-version-in-the-keys)). The next build
-makes a new one, and [`sfm ws clean`](#growth-and-cleanup) would remove the old.
+makes a new one, and [`sfm ws clean`](#growth-and-cleanup) removes the old.
 
 ### Another draft on the index
 
@@ -1738,7 +1738,16 @@ Each step is one PR and leaves every surface working.
     `specs/cli/workspace/` with its row in [cli/README.md](../cli/README.md), and tests.
     `cli.COMMANDS` has a row for the group `ws` and needs none for a command in it.
     AGENTS.md, which counts the subcommands of `ws`, changes too. This needs step 8, and
-    can come before step 12, since files accumulate from step 3 on.
+    can come before step 12, since files accumulate from step 3 on. This is built, as
+    [ws-clean-command.md](../cli/workspace/ws-clean-command.md) describes. What was built
+    adds these points to the sketch here. A `.sfmr` file that cannot be read keeps the
+    entries of the whole tree, since the workspace it records is not known, and a `.sift`
+    file that cannot be read those of its workspace. A `.sift` file that the reader refuses
+    gives no key, so its reconstructions use no entry. A workspace whose `mipmap_options`
+    are invalid keeps its cluster patches, whose key depends on them. A tree with a
+    workspace of another version, or a directory that cannot be listed, is refused before
+    anything is deleted, as `sfm ws upgrade` refuses it. A run with a warning exits with
+    status 1.
 14. **Later, each on its own**: `read_photograph`, with the first op whose
     workers load while they work; more kinds of entry; and a shared budget if a
     measurement asks for it.
@@ -1835,7 +1844,8 @@ What tests cover of the key, the directory and the look for a file is in
 - **What are the name and the options of the command that removes old entries?** The
   proposal is `sfm ws clean [PATH] [--dry-run]`, which deletes the indexes and cluster
   patches that no `.sfmr` file of the workspace uses and the orphan mip level files
-  ([Growth and cleanup](#growth-and-cleanup)).
+  ([Growth and cleanup](#growth-and-cleanup)). It is built as proposed, and the maintainer
+  has not ruled on the name and the options.
 - **Can a person give a node a cluster-patches file of their own**, such as one made
   by `sfm cluster-patches` with other settings, now that *Open...* is gone
   ([The command line's cluster-patches files](#the-command-lines-cluster-patches-files))?

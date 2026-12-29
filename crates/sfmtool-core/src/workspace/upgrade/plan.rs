@@ -7,14 +7,13 @@
 //! Nothing here writes. A dry run is these two phases and the report they
 //! give; a run goes on from the [`Plan`] to the rewrite in the parent module.
 
-use std::ffi::OsStr;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
 use super::{UpgradeFileKind, UpgradeOutcome, UpgradeWorkspaceError, WORKSPACE_FILE_NAME};
-use crate::bench::{CLUSTER_PATCHES_DIR_NAME, SIFT_INDEX_DIR_NAME};
 use crate::progress::Progress;
+use crate::workspace::tree::{is_file_system_error, read_workspace_version, walk};
 use crate::workspace::WORKSPACE_VERSION;
 
 /// What a run does to one `.sfmr`, `.matches`, `.camrig` or `.kdf` file.
@@ -44,47 +43,6 @@ pub(super) struct Plan {
     /// kind sorted by path.
     pub(super) files: Vec<FilePlan>,
     pub(super) linked_directories: Vec<PathBuf>,
-}
-
-/// `path` with its components joined again, so two spellings of one path
-/// (`a/b` and `a\b` on Windows, a trailing separator) compare equal.
-pub(super) fn normalized(path: &Path) -> PathBuf {
-    path.components().collect()
-}
-
-/// `path` with each `..` taking off the name before it, without touching
-/// the file system.
-pub(super) fn lexically_resolved(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-/// Whether an error from reading a file is the file system's (the file could
-/// not be opened, read or was locked) rather than the reader refusing what
-/// the file holds. An I/O error of kind `InvalidData` or `UnexpectedEof` is
-/// the content's: the decompressor and a truncated archive report through
-/// `std::io::Error` too.
-pub(super) fn is_file_system_error(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(e) = current {
-        if let Some(io) = e.downcast_ref::<std::io::Error>() {
-            return !matches!(
-                io.kind(),
-                std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof
-            );
-        }
-        current = e.source();
-    }
-    false
 }
 
 /// The outcome of a file whose read failed with `error`: a file the file
@@ -120,99 +78,16 @@ pub(super) fn check_workspace_file(path: &Path) -> Result<(), UpgradeWorkspaceEr
         path: path.to_path_buf(),
         problem,
     };
-    let text = std::fs::read_to_string(path).map_err(|e| invalid(e.to_string()))?;
-    let config: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| invalid(format!("is not valid JSON: {e}")))?;
-    match config.get("version").and_then(serde_json::Value::as_u64) {
-        Some(1) => Err(UpgradeWorkspaceError::Version1Workspace {
+    match read_workspace_version(path).map_err(invalid)? {
+        1 => Err(UpgradeWorkspaceError::Version1Workspace {
             path: path.to_path_buf(),
         }),
-        Some(v) if v == u64::from(WORKSPACE_VERSION) => Ok(()),
-        Some(v) => Err(invalid(format!(
+        v if v == u64::from(WORKSPACE_VERSION) => Ok(()),
+        v => Err(invalid(format!(
             "is version {v}, and this build upgrades the files of a version \
              {WORKSPACE_VERSION} workspace"
         ))),
-        None => Err(invalid("has no integer 'version'".into())),
     }
-}
-
-/// The files and folders the walk found, before any is read.
-#[derive(Default)]
-struct Walk {
-    sfmr: Vec<PathBuf>,
-    matches: Vec<PathBuf>,
-    camrig: Vec<PathBuf>,
-    kdf: Vec<PathBuf>,
-    nested_workspaces: Vec<PathBuf>,
-    linked_directories: Vec<PathBuf>,
-}
-
-/// Walk the tree at `root` for the files the upgrade reads, nested
-/// workspaces included, which it lists. It does not enter a symbolic link or
-/// junction to a directory, whose target may be outside the tree, or lead
-/// back into it; it lists each. It does not enter a directory of SIFT indexes
-/// either: an index's name holds the format version it was written in, so one
-/// rewritten under its name would not be found.
-fn walk(root: &Path, progress: &Progress<'_>) -> Result<Walk, UpgradeWorkspaceError> {
-    let mut found = Walk::default();
-    let mut stack = vec![root.to_path_buf()];
-    let mut listed = 0u64;
-    while let Some(dir) = stack.pop() {
-        progress.check_cancel()?;
-        let list_error = |e: std::io::Error| UpgradeWorkspaceError::ListFolder {
-            folder: dir.clone(),
-            problem: e.to_string(),
-        };
-        let mut entries = Vec::new();
-        for entry in std::fs::read_dir(&dir).map_err(list_error)? {
-            let entry = entry.map_err(list_error)?;
-            // The entry's own type, not its target's: a symbolic link, or on
-            // Windows a junction, is reported as a link.
-            let file_type = entry.file_type().map_err(list_error)?;
-            entries.push((entry.path(), file_type));
-        }
-        for (path, file_type) in entries {
-            if file_type.is_symlink() {
-                if path.is_dir() {
-                    found.linked_directories.push(path);
-                }
-                continue;
-            }
-            if file_type.is_dir() {
-                if [SIFT_INDEX_DIR_NAME, CLUSTER_PATCHES_DIR_NAME]
-                    .iter()
-                    .any(|cache| path.file_name() == Some(OsStr::new(cache)))
-                {
-                    continue;
-                }
-                if path.join(WORKSPACE_FILE_NAME).is_file() {
-                    found.nested_workspaces.push(path.clone());
-                }
-                stack.push(path);
-                continue;
-            }
-            match path.extension().and_then(|e| e.to_str()) {
-                Some("sfmr") => found.sfmr.push(path),
-                Some("matches") => found.matches.push(path),
-                Some("camrig") => found.camrig.push(path),
-                Some("kdf") => found.kdf.push(path),
-                _ => {}
-            }
-        }
-        listed += 1;
-        progress.count(listed, None, "folder");
-    }
-    for list in [
-        &mut found.sfmr,
-        &mut found.matches,
-        &mut found.camrig,
-        &mut found.kdf,
-        &mut found.nested_workspaces,
-        &mut found.linked_directories,
-    ] {
-        list.sort();
-    }
-    Ok(found)
 }
 
 /// What the run does to the `.sfmr` file at `path`: rewrite it when it is

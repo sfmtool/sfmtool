@@ -20,15 +20,14 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{
-    find_workspace_for_path, WORKSPACE_FILE_NAME, WORKSPACE_LAST_RELEASE_READING_VERSION_1,
-};
+use super::tree::{find_root, WalkError};
+use super::{WORKSPACE_FILE_NAME, WORKSPACE_LAST_RELEASE_READING_VERSION_1};
 use crate::progress::{Cancelled, Progress};
 use crate::SfmrReconstruction;
 
 mod plan;
 
-use plan::{lexically_resolved, normalized, read_failure, Action};
+use plan::{read_failure, Action};
 
 /// The zstd level the upgrade writes `.matches` and `.camrig` files at, the
 /// level their bindings write by default.
@@ -193,6 +192,15 @@ impl From<Cancelled> for UpgradeWorkspaceError {
     }
 }
 
+impl From<WalkError> for UpgradeWorkspaceError {
+    fn from(error: WalkError) -> Self {
+        match error {
+            WalkError::ListFolder { folder, problem } => Self::ListFolder { folder, problem },
+            WalkError::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
 /// Bring the tree of workspaces whose root is the workspace at or above
 /// `path` to the current file versions, and report every file and what
 /// became of it.
@@ -242,24 +250,9 @@ pub fn upgrade_workspace(
     options: &UpgradeWorkspaceOptions,
     progress: &Progress<'_>,
 ) -> Result<UpgradeWorkspaceReport, UpgradeWorkspaceError> {
-    // The workspace is spelled with each `..` resolved, so the paths the
-    // report gives read plainly. Where a `..` follows a symbolic link, the
-    // path can name a different directory on disk than it does with each `..`
-    // resolved by name; the workspace is then spelled by its real path, so
-    // the run upgrades the workspace that was found.
-    let identity = |dir: &Path| std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let root = find_workspace_for_path(path)
-        .map(|found| {
-            let resolved = normalized(&lexically_resolved(&found));
-            if identity(&resolved) == identity(&found) {
-                resolved
-            } else {
-                identity(&found)
-            }
-        })
-        .ok_or_else(|| UpgradeWorkspaceError::NoWorkspace {
-            path: path.to_path_buf(),
-        })?;
+    let root = find_root(path).ok_or_else(|| UpgradeWorkspaceError::NoWorkspace {
+        path: path.to_path_buf(),
+    })?;
     plan::check_workspace_file(&root.join(WORKSPACE_FILE_NAME))?;
     let plan = plan::plan(&root, progress)?;
 
