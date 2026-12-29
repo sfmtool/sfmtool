@@ -1159,6 +1159,123 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "put_annotation_on_bench",
+            description: "Put a stored annotation on the bench and focus it, as a double-click \
+                          on its Scene tree Annotations row does: one version labelled like \
+                          \"Put edge #2 on the bench\", the item labelled by its kind and row \
+                          (edge #2, with a suffix where another item holds that) and listed \
+                          under Bench Annotations. The annotation is selected first. Where an \
+                          item on the bench already came from that row, that item is focused \
+                          and no version is pushed (changed: false). Allowed on a sift_files \
+                          reconstruction, whose bench is view-only. The reply names the item; \
+                          get_annotation with item reads it, commit_bench_annotation writes it \
+                          back and discard_bench_item takes it off the bench. No tool changes \
+                          an item's vertices or label yet.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("annotation_kind", annotation_kind_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("annotation_index", annotation_index_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Put stored edge 0 on the bench, as the item `edge #0`",
+                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "create_bench_edge",
+            description: "Start a new edge on the bench and focus it: one version labelled \
+                          like \"Put edge from IMG_0042@142,198 on the bench\", the item \
+                          holding one vertex at the pixel of the camera image named, with the \
+                          tangent and the two side flags given, and labelled edge from <image \
+                          stem>@<rounded pixel> (with a suffix where another item holds that); \
+                          its own label is edge N, the first N from 1 that no stored edge and \
+                          no annotation item holds. tangent is the edge's direction at the \
+                          vertex in the image's pixel axes, pointing the way the vertex index \
+                          will increase; any finite direction that is not zero is taken and \
+                          held as a unit vector. surface_left and surface_right say whether \
+                          there is a surface to the left and to the right of the edge there, \
+                          a driver's left and right when driving along the tangent on the \
+                          image; both are required and at least one is true. The item has no \
+                          stored row behind it, so its commit appends one, and a stored edge \
+                          has at least two vertices: no tool adds a second vertex yet, so an \
+                          edge started here cannot be committed yet. Refused, in the step's \
+                          words, for a pixel outside [0, width) x [0, height) of the image, a \
+                          tangent that is zero, both flags false, on a sift_files \
+                          reconstruction (view-only bench) and while a background task holds \
+                          the node. The reply names the item and carries camera_image, pixel, \
+                          tangent as held, surface_left and surface_right.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("camera_image", camera_image_schema()),
+                    ("pixel", pixel_schema()),
+                    ("tangent", edge_tangent_schema()),
+                    (
+                        "surface_left",
+                        flag("Whether there is a surface to the left of the edge at the vertex."),
+                    ),
+                    (
+                        "surface_right",
+                        flag("Whether there is a surface to the right of the edge at the vertex."),
+                    ),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Start an edge at a pixel of `images/dino_dog_toy_03.jpg`, running to the right with a surface on its left",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1012.0, 734.5],
+                        "tangent": [1.0, 0.0],
+                        "surface_left": true,
+                        "surface_right": false,
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "commit_bench_annotation",
+            description: "Write an annotation item into the reconstruction as one version: \
+                          the row its origin names at the cursor is replaced, labelled like \
+                          \"Committed edge #2 in dino\", and where it names none (the item is \
+                          new, or its row was deleted) a row is appended, labelled like \
+                          \"Added edge #4 in dino\". Only the annotations change: no point \
+                          index moves. Refused, in the step's words, for an edge with fewer \
+                          than two vertices, a label that is empty or only white space, a \
+                          vertex's image past the image set or its pixel outside its image, \
+                          on a sift_files reconstruction (view-only bench) and while a \
+                          background task or a camera model proposal holds the node. The item \
+                          stays on the bench, seated on the row written, which becomes the \
+                          selected annotation; the reply names it as annotation, with \
+                          annotation_kind, annotation_index and replaced. A commit onto a row \
+                          that already holds exactly what the item holds pushes no version \
+                          and answers changed: false. Naming no item commits the focused one. \
+                          An annotation item is committed only by this tool: Measurement \
+                          View's Auto-Commit does not apply to it.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[("reconstruction_label", edited_label_schema())],
+            ),
+            examples: vec![
+                example(
+                    "Write the item `edge #0` into the reconstruction",
+                    json!({ "reconstruction_label": DINO, "item": "edge #0" }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "put_measurement_on_bench",
             description: "Put a stored measurement on the bench and focus it, as a double-click \
                           on its Scene tree Measurements row does, without raising Measurement \

@@ -74,6 +74,8 @@ Scene (root, implicit)
 │   │   └── IMG_0004@120,90  3 in
 │   ├── Bench Measurements (1)     ← its measurement items, likewise
 │   │   └── distance #0
+│   ├── Bench Annotations (1)      ← its annotation items, likewise
+│   │   └── edge #0
 │   └── Index Files  1 of 2 current  ← the files that a bench search reads
 │       ├── SIFT Index  1.2M descriptors  ← there or absent
 │       └── Cluster Patches  3,412 clusters  ← likewise
@@ -946,20 +948,32 @@ Each row names its kind and index, its label, and how many vertices the edge
 has in how many different images (`annotations::row_text`). An annotation
 states no quantity, so a row has no reading. Its hover text lists each
 vertex with its image, pixel, tangent and flagged sides, as the file stores
-them. No view draws an annotation, so the group has no eye.
+them, and then the row's gestures. No view draws an annotation, so the group
+has no eye.
 
 A stored annotation is selected the way a stored measurement is: one in the
 whole viewer, `AppState::selected_annotation`, an `AnnotationRef` that names
 its node, its kind and its row within that kind's rows, held beside the
 selected measurement and not in place of it. A **click** on a row (G1) selects
 the annotation and its reconstruction, and nothing more: no image of a vertex
-and no point, a focused bench item stays focused, and the Action Log takes one
-row, `Selected edge #1 in run_a`. The selected annotation's row is drawn
+and no point, and the Action Log takes one
+row, `Selected edge #1 in run_a`. A focused track or measurement item stays
+focused; a focused annotation item stays focused when the annotation is its
+origin and is unfocused otherwise, as a focused measurement item is by a
+click on another measurement ([bench.md](bench.md) § "The focused item"). The
+selected annotation's row is drawn
 selected. A **Ctrl-click** on that row deselects it (`Deselected edge`). Both
 clicks go through `AppState::click_annotation`, which the dock calls with
-`select_annotation` from the panel's response. A **double-click** does
-nothing after its clicks (G2, a stored annotation). A row has no menu, so a
-secondary click on it opens none and selects nothing (G3).
+`select_annotation` from the panel's response. A **double-click** (G2, a
+stored annotation) puts the annotation on the bench and focuses it, or
+focuses its item where it is on the bench already, which selects it
+(`AppState::put_annotation_on_bench`, [bench.md](bench.md) § "Annotation
+items"). It raises no panel and moves no view. A secondary click (G3) opens
+the row's menu: *Edit on Bench*, which is the double-click, and *Delete*,
+which deletes the stored annotation as a direct edit
+(`AppState::delete_annotation`), greyed while a background task or a camera
+model proposal holds the node. Both travel in the response, as
+`open_annotation` and `delete_annotation`, and the dock applies them.
 
 The selection stays inside the selected reconstruction, as every other
 selection does: selecting another reconstruction, or an image, a camera or a
@@ -974,10 +988,17 @@ When an edit renumbers the rows, the selection follows its annotation:
   many vertices and edges it dropped.
 - **Sort Images by Name** keeps every edge at its row and gives each vertex
   its image's new index, so the selection stays where it is.
-- **An undo or a redo** keeps the selection across each step that leaves the
-  number of annotations of its kind as it was, and clears it across a step
-  that changes that number, since the row at its index may then be another
-  annotation (`AppState::follow_annotation_step`).
+- **Deleting an annotation** moves each row after it down by one. The
+  selected annotation moves with its row, or the selection is cleared where
+  it was the one deleted.
+- **An undo or a redo** carries the selection through the annotation row map
+  of each step it crosses, as it carries the selected measurement
+  ([document-model.md](document-model.md)): the selection moves with its
+  annotation across a step that renumbered the rows and is cleared across a
+  step that dropped its annotation (`AppState::follow_annotation_step`).
+  While an annotation item is focused and its origin is the selected
+  annotation, the selection after the move is the item's origin at the new
+  cursor.
 - A selection on a row the version on screen does not hold is cleared before
   the panels draw (`AppState::prune_annotation_selection`).
 
@@ -986,15 +1007,19 @@ The group is drawn by
 and the rows' text and the row map of an image delete are in
 [annotations.rs](../../crates/sfm-explorer/src/annotations.rs). Over MCP,
 `get_scene` gives each reconstruction's `annotation_counts` and the selected
-annotation in its `selection` block, and `list_annotations` and
+annotation in its `selection` block, `list_annotations` and
 `get_annotation` read the rows
-([mcp-server.md](mcp-server.md#list_annotations--get_annotation)).
+([mcp-server.md](mcp-server.md#list_annotations--get_annotation)), and
+`put_annotation_on_bench` and `delete_annotation` are the row's double-click
+and its *Delete*
+([mcp-server.md](mcp-server.md#put_annotation_on_bench--create_bench_edge--commit_bench_annotation--delete_annotation)).
 
-**Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)` and
-`[▸] Bench Measurements (1)` — no eye: one per **stage** of the node's bench's
+**Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`,
+`[▸] Bench Measurements (1)` and `[▸] Bench Annotations (1)` — no eye: one
+per **stage** of the node's bench's
 tracks ([bench.md](bench.md)), the track-stage items, which stand at a
 position, and the cluster-stage ones, which are image patches with no geometry
-behind them, and one for its measurement items. The split is the tree saying
+behind them, one for its measurement items and one for its annotation items. The split is the tree saying
 which an item is, rather than leaving it to a row's hover text, and a track
 taken up or down moves between its two groups. A group with nothing in it is
 not drawn, which is what the single bench group did with an empty bench, so a
@@ -1002,8 +1027,9 @@ node whose bench holds only tracks shows only *Bench Points*; each remembers its
 own expansion, and all open by default.
 
 Each expands to one row per item of its group, in the bench's own order, by
-label, a track's row with its `in` count and a measurement's hover text naming
-each endpoint's image; the focused item
+label, a track's row with its `in` count, a measurement's hover text naming
+each endpoint's image and an annotation's giving its kind, its own label and
+its vertex count; the focused item
 ([`bench.md`](bench.md) § "The focused item") is drawn as the selected row, in
 whichever group holds it. A **click** on a row (G1) selects the node it is
 under and does nothing to the bench, the pair the node row follows (click to select,
@@ -1012,7 +1038,8 @@ double-click to act), so a pass of clicks down the tree pushes no versions. A
 since that is the row drawn selected, and on any other row is a click. A
 **double-click** focuses the item, which is not a step of the node's history and
 pushes no version, selects the node, and raises the panel that edits it on it,
-Track View for a track and Measurement View for a measurement; on the item
+Track View for a track and Measurement View for a measurement, and none for
+an annotation item, which no panel edits; on the item
 that is focused already it writes no row. On a track-stage item it also moves
 the 3D viewport onto the item's point (below). A secondary click
 offers *Discard* (G3). An item is named by its position in the whole bench, so every
@@ -1858,21 +1885,28 @@ bundle from `retain_nodes` on the next frame.
 - **The Annotations group** (`scene_graph/tests.rs`): it is drawn only on a
   node that stores annotations, with one row per edge reading as its row
   text, after the last Measurements row and before the Index Files group; a
-  click and each click of a double-click report the edge and nothing else,
-  and the row of the selected edge is the one painted with the selection
-  fill; a right-click reports nothing and opens no menu; a Ctrl-click reports
-  the Ctrl-click. `annotations/tests.rs` covers the rows' text, that
+  click reports the edge and nothing else, the second click of a double-click
+  also asks for it to be put on the bench, and a Ctrl double-click does not;
+  the row of the selected edge is the one painted with the selection
+  fill; a right-click selects nothing and opens the row's menu, whose *Edit
+  on Bench* and *Delete* report the edge, *Delete* greyed while a task holds
+  the node; a Ctrl-click reports
+  the Ctrl-click; and an annotation item is listed under Bench Annotations
+  with its hover text. `annotations/tests.rs` covers the rows' text, that
   selecting an edge leaves the image and the point selected and logs one row,
   the Ctrl-click, that selecting another reconstruction or an image, a camera
   or a point of one clears the selected edge, the selection following its
   edge through an image delete or cleared with it, the delete's row map on
-  columns of mismatched lengths, undo and redo keeping the selection only
-  across steps that leave the number of edges as it was, the prune, and an
+  columns of mismatched lengths, undo and redo carrying the selection through
+  each step's row map, the prune, and an
   image sort keeping each edge at its row with each vertex in the same
   photograph. `ui_basic` opens a copy of the seoul_bull ground truth that
   stores two edges, finds the group and its two rows in the Scene tree, and
   checks that a click on a row selects that edge, that a Ctrl-click deselects
-  it, and what `list_annotations` and `get_annotation` answer.
+  it, and what `list_annotations` and `get_annotation` answer; a second test
+  double-clicks a row and finds its item under Bench Annotations, focused,
+  with no panel raised, then deletes the stored edge from the row's menu and
+  commits the item back.
 - **The point style**: a node made from a file with patch frames and bitmaps
   starts in Patches, and one with neither or with frames alone in Dots; the
   Dots/Squares/Patches selector is drawn under the Points row on a node with

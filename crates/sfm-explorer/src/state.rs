@@ -1925,14 +1925,25 @@ impl AppState {
     ///
     /// **Selecting an annotation selects nothing else**: no image of its
     /// vertices and no point, so the 3D view and Image Detail stay where they
-    /// are, and the selected measurement and a focused bench item are left as
-    /// they are. The other selections are kept inside the annotation's
-    /// reconstruction as [`Self::select_recon`] keeps them. An annotation the
-    /// version on screen does not hold selects nothing. Selecting the
-    /// annotation already selected changes nothing and writes no row.
+    /// are, and the selected measurement and a focused track or measurement
+    /// item are left as they are. The other selections are kept inside the
+    /// annotation's reconstruction as [`Self::select_recon`] keeps them. An
+    /// annotation the version on screen does not hold selects nothing.
+    /// Selecting the annotation already selected changes nothing and writes
+    /// no row.
+    ///
+    /// **Selecting any annotation but a focused annotation item's origin
+    /// unfocuses the item**, with its `Stopped editing` row before the
+    /// selection's own, as selecting a measurement does for a focused
+    /// measurement item.
     pub(crate) fn select_annotation(&mut self, annotation: AnnotationRef) {
         if !self.holds_annotation(annotation) {
             return;
+        }
+        if self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Annotation)
+            && self.focused_annotation_origin() != Some(annotation)
+        {
+            self.leave_focused_item();
         }
         self.select_recon(annotation.recon);
         if self.selected_annotation == Some(annotation) {
@@ -1986,31 +1997,44 @@ impl AppState {
             });
     }
 
-    /// How many annotations of the selected annotation's kind the version
-    /// node `id` shows stores, or `None` where the selected annotation is not
-    /// on that node. Read before one step of an undo or a redo, for
-    /// [`Self::follow_annotation_step`] to compare after it.
-    pub(crate) fn selected_annotation_kind_count(&self, id: ReconId) -> Option<usize> {
-        let annotation = self.selected_annotation.filter(|a| a.recon == id)?;
-        let node = self.node(id)?;
-        Some(annotation.kind.count(node.edited().annotations()))
-    }
-
     /// Carry the selected annotation of node `id` across one step of an undo
-    /// or a redo, given `before`, what
-    /// [`Self::selected_annotation_kind_count`] read before the step.
+    /// or a redo: through the annotation map of the step that made version
+    /// `step` ([`crate::document::AnnotationMap`]), forward on a redo onto
+    /// `step`, and inverted on an undo of `step`, as
+    /// [`Self::follow_measurement_step`] carries the selected measurement. A
+    /// row the step dropped clears the selection. A row an appending commit
+    /// added keeps its index here, since that commit's map is the identity;
+    /// the move that walks these steps then calls
+    /// [`Self::prune_annotation_selection`], which clears it where the
+    /// version landed on holds no such row.
     ///
-    /// A version records no map of its annotation rows, so the selection is
-    /// kept only where the step left the number of rows of its kind as it
-    /// was: every edit that removes or adds a row changes that number, and an
-    /// edit that changes none (a point edit, an image sort, an image delete
-    /// that drops no edge) leaves each row at its index. Where the number
-    /// changed, the row at the selection's index may be another annotation,
-    /// so the selection is cleared.
-    pub(crate) fn follow_annotation_step(&mut self, id: ReconId, before: Option<usize>) {
-        if before.is_some() && self.selected_annotation_kind_count(id) != before {
-            self.selected_annotation = None;
-        }
+    /// What keeps an undo of an annotation delete or an image delete on the
+    /// annotation that was selected, and not on whatever row now has its
+    /// index.
+    pub(crate) fn follow_annotation_step(
+        &mut self,
+        id: ReconId,
+        step: crate::document::VersionSerial,
+        undo: bool,
+    ) {
+        let Some(annotation) = self.selected_annotation.filter(|a| a.recon == id) else {
+            return;
+        };
+        let Some(map) = self
+            .node(id)
+            .and_then(|node| node.history.annotation_map_of(step))
+        else {
+            return;
+        };
+        let moved = if undo {
+            map.inverse(annotation.kind, annotation.index)
+        } else {
+            map.forward(annotation.kind, annotation.index)
+        };
+        self.selected_annotation = moved.map(|index| AnnotationRef {
+            index,
+            ..annotation
+        });
     }
 
     /// Clear the annotation selection where the version on screen no longer

@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use jiff::Timestamp;
-use sfmtool_core::bench::{Bench, BenchItem, MeasurementKind};
+use sfmtool_core::bench::{AnnotationKind, Bench, BenchItem, MeasurementKind};
 use sfmtool_core::{EditedReconstruction, Se3Transform, SfmrReconstruction};
 
 use crate::state::edits::OpRun;
@@ -166,23 +166,39 @@ impl Version {
     }
 }
 
-/// What one step did to the rows of each kind of stored measurement: the
-/// measurements' analogue of its [`PointMap`].
+/// What one step did to the rows of each kind of something a reconstruction
+/// stores in rows numbered within their kind: the analogue, for those rows,
+/// of the step's [`PointMap`]. `K` is the kind: [`MeasurementKind`] for the
+/// stored measurements ([`MeasurementMap`]) and [`AnnotationKind`] for the
+/// stored annotations ([`AnnotationMap`]).
 ///
-/// Only two edits renumber rows: deleting an image drops the measurements with
-/// an endpoint in it, and deleting a measurement drops one row. Every other
-/// step leaves every row where it was, which is the identity, the empty map.
-/// A commit that appends a row is the identity too: no row moves, and the
-/// appended row exists only in the commit's own descendants, which are the
-/// only versions whose bench can name it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct MeasurementMap {
+/// Few edits renumber rows: deleting an image drops the measurements with an
+/// endpoint in it and the edges left with too few vertices, and deleting a
+/// measurement or an annotation drops one row. Every other step leaves every
+/// row where it was, which is the identity, the empty map. A commit that
+/// appends a row is the identity too: no row moves, and the appended row
+/// exists only in the commit's own descendants, which are the only versions
+/// whose bench can name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KindRowMap<K> {
     /// For each kind a step renumbered, entry `i` is where row `i` went, or
     /// `None` for a row it dropped. A kind not listed kept its rows.
-    rows: Vec<(MeasurementKind, Vec<Option<u32>>)>,
+    rows: Vec<(K, Vec<Option<u32>>)>,
 }
 
-impl MeasurementMap {
+/// What one step did to the rows of each kind of stored measurement.
+pub(crate) type MeasurementMap = KindRowMap<MeasurementKind>;
+
+/// What one step did to the rows of each kind of stored annotation.
+pub(crate) type AnnotationMap = KindRowMap<AnnotationKind>;
+
+impl<K> Default for KindRowMap<K> {
+    fn default() -> Self {
+        Self { rows: Vec::new() }
+    }
+}
+
+impl<K: Copy + PartialEq> KindRowMap<K> {
     /// The map of a step that moved no row.
     pub(crate) fn identity() -> Self {
         Self::default()
@@ -190,14 +206,14 @@ impl MeasurementMap {
 
     /// The map of a step that renumbered `kind`'s rows as `rows` says: entry
     /// `i` is where row `i` went, `None` for one dropped.
-    pub(crate) fn of(kind: MeasurementKind, rows: Vec<Option<u32>>) -> Self {
+    pub(crate) fn of(kind: K, rows: Vec<Option<u32>>) -> Self {
         Self {
             rows: vec![(kind, rows)],
         }
     }
 
     /// Where row `index` of `kind` went, or `None` where the step dropped it.
-    pub(crate) fn forward(&self, kind: MeasurementKind, index: u32) -> Option<u32> {
+    pub(crate) fn forward(&self, kind: K, index: u32) -> Option<u32> {
         match self.rows.iter().find(|(k, _)| *k == kind) {
             None => Some(index),
             Some((_, rows)) => rows.get(index as usize).copied().flatten(),
@@ -205,7 +221,7 @@ impl MeasurementMap {
     }
 
     /// Which row of `kind` became row `index`, or `None` where none did.
-    pub(crate) fn inverse(&self, kind: MeasurementKind, index: u32) -> Option<u32> {
+    pub(crate) fn inverse(&self, kind: K, index: u32) -> Option<u32> {
         match self.rows.iter().find(|(k, _)| *k == kind) {
             None => Some(index),
             Some((_, rows)) => rows
@@ -216,14 +232,41 @@ impl MeasurementMap {
     }
 }
 
+/// What one step did to the stored rows a bench item's origin or a selection
+/// names: the measurements' and the annotations'. The default is a step that
+/// moved neither.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct StoredRowMaps {
+    pub(crate) measurements: MeasurementMap,
+    pub(crate) annotations: AnnotationMap,
+}
+
+impl From<MeasurementMap> for StoredRowMaps {
+    fn from(measurements: MeasurementMap) -> Self {
+        Self {
+            measurements,
+            annotations: AnnotationMap::identity(),
+        }
+    }
+}
+
+impl From<AnnotationMap> for StoredRowMaps {
+    fn from(annotations: AnnotationMap) -> Self {
+        Self {
+            measurements: MeasurementMap::identity(),
+            annotations,
+        }
+    }
+}
+
 /// One edge of the version graph: a version, the version it was made from, what
-/// the step did to point indexes and to measurement rows, and which points it
-/// created.
+/// the step did to point indexes and to measurement and annotation rows, and
+/// which points it created.
 struct Step {
     serial: VersionSerial,
     parent: VersionSerial,
     map: PointMap,
-    measurements: MeasurementMap,
+    rows: StoredRowMaps,
     created: Option<CreatedPoints>,
 }
 
@@ -489,12 +532,35 @@ impl History {
             from,
             to,
             index,
-            |step, i| step.measurements.forward(kind, i),
-            |step, i| step.measurements.inverse(kind, i),
+            |step, i| step.rows.measurements.forward(kind, i),
+            |step, i| step.rows.measurements.inverse(kind, i),
         )
     }
 
-    /// The walk [`Self::follow`] and [`Self::follow_measurement`] share: back
+    /// Where row `index` of `kind`'s annotations in version `from` is in
+    /// version `to`: [`Self::follow_measurement`]'s walk over the steps'
+    /// annotation maps ([`AnnotationMap`]).
+    ///
+    /// What an annotation item's origin is followed with, since an annotation
+    /// has no portable id and its row is its only name.
+    pub(crate) fn follow_annotation(
+        &self,
+        from: VersionSerial,
+        to: VersionSerial,
+        kind: AnnotationKind,
+        index: u32,
+    ) -> Result<u32, VersionSerial> {
+        self.walk(
+            from,
+            to,
+            index,
+            |step, i| step.rows.annotations.forward(kind, i),
+            |step, i| step.rows.annotations.inverse(kind, i),
+        )
+    }
+
+    /// The walk [`Self::follow`], [`Self::follow_measurement`] and
+    /// [`Self::follow_annotation`] share: back
     /// from `from` to the last version both share, through `inverse` of each
     /// step, then forward to `to` through `forward`.
     fn walk(
@@ -534,7 +600,13 @@ impl History {
     /// The measurement map of the step that made `serial`, or `None` for the
     /// node's first version.
     pub(crate) fn measurement_map_of(&self, serial: VersionSerial) -> Option<&MeasurementMap> {
-        self.step_into(serial).map(|step| &step.measurements)
+        self.step_into(serial).map(|step| &step.rows.measurements)
+    }
+
+    /// The annotation map of the step that made `serial`, or `None` for the
+    /// node's first version.
+    pub(crate) fn annotation_map_of(&self, serial: VersionSerial) -> Option<&AnnotationMap> {
+        self.step_into(serial).map(|step| &step.rows.annotations)
     }
 
     /// Append `value` as the next version, discarding any redo tail.
@@ -679,23 +751,23 @@ impl History {
             bench,
             transform,
             map,
-            MeasurementMap::identity(),
+            StoredRowMaps::default(),
             label,
             created,
         )
     }
 
-    /// [`Self::push_pair`] for a step that renumbered measurement rows, which
-    /// says how in `measurements`: deleting an image, and deleting a
-    /// measurement.
-    #[allow(clippy::too_many_arguments, reason = "push_pair's, and the map")]
+    /// [`Self::push_pair`] for a step that renumbered measurement or
+    /// annotation rows, which says how in `rows`: deleting an image, deleting
+    /// a measurement, and deleting an annotation.
+    #[allow(clippy::too_many_arguments, reason = "push_pair's, and the maps")]
     pub(crate) fn push_renumbering(
         &mut self,
         value: Option<EditedReconstruction>,
         bench: Arc<Bench>,
         transform: Option<Se3Transform>,
         map: PointMap,
-        measurements: MeasurementMap,
+        rows: StoredRowMaps,
         label: impl Into<String>,
         created: Option<CreatedPoints>,
     ) -> VersionSerial {
@@ -735,7 +807,7 @@ impl History {
             serial,
             parent,
             map,
-            measurements,
+            rows,
             created,
         });
         self.enforce_budget();

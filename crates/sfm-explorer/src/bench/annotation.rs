@@ -1,0 +1,368 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Annotations on the bench: putting a stored edge on, starting a new one
+//! from its first vertex, following an item's origin, the commit that writes
+//! the item back, and the direct delete of a stored one.
+//!
+//! See `specs/gui/bench.md` § "Annotation items". The item and its pure steps
+//! are core's (`sfmtool_core::bench::annotation`,
+//! `specs/core/bench/editable-annotation.md`); what this module adds is what
+//! [`crate::bench::measurement`] adds for a measurement: the version each
+//! step is pushed as, its Action Log row, and following the origin through
+//! the node's version graph.
+
+use std::sync::Arc;
+
+use sfmtool_core::bench::{self, BenchItem, EdgeSides, EditableAnnotation};
+
+use crate::action_log::{version_step_text, Kind};
+use crate::annotations::AnnotationRef;
+use crate::bench::ViewOnlyStep;
+use crate::document::AnnotationMap;
+use crate::scene::{ReconId, SceneNode};
+use crate::state::edits::version_before;
+use crate::state::AppState;
+
+#[cfg(test)]
+mod tests;
+
+/// What putting a stored annotation on the bench left
+/// ([`AppState::put_annotation_on_bench`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PutAnnotation {
+    /// The label of the annotation's item: the one the step put on, or the
+    /// one already on the bench from that row.
+    pub(crate) label: String,
+    /// Whether the step put the item on, rather than finding it there.
+    pub(crate) made: bool,
+}
+
+/// The row an annotation commit wrote, in the version the commit produced.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AnnotationCommitted {
+    /// The row written, or the row that already held the item where the
+    /// commit wrote nothing.
+    pub(crate) annotation: AnnotationRef,
+    /// Whether a stored row was replaced, rather than one appended.
+    pub(crate) replaced: bool,
+    /// Whether a version was pushed.
+    pub(crate) changed: bool,
+}
+
+/// The sentence a step asked for an annotation names a track or a measurement
+/// item with (`held`, the kind of item the label names).
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+pub(crate) fn not_an_annotation(label: &str, held: &str) -> String {
+    format!("{label} is a {held}, not an annotation.")
+}
+
+impl AppState {
+    /// The annotation called `label` on `id`'s bench, at that node's cursor.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) fn bench_annotation(
+        &self,
+        id: ReconId,
+        label: &str,
+    ) -> Option<&Arc<EditableAnnotation>> {
+        self.bench(id)?.annotation(label)
+    }
+
+    /// The row the annotation item's origin names in the version `node`
+    /// stands at, or `None` when it has no origin or the row is gone.
+    ///
+    /// The origin names a version by the serial the viewer minted for it and
+    /// a row of one kind in it, so the walk is the node's own version graph
+    /// over each step's annotation map
+    /// ([`crate::document::History::follow_annotation`]), the way a
+    /// measurement item's origin is followed over the measurement maps
+    /// ([`Self::resolved_measurement_origin`]).
+    pub(crate) fn resolved_annotation_origin(
+        &self,
+        node: &SceneNode,
+        item: &EditableAnnotation,
+    ) -> Option<u32> {
+        let origin = item.origin?;
+        let from = node
+            .history
+            .all_serials()
+            .into_iter()
+            .find(|serial| serial.as_u64() == origin.version)?;
+        let to = node.history.current_version().serial;
+        let index = node
+            .history
+            .follow_annotation(from, to, origin.kind, origin.index)
+            .ok()?;
+        ((index as usize) < origin.kind.count(node.edited().annotations())).then_some(index)
+    }
+
+    /// The focused annotation item's origin followed to the cursor, as a
+    /// stored annotation of the item's node, or `None` when no annotation is
+    /// focused, it has no origin, or its row is gone.
+    ///
+    /// While an annotation item is focused, the selected annotation is this
+    /// or none.
+    pub(crate) fn focused_annotation_origin(&self) -> Option<AnnotationRef> {
+        let focused = *self.focused_item()?;
+        let node = self.node(focused.node)?;
+        let bench = node.history.current_bench();
+        let item = bench.annotation(bench.label_of(focused.item)?)?;
+        let index = self.resolved_annotation_origin(node, item)?;
+        Some(AnnotationRef {
+            recon: focused.node,
+            kind: item.kind(),
+            index,
+        })
+    }
+
+    /// The label of the item on `annotation`'s node's bench that came from
+    /// that stored annotation: its origin, followed to the cursor, is that
+    /// row. `None` when no item did.
+    pub(crate) fn bench_item_from_annotation(&self, annotation: AnnotationRef) -> Option<String> {
+        let node = self.node(annotation.recon)?;
+        node.history
+            .current_bench()
+            .entries()
+            .iter()
+            .find(|entry| match &entry.item {
+                BenchItem::Annotation(item) => {
+                    item.kind() == annotation.kind
+                        && self.resolved_annotation_origin(node, item) == Some(annotation.index)
+                }
+                BenchItem::Track(_) | BenchItem::Measurement(_) => false,
+            })
+            .map(|entry| entry.label.clone())
+    }
+
+    /// Put the stored annotation `annotation` on its node's bench and focus
+    /// it: a double-click on its Annotations row, *Edit on Bench* in the
+    /// row's menu, and the wire's `put_annotation_on_bench`.
+    ///
+    /// The annotation is selected first. Where an item on the bench already
+    /// came from that row, that item is focused and no version is pushed, so
+    /// that case is not refused while the node is busy, and its focus writes
+    /// the `Editing` row. Otherwise the item is put on in one version (`Put
+    /// edge #2 on the bench`), labelled by its kind and row with the
+    /// collision suffix where another item holds that, and focused with no
+    /// row of its own.
+    ///
+    /// Allowed on a view-only bench, as putting a measurement on one is.
+    pub(crate) fn put_annotation_on_bench(
+        &mut self,
+        annotation: AnnotationRef,
+    ) -> Result<PutAnnotation, String> {
+        let index = self.node_index(annotation.recon)?;
+        if !self.holds_annotation(annotation) {
+            let node = &self.scene[index];
+            let count = annotation.kind.count(node.edited().annotations());
+            return Err(format!(
+                "{} stores {count} {} annotation{}, so there is no {}.",
+                node.label,
+                annotation.kind.name(),
+                if count == 1 { "" } else { "s" },
+                annotation.lower_title()
+            ));
+        }
+        self.select_annotation(annotation);
+        if let Some(label) = self.bench_item_from_annotation(annotation) {
+            self.focus_bench_item(annotation.recon, &label)?;
+            return Ok(PutAnnotation { label, made: false });
+        }
+        if let Some(why) = self.busy_refusal(annotation.recon) {
+            return Err(why);
+        }
+        let node = &self.scene[index];
+        let serial = node.history.current_version().serial;
+        let (next, label) = bench::put_annotation(
+            node.history.current_bench(),
+            node.edited(),
+            annotation.kind,
+            annotation.index,
+            serial.as_u64(),
+        )
+        .map_err(|e| format!("Cannot put that annotation on the bench: {e}"))?;
+        let title = annotation.lower_title();
+        let text = if label == title {
+            format!("Put {title} on the bench")
+        } else {
+            format!("Put {title} on the bench as {label}")
+        };
+        self.push_bench_step(index, next, text);
+        self.focus_put_item(annotation.recon, &label);
+        Ok(PutAnnotation { label, made: true })
+    }
+
+    /// Put a new edge on `image`'s node's bench with one vertex, at `pixel`
+    /// of that image with the tangent `tangent` and the side flags `sides`,
+    /// and focus it: the wire's `create_bench_edge`.
+    ///
+    /// One version (`Put edge from IMG_0042@142,198 on the bench`), through
+    /// core's `start_edge`, which mints the item's label from the image stem
+    /// and the rounded pixel with the collision suffix where another item
+    /// holds it, and holds the tangent normalised. The item has no origin, so
+    /// its commit appends a row; a commit needs a second vertex first.
+    /// Focusing it selects its node and clears the selected annotation, since
+    /// it has no row. Refused while a background task holds the node and on a
+    /// view-only bench, and, in core's sentence, for an image past the image
+    /// set, a pixel outside its image, a tangent that is zero or not finite,
+    /// and a pair of flags with neither set. The item's label comes back.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) fn start_edge(
+        &mut self,
+        image: crate::scene::ImageRef,
+        pixel: [f64; 2],
+        tangent: [f64; 2],
+        sides: EdgeSides,
+    ) -> Result<String, String> {
+        let id = image.recon;
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::NewEdge) {
+            return Err(why);
+        }
+        let index = self.node_index(id)?;
+        let node = &self.scene[index];
+        let (next, label) = bench::start_edge(
+            node.history.current_bench(),
+            node.edited(),
+            image.index() as u32,
+            pixel,
+            tangent,
+            sides,
+        )
+        .map_err(|e| format!("Cannot start an edge there: {e}."))?;
+        self.push_bench_step(index, next, format!("Put {label} on the bench"));
+        self.focus_put_item(id, &label);
+        Ok(label)
+    }
+
+    /// Write the annotation called `label` into the node's reconstruction:
+    /// the wire's `commit_bench_annotation`.
+    ///
+    /// The item's origin is followed to the cursor first: where it names a
+    /// row, that row is replaced, and where it names none (the item has no
+    /// origin, or its row was deleted), a row is appended. It is one ordinary
+    /// edit, as a measurement's commit is: one version stating the value and
+    /// the bench, one Action Log row of kind `Edit`, and the node marked
+    /// dirty. The value shares the base's points, tracks and patch bitmaps
+    /// ([`sfmtool_core::EditedReconstruction::with_annotations`]), and no
+    /// point index moves.
+    ///
+    /// The item stays on the bench, its origin re-seated on the row written,
+    /// which is selected. A replaced row is seated at the version the commit
+    /// was computed from, by the row it held there; an appended one by the
+    /// row it takes, which that version's identity map carries forward. A
+    /// commit onto a row that already holds exactly what the item holds
+    /// pushes no version and writes the no-effect row, and the row is still
+    /// selected.
+    ///
+    /// Refused while a background task or a camera model proposal holds the
+    /// node, on a view-only bench, for a label that names no item or an item
+    /// of another kind, and, in core's sentence, for what
+    /// `commit_annotation` refuses.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) fn commit_bench_annotation(
+        &mut self,
+        id: ReconId,
+        label: &str,
+    ) -> Result<AnnotationCommitted, String> {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::AnnotationCommit) {
+            return Err(why);
+        }
+        if let Some(why) = self.proposal_refusal(id) {
+            return Err(why);
+        }
+        let index = self.node_index(id)?;
+        let node = &self.scene[index];
+        let bench = Arc::clone(node.history.current_bench());
+        let item = match bench.get(label) {
+            Some(BenchItem::Annotation(item)) => Arc::clone(item),
+            Some(BenchItem::Track(_)) => return Err(not_an_annotation(label, "track")),
+            Some(BenchItem::Measurement(_)) => return Err(not_an_annotation(label, "measurement")),
+            None => return Err(format!("Nothing on the bench is called {label}.")),
+        };
+        let origin = self.resolved_annotation_origin(node, &item);
+        let serial = node.history.current_version().serial;
+        let node_label = node.label.clone();
+        let commit = bench::commit_annotation(node.edited(), &item, origin)
+            .map_err(|e| format!("Cannot commit {label}: {e}."))?;
+        let written = AnnotationRef {
+            recon: id,
+            kind: commit.kind,
+            index: commit.index,
+        };
+        if !commit.wrote {
+            self.no_effect(commit.label(&node_label));
+            self.select_annotation(written);
+            return Ok(AnnotationCommitted {
+                annotation: written,
+                replaced: commit.replaced,
+                changed: false,
+            });
+        }
+        let seated = item.with_origin(serial.as_u64(), commit.index);
+        let next_bench = bench
+            .replace(label, BenchItem::Annotation(Arc::new(seated)))
+            .map_err(|e| format!("Cannot install that commit: {e}"))?;
+        let text = commit.label(&node_label);
+        let node = &mut self.scene[index];
+        let pushed = node.history.push_pair(
+            Some(commit.value),
+            Arc::new(next_bench),
+            None,
+            crate::document::PointMap::Removed(Vec::new()),
+            text.clone(),
+            None,
+        );
+        let parent = version_before(node, pushed);
+        self.action_log
+            .record(Kind::Edit, version_step_text(&text, parent, pushed));
+        self.settle_focused_item(id);
+        self.select_annotation(written);
+        Ok(AnnotationCommitted {
+            annotation: written,
+            replaced: commit.replaced,
+            changed: true,
+        })
+    }
+
+    /// Delete the stored annotation `annotation`: *Delete* in an Annotations
+    /// row's menu, and the wire's `delete_annotation`.
+    ///
+    /// A direct edit of the reconstruction, as deleting a measurement is, not
+    /// a bench step: one version (`Deleted edge #2 in dino`), one `Edit` row,
+    /// and the node marked dirty, refused while a background task or a camera
+    /// model proposal holds the node. It is allowed on a view-only bench,
+    /// since it edits no item. The rows after it move down by one, and the
+    /// version carries that as its annotation map, which the selected
+    /// annotation follows here and every annotation item's origin follows
+    /// through the version graph. An item whose origin was the deleted row
+    /// stays on the bench with no row to replace, so committing it adds the
+    /// annotation back.
+    pub(crate) fn delete_annotation(&mut self, annotation: AnnotationRef) -> Result<(), String> {
+        let index = self.node_index(annotation.recon)?;
+        if let Some(why) = self.edit_refusal(annotation.recon) {
+            return Err(why);
+        }
+        let node = &self.scene[index];
+        let (value, rows) =
+            bench::delete_annotation(node.edited(), annotation.kind, annotation.index)
+                .map_err(|e| format!("Cannot delete that annotation: {e}"))?;
+        let text = format!("Deleted {} in {}", annotation.lower_title(), node.label);
+        let node = &mut self.scene[index];
+        let bench = Arc::clone(node.history.current_bench());
+        let serial = node.history.push_renumbering(
+            Some(value),
+            bench,
+            None,
+            crate::document::PointMap::Removed(Vec::new()),
+            AnnotationMap::of(annotation.kind, rows.clone()).into(),
+            text.clone(),
+            None,
+        );
+        let parent = version_before(node, serial);
+        self.follow_annotation_rows(annotation.recon, &rows);
+        self.action_log
+            .record(Kind::Edit, version_step_text(&text, parent, serial));
+        Ok(())
+    }
+}

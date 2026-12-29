@@ -210,6 +210,15 @@ fn entries(state: &AppState) -> Vec<Entry> {
         .collect()
 }
 
+/// The hover lines of every chip the strip can draw, in the strip's order.
+#[cfg(test)]
+pub(super) fn hover_lines_of_each(state: &AppState) -> Vec<Vec<String>> {
+    entries(state)
+        .iter()
+        .map(|entry| hover_lines(state, entry))
+        .collect()
+}
+
 /// A patch at `rect`, or the empty frame drawn where there is none.
 fn draw_patch(ui: &egui::Ui, rect: egui::Rect, patch: Option<egui::TextureId>) {
     match patch {
@@ -267,8 +276,15 @@ fn hover_lines(state: &AppState, entry: &Entry) -> Vec<String> {
             lines.extend(measurement_lines(state, entry.node, measurement));
             return lines;
         }
-        // The viewer puts no annotation on a bench, so none is a recent item.
-        BenchItem::Annotation(_) => return lines,
+        BenchItem::Annotation(annotation) => {
+            let vertices = annotation.vertex_count();
+            lines.push(format!("An {} annotation", annotation.kind()));
+            lines.push(format!(
+                "{vertices} {}",
+                if vertices == 1 { "vertex" } else { "vertices" }
+            ));
+            return lines;
+        }
     };
     lines.push(format!("The {} stage", track.stage_kind()));
     let (kept, out) = track.verdict_counts();

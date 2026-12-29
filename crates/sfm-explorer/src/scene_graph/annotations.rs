@@ -12,10 +12,13 @@
 //!
 //! The rows sit directly under the group while the edge is the one kind. A
 //! row prints what the file stores: an annotation states no quantity, so
-//! there is no reading beside it.
+//! there is no reading beside it. An annotation item on the bench is a row of
+//! the Bench Annotations group, which `scene_graph` draws with the other
+//! Bench groups.
 
 use eframe::egui;
 
+use super::measurements::EDIT_ON_BENCH_LABEL;
 use super::{row_id, NodeContext, TreeOutput, ROW_HEIGHT};
 use crate::annotations::{self, AnnotationRef};
 use crate::click::Click;
@@ -26,8 +29,11 @@ use crate::scene::SceneNode;
 /// Absent on a node that stores none. No eye: no view draws an annotation.
 ///
 /// A click on a row selects the edge and nothing else (G1), and the selected
-/// edge's row is drawn selected. A row has no menu, so a right-click on it
-/// does nothing.
+/// edge's row is drawn selected. A double-click puts the edge on the bench and
+/// focuses it, or focuses its item where it is on the bench already (G2); no
+/// panel shows an annotation, so nothing is raised. A right-click selects
+/// nothing and opens the row's menu (G3): *Edit on Bench*, which is the
+/// double-click, and *Delete*, greyed while the node is busy.
 pub(super) fn show_annotations_group(
     ui: &mut egui::Ui,
     node: &SceneNode,
@@ -72,6 +78,34 @@ pub(super) fn show_annotations_group(
                 out.response.select_annotation = Some(annotation);
                 out.response.click = Click::now(ui);
             }
+            // A Ctrl double-click is two Ctrl-clicks, and opens nothing (G1).
+            if response.double_clicked() && !Click::now(ui).toggles() {
+                out.response.open_annotation = Some(annotation);
+            }
+            crate::context_menu::on_secondary_click(&response).show(|ui| {
+                let edit = ui
+                    .button(EDIT_ON_BENCH_LABEL)
+                    .on_hover_text("Put this edge on the bench and focus it");
+                let key = format!("annotation_edge_{index}_edit");
+                if out.hit(row_id(id, &key), edit).clicked() {
+                    out.response.open_annotation = Some(annotation);
+                    ui.close();
+                }
+                let refusal = out.edit_refusal(id).map(str::to_string);
+                let delete = ui.add_enabled(refusal.is_none(), egui::Button::new("Delete"));
+                let delete = match refusal {
+                    Some(why) => delete.on_disabled_hover_text(why),
+                    None => delete.on_hover_text(
+                        "Delete this edge from the reconstruction; each row after it takes \
+                         the index one lower",
+                    ),
+                };
+                let key = format!("annotation_edge_{index}_delete");
+                if out.hit(row_id(id, &key), delete).clicked() {
+                    out.response.delete_annotation = Some(annotation);
+                    ui.close();
+                }
+            });
         }
     });
 }
@@ -101,6 +135,6 @@ fn row_hover(
             )
         })
         .collect();
-    lines.push("Click to select".to_string());
+    lines.push("Click to select, double-click to put on the bench".to_string());
     lines.join("\n")
 }

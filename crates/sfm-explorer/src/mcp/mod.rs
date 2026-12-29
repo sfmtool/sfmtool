@@ -187,10 +187,12 @@ pub(crate) enum Command {
         reconstruction_label: Option<String>,
     },
     /// One stored annotation whole: for an edge, its label and its vertices.
+    /// `item` names an annotation item on the bench instead of a stored row.
     GetAnnotation {
         reconstruction_label: Option<String>,
         annotation_kind: crate::annotations::AnnotationKind,
-        annotation_index: usize,
+        annotation_index: Option<usize>,
+        item: Option<String>,
     },
     /// The scale one reconstruction's stored distance measurements give it in
     /// one unit, as the Scale to Median Measurement dialog shows it. `None`
@@ -417,6 +419,35 @@ pub(crate) enum Command {
         reconstruction_label: String,
         measurement_kind: crate::measurements::MeasurementKind,
         measurement_index: usize,
+    },
+    /// Delete a stored annotation: a direct edit of the reconstruction.
+    DeleteAnnotation {
+        reconstruction_label: String,
+        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_index: usize,
+    },
+    /// Put a stored annotation on the bench and focus it, or focus its item
+    /// where it is on the bench already.
+    PutAnnotationOnBench {
+        reconstruction_label: String,
+        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_index: usize,
+    },
+    /// Start a new edge item with one vertex, at a pixel of a camera image
+    /// with its tangent and side flags, and focus it.
+    CreateBenchEdge {
+        reconstruction_label: String,
+        camera_image: CameraImageSel,
+        pixel: [f64; 2],
+        tangent: [f64; 2],
+        surface_left: bool,
+        surface_right: bool,
+    },
+    /// Write an annotation item into the node's reconstruction. `None` is the
+    /// focused item.
+    CommitBenchAnnotation {
+        reconstruction_label: String,
+        item: Option<String>,
     },
     /// Put a stored measurement on the bench and focus it, or focus its item
     /// where it is on the bench already.
@@ -1697,11 +1728,13 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             annotation_kind,
             annotation_index,
+            item,
         } => done(annotations::get_annotation(
             state,
             reconstruction_label.as_deref(),
             annotation_kind,
             annotation_index,
+            item.as_deref(),
         )),
         Command::GetMeasurementScale {
             reconstruction_label,
@@ -1923,6 +1956,52 @@ pub(crate) fn apply_with_window(
             &reconstruction_label,
             measurement_kind,
             measurement_index,
+        )),
+        Command::DeleteAnnotation {
+            reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        } => done(annotations::delete_annotation(
+            state,
+            &reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        )),
+        Command::PutAnnotationOnBench {
+            reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        } => done(annotations::put_annotation_on_bench(
+            state,
+            &reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        )),
+        Command::CreateBenchEdge {
+            reconstruction_label,
+            camera_image,
+            pixel,
+            tangent,
+            surface_left,
+            surface_right,
+        } => done(annotations::create_bench_edge(
+            state,
+            &reconstruction_label,
+            &camera_image,
+            pixel,
+            tangent,
+            sfmtool_core::bench::EdgeSides {
+                left: surface_left,
+                right: surface_right,
+            },
+        )),
+        Command::CommitBenchAnnotation {
+            reconstruction_label,
+            item,
+        } => done(annotations::commit_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
         )),
         Command::PutMeasurementOnBench {
             reconstruction_label,

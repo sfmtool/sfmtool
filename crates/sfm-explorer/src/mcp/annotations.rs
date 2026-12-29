@@ -3,18 +3,23 @@
 
 //! The annotation tools: `list_annotations` and `get_annotation`, which read
 //! the annotations a reconstruction stores, as the Scene tree's Annotations
-//! rows list them.
+//! rows list them, and an annotation item on the bench; and the ones that
+//! edit, `put_annotation_on_bench`, `create_bench_edge`,
+//! `commit_bench_annotation` and `delete_annotation`, each one `AppState`
+//! call ([`crate::bench::annotation`]).
 //!
-//! Both report what the file stores and nothing derived from it: a vertex is
-//! its image, its pixel, its tangent and its two side flags, with no 3D
-//! position.
+//! The reads report what the file stores, or what an item holds, and nothing
+//! derived from it: a vertex is its image, its pixel, its tangent and its two
+//! side flags, with no 3D position.
 
 use serde_json::{json, Value};
+use sfmtool_core::bench::{BenchItem, EdgeSides, EditableAnnotation};
 use sfmtool_core::EdgeAnnotationRow;
 
-use super::{resolve_reconstruction, JsonReply, ToolError};
+use super::{edit, resolve_reconstruction, JsonReply, ToolError};
 use crate::annotations::{self, AnnotationKind, AnnotationRef};
-use crate::scene::SceneNode;
+use crate::bench::annotation::not_an_annotation;
+use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
 /// `list_annotations`: every annotation of every kind of one reconstruction,
@@ -38,38 +43,310 @@ pub(super) fn list_annotations(state: &AppState, reconstruction_label: Option<&s
 /// `get_annotation`: one annotation whole. For an edge, `list_annotations`'
 /// fields and then every vertex in order, each with its image, pixel, tangent
 /// and side flags as the file stores them.
+///
+/// Naming an `item` instead gives an annotation item on the bench as it
+/// stands there ([`item_detail`]).
 pub(super) fn get_annotation(
     state: &AppState,
     reconstruction_label: Option<&str>,
     kind: AnnotationKind,
-    index: usize,
+    index: Option<usize>,
+    item: Option<&str>,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, reconstruction_label)?;
-    let node = state.node(id).expect("just resolved");
-    let stored = node.edited().annotations();
-    let count = kind.count(stored);
-    let row = match kind {
-        AnnotationKind::Edge => annotations::edge_rows(stored).into_iter().nth(index),
+    let index = match (index, item) {
+        (_, Some(item)) => return item_detail(state, id, item),
+        (Some(index), None) => index,
+        (None, None) => {
+            return Err(ToolError::new(
+                "Name a stored annotation with annotation_index, or an item on the bench with \
+                 item.",
+            ))
+        }
     };
-    let Some(row) = row else {
+    let annotation = resolve_annotation(state, id, kind, index)?;
+    let node = state.node(id).expect("just resolved");
+    let row = match kind {
+        AnnotationKind::Edge => annotations::edge_rows(node.edited().annotations())
+            .into_iter()
+            .nth(index)
+            .expect("resolved against the rows"),
+    };
+    let mut out = summary(annotation, &row);
+    let vertices: Vec<Value> = row
+        .vertices
+        .iter()
+        .enumerate()
+        .map(|(vertex, v)| {
+            vertex_detail(
+                node,
+                vertex,
+                v.image,
+                json!(v.xy),
+                v.tangent_xy,
+                v.surface_left,
+                v.surface_right,
+            )
+        })
+        .collect();
+    out.as_object_mut()
+        .expect("a summary is an object")
+        .insert("vertices".into(), Value::Array(vertices));
+    Ok(out)
+}
+
+/// The annotation `kind` `index` names in node `id`, or a refusal that says
+/// how many there are.
+fn resolve_annotation(
+    state: &AppState,
+    id: ReconId,
+    kind: AnnotationKind,
+    index: usize,
+) -> Result<AnnotationRef, ToolError> {
+    let node = state.node(id).expect("resolved by the caller");
+    let count = kind.count(node.edited().annotations());
+    if index >= count {
         return Err(ToolError::new(format!(
             "{} stores {count} {} annotation{}, so there is no annotation_index {index}",
             node.label,
             kind.name(),
             if count == 1 { "" } else { "s" }
         )));
-    };
-    let mut out = summary(AnnotationRef::edge(id, index), &row);
-    let vertices: Vec<Value> = row
-        .vertices
+    }
+    Ok(match kind {
+        AnnotationKind::Edge => AnnotationRef::edge(id, index),
+    })
+}
+
+/// The annotation item called `item` on node `id`'s bench, or the sentence
+/// that says what the label names instead.
+fn bench_annotation<'a>(
+    state: &'a AppState,
+    id: ReconId,
+    item: &str,
+) -> Result<&'a EditableAnnotation, ToolError> {
+    let node = state.node(id).expect("resolved by the caller");
+    match node.history.current_bench().get(item) {
+        Some(BenchItem::Annotation(annotation)) => Ok(annotation),
+        Some(BenchItem::Track(_)) => Err(ToolError::new(not_an_annotation(item, "track"))),
+        Some(BenchItem::Measurement(_)) => {
+            Err(ToolError::new(not_an_annotation(item, "measurement")))
+        }
+        None => Err(ToolError::new(format!(
+            "Nothing on {}'s bench is called {item}.",
+            node.label
+        ))),
+    }
+}
+
+/// `get_bench`'s entry for an annotation item: its kind, the row its origin
+/// names at the cursor (null where its commit would append one), its own
+/// label, and how many vertices it has in how many images. `get_annotation`
+/// with `item` reads it whole.
+pub(super) fn bench_entry(
+    state: &AppState,
+    id: ReconId,
+    item: &str,
+    annotation: &EditableAnnotation,
+) -> Value {
+    let origin = state
+        .node(id)
+        .and_then(|node| state.resolved_annotation_origin(node, annotation));
+    json!({
+        "item": item,
+        "kind": "annotation",
+        "focused": state.focused_item_label(id) == Some(item),
+        "annotation_kind": annotation.kind().name(),
+        "origin": origin.map(|index| json!({ "annotation_index": index })),
+        "label": annotation.label,
+        "counts": {
+            "vertices": annotation.vertex_count(),
+            "camera_images": item_image_count(annotation),
+        },
+    })
+}
+
+/// How many different images the vertices of an annotation item are in.
+fn item_image_count(annotation: &EditableAnnotation) -> usize {
+    let mut images: Vec<u32> = annotation
+        .as_edge()
+        .map(|edge| edge.vertices.iter().map(|v| v.image).collect())
+        .unwrap_or_default();
+    images.sort_unstable();
+    images.dedup();
+    images.len()
+}
+
+/// `get_annotation` naming an item: the annotation item called `item` on node
+/// `id`'s bench, as it stands there.
+///
+/// `get_bench`'s entry for it, with the reconstruction's label, and for an
+/// edge its `vertices` in the shape a stored edge's have. A pixel is the
+/// item's own `float64`, which a commit narrows to the file's `float32`.
+fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
+    let node = state.node(id).expect("resolved by the caller");
+    let annotation = bench_annotation(state, id, item)?;
+    let mut out = bench_entry(state, id, item, annotation);
+    let vertices: Vec<Value> = annotation
+        .as_edge()
+        .map(|edge| edge.vertices.as_slice())
+        .unwrap_or_default()
         .iter()
         .enumerate()
-        .map(|(vertex, v)| vertex_detail(node, vertex, v))
+        .map(|(vertex, v)| {
+            vertex_detail(
+                node,
+                vertex,
+                v.image,
+                json!(v.pixel),
+                v.tangent,
+                v.sides.left,
+                v.sides.right,
+            )
+        })
         .collect();
-    out.as_object_mut()
-        .expect("a summary is an object")
-        .insert("vertices".into(), Value::Array(vertices));
+    let object = out.as_object_mut().expect("an entry is an object");
+    object.insert("reconstruction_label".into(), json!(node.label));
+    object.insert("vertices".into(), Value::Array(vertices));
     Ok(out)
+}
+
+/// `put_annotation_on_bench`: the Annotations row's double-click
+/// ([`AppState::put_annotation_on_bench`]).
+pub(super) fn put_annotation_on_bench(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    kind: AnnotationKind,
+    index: usize,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
+    let annotation = resolve_annotation(state, id, kind, index)?;
+    let mut put = None;
+    let mut reply = edit::edited(state, id, |state| {
+        state
+            .put_annotation_on_bench(annotation)
+            .map(|done| put = Some(done))
+    })?;
+    let put = put.expect("a put that succeeded named its item");
+    let object = reply.as_object_mut().expect("an edit reply is an object");
+    if !put.made {
+        // The focus pushes no version, so without this the only sentence in
+        // the reply would be the `label` of the version the node stands at,
+        // which an earlier step wrote; `put_measurement_on_bench` answers the
+        // same.
+        object.insert(
+            "report".into(),
+            json!(format!(
+                "Put {} on the bench: no effect, it is on the bench already as {}, now the \
+                 focused item",
+                annotation.lower_title(),
+                put.label
+            )),
+        );
+    }
+    object.insert("item".into(), json!(put.label));
+    Ok(reply)
+}
+
+/// `create_bench_edge`: a new edge item on the node's bench with one vertex,
+/// at `pixel` of the camera image named with the tangent and the side flags
+/// given, focused ([`AppState::start_edge`]). The reply names the item and
+/// carries the vertex as the item holds it, the tangent normalised.
+pub(super) fn create_bench_edge(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    selector: &super::CameraImageSel,
+    pixel: [f64; 2],
+    tangent: [f64; 2],
+    sides: EdgeSides,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
+    let image = super::resolve_camera_image(state, id, selector)?;
+    let mut started = None;
+    let mut reply = edit::edited(state, id, |state| {
+        state
+            .start_edge(image, pixel, tangent, sides)
+            .map(|label| started = Some(label))
+    })?;
+    let item = started.expect("a start that succeeded named its item");
+    let held = state
+        .bench_annotation(id, &item)
+        .and_then(|annotation| annotation.as_edge()?.vertices.first().copied());
+    let object = reply.as_object_mut().expect("an edit reply is an object");
+    object.insert("item".into(), json!(item));
+    object.insert("camera_image".into(), json!(image.index()));
+    object.insert("pixel".into(), json!(pixel));
+    object.insert("tangent".into(), json!(held.map(|v| v.tangent)));
+    object.insert("surface_left".into(), json!(sides.left));
+    object.insert("surface_right".into(), json!(sides.right));
+    Ok(reply)
+}
+
+/// The node an annotation item tool names, and the item: the one named, or
+/// the focused item where none is.
+fn annotation_target(
+    state: &AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+) -> Result<(ReconId, String), ToolError> {
+    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
+    let item = match named {
+        Some(item) => item.to_string(),
+        None => state
+            .focused_item_label(id)
+            .map(str::to_string)
+            .ok_or_else(|| {
+                ToolError::new(format!(
+                    "No item on {reconstruction_label}'s bench is focused. Name one with item, \
+                     focus one with focus_bench_item, or put one on with \
+                     put_annotation_on_bench."
+                ))
+            })?,
+    };
+    Ok((id, item))
+}
+
+/// `commit_bench_annotation`: write an annotation item into the
+/// reconstruction ([`AppState::commit_bench_annotation`]), the item named or
+/// the focused item when none is. The reply names the item and the row
+/// written.
+pub(super) fn commit_bench_annotation(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+) -> JsonReply {
+    let (id, item) = annotation_target(state, reconstruction_label, named)?;
+    let mut committed = None;
+    let mut reply = edit::edited(state, id, |state| {
+        state
+            .commit_bench_annotation(id, &item)
+            .map(|done| committed = Some(done))
+    })?;
+    let committed = committed.expect("a commit that succeeded named its row");
+    let object = reply.as_object_mut().expect("an edit reply is an object");
+    object.insert("item".into(), json!(item));
+    object.insert(
+        "annotation".into(),
+        json!({
+            "annotation_kind": committed.annotation.kind.name(),
+            "annotation_index": committed.annotation.index(),
+            "replaced": committed.replaced,
+        }),
+    );
+    Ok(reply)
+}
+
+/// `delete_annotation`: *Delete* in an Annotations row's menu
+/// ([`AppState::delete_annotation`]).
+pub(super) fn delete_annotation(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    kind: AnnotationKind,
+    index: usize,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
+    let annotation = resolve_annotation(state, id, kind, index)?;
+    edit::edited(state, id, |state| state.delete_annotation(annotation))
 }
 
 /// A reconstruction's `annotation_counts` block: how many annotations of each
@@ -98,20 +375,29 @@ fn summary(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> Value {
     })
 }
 
-/// One vertex of an edge as `get_annotation` gives it.
-fn vertex_detail(node: &SceneNode, vertex: usize, v: &sfmtool_core::EdgeVertex) -> Value {
+/// One vertex of an edge as `get_annotation` gives it, of a stored edge or of
+/// an item.
+fn vertex_detail(
+    node: &SceneNode,
+    vertex: usize,
+    image: u32,
+    pixel: Value,
+    tangent: [f32; 2],
+    surface_left: bool,
+    surface_right: bool,
+) -> Value {
     json!({
         "vertex": vertex,
-        "camera_image": v.image,
+        "camera_image": image,
         "camera_image_name": node
             .recon()
             .image_set
             .images
-            .get(v.image as usize)
+            .get(image as usize)
             .map(|image| image.name.clone()),
-        "pixel": v.xy,
-        "tangent": v.tangent_xy,
-        "surface_left": v.surface_left,
-        "surface_right": v.surface_right,
+        "pixel": pixel,
+        "tangent": tangent,
+        "surface_left": surface_left,
+        "surface_right": surface_right,
     })
 }

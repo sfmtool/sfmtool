@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-seven tools. Thirty-four read -- thirty-three that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety-three
+One hundred and forty-one tools. Thirty-four read -- thirty-three that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety-seven
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -238,7 +238,11 @@ spelling").
 | Tool | Kind | What it does |
 |------|------|--------------|
 | `list_annotations` | read | Every geometric annotation one reconstruction stores, each as its Scene tree row shows it |
-| `get_annotation` | read | One stored annotation whole, as the file stores it: for an edge, its label and each vertex's camera image, pixel, tangent and two side flags |
+| `get_annotation` | read | One stored annotation whole, as the file stores it, or one annotation item on the bench: for an edge, its label and each vertex's camera image, pixel, tangent and two side flags |
+| `put_annotation_on_bench` | write | Put a stored annotation on the bench and focus it, or focus its item where it is on the bench already |
+| `create_bench_edge` | write | Start a new edge on the bench with one vertex, at a pixel of a camera image with its tangent and two side flags, and focus it |
+| `commit_bench_annotation` | write | Write an annotation item into the reconstruction: its origin's row replaced, or a row appended |
+| `delete_annotation` | write | Delete one stored annotation from the reconstruction |
 
 **Editing a reconstruction**
 
@@ -367,7 +371,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
-`readOnlyHint: true`, the ninety-three writes `destructiveHint: false` (none of them
+`readOnlyHint: true`, the ninety-seven writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
@@ -1828,6 +1832,7 @@ neither is refused.
 // list_annotations  { "reconstruction_label": "seoul_bull" }
 // get_annotation    { "reconstruction_label": "seoul_bull",
 //                     "annotation_kind": "edge", "annotation_index": 0 }
+// get_annotation    { "reconstruction_label": "seoul_bull", "item": "edge #0" }
 ```
 
 The geometric annotations a reconstruction stores, read as the Scene tree's
@@ -1839,7 +1844,9 @@ are places a person marked in the photographs, held in the file's
 each entry of `tools/list` carries (§ "The tool surface"). An annotation is
 named by `annotation_kind`, the subdirectory of that section its rows are
 numbered in (`edge`, the default and the one kind), and `annotation_index`,
-its row there, which `get_annotation` requires. An index past the rows is
+its row there. `get_annotation` takes `annotation_index` for a stored
+annotation or `item` for an annotation item on the bench, and a call naming
+neither is refused. An index past the rows is
 refused with the count, as is any index on a reconstruction that stores no
 annotation. Both tools read the version on screen and change nothing.
 
@@ -1876,10 +1883,137 @@ The pixel and the tangent are the file's `float32` values, so a tangent
 entered as `0.6` reads as the nearest `float32`. The reply holds what the file
 stores and no 3D position of a vertex.
 
+`get_annotation` with `item` reads an annotation item on the bench as the
+item holds it, with the steps on it that no commit has written:
+
+```jsonc
+{ "reconstruction_label": "seoul_bull",
+  "item": "edge #0", "kind": "annotation", "focused": true,
+  "annotation_kind": "edge",
+  "origin": { "annotation_index": 0 },  // the row its commit would replace,
+                                        // or null where it would append one
+  "label": "ridge",
+  "counts": { "vertices": 3, "camera_images": 2 },
+  "vertices": [ /* as above */ ] }
+```
+
+Its first seven fields are the item's entry in `get_bench`. A vertex has the
+fields a stored edge's has; its `pixel` is the item's own `float64`, which a
+commit narrows to the file's `float32`. A label that names no item on the
+bench, a track or a measurement is refused saying which (*"distance #3 is a
+measurement, not an annotation."*).
+
 The selected annotation, which a click on an Annotations row sets, is the
 `selection` block's `annotation`: its `reconstruction_label`,
 `annotation_kind` and `annotation_index`, or null. `clear_selection` with
 scope `all` clears it.
+
+### `put_annotation_on_bench` / `create_bench_edge` / `commit_bench_annotation` / `delete_annotation`
+
+```jsonc
+// put_annotation_on_bench  { "reconstruction_label": "seoul_bull", "annotation_index": 0 }
+// create_bench_edge        { "reconstruction_label": "seoul_bull",
+//                            "camera_image": "IMG_0004.jpg", "pixel": [120.5, 250.25],
+//                            "tangent": [3, 4],
+//                            "surface_left": true, "surface_right": false }
+// commit_bench_annotation  { "reconstruction_label": "seoul_bull", "item": "edge #0" }
+// delete_annotation        { "reconstruction_label": "seoul_bull", "annotation_index": 0 }
+```
+
+The four tools that put an edge on the bench, write an annotation item into
+the reconstruction and delete a stored annotation
+([bench.md](bench.md) § "Annotation items"). Each takes
+`reconstruction_label`, and the two that name a stored annotation take
+`annotation_kind` (`edge`, the default) and `annotation_index`. Each answers
+as an edit does: the version at the cursor with its `label`, `changed`
+(whether a version was pushed) and `report`, the Action Log row it wrote.
+`discard_bench_item` takes an annotation item off the bench, and
+`focus_bench_item`, `unfocus_bench_item`, `rename_bench_item` and
+`clear_bench` treat it as any other item (§ "The bench family").
+
+**No tool changes an annotation item's vertices or its label.** An item put on
+the bench from a stored edge is committed back as it was read, and an edge
+started with `create_bench_edge` has one vertex, which a commit refuses, since
+a stored edge has at least two. So an edge of two or more vertices is not built
+over this surface from nothing
+([geometric-annotations.md](../drafts/geometric-annotations.md), step 4 of its
+step plan, holds the tools for the editing steps).
+
+`put_annotation_on_bench` is an Annotations row's double-click
+(`AppState::put_annotation_on_bench`): the annotation selected, put on the
+bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
+or its item focused with no version where it is on the bench already. The
+reply adds `item`, the item's label, and where the item was there already
+(`changed: false`) its `report` says so: *Put edge #0 on the bench: no effect,
+it is on the bench already as edge #0, now the focused item*. It is allowed on
+a view-only bench and refused while a background task holds the node.
+
+`create_bench_edge` starts a new edge (`AppState::start_edge`): an annotation
+item with one vertex at `pixel` of `camera_image` (an index or a name), put on
+the bench and focused in one version, `Put edge from IMG_0004@121,250 on the
+bench`. The item is labelled by where it starts, the image stem and the
+rounded pixel after `edge from `, with the bench's collision suffix; its own
+label is `edge N`, the first `N` from 1 that no stored edge and no annotation
+item on the bench holds. `tangent` is the edge's direction at the vertex,
+`[dx, dy]` in the image's pixel axes, pointing the way the vertex index will
+increase: any finite direction that is not zero is taken and held as a unit
+vector. `surface_left` and `surface_right` are both required, with no default,
+and at least one is true. The item has no origin. The reply adds `item`,
+`camera_image` (the index), `pixel`, `tangent` as the item holds it, and the
+two flags:
+
+```jsonc
+{ "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
+  "label": "Put edge from IMG_0004@121,250 on the bench", "dirty": false,
+  "report": "Put edge from IMG_0004@121,250 on the bench (v3 → v4)",
+  "changed": true,
+  "item": "edge from IMG_0004@121,250",
+  "camera_image": 1, "pixel": [120.5, 250.25],
+  "tangent": [0.6000000238418579, 0.800000011920929],
+  "surface_left": true, "surface_right": false }
+```
+
+It is refused while a background task holds the node, on a view-only bench (in
+the sentence that ends *then start the edge again.*), and in core's sentence
+after *Cannot start an edge there:* for a pixel outside `[0, width) x [0,
+height)` of the image, a tangent that is zero, and both flags false
+([editable-annotation.md](../core/bench/editable-annotation.md)).
+
+`commit_bench_annotation` takes `item`, the focused item where it names none,
+and writes it into the reconstruction (`AppState::commit_bench_annotation`):
+the row its origin names at the cursor replaced, `Committed edge #0 in
+seoul_bull`, or a row appended where it names none, `Added edge #2 in
+seoul_bull`, as one `Edit` version. The item stays on the bench, its origin on
+the row written, which becomes the selected annotation. The reply adds `item`
+and `annotation`, the row written:
+
+```jsonc
+{ "reconstruction_label": "seoul_bull", "cursor": "v5", "serial": "v5",
+  "label": "Added edge #2 in seoul_bull", "dirty": true,
+  "report": "Added edge #2 in seoul_bull (v3 → v5)",
+  "changed": true,
+  "item": "edge #0",
+  "annotation": { "annotation_kind": "edge", "annotation_index": 2,
+                  "replaced": false } }
+```
+
+A commit onto a row that already holds what the item holds pushes no version
+and answers `changed: false`. It is refused while a background task or a
+camera model proposal holds the node, on a view-only bench (in the sentence
+that ends *then commit the annotation again.*), for a label that names no
+item or an item of another kind, and in core's sentence after *Cannot commit
+edge #0:* for an edge with fewer than two vertices, an empty label, and a
+vertex whose image is past the image set or whose pixel is outside its image.
+An annotation item is committed only by this tool: Measurement View's
+Auto-Commit does not apply to it.
+
+`delete_annotation` is *Delete* in an Annotations row's menu
+(`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in
+seoul_bull`. Each row after it takes the index one lower, and the selected
+annotation and every annotation item's origin follow; an item whose origin
+was the deleted row stays on the bench, and its commit appends the annotation
+again. It is allowed on a view-only bench and refused while a background task
+or a camera model proposal holds the node.
 
 ### `get_measurement_endpoint_views`
 
@@ -6529,8 +6663,8 @@ op. The run's values are kept with the version it made
 
 ### The bench family
 
-Forty tools that read and work the **bench** beside a node
-([bench.md](bench.md)): the place where a track or a measurement is held and
+Forty-three tools that read and work the **bench** beside a node
+([bench.md](bench.md)): the place where a track, a measurement or an annotation is held and
 judged before it is written into the reconstruction. Every one of them is one `AppState` call from
 `crate::bench` -- the same call a Track View gesture or the Image
 Detail menu entry makes -- so an agent's verdict, split or commit is a version
@@ -6548,12 +6682,22 @@ means. What this surface adds is the three things every tool family here adds.
 **An item is named by its label**, exactly as a node is by
 `reconstruction_label`. The bench tools take `item`, whatever the item's kind:
 `get_bench`, `focus_bench_item`, `rename_bench_item` and `discard_bench_item`
-work on a measurement item as on a track. The track tools take `track`, and
+work on a measurement item and on an annotation item as on a track. The track tools take `track`, and
 **a call that names no track acts on the focused item**, which is what a
 gesture in Track View's Edited mode means when it names no item. A label that
 names nothing on the bench is refused naming it, and a track tool given a
 measurement item is refused saying so (*"distance #3 is a measurement, not a
-track."*).
+track."*), as is one given an annotation item (*"edge #0 is an annotation, not
+a track."*).
+
+**Three tools are an annotation item's**: `put_annotation_on_bench`,
+`create_bench_edge` and `commit_bench_annotation`
+(§ "`put_annotation_on_bench` / `create_bench_edge` /
+`commit_bench_annotation` / `delete_annotation`"). `get_bench` lists an
+annotation item with `kind: "annotation"`, its `annotation_kind`, its
+`origin` (`{ "annotation_index": n }` or null), its `label` and `counts`, its
+`vertices` and the `camera_images` they are in, and `get_annotation` with
+`item` reads it whole.
 
 **Six tools are a measurement item's.** `put_measurement_on_bench` takes
 `reconstruction_label`, `measurement_kind` and `measurement_index` and is a
@@ -7272,7 +7416,7 @@ walk is accepted with `sight_bench_observation`**, passing `walked_to` as the
 the observation and drops the measurements read at the seed. No tool of its own
 carries it, because what it writes is exactly what that tool writes.
 
-**Eight of the forty are the patch a track is**, and they are the
+**Eight of the forty-three are the patch a track is**, and they are the
 wire's half of the handles the two panels offer
 ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "The bench
 layer"). **Each is named for the part it acts on** -- the patch, one sighting,
@@ -7384,7 +7528,7 @@ creates one, which is what it must do; otherwise the second commit would delete
 what the first wrote. The copy is the focused item and the reply names it, as a
 split's does.
 
-**One of the forty reports the index files**, the node's SIFT index and
+**One of the forty-three reports the index files**, the node's SIFT index and
 its cluster patches, which are the node's rather than any track's: `get_bench`, under
 `index_files`. No tool builds, opens or closes either
 file: every step and reply that needs one finds it in the workspace
@@ -8597,7 +8741,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-seven tools**, thirty-four of them reads, six of the
+- **The catalog is one hundred and forty-one tools**, thirty-four of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

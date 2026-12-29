@@ -23,9 +23,11 @@ otherwise. What the file stores is
 with stored annotations is
 [`../reconstruction/stored-annotations.md`](../reconstruction/stored-annotations.md).
 SfM Explorer lists the stored annotations and reads them over MCP
-([`../../gui/scene-graph.md`](../../gui/scene-graph.md#tree-rows)); it does
-not put an annotation on its bench or draw one;
-that, the tools that would make these steps over MCP, and the reading of a
+([`../../gui/scene-graph.md`](../../gui/scene-graph.md#tree-rows)), and puts
+an edge on its bench, starts one, commits one and deletes a stored one
+([`../../gui/bench.md`](../../gui/bench.md#annotation-items)); it makes none
+of the other steps here and draws no annotation. The tools that would make
+those steps over MCP, the drawing, and the reading of a
 vertex as a 3D position are proposed in
 [`../../drafts/geometric-annotations.md`](../../drafts/geometric-annotations.md),
 whose step plan this spec is step 3 of.

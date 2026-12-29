@@ -3207,6 +3207,134 @@ fn the_scene_tree_lists_the_stored_edges_and_a_click_selects_one() {
     );
 }
 
+/// A double-click on a stored edge's row puts the edge on the bench, where
+/// the Scene tree lists its item under Bench Annotations, focused, with the
+/// edge selected and no panel raised. The row's menu holds *Edit on Bench*
+/// and *Delete*; *Delete* deletes the stored edge, the item stays with no
+/// row behind it, and `commit_bench_annotation` adds the edge back as a new
+/// row, which one undo takes away again.
+#[test]
+fn a_double_click_puts_an_edge_on_the_bench_and_its_menu_deletes_it() {
+    let (_dir, path) = edged_copy();
+    let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
+    let edge_count = |viewer: &McpViewer| {
+        viewer.call("get_scene", json!({}))["structuredContent"]["scene"][0]["annotation_counts"]
+            ["edge"]
+            .as_u64()
+    };
+    let deadline = Instant::now() + CONTENT_TIMEOUT;
+    while edge_count(&viewer) != Some(2) {
+        assert!(
+            Instant::now() < deadline,
+            "the edged reconstruction never appeared"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let scene = viewer.ok("get_scene", json!({}));
+    let label = scene["scene"][0]["label"]
+        .as_str()
+        .expect("a label")
+        .to_string();
+    let scene_panel = json!({ "panel_name": "scene" });
+    let row = viewer.wait_for(
+        scene_panel.clone(),
+        "the Scene tree never listed the edge rows",
+        |listing| find_widget(listing, "button", "Edge #1  sill  2 vertices in 1 image").cloned(),
+    );
+    let layout = viewer.ok("get_window_layout", json!({}));
+    assert_eq!(
+        layout["panels"]["measurement_view"]["active"], false,
+        "Measurement View starts behind Track View: {layout}"
+    );
+
+    viewer.click(json!({ "widget": row["widget"], "count": 2 }));
+    let bench = viewer.ok("get_bench", json!({ "reconstruction_label": label }));
+    assert_eq!(bench["focused_item"], "edge #1", "{bench}");
+    assert_eq!(
+        bench["items"],
+        json!([{
+            "item": "edge #1",
+            "kind": "annotation",
+            "focused": true,
+            "annotation_kind": "edge",
+            "origin": { "annotation_index": 1 },
+            "label": "sill",
+            "counts": { "vertices": 2, "camera_images": 1 },
+        }]),
+        "{bench}"
+    );
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(
+        scene["selection"]["annotation"]["annotation_index"], 1,
+        "{scene}"
+    );
+    viewer.wait_for(
+        scene_panel.clone(),
+        "the Scene tree never listed the item under Bench Annotations",
+        |listing| {
+            find_widget(listing, "label", "Bench Annotations (1)")?;
+            find_widget(listing, "button", "edge #1").cloned()
+        },
+    );
+    // No panel edits an annotation item, so none was raised.
+    let layout = viewer.ok("get_window_layout", json!({}));
+    assert_eq!(
+        layout["panels"]["measurement_view"]["active"], false,
+        "{layout}"
+    );
+    let log = viewer.ok("get_action_log", json!({}));
+    assert!(
+        log.to_string().contains("Put edge #1 on the bench"),
+        "{log}"
+    );
+
+    // The row's menu, and its Delete.
+    let reply = viewer.click(json!({ "widget": row["widget"], "mouse_button": "right" }));
+    let menus = reply["menus"].as_array().expect("a menus array");
+    assert_eq!(menus.len(), 1, "{reply}");
+    assert_eq!(menus[0]["kind"], "context_menu", "{reply}");
+    assert_menu(&menus[0], &[("Edit on Bench", true), ("Delete", true)]);
+    let delete = menu_item(&menus[0], "Delete").unwrap_or_else(|| panic!("no Delete in {reply}"));
+    viewer.click(json!({ "widget": delete["widget"] }));
+    assert_eq!(edge_count(&viewer), Some(1));
+    let listed = viewer.ok("list_annotations", json!({ "reconstruction_label": label }));
+    assert_eq!(listed["annotations"][0]["label"], "ridge", "{listed}");
+    assert_eq!(
+        listed["annotations"].as_array().map(Vec::len),
+        Some(1),
+        "{listed}"
+    );
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(scene["selection"]["annotation"], Value::Null, "{scene}");
+    let item = viewer.ok(
+        "get_annotation",
+        json!({ "reconstruction_label": label, "item": "edge #1" }),
+    );
+    assert_eq!(item["origin"], Value::Null, "{item}");
+    assert_eq!(item["focused"], true, "{item}");
+
+    // The commit adds the edge back after the one row left.
+    let committed = viewer.ok(
+        "commit_bench_annotation",
+        json!({ "reconstruction_label": label }),
+    );
+    assert_eq!(
+        committed["annotation"],
+        json!({ "annotation_kind": "edge", "annotation_index": 1, "replaced": false }),
+        "{committed}"
+    );
+    viewer.wait_for(
+        scene_panel,
+        "the Scene tree never listed the committed edge",
+        |listing| {
+            find_widget(listing, "label", "Annotations (2)")?;
+            find_widget(listing, "button", "Edge #1  sill  2 vertices in 1 image").cloned()
+        },
+    );
+    viewer.ok("undo", json!({ "reconstruction_label": label }));
+    assert_eq!(edge_count(&viewer), Some(1));
+}
+
 /// The name of camera image `index` of `label`, as `get_camera_image` gives
 /// it.
 fn listed_image_name(viewer: &McpViewer, label: &str, index: u64) -> String {

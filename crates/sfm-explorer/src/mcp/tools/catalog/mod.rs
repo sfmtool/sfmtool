@@ -227,6 +227,20 @@ fn annotation_kind_schema() -> Value {
     })
 }
 
+/// The tangent of an edge at a vertex, as a direction in the vertex's image.
+fn edge_tangent_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "number" },
+        "minItems": 2,
+        "maxItems": 2,
+        "description":
+            "The edge's direction at the vertex, [dx, dy] in the camera image's pixel axes (x \
+             right, y down), pointing the way the vertex index increases. Any length but zero; \
+             it is held as a unit vector.",
+    })
+}
+
 /// A stored annotation's row within its kind's rows, as list_annotations lists
 /// it.
 fn annotation_index_schema() -> Value {

@@ -84,3 +84,22 @@ pub(crate) fn edged_state() -> (crate::state::AppState, crate::scene::ReconId) {
     let id = state.append_node(node);
     (state, id)
 }
+
+/// [`edged_reconstruction`] with embedded patches, whose bench takes every
+/// step: the demo reconstruction keeps its patches in `.sift` files, which
+/// makes its bench view-only.
+pub(crate) fn editable_edged_reconstruction() -> SfmrReconstruction {
+    with_edges(crate::state::edits::tests::embedded_demo(64))
+}
+
+/// [`editable_edged_reconstruction`] in a fresh viewer state, as its one
+/// node, labelled `edged`, with its id.
+pub(crate) fn editable_edged_state() -> (crate::state::AppState, crate::scene::ReconId) {
+    let mut state = crate::state::AppState::new();
+    let node = crate::scene::SceneNode::from_path(
+        std::path::Path::new("edged.sfmr"),
+        editable_edged_reconstruction(),
+    );
+    let id = state.append_node(node);
+    (state, id)
+}

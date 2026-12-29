@@ -1585,6 +1585,13 @@ impl TabContext<'_> {
         if let Some(annotation) = response.select_annotation {
             self.state.click_annotation(annotation, response.click);
         }
+        // A double-click on an Annotations row, or *Edit on Bench* in its
+        // menu. It raises no panel, so it is applied here, after the click.
+        if let Some(annotation) = response.open_annotation {
+            if let Err(why) = self.state.put_annotation_on_bench(annotation) {
+                self.state.action_log.fail(Kind::Bench, why);
+            }
+        }
         if let Some(image) = response.request_camera_view {
             self.look_through(ui, image);
         }
@@ -1768,6 +1775,11 @@ impl TabContext<'_> {
         }
         if let Some(measurement) = response.delete_measurement {
             if let Err(why) = self.state.delete_measurement(measurement) {
+                self.state.action_log.fail(Kind::Edit, why);
+            }
+        }
+        if let Some(annotation) = response.delete_annotation {
+            if let Err(why) = self.state.delete_annotation(annotation) {
                 self.state.action_log.fail(Kind::Edit, why);
             }
         }

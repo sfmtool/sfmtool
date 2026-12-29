@@ -286,7 +286,8 @@ pub(crate) fn parse(
         "get_annotation" => Command::GetAnnotation {
             reconstruction_label: args.optional_string("reconstruction_label")?,
             annotation_kind: args.annotation_kind()?,
-            annotation_index: args.required_usize("annotation_index")?,
+            annotation_index: args.optional_usize("annotation_index")?,
+            item: args.optional_string("item")?,
         },
         "get_measurement_scale" => Command::GetMeasurementScale {
             reconstruction_label: args.optional_string("reconstruction_label")?,
@@ -527,6 +528,29 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             measurement_kind: args.measurement_kind()?,
             measurement_index: args.required_usize("measurement_index")?,
+        },
+        "delete_annotation" => Command::DeleteAnnotation {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            annotation_kind: args.annotation_kind()?,
+            annotation_index: args.required_usize("annotation_index")?,
+        },
+        "put_annotation_on_bench" => Command::PutAnnotationOnBench {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            annotation_kind: args.annotation_kind()?,
+            annotation_index: args.required_usize("annotation_index")?,
+        },
+        // The side flags have no default: a caller states both.
+        "create_bench_edge" => Command::CreateBenchEdge {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            camera_image: args.camera_image("camera_image")?,
+            pixel: args.required_pixel_f64("pixel")?,
+            tangent: args.required_direction("tangent")?,
+            surface_left: args.required_bool("surface_left")?,
+            surface_right: args.required_bool("surface_right")?,
+        },
+        "commit_bench_annotation" => Command::CommitBenchAnnotation {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
         },
         "put_measurement_on_bench" => Command::PutMeasurementOnBench {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -1850,6 +1874,13 @@ impl Args<'_> {
     pub(super) fn required_pixel_f64(&self, key: &str) -> Result<[f64; 2], ToolError> {
         self.optional_numbers::<2>(key)?
             .ok_or_else(|| self.error(format!("needs {key}: a pixel [x, y].")))
+    }
+
+    /// A direction in a camera image's pixel axes, `[dx, dy]`. Whether it
+    /// names a direction (finite and not zero) is the step's to say.
+    fn required_direction(&self, key: &str) -> Result<[f64; 2], ToolError> {
+        self.optional_numbers::<2>(key)?
+            .ok_or_else(|| self.error(format!("needs {key}: a direction [dx, dy].")))
     }
 
     /// Which edge of a patch's square, by its name on the wire.
