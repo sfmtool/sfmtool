@@ -210,8 +210,9 @@ impl AnnotationView {
     /// The count line and a row per vertex, in the edge's order.
     ///
     /// The rows are all one height, and only those the panel shows are laid
-    /// out, so a frame costs the same however many vertices the edge has. A
-    /// row is one place to click: a click selects the vertex's image and
+    /// out, whatever the number of vertices. What a frame does for every
+    /// vertex is read it and count its image for the count line. A row is one
+    /// place to click: a click selects the vertex's image and
     /// reveals its pixel, a double-click also looks through it (G1, G2, G5),
     /// and the pointer over it is a hover of the image. A row whose image the
     /// reconstruction does not have takes no gesture.

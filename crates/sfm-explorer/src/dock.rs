@@ -729,7 +729,8 @@ impl TabContext<'_> {
     /// of the viewport ([`Viewer3D::look_through_toward_feature`]).
     ///
     /// Track View's rows ask with the feature, since a row names an
-    /// observation; every other panel names only an image and asks without.
+    /// observation, and so do an edge's vertex rows in Annotation View, since a
+    /// vertex names a pixel; a panel that names only an image asks without.
     fn look_through_toward(&mut self, ui: &egui::Ui, image: ImageRef, feature: Option<[f32; 2]>) {
         if let Some(moved) = crate::camera_lock::exit_implicitly(self.viewer_3d, self.state) {
             self.forget_recon(moved);
@@ -1121,8 +1122,9 @@ impl TabContext<'_> {
         }
     }
 
-    /// The Annotation View tab: the selected measurement, and what its
-    /// endpoint blocks and links report.
+    /// The Annotation View tab: the selected measurement or annotation, or the
+    /// focused item of either kind, and what its endpoint blocks, vertex rows
+    /// and links report.
     ///
     /// An endpoint's click selects the endpoint and its image and reveals its
     /// pixel in Image Detail (`AppState::select_endpoint`); its double-click

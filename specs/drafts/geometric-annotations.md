@@ -136,8 +136,8 @@ step 3), and would add it to the viewer's bench
 ([gui/bench.md](../gui/bench.md)), and it follows the editable measurement
 ([core/bench/editable-measurement.md](../core/bench/editable-measurement.md))
 and Annotation View ([gui/annotation-view.md](../gui/annotation-view.md))
-throughout. It has renamed that panel from Measurement View and would give it
-the edges to show (§ 9), which changes
+throughout. It has renamed that panel from Measurement View and given it the
+edges to show (§ 9), which changed
 [gui/annotation-view.md](../gui/annotation-view.md),
 [gui/panel-layout.md](../gui/panel-layout.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
@@ -1514,8 +1514,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   [STANDARDS.md § "Viewer items are no more visible than their users need"](../STANDARDS.md#viewer-items-are-no-more-visible-than-their-users-need),
   which is about the visibility of Rust items and not about what is drawn.
 - **The panel** (decided, as a direction: Measurement View becomes Annotation
-  View and shows the edges with the measurements; the rename is built, panel
-  step P2). The draft had left open whether an edge needs a panel, and the
+  View and shows the edges with the measurements; both are built, panel
+  steps P2 and P3). The draft had left open whether an edge needs a panel, and the
   bench part of step 4 was built with none.
   § "[Annotation View and the one selection](#9-annotation-view-and-the-one-selection)"
   quotes the maintainer and proposes what the panel shows for an edge. An edge
@@ -2785,9 +2785,9 @@ where the item has two or more vertices, as a measurement item's does.
 ### The one selection
 
 Each paragraph below is a proposal. Panel step P1 built them, but for the
-edge's link and the vertex row, which panel step P3 built; P1's entry under § "[The panel steps](#the-panel-steps)" says what it
-took for each point left open here. Where a paragraph says "today", it means
-the code before P1.
+edge's link and the vertex row, which panel step P3 built; P1's entry under
+§ "[The panel steps](#the-panel-steps)" says what it took for each point left
+open here. Where a paragraph says "today", it means the code before P1.
 
 **The state is one value that holds either kind**:
 
@@ -4031,8 +4031,8 @@ position in its row, and the framing of an edge on a double-click.
   `select_annotation` in
   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
   *Not built in this step:* any change to the panel, whose rename (P2) and
-  whose edge (P3) have been built since, and Auto-Commit for an edge (P4). That there is one selection from the union is the maintainer's
-  decision. Each point below is this step's choice, taken from § 9's proposal
+  whose edge (P3) have been built since, and Auto-Commit for an edge (P4).
+  That there is one selection from the union is the maintainer's decision. Each point below is this step's choice, taken from § 9's proposal
   where it has one, and stays the maintainer's to change:
 
   - *The state's names.* As § 9 proposes them: the type
