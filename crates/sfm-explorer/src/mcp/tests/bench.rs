@@ -5941,7 +5941,7 @@ fn get_bench_track_carries_each_observations_colour_residual() {
     let left_out = calibrated_demo()
         .point_set
         .track_image_indices(point)
-        .unwrap()[0] as usize;
+        .unwrap()[0];
     let recon = with_images_not_calibrated(calibrated_demo(), &[left_out]);
     let (mut state, id) = colour_state_of(recon);
     let mut viewer = Viewer3D::new();

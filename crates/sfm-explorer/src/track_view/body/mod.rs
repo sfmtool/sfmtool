@@ -149,6 +149,10 @@ struct HeaderSummary {
 /// viewed track, the version serial for a bench one).
 type SummaryKey = (BodyMode, ReconId, String, Option<HeldTrack>, u64);
 
+/// What [`TrackBody::term`] was read at: the node, the track, the version's
+/// serial, and whether the track's readings are shown.
+type TermKey = (ReconId, HeldTrack, u64, bool);
+
 /// The track one of the panel's caches was computed from, in that cache's key.
 ///
 /// Two keys are equal when they hold the same `Arc`, and the key holds it
@@ -460,13 +464,9 @@ pub(crate) struct TrackBody {
     /// view-direction term. Closed when the viewer starts, and kept for the
     /// session and across tracks.
     term_open: bool,
-    /// The view-direction term of the track drawn, with the node, the track,
-    /// the version serial and whether the track's readings are shown it was
-    /// read at; `None` inside for a cluster.
-    term: Option<(
-        (ReconId, HeldTrack, u64, bool),
-        Option<term_picture::TermView>,
-    )>,
+    /// The view-direction term of the track drawn, with what it was read at;
+    /// `None` inside for a cluster.
+    term: Option<(TermKey, Option<term_picture::TermView>)>,
     /// The disc of the picture of [`TrackBody::term`], uploaded the first
     /// time the picture is drawn and dropped with it.
     term_disc: Option<term_picture::DrawnDisc>,
