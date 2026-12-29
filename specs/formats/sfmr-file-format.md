@@ -5408,7 +5408,8 @@ filesystem call is `SfmrError::IoPath`, a version no longer read is
 `SfmrError::VersionNoLongerRead`, and any other error, such as a missing entry
 or a broken rule, is the `source` of a `SfmrError::InFile` with the path
 ([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
-The errors of `SfmrReconstruction::load` do too.
+The errors of `SfmrReconstruction::load` do too. `SfmrError::reason` gives what is
+wrong without the path, for a report that lists the path beside it.
 
 A file of a version no longer read
 ([Format versions](#format-versions)) is refused by `read_sfmr`,

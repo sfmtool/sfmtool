@@ -421,6 +421,15 @@ cluster patches are not kept: ..."*, and the next request makes them again.
 `NotBuilt`, or `NoFeatures` where no image has a `.sift` file. It opens no phase. It is what
 the request reads the file with, for a caller that wants only what is there.
 
+## Removing files that nothing uses
+
+The cache builds files and deletes none: each new set of images, new extraction and new
+format version leaves another index and other cluster patches.
+[`clean_workspace`](../../cli/workspace/ws-clean-command.md#interface), which `sfm ws
+clean` calls, deletes those with the key of no `.sfmr` file in the workspace. A file that
+it deletes while a cache holds it open, or that an unsaved reconstruction uses, is built
+again by the next request that finds it missing.
+
 ## Which workspace a reconstruction belongs to
 
 A cache serves one workspace and refuses a reconstruction of another with

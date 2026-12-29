@@ -552,6 +552,8 @@ The code that reads, writes and verifies `.sift` files is:
   caller prints a reader's error without adding the path, and passes a problem
   of its own in the file through `SiftError::in_file`, which names it
   ([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+  `SiftError::reason` gives what is wrong without the path, for a report that
+  lists the path beside it.
   The functions that read, write or verify a whole file, `read_sift`,
   `read_sift_partial`, `read_sift_features`,
   `read_sift_positions_descriptors`, `write_sift` and `verify_sift`, take a

@@ -137,7 +137,7 @@ const NAMES: [&str; 4] = [
 
 /// Write the `.sift` file of `recon`'s image `index`: `features` features whose
 /// descriptors are all `value`.
-fn write_sift(recon: &SfmrReconstruction, index: usize, features: usize, value: u8) {
+pub(crate) fn write_sift(recon: &SfmrReconstruction, index: usize, features: usize, value: u8) {
     let path = recon.sift_path_for_image(index).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let data = SiftData {

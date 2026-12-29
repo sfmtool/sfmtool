@@ -59,7 +59,8 @@ pub use image_name::{
     validate_image_names, validate_unique_image_names, ImageNameParts,
 };
 pub use read_version::{
-    check_read_version, unsupported_version_message, version_no_longer_read_message, VersionRefusal,
+    check_read_version, unsupported_version_message, version_no_longer_read_message,
+    version_no_longer_read_reason, VersionRefusal,
 };
 pub use sensor_pose::{validate_sensor_quaternions, validate_sensor_translations};
 pub use stored_camera::{convert_former_camera, validate_stored_cameras};

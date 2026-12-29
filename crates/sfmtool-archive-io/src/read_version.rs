@@ -96,12 +96,29 @@ pub fn version_no_longer_read_message(
     oldest: u32,
     last_release: &str,
 ) -> String {
+    let refusal = version_no_longer_read(format, version, oldest, last_release);
+    format!("{} {refusal}", path.display())
+}
+
+/// [`version_no_longer_read_message`] without the path, for a report that gives
+/// the path beside the reason. It begins "it is a version".
+pub fn version_no_longer_read_reason(
+    format: &str,
+    version: u32,
+    oldest: u32,
+    last_release: &str,
+) -> String {
+    let refusal = version_no_longer_read(format, version, oldest, last_release);
+    format!("it {refusal}")
+}
+
+/// What the two functions above say after the file.
+fn version_no_longer_read(format: &str, version: u32, oldest: u32, last_release: &str) -> String {
     format!(
-        "{} is a version {version} {format} file, and this sfmtool reads {format} files of \
+        "is a version {version} {format} file, and this sfmtool reads {format} files of \
          version {oldest} or later. sfmtool {last_release} is the last release that reads \
          version {version}: install it, run `sfm ws upgrade` on the workspace, then use the \
-         file with this release.",
-        path.display()
+         file with this release."
     )
 }
 

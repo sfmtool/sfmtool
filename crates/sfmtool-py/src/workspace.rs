@@ -8,6 +8,7 @@
 //! numbered image file and the image name order, the `mipmap_options`
 //! a new workspace records and the reader of a workspace's `mipmap_options`,
 //! the upgrade that brings a workspace's files to the current versions, the
+//! run that deletes the unused files of its cache directories, the
 //! cache of what is read from its files (`WorkspaceCache`), and
 //! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`)
 //! and the rule for the directories a search for them leaves out.
@@ -905,6 +906,83 @@ fn upgrade_workspace_py(
     }
 }
 
+/// Delete the files that nothing uses from the cache directories of the tree
+/// of workspaces at ``path``, and return a report of every file and what became
+/// of it.
+///
+/// The tree is the workspace at or above ``path`` and every workspace nested in
+/// it. In each, the run deletes the SIFT indexes and the cluster-patches files
+/// that have the key of no ``.sfmr`` file in the tree, as the workspace's files
+/// are now, the temporary files over an hour old in those two directories, and
+/// the orphan files of the mipmap directory, as
+/// ``sfmtool.photographs.prune_mipmaps`` finds them. It loads no reconstruction,
+/// enters no link and deletes no directory. Where a ``.sfmr`` or ``.sift`` file
+/// cannot be read because the file system will not give it up, the indexes and
+/// cluster patches it may use are kept. A deleted file is built again by the next
+/// run that needs it. See ``specs/cli/workspace/ws-clean-command.md``.
+///
+/// Args:
+///     path: a directory or file in the tree's root workspace.
+///     dry_run: judge every file and delete none; the report then gives what
+///         the run would do.
+///     progress: a ``sfmtool.progress.Progress`` the run reports through: the
+///         phases ``find files``, counting each ``folder``, ``read
+///         reconstructions``, ``read .sift files`` and ``delete unused files``,
+///         each counting a ``file``, and ``prune mipmaps``, counting ``files``.
+///         Cancelling it stops the run.
+///
+/// Returns:
+///     A dict: ``workspace_dir``, the tree's root; ``workspaces``, the root
+///     then each nested workspace; ``dry_run``; ``files``, a list of dicts
+///     with ``path``, ``kind`` (``sift_index``, ``cluster_patches`` or
+///     ``mip_level``), ``outcome`` (``deleted`` or ``kept``) and, for
+///     ``deleted``, ``reason``; ``refused``, the ``.sfmr`` and ``.sift`` files
+///     the reader refuses, with which nothing is in use, and ``failed``, what
+///     could not be read, judged or deleted, each a list of dicts with ``path``
+///     and ``reason``; and ``links``, the links met and not entered.
+///
+/// Raises:
+///     ValueError: when a workspace file of the tree is version 1, cannot be
+///         read or is of a version this build does not know; nothing is
+///         deleted in each case.
+///     FileNotFoundError: when no workspace is found at or above ``path``.
+///     OSError: when a directory of the tree cannot be listed; nothing is
+///         deleted.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C) or
+///     ``progress``'s ``on_event`` raised while the run went, which stops it;
+///     the files deleted before it stay deleted.
+///     InterruptedError: when ``progress`` was cancelled.
+#[pyfunction(name = "clean_workspace")]
+#[pyo3(signature = (path, *, dry_run=false, progress=None))]
+fn clean_workspace_py(
+    py: Python<'_>,
+    path: PathBuf,
+    dry_run: bool,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<Py<PyAny>> {
+    use sfmtool_core::workspace::{clean_workspace, CleanWorkspaceError, CleanWorkspaceOptions};
+    let options = CleanWorkspaceOptions { dry_run };
+    // The run reads files on the rayon pool and its prune walks directories with
+    // no event to report for long stretches, so it runs on a thread of its own
+    // and the calling thread runs the signal handlers every 50 ms.
+    let result = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        clean_workspace(&path, &options, progress)
+    })?;
+    match result {
+        Ok(report) => crate::helpers::serde_to_py(py, &report),
+        Err(e) => Err(match e {
+            CleanWorkspaceError::NoWorkspace { .. } => {
+                pyo3::exceptions::PyFileNotFoundError::new_err(e.to_string())
+            }
+            CleanWorkspaceError::ListFolder { .. } => {
+                pyo3::exceptions::PyOSError::new_err(e.to_string())
+            }
+            CleanWorkspaceError::Cancelled => PyInterruptedError::new_err(e.to_string()),
+            _ => PyValueError::new_err(e.to_string()),
+        }),
+    }
+}
+
 /// How many lists and dicts deep [`record_json`] converts a value: the
 /// recursion limit `serde_json` reads JSON with, which stops at the 128th
 /// nested list or object, so no sfmtool record holding a deeper value could be
@@ -1010,6 +1088,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(new_workspace_mipmap_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(read_mipmap_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(upgrade_workspace_py, m)?)?;
+    m.add_function(wrap_pyfunction!(clean_workspace_py, m)?)?;
     m.add("NAMED_IMAGE_LISTS_FILE_NAME", NAMED_IMAGE_LISTS_FILE_NAME)?;
     m.add("NOT_PHOTOGRAPHS_MARKER", NOT_PHOTOGRAPHS_MARKER)?;
     m.add("WORKSPACE_VERSION", WORKSPACE_VERSION)?;
