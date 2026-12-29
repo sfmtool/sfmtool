@@ -39,6 +39,13 @@ the pull requests it adds
 (§ "[The panel steps](#the-panel-steps)"). They change choices the built
 parts of step 4 made: two separate selections, no panel for an edge, and an
 edge committed only on request.
+The maintainer has since answered the four questions that section asked
+(§ "[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"):
+Annotation View is the panel's name and nothing else is renamed, with a
+better name for the panel welcome and none proposed; the panel's old wire
+name `measurement_view` is refused, with no alias; one Auto-Commit setting
+covers both kinds; and the order of the panel steps is left to whoever
+builds them. The rest of that section stays this draft's proposal.
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -1504,14 +1511,14 @@ edge's default label is, given that a measurement's is `measurement N`.
 - **Whether a step is committed as it is made.** The panel has an
   Auto-Commit checkbox, which commits each step on a measurement item with
   it, and with the edges in the same panel the question becomes what that
-  box means for an edge. Proposed in § 9: it applies to an edge as it does
-  to a measurement, with a step that leaves an edge of one vertex kept on
-  the bench alone, since a stored edge has at least two. An earlier version
+  box means for an edge. Decided: it applies to an edge as it does to a
+  measurement (§ 9). Proposed there: a step that leaves an edge of one
+  vertex is kept on the bench alone, since a stored edge has at least two.
+  An earlier version
   of this draft gave the length of the undo list as a reason for a commit
   only on request. That reason does not hold: a step on a bench item is one
   version whether or not it is committed with it. The bench part of step 4
-  was built with a commit only on request, which § 9 would change. Open
-  (question 14).
+  was built with a commit only on request, which panel step P4 changes.
 - **The MCP tools** would mirror the measurement tools: list and read the
   stored annotations, put one on the bench, make each step, commit, delete.
   The tool that reads an edge gives each vertex's image and pixel, its
@@ -2368,14 +2375,66 @@ union of annotations and measurements". Two things are decided by that:
    and the stored measurements. At most one of them is selected at a time.
 
 The words are "I suspect", so both are recorded as the direction decided,
-and may still change. Everything else in this section is this draft's
-proposal, each part open for the maintainer to change. The decision answers
+and may still change. The maintainer has since answered the four questions
+this section asked, and
+"[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"
+below records what each answer decides. Everything else in this section is
+this draft's proposal, each part open for the maintainer to change. The
+decision answers
 one point that § 6 and question 7 left open, whether an edge has a panel,
 and puts the other, a commit on request or with each step, in the terms of
 the panel's Auto-Commit. It changes choices that the two built parts of
 step 4 made. "[The panel steps](#the-panel-steps)"
 in the step plan gives the pull requests and names each of those choices.
 Nothing in this section is built.
+
+### The answers to questions 12 to 15
+
+This section's four questions, 12 to 15 under
+§ "[Open questions](#open-questions)", were put to the maintainer, who
+answered them in order:
+
+> Annotation view is the panel. Maybe you find a better name.
+
+> Refuse the old wire name, no cruft from back compat.
+
+> Both kinds
+
+> Choose the order, whichever seems best
+
+Each is taken up where its subject is, and what the maintainer's words do
+not reach is written there as this draft's proposal:
+
+1. **The word *annotation* in the viewer (question 12).** Annotation View is
+   the panel's name, and nothing else is renamed. *Annotation* stays the
+   word of the `annotations/` section and its kinds, and a measurement is
+   not spoken of as an annotation in the Scene tree's groups, the tools or
+   the fields of `selection`
+   (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
+   The maintainer is open to a better name for the panel, and this draft
+   proposes none. That is the one part of the question still open.
+2. **The old wire name (question 13).** `measurement_view` is refused, with
+   no alias, as the standing rule for a renamed panel has it
+   ([gui/panel-layout.md § "Vocabulary"](../gui/panel-layout.md#vocabulary)).
+   The cost is accepted: a saved layout that names `measurement_view`, the
+   default layout file included, is refused whole, and a viewer that finds
+   such a default file starts on the stock grid
+   (§ "[The panel](#the-panel)").
+3. **Auto-Commit for an edge (question 14).** One Auto-Commit setting covers
+   both kinds, the measurement items and the annotation items. The answer
+   does not say whether the setting is ticked at launch for an edge. One
+   setting has one starting value, and that is the value it has today:
+   ticked at launch (`measurement_auto_commit: true` in `AppState::new`).
+   This follows from the one setting and is not a separate decision. That an
+   edge of one vertex stays on the bench, because it cannot be committed,
+   stays this draft's proposal (§ "[The panel](#the-panel)").
+4. **The order of the panel steps (question 15).** The maintainer left the
+   order to whoever builds the steps. The order chosen is P1, the one
+   selection; P2, the rename; P3, the edge in the panel; and P4, Auto-Commit
+   and the fields for an edge; all four before step 5. The rename may land
+   before the panel shows an edge. This order is this draft's choice and not
+   the maintainer's decision
+   (§ "[The panel steps](#the-panel-steps)").
 
 ### The panel and the two selections today
 
@@ -2476,14 +2535,19 @@ clear, a step is also one version, of the bench alone
 
 ### The panel
 
-Each paragraph below is a proposal.
+The first paragraph below and the cost that follows it are decided, and so
+is the one Auto-Commit setting for both kinds. Every other paragraph is a
+proposal.
 
 **The title is `Annotation View`**, which is the maintainer's name for it,
 **and the name on the wire is `annotation_view`, with the old name
-refused.** A panel's wire name is its title, lower-cased and joined with
+refused.** Decided
+("[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)").
+A panel's wire name is its title, lower-cased and joined with
 underscores
 ([gui/panel-layout.md § "Vocabulary"](../gui/panel-layout.md#vocabulary)),
-so the title fixes the name.
+so the title fixes the name. If the panel is given a better name, its wire
+name follows that title in the same way.
 
 What the rename costs, from the code. One function gives a panel its name
 and one reads a name back: `Tab::wire_name`, and `Tab::from_wire_name`,
@@ -2515,11 +2579,14 @@ an alias for one", and the layout tests hold a case for it, "A renamed
 panel's old name refuses the whole file", written for the panels renamed
 before this one (`point_track` and `track_edit`, now `track_view`, and
 `background_task`, now `background_tasks`). Reading the old name as the new
-one would be a few lines in `Tab::from_wire_name`. It is not proposed here,
-because it would make this panel the one whose old name is read, which
+one would be a few lines in `Tab::from_wire_name`. It is not done:
+it would make this panel the one whose old name is read, which
 [STANDARDS.md § "A convention has no documented exceptions"](../STANDARDS.md#a-convention-has-no-documented-exceptions)
-rules out; the other way to keep old layouts loading is to change the rule
-for every renamed panel, which is the maintainer's to decide (question 13).
+rules out, and the other way to keep old layouts loading, a change of the
+rule for every renamed panel, was put to the maintainer as question 13. The
+answer keeps the rule: "Refuse the old wire name, no cruft from back
+compat." The two refusals above are the cost of the rename, and it is
+accepted.
 
 **The code and the spec are renamed with the panel**: `Tab::AnnotationView`,
 the module `annotation_view.rs` with its tests under `annotation_view/`, the
@@ -2611,9 +2678,12 @@ shows:
   the panel and which are only gestures in Image Detail is open with step
   5's gestures.
 
-**Auto-Commit for an edge.** Proposed: the panel has one Auto-Commit, the
+**Auto-Commit for an edge.** Decided: the panel has one Auto-Commit, the
 setting it has today, and it applies to an annotation item as it applies to
-a measurement item. While it is ticked, a step on an edge item is committed
+a measurement item ("Both kinds", the answer to question 14). The setting
+has one starting value for both kinds, the one it has today, ticked at
+launch. The cases below are this draft's proposal for what the one setting
+does with an edge. While it is ticked, a step on an edge item is committed
 with it, in the step's own version, when the item as the step leaves it can
 be committed. A stored edge has at least two vertices and the commit
 refuses fewer, so:
@@ -2638,10 +2708,10 @@ refuses fewer, so:
 - *Ticking the box* commits what the focused item holds uncommitted, of
   either kind, where it can be committed.
 
-This proposal answers, in the panel's terms, the point § 6 and question 7
+The one setting answers, in the panel's terms, the point § 6 and question 7
 left open as "commit on request or with each step": each step is committed
-while the box is ticked, and committed on request while it is clear. It
-stays open as question 14. § 6 used to give
+while the box is ticked, and committed on request while it is clear.
+§ 6 used to give
 the length of the undo list as a reason against committing each step. That
 reason does not hold: a step on a bench item is one version whether it is
 committed with it or not, so the Edit History has one entry per vertex
@@ -2650,17 +2720,18 @@ vertex on and that a half-drawn edge is in the reconstruction, and so in a
 save made then, which is also true of a measurement started with endpoint B
 not placed.
 
-The parts of step 4 already built chose otherwise and would change. The
+The parts of step 4 already built chose otherwise and change. The
 bench part (pull request 1981) commits an edge item only by
 `commit_bench_annotation`, and its `create_bench_edge` does not read the
 setting. The third part of step 4, the tools for the other steps, is being
-built on the same choice. Under this proposal those step tools follow the
-setting as the `set_bench_measurement_*` tools do, and each reply carries
+built on the same choice. With the one setting those step tools follow it
+as the `set_bench_measurement_*` tools do. Proposed: each reply carries
 `auto_commit`, `committed` and, where the commit was refused,
 `commit_refused`. The box is ticked at launch, so a caller that wants to
-build an edge on the bench and commit it once clears the box first. Whether
-one setting for both kinds is right, and whether it should be ticked at
-launch for an edge, is question 14.
+build an edge on the bench and commit it once clears the box first. The
+setting is read and set over MCP by `get_measurement_auto_commit` and
+`set_measurement_auto_commit`, which keep their names, since nothing but
+the panel is renamed.
 
 **Creating an edge**, in outline. An edge is started where its first vertex
 is named, in Image Detail, as a measurement is started by *New Measurement
@@ -2700,8 +2771,9 @@ pub(crate) selected_endpoint: Option<EndpointSide>, // only with a measurement s
 `AppState::selected_measurement()` and `AppState::selected_annotation()`
 read the value as the two fields are read today, so the code that draws a
 row as selected, the measurement layers and the wire need no other change.
-The type's and the field's names here say only what they hold; the names to
-use follow from question 12.
+The type's and the field's names here say only what they hold, and they
+are proposals like the rest. They name both kinds because a measurement is
+not spoken of as an annotation (question 12).
 
 **Selecting one replaces the other.** `select_measurement` and
 `select_annotation` each set the one value, so selecting a measurement
@@ -2767,7 +2839,8 @@ What changes is that at most one of `measurement` and `annotation` is not
 null. A caller reads which. No field is renamed or removed, so a caller
 written against the block today reads it unchanged. One field holding
 either kind was considered and is not proposed: it would be a rename on the
-wire for no gain to a caller, and its name would wait on question 12.
+wire for no gain to a caller, and no one word names both kinds, since a
+measurement is not spoken of as an annotation (question 12).
 
 **The Action Log's texts stay**: `Selected distance #2 in dino`, `Selected
 edge #2 in dino`, `Deselected measurement`, `Deselected endpoint`,
@@ -2824,8 +2897,8 @@ of its own. It changes what these rows of
 - **The Scene tree's groups.** Measurements and Annotations stay two
   groups, and Bench Measurements and Bench Annotations two. The tree lists
   what the file holds, section by section, and its groups' names are the
-  sections'. Whether one panel should mean one group is not proposed here;
-  it would follow from the wider word of question 12, option 3.
+  sections'. One panel does not mean one group: the answer to question 12
+  renames the panel and nothing else.
 - **The MCP tools' names and arguments**, the measurement tools and the
   annotation tools both, but for the panel's name in `panel_name` and the
   additions above (`select_annotation`, and the Auto-Commit fields in the
@@ -2848,7 +2921,8 @@ annotations (§ 1). A panel titled Annotation View that shows distance
 measurements raises a further question: whether the viewer's wording now
 speaks of a measurement as a kind of annotation. The maintainer's sentence
 names the panel Annotation View and speaks of "annotations and
-measurements"; it does not say which is meant. The options:
+measurements"; it does not say which is meant. The options that were put to
+the maintainer as question 12:
 
 1. *The panel's title is a name and defines nothing.* *Annotation* keeps
    its one meaning, the section's. The panel is named for one of the two
@@ -2865,9 +2939,17 @@ measurements"; it does not say which is meant. The options:
    match. This is the largest change, it renames tools on the wire, and it
    sets the viewer's words against the file's sections, which stay two.
 
-This draft renames no tool, section, field or group on its own proposal,
-and writes the rest of this section in the words of option 1. Which option
-holds is question 12.
+**Decided:** option 1. The maintainer: "Annotation view is the panel. Maybe
+you find a better name." Annotation View is the panel's name, and nothing
+else is renamed. *Annotation* stays the word of the `annotations/` section
+and its kinds. A measurement is not spoken of as an annotation: the Scene
+tree's groups, the tools (`get_measurement_auto_commit` and
+`set_measurement_auto_commit` among them, which set a box that also governs
+edges) and the fields of the `selection` block keep their names. The rest
+of this section is written in those words.
+
+The maintainer is open to a better name for the panel, and this draft
+proposes none. That is the one part of question 12 still open.
 
 ## Not in this draft
 
@@ -2977,7 +3059,7 @@ holds is question 12.
    direction: an edge is shown in the panel that shows a measurement,
    renamed Annotation View, and one selection holds either (§ 9). That
    answers "a panel or none", which this question held, and turns "commit
-   on request or with each step" into question 14.
+   on request or with each step" into question 14, since answered.
 8. A dropped image (§ 7). Decided, tentatively: a vertex in a dropped image
    is switched to a different image, and dropped if none is available.
    Open:
@@ -3047,34 +3129,40 @@ holds is question 12.
       polyline, and a square that lies across the edge.
 12. The word *annotation* in the viewer
     (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
-    With a panel titled Annotation View that shows distance measurements:
-    does the title name the panel and define nothing, so that *annotation*
-    stays the `annotations/` section's word (proposed, and how § 9 is
-    written); or is a measurement, in the viewer's wording, a kind of
-    annotation; and if it is, do the Scene tree's groups, the tools
-    (`get_measurement_auto_commit` and `set_measurement_auto_commit`
-    among them, which would then set a box that also governs edges) and the
-    `selection` block's fields follow? This draft renames none of them.
-13. The panel's old wire name (§ 9, "The panel"). Proposed: `annotation_view`
-    with `measurement_view` refused, as the standing rule for a renamed
-    panel has it, so a saved layout that names the old one, the default
-    layout file included, is refused whole and the viewer starts on the
-    stock grid. The alternative is to change that rule for every renamed
-    panel, so that a former name is read as the panel's new one. Which?
-14. Auto-Commit for an edge (§ 9, "The panel"). Proposed: the one box
-    governs both kinds, and a step that leaves an edge of one vertex stays
-    on the bench alone. Is one setting for both kinds right, or should an
-    edge have its own; and should it be ticked at launch for an edge, given
-    that an agent building an edge step by step over MCP then writes the
-    edge into the reconstruction from its second vertex on unless it clears
-    the box first? The answer changes what the bench part of step 4 built
-    and what its third part is building.
+    The question was whether, with a panel titled Annotation View that
+    shows distance measurements, the title names the panel and defines
+    nothing, or a measurement is, in the viewer's wording, a kind of
+    annotation, with the Scene tree's groups, the tools and the `selection`
+    block's fields renamed to follow. Decided: Annotation View is the
+    panel's name and nothing else is renamed; *annotation* stays the
+    `annotations/` section's word, and a measurement is not spoken of as an
+    annotation in the groups, the tools or the `selection` fields
+    ("[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)").
+    Open: a better name for the panel, which the maintainer would welcome
+    and this draft does not propose.
+13. The panel's old wire name (§ 9, "The panel"). Decided: `annotation_view`
+    with `measurement_view` refused and no alias, as the standing rule for
+    a renamed panel has it, so a saved layout that names the old one, the
+    default layout file included, is refused whole and the viewer starts on
+    the stock grid. The alternative asked about, changing that rule for
+    every renamed panel so that a former name is read as the panel's new
+    one, is not taken.
+14. Auto-Commit for an edge (§ 9, "The panel"). Decided: one setting covers
+    both kinds. It has one starting value, the one it has today, ticked at
+    launch; the answer does not speak of the starting value, which follows
+    from there being one setting. So an agent building an edge step by step
+    over MCP writes the edge into the reconstruction from its second vertex
+    on unless it clears the box first. This changes what the bench part of
+    step 4 built and what its third part is building. Proposed still: a
+    step that leaves an edge of one vertex stays on the bench alone.
 15. The order of the panel steps against the rest (§ "[The panel steps](#the-panel-steps)").
-    Proposed: the one selection and the rename now, beside the third part of
-    step 4; the edge's body after them; Auto-Commit for an edge after the
-    third part; all four before step 5. And whether the rename may land
-    before the panel shows an edge, so that for the time between two pull
-    requests a panel titled Annotation View shows only measurements.
+    The maintainer left the order to whoever builds the steps. Chosen, by
+    this draft and not by the maintainer: P1, the one selection; P2, the
+    rename; P3, the edge in the panel; P4, Auto-Commit and the fields for
+    an edge, after the third part of step 4; all four before step 5. The
+    rename may land before the panel shows an edge, so for the time between
+    two pull requests a panel titled Annotation View shows only
+    measurements.
 
 A type for an edge, and the questions that come with one, are under
 § "[A possible future addition: the type of an edge](#a-possible-future-addition-the-type-of-an-edge)".
@@ -3490,9 +3578,8 @@ can carry the edges.
    listed in the viewer, which draws nothing of it yet. *Waits on:* in
    question 7, the tools and their names; a panel or none and commit on
    request or with each step, which the parts below settled for themselves,
-   and of which the maintainer has since decided the first otherwise and
-   § 9 proposes otherwise for the second
-   ("[The panel steps](#the-panel-steps)" below); and the word *annotation*
+   and both of which the maintainer has since decided otherwise (§ 9,
+   "[The panel steps](#the-panel-steps)" below); and the word *annotation*
    beside the tool catalog's annotations (§ 1, question 1). This step can
    be divided as the measurements' was, the listing and reading first and
    each group of steps after.
@@ -3633,8 +3720,9 @@ can carry the edges.
      steps could be committed with itself: after a put the row already
      holds the item, and a new edge has one vertex, which a commit refuses.
      The third part, whose steps can be committed, is being built on the
-     same choice. § 9 proposes that the panel's Auto-Commit governs an edge
-     too; panel step P4 would change both parts (question 14).
+     same choice. The maintainer has since decided that the panel's one
+     Auto-Commit covers an edge too (§ 9, question 14); panel step P4
+     changes both parts.
    - *The group of annotation items and its rows.* `Bench Annotations (N)`,
      the fourth bench group, after Bench Measurements. A row is the item's
      label, and its hover text gives the item's kind, its own label and how
@@ -3743,15 +3831,25 @@ The decision of § "[Annotation View and the one selection](#9-annotation-view-a
 adds four pull requests. They are numbered P1 to P4, apart from steps 1 to
 10, so that every reference to a numbered step in this draft and in
 [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) stays
-right. Each leaves the viewer working and its specs true, and each is the
-draft's proposal, in an order for the maintainer to change.
+right. Each leaves the viewer working and its specs true. What each step
+holds is the draft's proposal, but for the parts the maintainer decided:
+the panel's name, the refused old wire name and the one Auto-Commit.
+
+**The order** is P1, P2, P3, P4, all four before step 5. The maintainer
+left it to whoever builds the steps ("Choose the order, whichever seems
+best"), so it is this draft's choice and not the maintainer's decision. It
+is the order the draft proposed before the answer, kept because the
+dependencies below hold: P3 needs P1 and P2, and P4 needs the third part of
+step 4. P1 and P2 depend on neither each other nor that part, so either
+can come first, and P1 is put first, as the draft had it. The rename lands
+before the panel shows an edge, in a pull request of its own.
 
 **Where they sit.** P1, P2 and P3 need only what is built through the bench
 part of step 4 (pull request 1981). The third part of step 4, the MCP tools
 for the remaining editing steps, is being built now and depends on none of
 them, so they can be reviewed beside it. P4 needs the third part, because
-Auto-Commit for an edge needs steps that can be committed. All four are
-proposed before step 5, so that step 5's gestures in Image Detail are
+Auto-Commit for an edge needs steps that can be committed. All four come
+before step 5, so that step 5's gestures in Image Detail are
 written once, against the one selection, raise the panel that exists, and
 follow Auto-Commit. Steps 8 and 9 each add to the panel: a vertex's 3D
 position in its row, and the framing of an edge on a double-click.
@@ -3779,8 +3877,8 @@ position in its row, and the framing of an edge on a double-click.
   selection and the focused item" (an annotation item's focus and a stored
   annotation's selection leave the selected measurement and a focused
   measurement item alone). *Waits on:* nothing but the direction; the names
-  of the type and the field follow question 12 and can be changed later
-  without a change on the wire.
+  of the type and the field are the draft's proposal and can be changed
+  later without a change on the wire.
 - **P2. The rename.** `Tab::AnnotationView`, the title `Annotation View`,
   the wire name `annotation_view`, the module `annotation_view.rs` and its
   tests, the struct, the spec moved to `gui/annotation-view.md` with every
@@ -3793,11 +3891,12 @@ position in its row, and the framing of an edge on a double-click.
   changes the panel's name in [gui/panel-layout.md](../gui/panel-layout.md)
   and in every spec that names the panel, and the release that carries it
   says that a saved layout naming `measurement_view` has to be saved again.
-  *Waits on:* the old wire name (question 13). It is independent of P1 and
-  can come before it. Between P2 and P3 the panel titled Annotation View
-  shows only measurements; folding P2 into P3 avoids that at the cost of a
-  rename of some hundreds of lines in the same review as the new body
-  (question 15).
+  *Waits on:* nothing; the old wire name is refused (question 13). A better
+  name for the panel, if one is found before this step, changes the names
+  it writes and nothing else. It is independent of P1. Between P2 and P3
+  the panel titled Annotation View shows only measurements. Folding P2 into
+  P3 would avoid that at the cost of a rename of some hundreds of lines in
+  the same review as the new body, and is not chosen (question 15).
 - **P3. The edge in the panel.** The panel's states for a stored edge and
   for a focused annotation item: the header, the count line and the vertex
   rows with their click and double-click; the empty state listing the
@@ -3812,7 +3911,7 @@ position in its row, and the framing of an edge on a double-click.
   sentence of [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items)
   that no panel edits an annotation item. *Waits on:* nothing in the open
   questions; what a vertex row shows is § 9's proposal. Needs P1, so that
-  the panel has one thing to show, and P2, or is folded with it.
+  the panel has one thing to show, and P2.
 - **P4. Auto-Commit and the fields for an edge.** The panel's Auto-Commit
   governs annotation items: each step on an edge item is committed with it
   where the item can be committed, in one version, with the line under the
@@ -3827,7 +3926,9 @@ position in its row, and the framing of an edge on a double-click.
   `create_bench_edge`; the same choice in the third part of step 4; and the
   sentence of [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items)
   that an annotation item is committed only by `commit_bench_annotation`.
-  *Waits on:* question 14, and the third part of step 4.
+  *Waits on:* the third part of step 4. That one setting covers both kinds
+  is decided (question 14); the case of an edge of one vertex and the
+  fields of the replies are § 9's proposal.
 
 Step 5 then adds what it adds today, and three things to the panel: the
 crop of each vertex with its arrow and ticks, the raise of the panel by the
