@@ -1556,8 +1556,9 @@ once: the mark is drawn where it was, and the release does nothing, also once
 the new photograph is drawn. A press that moves less than 3 points is a click.
 The item's marks are not handles where a step on it would be refused, on a
 view-only bench or while a background task holds the node
-(`AppState::bench_edit_refusal`), and a drag there asks for nothing. The 3D view has no handles: an endpoint's 3D position
-follows from its image and pixel and is never set.
+(`AppState::bench_edit_refusal`), and a drag there asks for nothing. The
+3D view has no handles: an endpoint's 3D position follows from its image and pixel
+and is never set.
 
 **A selected measurement off screen.** When no part of the selected
 measurement's marks and line is inside the view, the view draws an indicator 24
