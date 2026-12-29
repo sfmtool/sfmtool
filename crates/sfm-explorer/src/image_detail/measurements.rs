@@ -61,6 +61,29 @@ impl Placement {
     }
 }
 
+/// A photograph Image Detail drew, and the frame it drew it in.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DrawnPhotograph {
+    /// The frame, by [`egui::Context::cumulative_frame_nr`]: one number for
+    /// every pass of a frame, and one that counts the frames in which the
+    /// panel is not shown.
+    pub(super) frame: u64,
+    pub(super) image: ImageRef,
+    /// The image's name, which no other image of the reconstruction has:
+    /// deleting or sorting images can give `image` to another one.
+    pub(super) name: Option<String>,
+}
+
+impl DrawnPhotograph {
+    /// Whether `self` is the photograph of `last` drawn again in the same
+    /// frame or the next, so with no frame between them that did not draw it.
+    fn carries_on(&self, last: &Self) -> bool {
+        self.frame.saturating_sub(last.frame) <= 1
+            && self.image == last.image
+            && self.name == last.name
+    }
+}
+
 impl ImageDetail {
     /// The layer's measurements with an endpoint in the image shown, at
     /// their pixels in the panel, with the indicator where the selected one
@@ -134,9 +157,8 @@ impl ImageDetail {
     /// the release; a click on the indicator centres the panel on the pixel it
     /// points to, at the current zoom.
     ///
-    /// A press held when another image is selected is abandoned: by
-    /// [`measurement_marks::follow`] while the previous photograph is kept
-    /// (G13), and here where the new one is drawn at once.
+    /// [`ImageDetail::carry_measurement_press`] runs first in every frame, and
+    /// abandons a press that is not carried on from the frame before.
     pub(super) fn update_measurement_press(
         &mut self,
         ui: &egui::Ui,
@@ -151,10 +173,6 @@ impl ImageDetail {
             return false;
         }
         let screen = self.measurement_screen(painter, at);
-        match self.measurement_press.as_mut() {
-            Some(held) => held.cancelled |= self.measurement_press_image != Some(at.image),
-            None => self.measurement_press_image = Some(at.image),
-        }
         let followed =
             measurement_marks::follow(&mut self.measurement_press, ui, interact, |pos| {
                 let (layer, edges) = (self.measurements.layer(), self.edges.layer());
@@ -177,6 +195,21 @@ impl ImageDetail {
                 .set_cursor_icon(measurement_marks::cursor(handle, held));
         }
         followed.owns
+    }
+
+    /// Record that this frame draws `drawn`, and abandon the press the panel
+    /// holds unless it drew the same photograph in the frame before, or in an
+    /// earlier pass of this one (G13). A frame that draws no photograph, or in
+    /// which the panel is not shown, records nothing, so any such frame
+    /// abandons the press for good, however it came about; the button may have
+    /// come up in it, unseen.
+    pub(super) fn carry_measurement_press(&mut self, drawn: DrawnPhotograph) {
+        let last = self.last_drawn.as_ref();
+        let carried = last.is_some_and(|last| drawn.carries_on(last));
+        if let Some(held) = self.measurement_press.as_mut() {
+            held.cancelled |= !carried;
+        }
+        self.last_drawn = Some(drawn);
     }
 
     /// The vertex of the focused edge item whose mark the pointer is over, as

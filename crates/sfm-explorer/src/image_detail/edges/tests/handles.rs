@@ -7,7 +7,8 @@
 //! Vertex* in the menu.
 
 use super::super::super::measurements::tests::{
-    assert_a_new_image_abandons_a_press, circle_centres, Frame,
+    assert_a_gap_abandons_a_press, assert_a_new_image_abandons_a_press, circle_centres,
+    drags_carried_on, Frame,
 };
 use super::*;
 use crate::image_detail::{BenchMenu, ImageDetail};
@@ -338,6 +339,47 @@ fn selecting_another_image_abandons_a_tip_drag() {
 #[test]
 fn selecting_another_image_abandons_a_click_on_a_mark() {
     assert_a_new_image_abandons(egui::Vec2::ZERO, egui::Vec2::ZERO);
+}
+
+/// A frame that does not draw the photograph a vertex's mark or tip is held on
+/// abandons the press for good, a drag and a click, and so does another image
+/// drawn at the same index, there with a vertex at the same pixel.
+#[test]
+fn a_frame_without_the_photograph_abandons_a_press_on_a_vertex() {
+    let at_100 = |image| vertex(image, [100.0, 100.0], [1.0, 0.0], (true, false));
+    let new_state = || {
+        let (mut state, id) = state_storing(&[EdgeAnnotationRow {
+            vertices: vec![at_100(0), at_100(1)],
+            label: "item".into(),
+        }]);
+        state
+            .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+            .unwrap();
+        state
+    };
+    let mark = placement(&new_state(), &ImageDetail::new()).to_panel([100.0, 100.0]);
+    let tip = mark + egui::vec2(26.0, 0.0);
+    let by = egui::vec2(30.0, 60.0);
+    for (from, by) in [(mark, by), (tip, by), (mark, egui::Vec2::ZERO)] {
+        assert_a_gap_abandons_a_press(new_state, from, by);
+    }
+}
+
+/// A second pass of a frame, a resize of the panel and the photograph read
+/// again at another resolution leave a mark's drag and a tip's held, and the
+/// release asks for the one step.
+#[test]
+fn a_vertex_drag_is_carried_on_while_the_photograph_is_drawn() {
+    let (state, _) = state_with_the_sill();
+    let mark = placement(&state, &ImageDetail::new()).to_panel([100.0, 100.0]);
+    for from in [mark, mark + egui::vec2(26.0, 0.0)] {
+        for (case, asked) in drags_carried_on(&state, from, egui::vec2(30.0, 60.0)) {
+            assert!(
+                matches!(asked.as_slice(), [MeasurementGesture::EditEdge { .. }]),
+                "{case}: {asked:?}"
+            );
+        }
+    }
 }
 
 /// A tip released inside its vertex's mark gives no direction, by the radius

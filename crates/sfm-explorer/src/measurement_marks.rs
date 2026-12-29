@@ -866,8 +866,8 @@ pub(crate) struct Press {
     pub(crate) to: Pos2,
     /// Whether the pointer has travelled more than [`CLICK_TRAVEL`].
     pub(crate) moved: bool,
-    /// Escape abandoned it, or the picture it was made on is no longer the
-    /// selected one (G13).
+    /// Escape abandoned it, or a frame did not draw the picture it was made
+    /// on as the selected one (G13).
     pub(crate) cancelled: bool,
     /// Which of G1's clicks the press is: a Ctrl press is taken only on a
     /// mark or a line, and its release selects or clears and moves nothing.

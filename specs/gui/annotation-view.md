@@ -1550,10 +1550,15 @@ the *Set an endpoint's image and pixel* step
 (§ "Setting an endpoint by hand") with the image shown and that pixel, held
 inside the image, so a drag past an edge lands on the edge: one version when
 the drag ends, nothing while the button is down, and Escape abandons it. So does
-selecting another image while the button is down, whether the panel keeps the
-previous photograph (G13, `measurement_marks::follow`) or draws the new one at
-once: the mark is drawn where it was, and the release does nothing, also once
-the new photograph is drawn. A press that moves less than 3 points is a click.
+any frame that does not draw the photograph pressed on as the selected one
+(G13): another image selected, none, the photograph's image deleted, or the
+panel covered by another tab. The mark is drawn where it was, and the release
+does nothing, also once a photograph is drawn again.
+`ImageDetail::carry_measurement_press` compares each photograph drawn with the
+one drawn before it and its frame number, and `measurement_marks::follow`
+abandons a press while the previous photograph is kept. A second pass of a
+frame, a resize of the panel, or the photograph read again at another resolution
+leaves the press held. A press that moves less than 3 points is a click.
 The item's marks are not handles where a step on it would be refused, on a
 view-only bench or while a background task holds the node
 (`AppState::bench_edit_refusal`), and a drag there asks for nothing. The
@@ -1646,7 +1651,8 @@ The vertex is drawn as a release would leave it while the button is held, with
 its lines, arrow and ticks, and the release makes one step on the item
 (`AppState::edit_annotation`), so a drag is one version, one Action Log row and
 one undo, committed with the item where Auto-Commit is ticked. Escape abandons
-the drag, and so does selecting another image while the button is down, which
+the drag, and so does any frame that does not draw the photograph pressed on
+as the selected one, as for an endpoint's handle (G13), which
 also abandons a press that has not moved, so that it selects nothing. A
 Ctrl drag moves nothing, and a press that travels no more than 3
 points is a click. The step is not made where the item no longer has the vertex
@@ -1904,7 +1910,9 @@ at-infinity case is covered by the Rust tests.
   under a zoom and a pan with *Edge vertex annotations* off, each one version
   that an undo takes back; a tip released on its vertex, selected and not;
   what is drawn while a handle is held and after Escape; a mark drag, a tip drag
-  and a click abandoned by selecting another image; a mark taken before a tip, a
+  and a click abandoned by selecting another image and by a frame without the
+  photograph, and the drags carried on through a second pass, a resize and a
+  photograph read again; a mark taken before a tip, a
   tip before a line, and the tip reached by zooming in; coincident vertices with
   and without a selected one; a view-only bench; a vertex or an image that
   changed during the drag; the selected vertex's larger mark; and *Remove Vertex*
@@ -2177,7 +2185,10 @@ at-infinity case is covered by the Rust tests.
   a double-click and a click on the line; a handle drag asking once for the
   pixel under the release, which the step makes one version, without a pan;
   Escape abandoning a held handle with no step, and another image selected
-  while it is held doing the same; a measurement with
+  while it is held doing the same, and a frame with no image selected, with
+  another reconstruction's image loading or without the panel, and the image
+  deleted; the drag carried on through a second pass, a resize and a photograph
+  read again; a measurement with
   mismatched columns and a pixel that is not a number drawn without a panic,
   that pixel with no mark and no line;
   no handle on a view-only bench; the indicator pointing to the endpoints

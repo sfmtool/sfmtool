@@ -322,9 +322,9 @@ pub(crate) struct ImageDetail {
     /// indicator holds, from the press until the button comes up, for the
     /// reason [`ImageDetail::bench_drag`] is held.
     measurement_press: Option<crate::measurement_marks::Press>,
-    /// The image drawn when [`ImageDetail::measurement_press`] was last taken:
-    /// drawing another one abandons the press.
-    measurement_press_image: Option<ImageRef>,
+    /// The photograph this panel drew last and the frame it drew it in, which
+    /// [`ImageDetail::measurement_press`] is carried on from.
+    last_drawn: Option<measurements::DrawnPhotograph>,
     /// What the pointer is over among the measurements and the edges, for
     /// the hover text.
     measurement_hover: Option<crate::measurement_marks::Target>,
@@ -513,7 +513,7 @@ impl ImageDetail {
             measurements: Default::default(),
             edges: Default::default(),
             measurement_press: None,
-            measurement_press_image: None,
+            last_drawn: None,
             measurement_hover: None,
         }
     }
@@ -1302,6 +1302,17 @@ impl ImageDetail {
             &mut response,
             &mut handle_released,
         );
+
+        self.carry_measurement_press(measurements::DrawnPhotograph {
+            frame: ui.ctx().cumulative_frame_nr(),
+            image: image_ref,
+            name: edited
+                .base
+                .image_set
+                .images
+                .get(img_idx)
+                .map(|image| image.name.clone()),
+        });
 
         // --- The measurements' and the edges' marks and lines, under the handles ---
         //
