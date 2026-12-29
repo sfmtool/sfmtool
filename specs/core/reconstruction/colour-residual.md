@@ -288,15 +288,15 @@ read, so it holds the noise of the readings.
   uncertainty where nothing is wrong with the view.
 
 **On photographs**, the four ground truths of `test-data`, each calibrated with
-its default options and every observation read (stops; the last two columns are
-the residual over its uncertainty):
+its default options and every observation read, on photographs decoded by OpenCV
+(stops; the last two columns are the residual over its uncertainty):
 
 | | level, median / 90% | chroma, median / 90% | level uncertainty, median | chroma uncertainty, median | level over its own, median / 90% | chroma over its own, median / 90% |
 |---|---|---|---|---|---|---|
 | `seoul_bull_sculpture` `_v02`, 1220 views | 0.019 / 0.075 | 0.020 / 0.063 | 0.044 | 0.043 | 0.42 / 1.60 | 0.48 / 1.48 |
 | `dino_dog_toy` `_v01`, 23432 views | 0.048 / 0.160 | 0.046 / 0.142 | 0.069 | 0.056 | 0.69 / 2.30 | 0.81 / 2.51 |
-| `seattle_backyard` `_v01`, 2377 views | 0.024 / 0.086 | 0.023 / 0.076 | 0.024 | 0.036 | 1.01 / 3.20 | 0.63 / 2.10 |
-| `kerry_park` `_v02`, 3602 views | 0.057 / 0.224 | 0.026 / 0.088 | 0.101 | 0.041 | 0.55 / 2.18 | 0.63 / 2.11 |
+| `seattle_backyard` `_v01`, 2377 views | 0.025 / 0.086 | 0.023 / 0.076 | 0.024 | 0.036 | 1.01 / 3.21 | 0.62 / 2.09 |
+| `kerry_park` `_v02`, 3602 views | 0.057 / 0.224 | 0.026 / 0.088 | 0.101 | 0.041 | 0.55 / 2.18 | 0.63 / 2.10 |
 
 A normal error of the stated size has a median of 0.67 and a 90% quantile of
 1.64 in the level's column, before a view's pull on its own point. The
@@ -330,7 +330,9 @@ keypoint lie past it: 5% to 24% of the levels are over twice their uncertainty.
 checks values worked out by hand on photographs of one grey each, where the
 definition gives them exactly: a view a stop brighter among two, four and five
 views, records whose channels differ, a term, an `out` view, clipped pixels, a
-measured surface and a point at infinity. It checks each reason and each error,
+measured surface and a point at infinity. On photographs of one colour each it
+checks a view with a channel at zero over part of its tile and over all of it, a
+channel in which most views are zero, and a black view. It checks each reason and each error,
 that one thread and four give the same residuals, that views off by errors of the
 stated size have residuals of about that size, and that at least 19 in 20 of
 those of the calibrated demo scene are within their uncertainty. On
