@@ -805,11 +805,11 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
         Command::GetOpValues {
             reconstruction_label,
             serial,
-            points,
+            asked,
         } => format!(
-            "get_op_values {reconstruction_label} {} for {} points",
+            "get_op_values {reconstruction_label} {} for {} elements",
             serial.as_deref().unwrap_or("(the newest run)"),
-            points.len()
+            asked.len()
         ),
         Command::GetBench {
             reconstruction_label,

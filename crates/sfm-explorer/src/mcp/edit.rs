@@ -339,7 +339,7 @@ pub(super) fn refit_all_points(state: &mut AppState, label: &str) -> super::Outc
 /// after [`REPLY_DIRECTLY_WITHIN`] answers with a [`BackgroundReply`] the frame
 /// resolves. Every run that finishes makes a version, and the reply carries
 /// what the run reported as `values`, with the count of entries of each value
-/// per point, whose records [`super::op_values::get_op_values`] reads. A
+/// per element, whose records [`super::op_values::get_op_values`] reads. A
 /// refusal to begin is immediate and in the greyed menu entry's words.
 pub(super) fn run_op(
     state: &mut AppState,

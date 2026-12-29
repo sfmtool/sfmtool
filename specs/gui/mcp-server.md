@@ -6876,10 +6876,11 @@ of the op's values schema:
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
 
-A value of the whole run is given as it is. A value with an entry per point
-(`PerPoint`, [../params.md](../params.md#a-value-per-point)) is given as `{
-"count": n }`, since a reconstruction can have hundreds of thousands of points;
-[`get_op_values`](#get_op_values) gives the entries of the points a call names. Which
+A value of the whole run is given as it is. A value with an entry per point, per
+image or per camera (`PerElement`, [../params.md](../params.md#a-value-per-element))
+is given as `{ "count": n }`, since a reconstruction can have hundreds of thousands
+of points and more than ten thousand images; [`get_op_values`](#get_op_values) gives
+the entries of the points, images and cameras a call names. Which
 is which comes from the schema, so no op is named in the code. The prune has no
 value per point.
 
@@ -6897,8 +6898,8 @@ carries a pose projects nothing.
 ### `get_op_values`
 
 What the run of an op that made one version of a reconstruction reported, with
-its record of each point the call names. It reads the runs of every op that goes
-through `AppState::start_op`, from its tool or from the Scene panel, and is
+its record of each point, camera image and camera the call names. It reads the runs of
+every op that goes through `AppState::start_op`, from its tool or from the Scene panel, and is
 implemented in
 [mcp/op_values.rs](../../crates/sfm-explorer/src/mcp/op_values.rs), which names no
 op. The run's values are kept with the version it made
@@ -6919,7 +6920,8 @@ op. The run's values are kept with the version it made
                                             "added": 1, "added_images": [4],
                                             "added_by_geometry": 1, /* … */ } } } },
     { "point": "pt3d_6e010380_40", "index": null, "records": null,
-      "refused": "seoul_bull: the point pt3d_6e010380_40 names is not in …" } ] }
+      "refused": "seoul_bull: the point pt3d_6e010380_40 names is not in …" } ],
+  "camera_images": [], "camera_intrinsics": [] }   // the call named none
 ```
 
 - **`serial`** is the version, as `jump_to_version` takes it. Without it the
@@ -6931,17 +6933,28 @@ op. The run's values are kept with the version it made
 - **A bare index is one of the version at the cursor**, and is followed from there
   to the run's version through the maps of the history. An id is found in the run's
   version, so the id of a point deleted since still reads its record.
-- **`records`** has one key per value per point of the op, the value's name, or its
-  dotted path where it is inside a group, with the point's record there without its
-  index, or null where the run reported nothing for the point.
-- **A point that the run's version does not have** has `index` and `records` null
-  and the reason in `refused`; the other points of the call are answered.
+- **`camera_images`** is at most 500 camera images, each an index or a name. A bare
+  index is one of the version at the cursor, and the image is found in the run's
+  version by its name, which an edit does not change. An entry of the reply has
+  `camera_image` as it was given, `index` and `records`.
+- **`camera_intrinsics_indexes`** is at most 500 indexes in the intrinsics table of
+  the run's version. The reply's `camera_intrinsics` has an entry per index, with
+  `camera_intrinsics_index`, the same number as `index`, and `records`. A camera has no
+  name to follow it by, so the index is not one of the version at the cursor.
+- **`records`** has one key per value of the op that is keyed by the element's type,
+  the value's name, or its
+  dotted path where it is inside a group, with the element's
+  record there without its
+  index, or null where the run reported nothing for it. The
+  values per image are not among the records of a point.
+- **An element that the run's version does not have** has `index` and `records` null
+  and the reason in `refused`; the other elements of the call are answered.
 - **A long list that belongs to no point**, `sites` of `fill_surface_gaps`, is given
   as its count, as it is in the run's own reply. `get_fill_surface_gaps_report` reads
   its entries.
 - **A version the history released** to keep within its memory budget
   ([document-model.md](document-model.md) § "The history budget") has lost its
-  records. Its `values` are still given, and a call that names points is refused.
+  records. Its `values` are still given, and a call that names an element is refused.
 - **It is refused where no op's run made the version**, naming the versions that
   one did, or saying that there is none. The values last for the session: they are
   not saved with the file.
@@ -9048,7 +9061,7 @@ where a test hands no host over.
   and a renumbering, and the id of the point deleted since still reads its record,
   which the later run's version refuses for that point alone; a version no op's run
   made is refused with the versions one did; and of a released version the values
-  are given and a call that names points is refused.
+  are given and a call that names an element is refused.
 - **The spec's own counts are read back**: the tool count, the number of reads
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go

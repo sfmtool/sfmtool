@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `get_op_values`: the values of the run that made a version, the records of
-//! the points asked about under the indexes the call gives them, and the
-//! refusals. What a run keeps with its version is tested in
+//! the points, images and cameras asked about under the indexes the call gives
+//! them, and the refusals. What a run keeps with its version is tested in
 //! `state/edits/run_op/`.
 
 use super::*;
 use crate::document::{PointMap, HISTORY_BUDGET_BYTES};
+use crate::mcp::CameraImageSel;
 use crate::normal_step::NormalStep;
 use crate::scene::{PointRef, ReconId};
 use crate::state::edits::{expand_state, ConfiguredOp};
+use sfmtool_params::ElementType;
 
 /// A node with four versions: as loaded, the expansion of six points, the
 /// deletion of point 0, and a refinement of the normals, which renumbers the
@@ -49,7 +51,11 @@ fn a_run_s_records_are_read_under_the_indexes_of_the_version_it_made() {
     let (mut state, mut viewer, id) = expanded_and_refined();
     let run = |state: &AppState, at: usize, index: u32| {
         let run = state.scene[0].history.versions()[at].op_run.as_ref();
-        Value::Object(run.expect("a run").records_of(index).expect("held"))
+        Value::Object(
+            run.expect("a run")
+                .records_of(ElementType::Point, index)
+                .expect("held"),
+        )
     };
 
     let newest = values(&mut state, &mut viewer, json!({ "points": [3] }));
@@ -144,6 +150,39 @@ fn a_released_version_s_run_has_its_values_and_no_records() {
     );
 }
 
+/// Images are indexes and names, cameras indexes, and each list holds at most a
+/// page.
+#[test]
+fn images_are_indexes_and_names_and_cameras_indexes() {
+    let parse = |key: &str, asked: Value| {
+        let arguments = json!({ "reconstruction_label": "demo", key: asked });
+        tools::parse("get_op_values", arguments.as_object())
+    };
+    let taken = parse("camera_images", json!([4, "a.jpg"])).expect("taken");
+    let Command::GetOpValues { asked, .. } = taken else {
+        panic!("parsed as another command");
+    };
+    let expected = [
+        CameraImageSel::Index(4),
+        CameraImageSel::Name("a.jpg".into()),
+    ];
+    assert_eq!(asked.camera_images, expected);
+    let taken = parse("camera_intrinsics_indexes", json!([1, 0])).expect("taken");
+    let Command::GetOpValues { asked, .. } = taken else {
+        panic!("parsed as another command");
+    };
+    assert_eq!(asked.camera_intrinsics_indexes, [1, 0]);
+    let many = vec![0; super::super::read::MAX_LIMIT + 1];
+    for key in ["camera_images", "camera_intrinsics_indexes"] {
+        for wrong in [json!([-1]), json!(3), json!([{ "index": 3 }]), json!(many)] {
+            let refused = parse(key, wrong).expect_err("not a list of them");
+            assert!(refused.0.contains(key), "{refused}");
+        }
+    }
+    let refused = parse("camera_intrinsics_indexes", json!(["OPENCV"])).expect_err("not an index");
+    assert!(refused.0.contains("camera_intrinsics_indexes"), "{refused}");
+}
+
 /// `points` takes indexes and ids, at most a page of them.
 #[test]
 fn points_are_indexes_and_ids_and_at_most_a_page() {
@@ -152,10 +191,10 @@ fn points_are_indexes_and_ids_and_at_most_a_page() {
         tools::parse("get_op_values", arguments.as_object())
     };
     let taken = parse(json!([4, "pt3d_0123abcd_7"])).expect("taken");
-    let Command::GetOpValues { points, .. } = taken else {
+    let Command::GetOpValues { asked, .. } = taken else {
         panic!("parsed as another command");
     };
-    assert_eq!(points.len(), 2);
+    assert_eq!(asked.points.len(), 2);
     let many = vec![0; super::super::read::MAX_LIMIT + 1];
     for wrong in [json!([-1]), json!(3), json!([{ "point": 3 }]), json!(many)] {
         let refused = parse(wrong).expect_err("not a list of points");

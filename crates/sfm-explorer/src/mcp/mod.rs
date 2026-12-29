@@ -611,12 +611,12 @@ pub(crate) enum Command {
         op: crate::state::edits::ConfiguredOp,
     },
     /// What the op run that made one version of a node reported, with the
-    /// records of `points` in its values per point.
+    /// records of the elements `asked` names in its values per element.
     GetOpValues {
         reconstruction_label: String,
         /// The version, as `"v12"`; the newest an op run made where `None`.
         serial: Option<String>,
-        points: Vec<crate::goto_point::PointQuery>,
+        asked: op_values::ElementQueries,
     },
     DeleteCameraImage {
         reconstruction_label: String,
@@ -2292,12 +2292,12 @@ pub(crate) fn apply_with_window(
         Command::GetOpValues {
             reconstruction_label,
             serial,
-            points,
+            asked,
         } => done(op_values::get_op_values(
             state,
             &reconstruction_label,
             serial.as_deref(),
-            &points,
+            &asked,
         )),
         // Camera view follows its photograph to the index the deletion gives
         // it, or ends where the photograph deleted was the one looked through.

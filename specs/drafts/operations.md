@@ -718,25 +718,23 @@ Points, has values only.
 
 A value can be keyed by the index of an object's elements: per image, per
 camera or per point, for example `residual: PerPoint<f32>` or
-`turn_deg: PerPoint<f64>`. Reports hold such arrays today without saying what
-they are keyed by: `ColourCalibration::image_record_standard_errors_stops_rgb`
-is one entry per image, and `ReprojectionNoise::per_camera_sigma_px`
+`turn_deg: PerPoint<f64>`. Reports that no op returns yet hold such arrays without saying what
+they are keyed by: `ReprojectionNoise::per_camera_sigma_px`
 ([`analysis/reprojection_noise.rs`](../../crates/sfmtool-core/src/analysis/reprojection_noise.rs))
-one per camera. A value per point is built as `PerPoint<T>`
-([params.md § A value per point](../params.md#a-value-per-point)), whose entries
-carry the index of their point, and `RefineNormalsReport::points` and
-`ExpandTrackViewsReport::points` are such values. One per image, per camera or
-per face has no field type yet.
+is one entry per camera. A value per point, per image or per camera is built as
+`PerElement<E, T>` ([params.md § A value per
+element](../params.md#a-value-per-element)), whose entries
+carry the index of their element. One per face, or per element of any other object
+type, has no element type yet.
 
 In general a value keyed to elements names two things in its schema: a **port**
 of the op and an **element type** of that port's object type ([Index
 maps](#index-maps)), such as the faces of the `mesh` port. The field type is
-`PerElement { port, element, item }`, and `PerPoint<T>` is the case whose
-element is a point of a reconstruction. `PerPoint` names no port today, since
-each op that reports one has one output, and its indexes name the points of the
+`PerElement { port, element, item }`, of which `element` and `item` are built. It
+names no port today, since each op that reports one has one output, and its indexes name the elements of the
 reconstruction the run returned ([ops.md](../ops.md#why-it-is-shaped-this-way)).
 A schema may go on leaving the port out where exactly one of the op's ports fits
-by the rule below, so the reports in core that hold a `PerPoint` need no port's
+by the rule below, so the reports in core that hold one need no port's
 name. Where several fit, the field names one, as `#[value(port = "mesh")]`. A
 registration test would check that the port exists and that its object type has
 the element type.
@@ -745,7 +743,7 @@ The port says which version the indexes name:
 
 - a **`Replaces`** port: the object the run returned on it, which is the next
   version, or the input as it was given where the output is unchanged. This is
-  the rule `PerPoint` follows today. A field that declares the input names the
+  the rule every such value follows today. A field that declares the input names the
   input instead, as described below;
 - a **`New`** port: the new object as the run returned it, which is the first
   version of its history;
@@ -760,9 +758,10 @@ included, and without that declaration they name the object the run returned:
 
 - **The schema says which version the indexes name**, for every keyed value, and
   not only for one that names the input. A caller reads it on every surface: in
-  `Schema::to_json` and in the doc of an entry's `index`, which Python reads, in
-  the reply of `get_op_values`, and in the viewer. A caller that has only a
-  record's index cannot tell an input's index from a result's, since both are
+  `Schema::to_json` and in the doc of an entry's `index`, in
+  the reply of `get_op_values`, in the viewer, and in Python, whose `op_info` gives the
+  settings of an op and nothing of its values, and gains their schema with this. A caller
+  that has only a record's index cannot tell an input's index from a result's, since both are
   whole numbers from 0.
 - **The viewer keeps the records with the version the run made**, as it keeps
   those that name the result. It selects no point in the result by them, since
@@ -771,12 +770,13 @@ included, and without that declaration they name the object the run returned:
 - **A value has one version**: a run that reports on the result and on the input
   holds two values.
 
-As for `PerPoint`, each entry carries its element's index, and there is one entry
+Each entry carries its element's index, and there is one entry
 for each live element of the object the indexes name.
 
 What each surface does with a keyed value:
 
-- **The viewer** would show a per-image value as an Image Browser column and
+- **The viewer** keeps the entries with the version the run made. It would show a
+  per-image value as an Image Browser column and
   a per-point value as a Track Table column, and scalars in a read-only
   property sheet under the Action Log entry, built by the same sheet model as
   the params. Today the Image Browser is a strip of thumbnails with no
@@ -788,10 +788,9 @@ What each surface does with a keyed value:
   [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md) § "Non-goals"
   rules out colouring the cloud by a track table column, so that part waits
   on the maintainer ([Open questions](#open-questions)).
-- **MCP** gets a structured result with an output schema. A large per-point
-  array is summarised in the reply, with a handle to read the whole array,
-  as `get_fill_surface_gaps_report` reads back the report of a Fill Surface
-  Gaps run today.
+- **MCP** gives the count of entries in the reply, and `get_op_values` reads the
+  entries of the points, images and cameras a call names. An output schema is not
+  built.
 - **Python** gets a typed result object, with per-element values as numpy
   arrays.
 - **A pipeline** can bind a later step to it ([Pipelines](#pipelines)).
@@ -2067,11 +2066,12 @@ gives the reasons:
   no version where they change nothing leave the edits pending until step 7 makes
   them ops.
 - **Which field type marks a value per point, and what its indexes name**,
-  decided by the maintainer: `PerPoint<T>` is a field type of the values schema,
+  decided by the maintainer: `PerPoint<T>`, now one case of `PerElement`, is a field type
+  of the values schema,
   which a surface treats by the schema and not by an op's field names. Its
   indexes name the points of the reconstruction the run returned, which for a run
-  that says "unchanged" is the input itself. Built in step 5
-  ([params.md](../params.md#a-value-per-point)).
+  that says "unchanged" is the input itself. Built in step 5, and for images and cameras
+  in step 6 ([params.md](../params.md#a-value-per-element)).
 - **How an op reports on elements that it removed**, decided by the maintainer:
   the records are kept. A value keyed to elements can declare that its indexes name
   the input as it was given, instead of the version the run returned. The viewer
@@ -2098,7 +2098,7 @@ gives the reasons:
   through `start_op`, push no version where they change nothing until step 7 makes
   them ops.
 - **What MCP returns**: the sentence and the values that are not per point, with
-  the count of entries of each that is, by the field type `PerPoint`; and on request
+  the count of entries of each that is, by its field type; and on request
   the entries of the points a call names, for the run that made a version, by the
   one tool `get_op_values` ([gui/mcp-server.md](../gui/mcp-server.md)). Built in
   step 5.

@@ -472,10 +472,10 @@ pub struct SiftIndexViewSourceOptions {
   that is the merge alone. It reads `only_merged` of the output, which the shared
   constructor sets. A flag in the op's text or values would be a second statement,
   made by each op, that could disagree with the output.
-- **A value per point is a `PerPoint`**
-  ([params.md](params.md#a-value-per-point)), the field type by which a surface
+- **A value per point, per image or per camera is a `PerElement`**
+  ([params.md](params.md#a-value-per-element)), the field type by which a surface
   tells it from the values of the whole run. It holds one entry for each live
-  point of the returned reconstruction and no other, keyed by the point's index
+  element of the returned reconstruction and no other, keyed by the element's index
   there. That reconstruction has no pending edits, so the indexes run from 0
   without gaps. A run limited to some points, by
   `point_indexes` of Refine All Normals, still has an entry for every live point,
@@ -797,9 +797,10 @@ if done.changed:
   change and merged the input's pending edits; `outcome` says what the run found.
   Where `changed` is false, `reconstruction` holds the input's value in an object
   of its own, since the class can be edited in place, and `map` leads every index to
-  itself. A value per point, such as
-  `values["points"]` of the two ops that read photographs, is a list of dicts,
-  one per point of `reconstruction` with the point's `index` there, in order.
+  itself. A value per point, per image or per
+  camera, such as
+  `values["points"]` of Refine All Normals, is a list of dicts,
+  one per such element of `reconstruction` with the element's `index` there, in order.
 - **What the run reads** follows from the settings: Expand All Track Views
   with `sift_index.enabled` off opens no index file.
 - **The workspace cache** in the run's context is the caller's, given as `cache`, a
@@ -1013,8 +1014,10 @@ taken. Every surface of the viewer goes through it:
 - **The values are kept with the version** the run made, as an `OpRun`
   ([values.rs](../crates/sfm-explorer/src/state/edits/run_op/values.rs)): the
   values of the whole run, with the count of entries in the place of each value
-  per point, and the entries themselves apart from them. The values schema says
-  which value is per point (`FieldType::PerPoint`), at any depth of it. The entries
+  per element,
+  and the entries themselves apart from them. The values schema says
+  which value is per element and by which element type (`FieldType::PerElement`), at any
+  depth of it. The entries
   are held as JSON text, which takes a fraction of the memory of a tree of JSON
   values, and their bytes count toward the history's budget. When the budget
   releases the version, its entries go with its reconstruction and the values of
@@ -1051,10 +1054,10 @@ tool of Refine All Normals takes the normal step alone, as the bench's tool does
 and `point_indexes` is not among its arguments. The reply has the version, whether
 the reconstruction changed (`changed`, true where pending edits were merged and
 nothing else changed), the sentence, and the values of the whole run, with
-only the count of entries of a value per point. The tool of Resect Image is
-`resect_camera_image`, which names the image as the other tools of one image do
+only the count of entries of a value per point, per image or per camera. The tool of
+Resect Image is `resect_camera_image`, which names the image as the other tools of one image do
 (`camera_image`) and takes no setting; its reply is the same. `get_op_values` reads the entries
-of the points a call names, for the run that made a version
+of the points, images and cameras a call names, for the run that made a version
 ([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
 
 The tools of Convert to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model and Fill
@@ -1293,9 +1296,10 @@ Surface Gaps, in `tests/fill_surface_gaps.rs` beside it, are listed in its spec
 Model's tests are beside the calibrations'
 ([gui/edits/drop-colour-model.md](gui/edits/drop-colour-model.md#testing)).
 [`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
-finds the values per point of a report that holds them at the top, in an option,
-in a list and in a variant, and an `advanced` list, and checks that a release drops the
-entries per point alone.
+finds the values per element of a report that holds them at the top, in an option,
+in a list and in a variant, and an `advanced` list, and checks that the records of an
+element are those of its element type, and that a release drops the
+entries per element alone.
 [`op_settings_prompt/tests.rs`](../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
 checks what the op's dialog says, runs and refuses, and that `Run` commits a
 camera held in hand before the op starts; and
@@ -1303,7 +1307,7 @@ camera held in hand before the op starts; and
 tool's version holds what core gives, that it answers `changed: false` for a run
 that changes nothing and `changed: true` for one that only merged pending edits, that the
 reply has the values of the run with a count for a
-value per point, that a refused setting is named by its path, and that the
+value per element, that a refused setting is named by its path, and that the
 tool too commits a held camera first.
 [`mcp/tests/op_values.rs`](../crates/sfm-explorer/src/mcp/tests/op_values.rs)
 checks `get_op_values`.
