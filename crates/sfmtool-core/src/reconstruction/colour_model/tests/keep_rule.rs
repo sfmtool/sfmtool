@@ -373,6 +373,10 @@ fn a_term_dropped_beside_one_kept_has_the_kept_terms_judged_again_without_it() {
         "{judged_1:?}"
     );
 
+    // Its response is dropped too.
+    assert!(calibration.camera_response_reasons[1].is_some());
+    assert!(!calibration.model.response()[1].calibrated);
+
     // Camera 0 keeps both terms, judged in the second pass: the model
     // returned is that pass's fit on every point, whose curve at the
     // covered radius is the value reported, to the bit.

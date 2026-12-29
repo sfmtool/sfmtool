@@ -76,11 +76,11 @@ struct StoredCalibration {
     calibration: ColourCalibration,
 }
 
-/// The demo scene with coarse tiles on [`mild_photographs`], calibrated by the operation at the
-/// default options, once. The input holds a model already, with an image that
-/// is not calibrated, a curve and a calibration record that are not this
-/// calibration's. So do the points' view-direction terms, which go with that
-/// model.
+/// The demo scene with coarse tiles on [`mild_photographs`], calibrated by the
+/// operation at the default options, once. The input holds a model already,
+/// with an image that is not calibrated, a curve and a calibration record that
+/// are not this calibration's. So do the points' view-direction terms, which
+/// go with that model.
 fn stored_calibration() -> &'static StoredCalibration {
     static STORED: OnceLock<StoredCalibration> = OnceLock::new();
     STORED.get_or_init(|| {
