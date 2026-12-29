@@ -201,7 +201,7 @@ fn the_task_makes_one_chunk_a_run_and_is_queued_again_while_its_list_is_not_empt
         let run = state
             .quiet_running_in(Queue::Fast)
             .expect("a run starts in the idle fast queue, on a locked node");
-        assert_eq!(run.operation, Operation::BUILD_MIPMAPS);
+        assert_eq!(run.operation, Operation::BUILD_MIPMAPS.into());
         labels.push(run.label.clone());
         state.land_quiet_tasks();
     }

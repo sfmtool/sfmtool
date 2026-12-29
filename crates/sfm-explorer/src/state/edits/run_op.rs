@@ -18,7 +18,7 @@ use sfmtool_ops::{
 use sfmtool_params::serde_json::{json, Value};
 
 use crate::action_log::Kind;
-use crate::background::{Finished, Job, Operation};
+use crate::background::{Finished, Job, TaskDescription};
 use crate::document::PointMap;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::{AppState, NOT_LOADED};
@@ -78,13 +78,13 @@ impl ConfiguredOp {
     }
 }
 
-/// The background operation `op` runs as, or why this path takes `op` on no
+/// What a background task that runs `op` is, or why this path takes `op` on no
 /// reconstruction, by what the op declares.
-pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
+pub(crate) fn operation_of(op: &dyn DynOp) -> Result<TaskDescription, &'static str> {
     if !edits_one_reconstruction(op) {
         return Err("The operation does not run on one reconstruction.");
     }
-    Operation::of_op(op.id()).ok_or("The viewer has no queue for the operation.")
+    TaskDescription::of_op(op)
 }
 
 /// Why `op` cannot run on `node`, or `None` when it can.
@@ -178,7 +178,7 @@ impl AppState {
         started
     }
 
-    /// The run of `op` on `id`, and the operation it runs as.
+    /// The run of `op` on `id`, and what the task that runs it is.
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
     /// `base` is the `Arc` the node goes on drawing, the settings, and the cache
@@ -190,7 +190,7 @@ impl AppState {
         &self,
         id: ReconId,
         op: &ConfiguredOp,
-    ) -> Result<(Operation, Job), String> {
+    ) -> Result<(TaskDescription, Job), String> {
         let node = self.node(id).ok_or(NOT_LOADED)?;
         let label = node.label.clone();
         let operation = operation_of(op.op)?;

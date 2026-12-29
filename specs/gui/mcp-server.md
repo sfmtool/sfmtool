@@ -5588,7 +5588,8 @@ table that say so: this one, `open_reconstruction`,
 `find_nearby_tracks`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
 `search_bench_track_descriptors` and `search_bench_track_geometry`. Each starts
-one of the operations `background::Operation` declares, and each answers
+one of the operations of [background-tasks.md § "Two
+queues"](background-tasks.md#two-queues), and each answers
 through the same two-level reply. Every other edit is synchronous on the GUI
 thread, and a reconstruction large enough to take more than the apply timeout
 will still time out the call while the work goes on and finishes. An agent that gets a

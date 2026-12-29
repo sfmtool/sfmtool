@@ -16,8 +16,8 @@ two run at the same time (§ "Two queues"), so a bundle adjustment of one
 reconstruction does not stop a person opening another file or fitting a track
 on another reconstruction's bench. A task started while its queue is busy
 **waits** behind the tasks already waiting there, and starts when they have
-landed. The table under § "Two queues" names every operation, and a test
-holds a copy of it to `Operation::ALL`; they are of a few kinds. `Open` reads files and
+landed. The table under § "Two queues" names every operation, and tests
+hold a copy of it to the code; they are of a few kinds. `Open` reads files and
 makes them nodes (§ "Opening a file"), and `Load demo data` writes the demo
 scene and opens it as a node (§ "Loading demo data"). The whole-reconstruction
 edits, `Bundle adjust`, `Add images` and `Calibrate colour model` among them,
@@ -143,8 +143,10 @@ is answerable before anybody writes code for it.
 
 ## Two queues
 
-Each operation declares how its tasks are given a queue and whether it locks its node,
-as fields of `background::Operation` beside `name`, `cancellable` and `kind`:
+Every part of this that has to know something about a task (the queues, the panel,
+the node lock, a cancel, the row it ends with) reads it from the task's
+`TaskDescription`, which says what the task is called, whether it can be cancelled,
+the kind of its Action Log row, how it is given a queue and whether it locks its node:
 
 ```rust
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -161,20 +163,45 @@ pub(crate) enum QueueRule {
     SlowToBuildIndexFiles,
 }
 
-pub(crate) struct Operation {
+pub(crate) struct TaskDescription {
     pub(crate) name: &'static str,
     pub(crate) cancellable: bool,
     pub(crate) kind: Kind,
-    /// Which queue a task of it runs from, chosen once, when the task is started.
+    /// Which queue it runs from, chosen once, when the task is started.
     pub(crate) queue: QueueRule,
     /// Whether it locks its node from the moment it is queued until it
-    /// lands. Every operation that pushes a version locks.
+    /// lands. Every task that pushes a version locks.
     pub(crate) locks: bool,
-    /// Whether it is work the viewer starts by itself to keep a panel
-    /// current, rather than work someone asked for (§ "Quiet tasks").
-    pub(crate) quiet: bool,
 }
+impl TaskDescription {
+    /// Why there is none, for an op whose output ports give no kind.
+    pub(crate) fn of_op(op: &dyn DynOp) -> Result<Self, &'static str>;
+}
+impl From<Operation> for TaskDescription;
 ```
+
+A description comes from one of two places
+([`background/description.rs`](../../crates/sfm-explorer/src/background/description.rs)):
+
+- **An op of `sfmtool-ops`** ([../ops.md](../ops.md)). `TaskDescription::of_op` takes
+  the name, the queue and whether a run can be cancelled from the op's `OpMeta`
+  (`task_name`, `cost`, `cancellable`), and the kind and the lock from the roles of
+  its output ports. A next version of a reconstruction is an `Edit`, a track on the
+  bench, new or a next version, is `Bench`, and a new reconstruction is `File`; an op
+  with several outputs has the first of these that one of them gives. A run locks its
+  node where it pushes a version of it, so for each of these but `File`. An op with no
+  output has no description, since a run that only measures may be a `Query` or a
+  `Display`. The ops are Refine all normals, Expand all track views, Prune covered
+  observations and Resect image, which `AppState::start_op` runs
+  ([../ops.md](../ops.md#the-surfaces)), and the bench's Grown plane normal and
+  Masked plane normal.
+- **A constant of `background::Operation`**, for every other operation in the table. The
+  constant states the five facts itself, and `From` makes the description of them. The
+  start functions, and the check of whether a start is refused, take either, so a
+  constant is named only where its task is started or that is asked.
+
+Whether a task is quiet (§ "Quiet tasks") is in neither: it is quiet when it is started
+with `AppState::start_quiet_task`. The table's last column says which are.
 
 | Operation | Queue | Locks its node | Quiet |
 |---|---|---|---|
@@ -209,16 +236,12 @@ pub(crate) struct Operation {
 | Track Table reference picks | fast | no; it pushes no version (the panel keeps its picks), and it runs on a locked node (§ "Quiet tasks") | yes |
 | Build mipmaps | fast | no; it pushes no version (it writes mip level files and fills the photograph cache), and it runs on a locked node (§ "Quiet tasks") | yes |
 
-An op that `AppState::start_op` runs ([../ops.md](../ops.md) § "The surfaces")
-finds its operation by the op's id, through `Operation::of_op`. These are Refine
-all normals, Expand all track views, Prune covered observations and Resect image.
-
 The **slow queue** holds the operations whose cost grows with the whole
 reconstruction and that use every core, and the runs that build index files first; the
 **fast queue** holds opening files, the bench steps and the quiet
 tasks. The queue is never estimated from the
 reconstruction's size, so nothing has to be measured before the queue is
-known. A test holds each operation's declared values to the table above.
+known. Tests hold each operation's queue and lock to the table above.
 
 **A task has a queue of its own**, given to it when it is started and kept until it lands.
 For every operation but four it is the operation's. A resection, a descriptor search, a
@@ -1410,7 +1433,7 @@ pub(crate) struct QueueState {
 pub(crate) struct WaitingTask {
     /// The id it keeps when it starts, and in the ring once it is over.
     pub id: u64,
-    pub operation: Operation,
+    pub operation: TaskDescription,
     pub node: Option<ReconId>,
     /// The node's label as it read when the task was queued.
     pub label: String,
@@ -1443,7 +1466,7 @@ impl QuietJob {
 pub(crate) struct BackgroundTask {
     /// What it is, for the panel and the refusals, and what it claims about
     /// itself.
-    pub operation: Operation,
+    pub operation: TaskDescription,
     /// The node it will install its answer into, and the node it locks:
     /// `None` for an open, whose node does not exist until it finishes.
     pub node: Option<ReconId>,
@@ -1466,8 +1489,8 @@ pub(crate) struct BackgroundTask {
     pub cancel: Arc<AtomicBool>,
 }
 
-/// One kind of background task: what to run, and what it claims about
-/// itself.
+/// One kind of background task that is not an op yet, and what it claims about
+/// itself: the constant its `TaskDescription` is made from (§ "Two queues").
 ///
 /// `cancellable` is a **declaration**, not something discovered: a kernel that
 /// never polls the flag is indistinguishable from one that has not reached a
@@ -1482,11 +1505,9 @@ pub(crate) struct Operation {
     /// an item beside it. Stated per operation because only the wrapper knows
     /// what its answer touches.
     pub kind: Kind,
-    /// The queue it runs from, whether it locks its node and whether it is
-    /// quiet (§ "Two queues", § "Quiet tasks").
-    pub queue: Queue,
+    /// The queue it runs from, and whether it locks its node (§ "Two queues").
+    pub queue: QueueRule,
     pub locks: bool,
-    pub quiet: bool,
 }
 
 /// What crosses the channel, worker to GUI thread. Phases, messages and counts
@@ -1595,25 +1616,26 @@ impl AppState {
 
     /// Start `operation` on `id`, or queue it behind its queue's running
     /// task, and answer with the task's id either way.
-    pub fn start_background_task(&mut self, operation: Operation, id: ReconId, job: Job)
-        -> Result<u64, String>;
+    pub fn start_background_task(&mut self, operation: impl Into<TaskDescription>,
+        id: ReconId, job: Job) -> Result<u64, String>;
 
     /// Why starting `operation` on `node` is refused right now, or `None`: the
     /// node's lock, for a locking operation. A busy queue refuses nothing.
-    pub fn start_refusal(&self, operation: Operation, node: Option<ReconId>)
-        -> Option<String>;
+    pub fn start_refusal(&self, operation: impl Into<TaskDescription>,
+        node: Option<ReconId>) -> Option<String>;
 
     /// The body both starters share: `node` is `None` for an open. It asks
     /// the quiet tasks the task displaces to stop (§ "Quiet tasks").
-    pub fn start_task(&mut self, operation: Operation, node: Option<ReconId>,
-        label: String, job: Job) -> Result<u64, String>;
+    pub fn start_task(&mut self, operation: impl Into<TaskDescription>,
+        node: Option<ReconId>, label: String, job: Job) -> Result<u64, String>;
 
     /// Queue a quiet task for `source`, replacing its waiting entry, and
     /// answer with its id, from the quiet tasks' own count. It starts at once
     /// only in an idle queue and on a node that is not locked; otherwise it
     /// waits, or is dropped. Nothing is logged.
-    pub fn start_quiet_task(&mut self, operation: Operation, source: QuietSource,
-        rank: QuietRank, node: Option<ReconId>, label: String, job: QuietJob)
+    pub fn start_quiet_task(&mut self, operation: impl Into<TaskDescription>,
+        source: QuietSource, rank: QuietRank, node: Option<ReconId>,
+        label: String, job: QuietJob)
         -> Result<u64, String>;
     /// Ask the running quiet task `id` to stop, or drop the waiting one.
     pub fn cancel_quiet_task(&mut self, id: u64);
@@ -1850,8 +1872,9 @@ over the real channel so the tests are about the seam and not about a solver:
 - Every edit, undo, redo, jump, save and close of the busy node is refused, with
   the same sentence in each case; the same operations on another node are
   allowed.
-- Each operation's declared queue, lock and quiet value match the table in
-  § "Two queues".
+- Each constant's queue and lock match the table in § "Two queues", and what
+  `TaskDescription::of_op` gives for each registered op is written out in a test, so
+  a new op needs a row. The kind and the lock are checked for the ports no op has too.
 - A running quiet task is asked to stop when a task someone asked for is
   queued in its queue; that task waits until the quiet one reports, then
   starts, and the quiet task queued again waits behind it and runs after it.
@@ -1993,7 +2016,7 @@ Panel, through `test_support::run_frame_headless`:
   it to the word, with nothing overlapping or leaving the panel.
 - A status replaces the previous one rather than adding a line, and the panel
   shows nothing there for an operation that has never set one.
-- **Every `Operation` that declares `cancellable` really is**: cancelling each
+- **Every op and every `Operation` that declares `cancellable` really is**: cancelling each
   one stops it, writes the cancelled entry, pushes no version and appends no
   node. A declaration nothing checks is a declaration that rots. Each is
   started over a fixture that can really run it: the open over a saved

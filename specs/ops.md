@@ -96,10 +96,14 @@ pub trait Outputs {
 }
 
 pub struct OpMeta {
-    pub title: &'static str,
+    pub title: &'static str,     // "Refine All Normals"
+    pub task_name: &'static str, // "Refine all normals"
     pub doc: &'static str,
     pub good_for: &'static str,
+    pub cancellable: bool,
+    pub cost: CostClass,
 }
+pub enum CostClass { Slow, Fast, SlowToBuildClusterPatches }
 impl OpMeta { pub fn summary(&self) -> &'static str; } // the doc's first sentence
 
 pub enum SiftIndexAbsent { NotBuilt, NoFeatures, NotWritable } // core's, re-exported
@@ -442,6 +446,20 @@ pub struct SiftIndexViewSourceOptions {
   the surface has: "Refined the normals of" *name* "with the masked-plane
   normal". Values cannot be read back from JSON, so `DynOp` has no such
   function, and a `DynRun` carries the text of its run.
+- **An op declares the facts of a run that nothing else says, and no others.**
+  `OpMeta::cancellable` says whether a run stops when its `Progress` is
+  cancelled: a run that never polls the flag cannot be told from one that has not
+  reached a poll yet, so nothing can infer it. `OpMeta::cost` is the **cost
+  class**, how long a run takes, by which a surface chooses what a run waits behind.
+  It is fixed for each op and never estimated from the input's size. Resect Image is
+  `SlowToBuildClusterPatches`: slow where the run would first build the workspace's
+  cluster patches or a file they are made from, and fast otherwise.
+  `OpMeta::task_name` is the title in sentence case, which names a run in a list of
+  runs and inside a sentence; a test checks that it is the title in that case. What
+  a run changes is not declared, because the roles of the output ports say it, and
+  the viewer reads the kind of a run's Action Log row and its node lock off them
+  ([The surfaces](#the-surfaces)). Whether a run is a *quiet* one, which the viewer
+  starts by itself, depends on who starts it and is no fact of the op.
 - **A family is registered by hand.** Whether a type implements a trait
   cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
   of the `track_normal` family beside `registry::OPS`. A member is an op
@@ -832,7 +850,7 @@ taken. Every surface of the viewer goes through it:
   every run holds. The op loads inside its run, on the worker, and has the whole bar
   and all the phases to itself. Expand All Track Views is always in the slow queue,
   whether it has to build the SIFT index or not. Resect Image is quick where the cluster
-  patches are there, so its operation's `QueueRule` asks the cache when the run is
+  patches are there, so its cost class has the viewer ask the cache when the run is
   started, and the run is in the slow queue where it has something to build
   ([gui/background-tasks.md](gui/background-tasks.md#two-queues)).
   A photograph that cannot be read fails the run in the sentence that the viewer's other
@@ -849,11 +867,13 @@ taken. Every surface of the viewer goes through it:
   run. When the run ends, however it ended, the node's rows look for what it built, and
   the panels read the node's `.sift` files again where it extracted any. A run that does
   not read the index or the cluster patches neither looks for one nor reads a keypoint.
-- **The run** is a background task of the `background::Operation` that
-  `Operation::of_op` gives for the op's id
-  ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
-  at the cursor. `OpError::Cancelled` lands as a cancel and any other error as a
-  failure, `<operation> of <label> refused: ` and the reason; neither pushes a
+- **The run** is a background task on a clone of the value at the cursor. What the
+  task is comes from the op's declaration (`TaskDescription::of_op`,
+  [gui/background-tasks.md](gui/background-tasks.md#two-queues)): its name is the
+  op's task name, its queue follows from the cost class, and the kind of its row
+  and its node lock from the output ports. A normal step's task on a bench track
+  is described in the same way. `OpError::Cancelled` lands as a cancel and any other
+  error as a failure, `<operation> of <label> refused: ` and the reason; neither pushes a
   version.
 - **Every run that finishes pushes a version**, so one Undo takes back one run
   whatever the run found. A `Next` output is the node's next version, with the
@@ -906,8 +926,7 @@ only the count of entries of a value per point. The tool of Resect Image is
 of the points a call names, for the run that made a version
 ([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
 
-For the viewer and MCP, one more op of this sort is its `background::Operation`
-constant and its arm of `Operation::of_op`, one `show_op_entry` call at its
+For the viewer and MCP, one more op of this sort is one `show_op_entry` call at its
 place in the menu, and one `op_tool` call with its example calls in the catalog.
 
 **Expand All Track Views** is on four surfaces, each of which reads the op's
@@ -923,7 +942,7 @@ refusals, are the op's, so each source of views in
 | The viewer: `Expand All Track Views...` on a reconstruction row's menu | a dialog, the property sheet of the params ([gui/edits/expand-all-track-views.md](gui/edits/expand-all-track-views.md) § "The settings dialog") | the *Geometry* section's *Min relative zncc* set to 0.5 |
 | MCP: `expand_all_track_views` | the params' keys as arguments beside `reconstruction_label`, each with the params' own JSON Schema ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.5 } }` |
 
-The viewer runs the op as the background task `Operation::EXPAND_ALL_TRACK_VIEWS`,
+The viewer runs the op as the background task `Expand all track views`,
 through `start_op`. The dialog and the tool hold no name of a setting: the dialog
 draws the sheet of the op's params schema, and the tool advertises and parses by
 the same schema.
@@ -954,7 +973,8 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas, each output replacing
+members in order, with consistent ports and params schemas, a task name that is the
+title in sentence case, each output replacing
 an input of its object type that no other output replaces, or having a name that no
 input has; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
