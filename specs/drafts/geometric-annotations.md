@@ -2680,9 +2680,11 @@ shows:
 
 **Auto-Commit for an edge.** Decided: the panel has one Auto-Commit, the
 setting it has today, and it applies to an annotation item as it applies to
-a measurement item ("Both kinds", the answer to question 14). The setting
-has one starting value for both kinds, the one it has today, ticked at
-launch. The cases below are this draft's proposal for what the one setting
+a measurement item ("Both kinds", the answer to question 14). The answer
+does not speak of the starting value. One setting has one starting value,
+so for both kinds it is the one the setting has today, ticked at launch;
+that follows from the one setting and is not a separate decision. The
+cases below are this draft's proposal for what the one setting
 does with an edge. While it is ticked, a step on an edge item is committed
 with it, in the step's own version, when the item as the step leaves it can
 be committed. A stored edge has at least two vertices and the commit
@@ -2942,10 +2944,12 @@ the maintainer as question 12:
 **Decided:** option 1. The maintainer: "Annotation view is the panel. Maybe
 you find a better name." Annotation View is the panel's name, and nothing
 else is renamed. *Annotation* stays the word of the `annotations/` section
-and its kinds. A measurement is not spoken of as an annotation: the Scene
-tree's groups, the tools (`get_measurement_auto_commit` and
-`set_measurement_auto_commit` among them, which set a box that also governs
-edges) and the fields of the `selection` block keep their names. The rest
+and its kinds. A measurement is not spoken of as an annotation. It follows
+that the Scene tree's groups, the tools and the fields of the `selection`
+block keep their names. The answer does not name
+`get_measurement_auto_commit` and `set_measurement_auto_commit`, which set
+a box that also governs edges; they keep their names because nothing but
+the panel is renamed. The rest
 of this section is written in those words.
 
 The maintainer is open to a better name for the panel, and this draft
@@ -3138,8 +3142,8 @@ proposes none. That is the one part of question 12 still open.
     `annotations/` section's word, and a measurement is not spoken of as an
     annotation in the groups, the tools or the `selection` fields
     ("[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)").
-    Open: a better name for the panel, which the maintainer would welcome
-    and this draft does not propose.
+    Open: a better name for the panel, which the maintainer is open to and
+    this draft does not propose.
 13. The panel's old wire name (§ 9, "The panel"). Decided: `annotation_view`
     with `measurement_view` refused and no alias, as the standing rule for
     a renamed panel has it, so a saved layout that names the old one, the
