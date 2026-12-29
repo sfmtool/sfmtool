@@ -310,10 +310,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           none, else the coefficients_stops along the patch's u, v and \
                           normal, size_stops their length, and range_stops the largest less \
                           the smallest brightness they give its views of calibrated images, \
-                          null with no such view), and its full track — every observing camera \
-                          image \
-                          with the pixel it was seen at and that observation's reprojection \
-                          error. When the point is the one Track View is showing with Edit \
+                          null with no such view), \
+                          and its full track — every observing camera image \
+                          with the pixel it was seen at (xy) and that observation's \
+                          reprojection error (reproj_error). Where the pixel cannot be read, \
+                          because the reconstruction holds no keypoints of its own and the \
+                          image's .sift file is missing or is not the one it was built from, \
+                          both are null and xy_unavailable_reason says why; reproj_error alone \
+                          is null where the point does not project into the image's camera. \
+                          When the point is the one Track View is showing with Edit \
                           clear (the viewed point), the reply adds an evaluation block: the \
                           point read as a bench track and evaluated live, off the bench, with \
                           its rows in get_bench_track's shape, its state (current, evaluating, \

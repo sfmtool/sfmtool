@@ -618,7 +618,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                                 "A 3D point, by index or by a pt3d_<hash>_<index> id: centre its \
                                  observation in the camera image being looked at. Refused when \
                                  its track holds no sighting there — this never chooses the \
-                                 camera image for you.",
+                                 camera image for you — or where get_point gives that \
+                                 sighting a null xy.",
                         }),
                     ),
                     (

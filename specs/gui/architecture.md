@@ -448,7 +448,8 @@ camera centre along the camera's observation ray:
 ([viewer-3d-bench-layer.md](viewer-3d-bench-layer.md) § "The overlay ribbon
 store"). `upload/track_rays.rs::track_ray_instances` builds one
 `OverlayInstance` segment per observation: it looks up the observation's
-keypoint (the cached SIFT feature position, or the keypoint stored inline),
+keypoint (the one stored inline, or the cached SIFT feature position in a
+reconstruction that stores none: `state::observation_xy`),
 unprojects it through the image's own intrinsics to a world-space direction,
 and puts the camera centre (`a`, `w = 1`) and the far end (`b`) through the
 owning node's transform. The store has no per-node model matrix, so this is
