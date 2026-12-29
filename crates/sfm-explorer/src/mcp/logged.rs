@@ -90,7 +90,6 @@ impl Command {
             Command::RetriangulatePoint { .. } => "retriangulate_point",
             Command::RetriangulateAllPoints { .. } => "retriangulate_all_points",
             Command::RefitAllPoints { .. } => "refit_all_points",
-            Command::FillSurfaceGaps { .. } => "fill_surface_gaps",
             Command::GetFillSurfaceGapsReport { .. } => "get_fill_surface_gaps_report",
             Command::RunOp { op, .. } => op.id(),
             Command::GetOpValues { .. } => "get_op_values",
@@ -210,13 +209,6 @@ impl Command {
             | Command::RunOp {
                 reconstruction_label,
                 ..
-            }
-            | Command::FillSurfaceGaps {
-                request:
-                    super::fill_surface_gaps::FillSurfaceGapsRequest {
-                        reconstruction_label,
-                        ..
-                    },
             }
             | Command::DeleteCameraImage {
                 reconstruction_label,
@@ -510,7 +502,6 @@ impl Command {
             | Command::RetriangulatePoint { .. }
             | Command::RetriangulateAllPoints { .. }
             | Command::RefitAllPoints { .. }
-            | Command::FillSurfaceGaps { .. }
             | Command::RunOp { .. }
             | Command::DeleteCameraImage { .. }
             | Command::MoveCameraImage { .. }

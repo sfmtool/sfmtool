@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use sfmtool_core::bench::FillSurfaceGapsError;
 use sfmtool_ops::{
     edits_one_reconstruction, replaced_reconstruction, DynOp, DynRun, ObjectValue, OpContext,
     OpError, Replaced,
@@ -132,6 +133,25 @@ pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
 /// where the error is about what that reconstruction holds, and the entry of the
 /// Scene tree that gives it what it lacks where there is one.
 fn sentence_about(error: &OpError, label: &str) -> String {
+    let instead = match error {
+        OpError::FillSurfaceGaps(FillSurfaceGapsError::NoKeypoints) => Some(
+            "This reconstruction's observations are .sift feature indexes with no inline \
+             keypoints, and a fill-in is written with a keypoint per observation. Convert to \
+             Embedded Patches first.",
+        ),
+        OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchFrames) => Some(
+            "This reconstruction's points carry no patch frame, so there is no patch to fill \
+             between.",
+        ),
+        OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchSurfaces) => Some(
+            "This reconstruction holds no patch surfaces. Convert to Patch Surfaces, then run \
+             Refine All Normals \u{25b8} Masked Plane, which measures them.",
+        ),
+        _ => None,
+    };
+    if let Some(sentence) = instead {
+        return sentence.to_string();
+    }
     let text = match error.with_name(label) {
         Some(text) => format!("{text}."),
         None => sentence(error),

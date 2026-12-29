@@ -4766,9 +4766,10 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
         &mut state,
         row_id(id, "fill_surface_gaps"),
     );
+    let fill = ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
     assert_eq!(
-        response.fill_surface_gaps,
-        Some(id),
+        response.run_op,
+        Some((id, fill)),
         "the entry reported the selection rather than the row it was opened on"
     );
 }
@@ -4777,9 +4778,9 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
 /// run on, and that clicking it reports nothing.
 fn assert_fill_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {
     let node = state.node(id).expect("loaded");
+    let fill = ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
     let refusal =
-        crate::state::edits::fill_surface_gaps_refusal(node, state.busy_refusal(id).as_deref())
-            .expect("the entry is refused");
+        op_refusal(node, state.busy_refusal(id).as_deref(), &fill).expect("the entry is refused");
     assert!(refusal.contains(why), "{refusal}");
     let (mut panel, ctx) = settled(state);
     open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
@@ -4788,7 +4789,7 @@ fn assert_fill_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: 
         "the entry was hidden rather than greyed"
     );
     let response = click(&mut panel, &ctx, state, row_id(id, "fill_surface_gaps"));
-    assert_eq!(response.fill_surface_gaps, None, "the entry was live");
+    assert_eq!(response.run_op, None, "the entry was live");
 }
 
 /// It is greyed, with the gate's sentence: on a node that holds no patch
@@ -4816,7 +4817,7 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::FILL_SURFACE_GAPS,
+            crate::background::Operation::REFIT_ALL_POINTS,
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();

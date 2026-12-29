@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `fill_surface_gaps` and `get_fill_surface_gaps_report` at the wire: what
-//! the call parses to and what it refuses, the reply a landed run carries,
+//! the call parses to and what it refuses, the replies of landed runs,
 //! and the report read back, its fill-ins worst first, a page at a time, and
 //! followed to the version at the cursor.
 //!
-//! What a run writes is the edit's tests'
-//! (`state/edits/fill_surface_gaps/tests.rs`), whose fixtures these use.
+//! What a run writes is tested in `state/edits/run_op/tests/fill_surface_gaps.rs`,
+//! whose fixtures these use.
 
-use std::sync::Arc;
+use sfmtool_params::Values;
 
-use super::super::fill_surface_gaps::{FillSurfaceGapsRequest, ReportPage};
+use super::super::fill_surface_gaps::ReportPage;
 use super::*;
-use crate::state::edits::{filled_state, gap_state, mixed_report, FillSurfaceGapsRun};
+use crate::state::edits::{filled_state, gap_state, mixed_report, ConfiguredOp, OpRun};
 
 fn viewer_for(state: &mut AppState) -> Viewer3D {
     let mut viewer = Viewer3D::new();
@@ -26,92 +26,56 @@ fn parse(name: &str, args: Value) -> Result<Command, ToolError> {
     tools::parse(name, Some(&args.as_object().cloned().expect("an object")))
 }
 
-/// With the label alone every setting is the core default; each setting the
-/// call states reaches the run's options under its own name; and a value of
-/// the wrong type, a negative count, a count too large and an argument the
-/// tool does not have are refused at the parse.
+/// Each setting the call states reaches the op under its own name, and the rest
+/// are core's defaults; a value of the wrong type, out of its range or refused by
+/// the op's own check, and an argument the tool does not have, are refused at the
+/// parse.
 #[test]
 fn fill_surface_gaps_parses_each_setting_it_states() {
-    let command = parse(
-        "fill_surface_gaps",
-        json!({ "reconstruction_label": "demo" }),
-    )
-    .expect("a well-formed call");
-    let Command::FillSurfaceGaps { request } = command else {
-        panic!("parsed as another command");
+    let run = |params: Value| Command::RunOp {
+        reconstruction_label: "demo".to_string(),
+        op: ConfiguredOp::new(&sfmtool_ops::FillSurfaceGaps, params).expect("taken"),
     };
-    assert_eq!(
-        request,
-        FillSurfaceGapsRequest {
-            reconstruction_label: "demo".to_string(),
-            ..Default::default()
-        }
-    );
-    let defaults = sfmtool_core::bench::FillSurfaceGapsOptions::default();
-    let options = request.options();
-    assert_eq!(options.keypoint_sigma_px, defaults.keypoint_sigma_px);
-    assert_eq!(options.max_fits, defaults.max_fits);
-
-    let command = parse(
-        "fill_surface_gaps",
-        json!({
-            "reconstruction_label": "demo",
-            "keypoint_sigma_px": 0.05,
-            "noise_bar_sigmas": 2.5,
-            "max_size_ratio": 1.25,
-            "min_separation": 1.75,
-            "max_separation": 2.75,
-            "min_shared_share": 0.625,
-            "max_slope_difference": 0.25,
-            "min_views": 4,
-            "min_included_share": 0.75,
-            "settled_half_extents": 0.125,
-            "max_fits": 5,
-        }),
-    )
-    .expect("a well-formed call");
-    let Command::FillSurfaceGaps { request } = command else {
-        panic!("parsed as another command");
-    };
-    let options = request.options();
-    assert_eq!(
-        (
-            options.keypoint_sigma_px,
-            options.noise_bar_sigmas,
-            options.max_size_ratio,
-            options.min_separation,
-            options.max_separation,
-            options.min_shared_share,
-        ),
-        (0.05, 2.5, 1.25, 1.75, 2.75, 0.625)
-    );
-    assert_eq!(
-        (
-            options.max_slope_difference,
-            options.min_views,
-            options.min_included_share,
-            options.settled_half_extents,
-            options.max_fits,
-        ),
-        (0.25, 4, 0.75, 0.125, 5)
-    );
+    let settings = json!({
+        "keypoint_sigma_px": 0.05,
+        "noise_bar_sigmas": 2.5,
+        "max_size_ratio": 1.25,
+        "min_separation": 1.75,
+        "max_separation": 2.75,
+        "min_shared_share": 0.625,
+        "max_slope_difference": 0.25,
+        "min_views": 4,
+        "min_included_share": 0.75,
+        "settled_half_extents": 0.125,
+        "max_fits": 5,
+    });
+    for params in [json!({}), settings] {
+        let mut args = params.clone();
+        args["reconstruction_label"] = json!("demo");
+        let command = parse("fill_surface_gaps", args).expect("a well-formed call");
+        assert_eq!(command, run(params));
+    }
 
     for (args, words) in [
         (
             json!({ "reconstruction_label": "demo", "keypoint_sigma_px": "small" }),
-            "wants keypoint_sigma_px to be a number",
+            "keypoint_sigma_px",
         ),
         (
-            json!({ "reconstruction_label": "demo", "min_views": -1 }),
-            "wants min_views to be a whole number, zero or more",
+            json!({ "reconstruction_label": "demo", "min_views": 1 }),
+            "min_views",
         ),
         (
             json!({ "reconstruction_label": "demo", "max_fits": 4294967296u64 }),
-            "wants max_fits to be at most 4294967295",
+            "max_fits",
+        ),
+        (
+            json!({ "reconstruction_label": "demo", "keypoint_sigma_px": 0.0 }),
+            "keypoint_sigma_px is 0, and it must be",
         ),
         (
             json!({ "reconstruction_label": "demo", "report": "fill-ins.json" }),
-            "has no argument \"report\"",
+            "report",
         ),
         (json!({}), "needs reconstruction_label"),
     ] {
@@ -120,94 +84,70 @@ fn fill_surface_gaps_parses_each_setting_it_states() {
     }
 }
 
-/// The run goes to a worker under the operation's name, and the reply it
-/// comes back with is the version it made, the Action Log's sentence as
-/// `report`, and the run's report as `fill_surface_gaps`, its fill-in under
-/// the index a `select_point` takes.
-#[test]
-fn fill_surface_gaps_defers_and_comes_back_with_the_version_and_the_report() {
-    let (mut state, _) = gap_state();
-    let mut viewer = viewer_for(&mut state);
-    let command = parse(
-        "fill_surface_gaps",
-        json!({ "reconstruction_label": "demo" }),
-    )
-    .expect("a well-formed call");
-    let pending = match agent(&mut state, &mut viewer, command) {
+/// Runs `fill_surface_gaps` at the defaults and gives the reply it lands with.
+fn filled(state: &mut AppState, viewer: &mut Viewer3D) -> Value {
+    let args = json!({ "reconstruction_label": "demo" });
+    let command = parse("fill_surface_gaps", args).expect("a well-formed call");
+    let pending = match agent(state, viewer, command) {
         Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
         Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
         _ => panic!("the run must defer"),
     };
     assert_eq!(pending.operation_name, "Fill surface gaps");
     state.finish_background_tasks();
-
-    let reply = match super::super::edit::background_reply(&state, &pending).expect("it finished") {
+    match super::super::edit::background_reply(state, &pending).expect("it finished") {
         Ok(ToolOutput::Json(value)) => value,
         Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
         Err(e) => panic!("expected success, got refusal: {e}"),
-    };
+    }
+}
+
+/// The run goes to a worker under the operation's name, and its reply is the
+/// version it made, the Action Log's sentence as `report` and its counts as
+/// `values`, with the count of the sites and not the sites. A second run over
+/// the first one's answer writes no fill-in, replies `changed: false` with a
+/// version of its own, and leaves the first run's report the one that is read.
+#[test]
+fn fill_surface_gaps_comes_back_with_the_version_and_the_counts() {
+    let (mut state, _) = gap_state();
+    let mut viewer = viewer_for(&mut state);
+    let first = filled(&mut state, &mut viewer);
     assert_eq!(state.scene[0].history.versions().len(), 2);
     assert_eq!(
-        reply["label"],
+        first["label"],
         json!("Filled the surface gaps of demo"),
-        "{reply}"
+        "{first}"
     );
-    assert_eq!(reply["changed"], json!(true), "{reply}");
-    let sentence = reply["report"].as_str().expect("the sentence");
+    assert_eq!(first["changed"], json!(true), "{first}");
+    let sentence = first["report"].as_str().expect("the sentence");
     assert!(
         sentence.contains("1 fill-in written at 1 site"),
         "{sentence}"
     );
-    let report = &reply["fill_surface_gaps"];
-    assert_eq!(report["version"], reply["serial"], "{reply}");
-    assert_eq!(report["accepted"], json!(1), "{reply}");
-    assert_eq!(report["fill_ins"][0]["point"], json!(3), "{reply}");
-    // The same object the read returns.
-    let read = call(
+    assert_eq!(first["values"]["accepted"], json!(1), "{first}");
+    assert_eq!(first["values"]["sites"], json!({ "count": 1 }), "{first}");
+
+    let second = filled(&mut state, &mut viewer);
+    assert_eq!(state.scene[0].history.versions().len(), 3);
+    assert_eq!(second["changed"], json!(false), "{second}");
+    assert_ne!(second["serial"], first["serial"], "{second}");
+    assert_eq!(second["values"]["accepted"], json!(0), "{second}");
+    assert_eq!(second["values"]["refusals"]["covered"], json!(1));
+    let report = call(
         &mut state,
         &mut viewer,
         "get_fill_surface_gaps_report",
         json!({ "reconstruction_label": "demo" }),
     );
-    assert_eq!(&read, report);
-}
-
-/// A second run over the first one's answer writes no fill-in: the reply says
-/// `changed: false`, stands at the version the node was at, and still carries
-/// the run's counts, with no version of its own.
-#[test]
-fn a_run_that_writes_nothing_replies_with_its_counts_and_no_version() {
-    let (mut state, _) = filled_state();
-    let mut viewer = viewer_for(&mut state);
-    let at = state.scene[0].history.current_version().serial.to_string();
-    let command = parse(
-        "fill_surface_gaps",
-        json!({ "reconstruction_label": "demo" }),
-    )
-    .expect("a well-formed call");
-    let pending = match agent(&mut state, &mut viewer, command) {
-        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
-        _ => panic!("the run must defer"),
-    };
-    state.finish_background_tasks();
-    let reply = match super::super::edit::background_reply(&state, &pending).expect("it finished") {
-        Ok(ToolOutput::Json(value)) => value,
-        _ => panic!("expected JSON"),
-    };
-    assert_eq!(reply["changed"], json!(false), "{reply}");
-    assert_eq!(reply["serial"], json!(at), "{reply}");
-    let report = &reply["fill_surface_gaps"];
-    assert_eq!(report["version"], Value::Null, "{reply}");
-    assert_eq!(report["accepted"], json!(0), "{reply}");
-    assert_eq!(report["refusals"]["covered"], json!(1), "{reply}");
-    assert_eq!(report["fill_ins"], json!([]), "{reply}");
+    assert_eq!(report["version"], first["serial"], "{report}");
+    assert_eq!(report["cursor"], second["serial"], "{report}");
+    assert_eq!(report["fill_ins"][0]["point"], json!(3), "{report}");
 }
 
 /// A node that holds no patch surfaces is refused at once, in the greyed menu
-/// entry's words, and so is a setting the run does not take, in the core's;
-/// nothing starts.
+/// entry's words, and nothing starts.
 #[test]
-fn fill_surface_gaps_is_refused_without_patch_surfaces_and_for_a_bad_setting() {
+fn fill_surface_gaps_is_refused_without_patch_surfaces() {
     let mut state = AppState::new();
     state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
     let id = state.scene[0].id;
@@ -223,23 +163,6 @@ fn fill_surface_gaps_is_refused_without_patch_surfaces_and_for_a_bad_setting() {
         refusal.to_string().contains(
             "Fill surface gaps of run_a refused: This reconstruction holds no patch surfaces."
         ),
-        "{refusal}"
-    );
-    assert!(state.running_tasks().next().is_none());
-    assert_eq!(state.scene[0].history.versions().len(), 1);
-
-    let (mut state, _) = gap_state();
-    let mut viewer = viewer_for(&mut state);
-    let refusal = refused_call(
-        &mut state,
-        &mut viewer,
-        "fill_surface_gaps",
-        json!({ "reconstruction_label": "demo", "keypoint_sigma_px": 0.0 }),
-    );
-    assert!(
-        refusal
-            .to_string()
-            .starts_with("Fill surface gaps of demo refused: keypoint_sigma_px is 0"),
         "{refusal}"
     );
     assert!(state.running_tasks().next().is_none());
@@ -425,14 +348,9 @@ fn the_report_lists_the_fill_ins_worst_first_a_page_at_a_time() {
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(SfmrReconstruction::demo(16)));
     let mut viewer = viewer_for(&mut state);
-    let serial = state.scene[0].history.current_version().serial;
-    state.scene[0]
-        .fill_surface_gaps_runs
-        .push(Arc::new(FillSurfaceGapsRun {
-            serial,
-            report: mixed_report(),
-            noise_bar_sigmas: 3.0,
-        }));
+    let run = OpRun::new(&sfmtool_ops::FillSurfaceGaps, mixed_report(3.0).to_value());
+    let history = &mut state.scene[0].history;
+    history.push_op_run(None, run, "a run of fill_surface_gaps");
     let points = |report: &Value| -> Vec<u64> {
         report["fill_ins"]
             .as_array()

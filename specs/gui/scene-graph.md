@@ -523,11 +523,12 @@ fixed-height for virtualization.
   patch surfaces it reads. It is greyed for the refit's reasons in the
   refit's order and then on a node that holds no patch surfaces, with a
   sentence naming `Convert to Patch Surfaces` and `Refine All Normals ▸
-  Masked Plane`; the gate is `state::edits::fill_surface_gaps_refusal`, which
-  the wire's `fill_surface_gaps` and the operation itself also ask. A run that
-  writes no fill-in pushes no version and says so in the Action Log. The
-  run's report stays with the version it makes, and the Action Log's entry
-  names the fill-ins that agree worst with their neighbours.
+  Masked Plane`; the gate is `state::edits::op_refusal`, which
+  the wire's `fill_surface_gaps` and the start of the run also ask. A run that
+  writes no fill-in makes a version that holds the same reconstruction,
+  labelled with what the run found. The run's report stays with the version it
+  makes, and the Action Log's entry names the fill-ins that agree worst with
+  their neighbours.
 - **`Expand All Track Views...`** adds to every point of the node an
   observation in each image that sees its patch and that its track's
   thresholds take in, as Track View's *Geometry Search*, descriptor search

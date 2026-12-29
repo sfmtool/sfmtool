@@ -574,18 +574,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           case the deleted slots close up first, as delete_point describes. \
                           Points at infinity are skipped and counted. Reads every photograph \
                           the points observe; one that cannot be read refuses the run. One \
-                          version, which undo removes; a run that writes no fill-in pushes none \
-                          and says so. The Action Log sentence counts the fill-ins written, the \
+                          version, which undo removes; a run that writes no fill-in makes one \
+                          that holds the same reconstruction and replies changed: false, or, \
+                          where edits were pending, one with them merged and changed: true. The \
+                          report counts the fill-ins written, the \
                           sites, the candidate pairs, how many fill-ins agree with both \
                           neighbours, the sites dropped and the pairs refused by reason, and \
-                          names the three fill-ins that agree worst. It runs on a worker \
+                          names the three fill-ins that agree worst; values has the same counts \
+                          by name, with only the count of the sites. \
+                          get_fill_surface_gaps_report lists the fill-ins once the run has \
+                          landed. It runs on a worker \
                           thread, so a run still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \
-                          stops it, and get_fill_surface_gaps_report reads its report once it \
-                          has landed. A run that lands within 200 ms replies with the version, \
-                          the sentence as report and, as fill_surface_gaps, what \
-                          get_fill_surface_gaps_report returns for it at its defaults, whether \
-                          or not it wrote a fill-in. A fill-in's agreement with its \
+                          stops it. A fill-in's agreement with its \
                           neighbours shows that the measurement repeats, not that the camera \
                           poses are right. A second run fills no gap the first filled and may \
                           add fill-ins next to the first run's. Needs inline keypoints, a patch \
@@ -595,117 +596,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           finds no pair.",
             kind: Write,
             category: ToolCategory::Editing,
-            schema: object(
-                &[
-                    (
-                        "keypoint_sigma_px",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Standard deviation of a keypoint's localization, per axis, in \
-                                 source-image pixels: the noise of the photographs and the \
-                                 localizer, not of the solve. The bar that decides whether two \
-                                 surfaces meet, and each agreement's z, are stated in it. \
-                                 Defaults to 0.1; more than 0.",
-                        }),
-                    ),
-                    (
-                        "noise_bar_sigmas",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Standard deviations at which two readings disagree: the bar for a \
-                                 depth edge and for a crease, and the bar of the agreement count. \
-                                 Defaults to 3; more than 0.",
-                        }),
-                    ),
-                    (
-                        "max_size_ratio",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Largest ratio of the two neighbours' half-extents. Defaults to \
-                                 1.5; at least 1.",
-                        }),
-                    ),
-                    (
-                        "min_separation",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Smallest distance between the neighbours' centres across the \
-                                 pair's normal, in their mean half-extents; a closer pair \
-                                 overlaps enough to be compared directly. Defaults to 1.5; more \
-                                 than 0.",
-                        }),
-                    ),
-                    (
-                        "max_separation",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Largest distance between the neighbours' centres, in their mean \
-                                 half-extents. Defaults to 3; at least min_separation.",
-                        }),
-                    ),
-                    (
-                        "min_shared_share",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Share of the images of the neighbour with fewer of them that must \
-                                 observe both. Defaults to 0.5; more than 0 and at most 1.",
-                        }),
-                    ),
-                    (
-                        "max_slope_difference",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Largest bend between the two surfaces that is not a crease, in \
-                                 half-extents of height per half-extent of length. Defaults to \
-                                 0.39; 0 or more.",
-                        }),
-                    ),
-                    (
-                        "min_views",
-                        json!({
-                            "type": "integer",
-                            "minimum": 0,
-                            "description":
-                                "Observations a fill-in needs to be written, or its site's shared \
-                                 images where those are fewer. Defaults to 3; at least 2.",
-                        }),
-                    ),
-                    (
-                        "min_included_share",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "Share of its texels a fill-in's measured surface must include. \
-                                 Defaults to 0.5; from 0 to 1.",
-                        }),
-                    ),
-                    (
-                        "settled_half_extents",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "How far one fit may move a fill-in's centre for it to count as \
-                                 settled, in half-extents. Defaults to 0.05; more than 0.",
-                        }),
-                    ),
-                    (
-                        "max_fits",
-                        json!({
-                            "type": "integer",
-                            "minimum": 0,
-                            "description":
-                                "Most fits of a fill-in after its normal is measured. Defaults to \
-                                 8; at least 1.",
-                        }),
-                    ),
-                ],
+            schema: op_params_object(
+                &sfmtool_core::bench::FillSurfaceGapsOptions::schema(),
                 &[("reconstruction_label", edited_label_schema())],
             ),
             examples: vec![

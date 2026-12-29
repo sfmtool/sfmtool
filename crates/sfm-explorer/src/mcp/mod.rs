@@ -598,11 +598,6 @@ pub(crate) enum Command {
     RefitAllPoints {
         reconstruction_label: String,
     },
-    /// Add a measured patch between each pair of one node's neighbouring
-    /// patch surfaces that look like one surface and overlap little.
-    FillSurfaceGaps {
-        request: fill_surface_gaps::FillSurfaceGapsRequest,
-    },
     /// The report of the run of Fill Surface Gaps behind the version at one
     /// node's cursor, its fill-ins worst first.
     GetFillSurfaceGapsReport {
@@ -2282,9 +2277,6 @@ pub(crate) fn apply_with_window(
         Command::RefitAllPoints {
             reconstruction_label,
         } => edit::refit_all_points(state, &reconstruction_label),
-        Command::FillSurfaceGaps { request } => {
-            fill_surface_gaps::fill_surface_gaps(state, &request)
-        }
         Command::GetFillSurfaceGapsReport {
             reconstruction_label,
             page,

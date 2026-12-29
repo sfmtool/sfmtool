@@ -286,13 +286,6 @@ pub(crate) struct SceneGraphResponse {
     /// context menu: ask which step to run and with what settings, through
     /// `AppState::open_refine_all_normals`.
     pub(crate) refine_all_normals_with_settings: Option<ReconId>,
-    /// `Fill Surface Gaps` chosen from a reconstruction's context menu: add a
-    /// measured patch between each pair of neighbouring patch surfaces that
-    /// look like one surface and overlap little, as the node's next version.
-    /// A bulk edit that reads every photograph the points observe, so
-    /// `AppState::start_fill_surface_gaps` sends it to a worker after the
-    /// frame.
-    pub(crate) fill_surface_gaps: Option<ReconId>,
     /// An op's entry chosen from a reconstruction's context menu: ask for the
     /// run's settings, through `AppState::open_op_settings`, whose `Run`
     /// starts the op.

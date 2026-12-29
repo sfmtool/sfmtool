@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use nalgebra::Vector3;
 use rayon::prelude::*;
+use sfmtool_params::{Params, Values};
 
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
@@ -41,7 +42,7 @@ use super::normal::{
     masked_plane_normal, MaskedPlaneColourTest, MaskedPlaneNormalOptions, NormalError,
 };
 use super::read_failure::ReadFailure;
-use super::refit_points::{check_preconditions, RefitPointsError};
+use super::refit_points::{check_edited_value, check_preconditions, RefitPointsError};
 use super::stage::{set_stage, StageError};
 use super::steps::{
     add_observation, create_cluster, set_verdict, unpin_verdicts, ClusterSeed, ObservationSeed,
@@ -63,71 +64,87 @@ use sites::{covers, find_sites, observing_images, shared, Site, SurfacePatch};
 /// Lengths between patches are in half-extents, a patch's half-extent being
 /// `sqrt(|u × v|)` of its frame's two half-extent vectors; a pair is measured
 /// against the mean of its two patches' half-extents.
-#[derive(Debug, Clone)]
+///
+/// The settings of the run itself are params ([`Params`]). The two groups of
+/// the steps that measure a fill-in are not, and only a typed caller sets them.
+/// `specs/core/bench/fill-surface-gaps.md` § "Parameters" says where each
+/// default comes from.
+#[derive(Debug, Clone, Params)]
 pub struct FillSurfaceGapsOptions {
-    /// The standard deviation of the localization of a keypoint, per axis, in
-    /// source-image pixels: the noise of where a photograph puts a patch's
-    /// content, with the camera poses taken as exact. The noise bar of the
-    /// site search and each fill-in's `z` are stated against it.
-    ///
-    /// The default is `0.1`, the upper end of the `0.05`–`0.10` px measured
-    /// on the converged ground truths
-    /// (`specs/core/bench/fill-surface-gaps-measurements.md`). A
-    /// reconstruction's own reprojection
-    /// residual is not this number: it also holds the solve's pose error, so
-    /// a bar taken from it loosens as the solve gets worse. A caller that has
-    /// measured the image set's keypoint noise on a converged reconstruction
-    /// of it states that value here.
+    /// Standard deviation of a keypoint's localization, per axis, in
+    /// source-image pixels: the noise of the photographs and of the localizer,
+    /// with the camera poses taken as exact. The bar that decides whether two
+    /// surfaces meet, and each agreement's z, are stated in it. It has to be
+    /// above 0.
+    // The upper end of the 0.05-0.10 px measured on the converged ground truths
+    // (`specs/core/bench/fill-surface-gaps-measurements.md`). A
+    // reconstruction's own reprojection residual is not this number: it also
+    // holds the solve's pose error, so a bar taken from it loosens as the solve
+    // gets worse. A caller that has measured the image set's keypoint noise on a
+    // converged reconstruction of it states that value here.
+    #[param(label = "Keypoint sigma", range = 0.0.., unit = "px")]
     pub keypoint_sigma_px: f64,
     /// How many standard deviations two readings may differ by before they
-    /// disagree: the bar of the depth-edge and crease tests. `3` by default.
+    /// disagree: the bar for a depth edge and for a crease, and the bar of the
+    /// count of fill-ins that agree with both neighbours. It has to be above 0.
+    #[param(range = 0.0..)]
     pub noise_bar_sigmas: f64,
-    /// The largest ratio of the two patches' half-extents. `1.5` by default.
+    /// Largest ratio of the two neighbours' half-extents.
+    #[param(range = 1.0..)]
     pub max_size_ratio: f64,
-    /// The smallest distance between the two centres across the pair's
-    /// normal, in mean half-extents. `1.5` by default, at which the two
-    /// patches overlap by a quarter of their width; closer pairs overlap
-    /// enough already.
+    /// Smallest distance between the neighbours' centres across the pair's
+    /// normal, in their mean half-extents. At 1.5 two patches overlap by a
+    /// quarter of their width; a closer pair overlaps enough to be compared
+    /// directly. It has to be above 0.
+    #[param(range = 0.0..)]
     pub min_separation: f64,
-    /// The largest distance between the two centres, in mean half-extents.
-    /// `3` by default, at which a patch at the midpoint overlaps each
-    /// neighbour by a quarter of its width.
+    /// Largest distance between the neighbours' centres, in their mean
+    /// half-extents. At 3 a patch at the midpoint overlaps each neighbour by a
+    /// quarter of its width. It has to be at least the smallest distance.
+    #[param(range = 0.0..)]
     pub max_separation: f64,
-    /// The share of the observing images of the patch with fewer of them that
-    /// must observe both patches. `0.5` by default. Two shared images are
-    /// needed whatever the share.
+    /// Share of the images of the neighbour with fewer of them that must
+    /// observe both. Two shared images are needed whatever the share. It has to
+    /// be above 0.
+    #[param(range = 0.0..=1.0)]
     pub min_shared_share: f64,
-    /// The largest difference between the slopes of the two surfaces where
-    /// they meet that is not a crease, in half-extents of height per
-    /// half-extent of length. `0.39` by default, a bend of 21 degrees: under
-    /// it the pair is taken as one curved surface, which the fill-in's own
-    /// height field describes.
+    /// Largest bend between the two surfaces where they meet that is not a
+    /// crease, in half-extents of height per half-extent of length. 0.39 is a
+    /// bend of 21 degrees; under it the pair is taken as one curved surface,
+    /// which the fill-in's own surface describes.
+    #[param(range = 0.0..)]
     pub max_slope_difference: f64,
-    /// The observations a fill-in needs, or as many as its site has shared
-    /// images where that is fewer. `3` by default.
+    /// Observations a fill-in needs to be written, or as many as its site has
+    /// shared images where those are fewer.
+    #[param(range = 2..)]
     pub min_views: usize,
-    /// The share of its texels a fill-in's measured surface must include.
-    /// `0.5` by default: a fill-in overlaps both neighbours only where its
-    /// surface reaches both halves of its square.
+    /// Share of its texels a fill-in's measured surface must include. A fill-in
+    /// overlaps both neighbours only where its surface reaches both halves of
+    /// its square.
+    #[param(range = 0.0..=1.0)]
     pub min_included_share: f64,
-    /// The movement of the centre by one fit, in half-extents, under which
-    /// the fit has settled. `0.05` by default, under the `0.083` half-extents
-    /// one texel of a 24-texel patch is wide.
+    /// How far one fit may move a fill-in's centre for it to count as settled,
+    /// in half-extents. It has to be above 0.
+    // Under the 0.083 half-extents one texel of a 24-texel patch is wide.
+    #[param(range = 0.0..)]
     pub settled_half_extents: f64,
-    /// The most fits run after the normal step while the centre still moves.
-    /// `8` by default: a fit places a view of a measured surface that is not
-    /// flat by the step through the surface alone, which moves it at most one
-    /// grid px, so a fill-in whose views must move further takes several fits
-    /// to settle. On the dino ground truth 3 fits leave 28 fill-ins of 992
-    /// sites unsettled and 8 leave 3
-    /// (`specs/core/bench/fill-surface-gaps-measurements.md`).
+    /// Most fits of a fill-in after its normal is measured, while its centre
+    /// still moves.
+    // A fit places a view of a measured surface that is not flat by the step
+    // through the surface alone, which moves it at most one grid px, so a fill-in
+    // whose views must move further takes several fits to settle. On the dino
+    // ground truth 3 fits leave 28 fill-ins of 992 sites unsettled and 8 leave 3
+    // (`specs/core/bench/fill-surface-gaps-measurements.md`).
+    #[param(range = 1..)]
     pub max_fits: u32,
     /// The masked-plane normal each fill-in is measured with. Every other step
     /// of the measurement fits and evaluates at [`FitOptions`]' defaults and
     /// its `resolution`. Its `warm_start` is not read: a fill-in starts with no per-cell
     /// state.
+    #[param(skip)]
     pub masked_plane: MaskedPlaneNormalOptions,
     /// The geometry search that looks for more images of each fill-in.
+    #[param(skip)]
     pub geometry_search: GeometrySearchOptions,
 }
 
@@ -237,7 +254,7 @@ impl FillSurfaceGapsOptions {
 /// are counted as a crease before the separation is read, and a midpoint that
 /// fewer than two of the shared images see is counted under
 /// `too_few_shared_images` after the edge texels are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Values)]
 pub struct SiteRefusals {
     /// The half-extents' ratio is over
     /// [`FillSurfaceGapsOptions::max_size_ratio`].
@@ -273,25 +290,46 @@ pub struct SiteRefusals {
 impl SiteRefusals {
     /// The pairs refused for any reason.
     pub fn total(&self) -> usize {
-        self.dissimilar_size
-            + self.too_close
-            + self.too_few_shared_images
-            + self.too_few_edge_texels
-            + self.depth_edge
-            + self.crease
-            + self.covered
-            + self.next_to_site
+        self.named().iter().map(|(_, n)| n).sum()
+    }
+
+    /// Each reason's name, which is its field's, with its count, in the order
+    /// of the fields.
+    pub fn named(&self) -> [(&'static str, usize); 8] {
+        // Every field is named, so a reason added to the search does not compile
+        // until it is here.
+        let SiteRefusals {
+            dissimilar_size,
+            too_close,
+            too_few_shared_images,
+            too_few_edge_texels,
+            depth_edge,
+            crease,
+            covered,
+            next_to_site,
+        } = *self;
+        [
+            ("dissimilar_size", dissimilar_size),
+            ("too_close", too_close),
+            ("too_few_shared_images", too_few_shared_images),
+            ("too_few_edge_texels", too_few_edge_texels),
+            ("depth_edge", depth_edge),
+            ("crease", crease),
+            ("covered", covered),
+            ("next_to_site", next_to_site),
+        ]
     }
 }
 
 /// How a fill-in's measured surface agrees with one neighbour's where the two
 /// overlap.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
 pub struct SurfaceAgreement {
     /// The median over the overlapping texels of the fill-in's distance from
     /// the neighbour's surface along the neighbour's normal, as pixels of
     /// parallax between the images that observe both. Positive where the
     /// fill-in lies on the side the neighbour's normal points to.
+    #[value(unit = "px")]
     pub parallax_px: f32,
     /// The median of the same distances, each over the noise of its pair of
     /// texels: [`FillSurfaceGapsOptions::keypoint_sigma_px`] for each of the
@@ -302,7 +340,7 @@ pub struct SurfaceAgreement {
 }
 
 /// A fill-in the run wrote.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Values)]
 pub struct FillIn {
     /// The index of its point in the returned reconstruction.
     pub point: u32,
@@ -388,18 +426,7 @@ pub enum FillInDrop {
 }
 
 impl FillInDrop {
-    /// Every reason's name, in the order of the variants.
-    pub const NAMES: [&'static str; 7] = [
-        "step",
-        "no_finite_position",
-        "not_converged",
-        "too_few_views",
-        "not_localizable",
-        "mask_too_small",
-        "moved_off_site",
-    ];
-
-    /// The reason's name, one of [`Self::NAMES`].
+    /// The reason's name, the field of [`FillInDropCounts`] it is counted in.
     pub fn name(&self) -> &'static str {
         match self {
             FillInDrop::Step { .. } => "step",
@@ -443,6 +470,69 @@ impl std::fmt::Display for FillInDrop {
     }
 }
 
+/// How many sites' fill-ins were not written, by reason ([`FillInDrop`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Values)]
+pub struct FillInDropCounts {
+    /// A bench step refused the fill-in's track.
+    pub step: usize,
+    /// The fill-in had no finite position.
+    pub no_finite_position: usize,
+    /// The last fit still moved the centre.
+    pub not_converged: usize,
+    /// Too few observations were `in`.
+    pub too_few_views: usize,
+    /// The fill-in's content does not say where it is.
+    pub not_localizable: usize,
+    /// The measured surface included too few texels.
+    pub mask_too_small: usize,
+    /// The centre ended outside the gap.
+    pub moved_off_site: usize,
+}
+
+impl FillInDropCounts {
+    /// Each reason's name, one of [`FillInDrop::name`]'s, with its count, in the
+    /// order of the variants.
+    pub fn named(&self) -> [(&'static str, usize); 7] {
+        let FillInDropCounts {
+            step,
+            no_finite_position,
+            not_converged,
+            too_few_views,
+            not_localizable,
+            mask_too_small,
+            moved_off_site,
+        } = *self;
+        [
+            ("step", step),
+            ("no_finite_position", no_finite_position),
+            ("not_converged", not_converged),
+            ("too_few_views", too_few_views),
+            ("not_localizable", not_localizable),
+            ("mask_too_small", mask_too_small),
+            ("moved_off_site", moved_off_site),
+        ]
+    }
+
+    /// The fill-ins dropped for any reason.
+    pub fn total(&self) -> usize {
+        self.named().iter().map(|(_, n)| n).sum()
+    }
+
+    /// Count one fill-in dropped for `why`.
+    fn add(&mut self, why: &FillInDrop) {
+        let count = match why {
+            FillInDrop::Step { .. } => &mut self.step,
+            FillInDrop::NoFinitePosition => &mut self.no_finite_position,
+            FillInDrop::NotConverged { .. } => &mut self.not_converged,
+            FillInDrop::TooFewViews { .. } => &mut self.too_few_views,
+            FillInDrop::NotLocalizable { .. } => &mut self.not_localizable,
+            FillInDrop::MaskTooSmall { .. } => &mut self.mask_too_small,
+            FillInDrop::MovedOffSite { .. } => &mut self.moved_off_site,
+        };
+        *count += 1;
+    }
+}
+
 /// What became of one site's fill-in.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FillOutcome {
@@ -452,9 +542,34 @@ pub enum FillOutcome {
     Dropped(FillInDrop),
 }
 
+/// A [`FillOutcome`] as a run's values hold it: a drop by its name and its
+/// sentence, rather than by the measurement each reason has.
+#[derive(Values)]
+enum FillOutcomeValues {
+    /// The fill-in was measured, accepted and written.
+    Accepted(FillIn),
+    /// It was not written.
+    Dropped {
+        /// The reason's name, a field of the counts of dropped fill-ins.
+        drop: &'static str,
+        /// The reason as a sentence.
+        reason: String,
+    },
+}
+
+fn outcome_values(outcome: &FillOutcome) -> FillOutcomeValues {
+    match outcome {
+        FillOutcome::Accepted(fill_in) => FillOutcomeValues::Accepted(fill_in.clone()),
+        FillOutcome::Dropped(why) => FillOutcomeValues::Dropped {
+            drop: why.name(),
+            reason: why.to_string(),
+        },
+    }
+}
+
 /// One site: a pair of patches the run placed a fill-in between, and what
 /// became of it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Values)]
 pub struct FillSite {
     /// The two patches, by point index, the lower first. The indexes are the
     /// same in the reconstruction the run was handed and in the one it
@@ -466,8 +581,10 @@ pub struct FillSite {
     pub half_extent: f64,
     /// How far apart the neighbours' surfaces are where they meet, as pixels
     /// of parallax.
+    #[value(unit = "px")]
     pub gap_px: f32,
     /// What became of the fill-in.
+    #[value(with = outcome_values)]
     pub outcome: FillOutcome,
 }
 
@@ -475,8 +592,9 @@ pub struct FillSite {
 ///
 /// The counts add up: [`Self::candidate_pairs`] is
 /// [`SiteRefusals::total`] plus the number of [`Self::sites`], and every site
-/// is accepted or dropped.
-#[derive(Debug, Clone, PartialEq, Default)]
+/// is accepted or dropped. [`Self::of_sites`] reads the counts of the sites off
+/// the list of them.
+#[derive(Debug, Clone, PartialEq, Default, Values)]
 pub struct FillSurfaceGapsReport {
     /// Points at infinity, which are skipped: a direction is no patch on a
     /// surface, so it is neither a neighbour nor in the way of a fill-in.
@@ -489,8 +607,22 @@ pub struct FillSurfaceGapsReport {
     pub candidate_pairs: usize,
     /// The pairs refused, by reason.
     pub refusals: SiteRefusals,
+    /// How many fill-ins were written.
+    pub accepted: usize,
+    /// How many fill-ins have an agreement with both neighbours, each within
+    /// [`Self::noise_bar_sigmas`] (`|z|` at most that).
+    pub agreeing_with_both: usize,
+    /// The run's [`FillSurfaceGapsOptions::noise_bar_sigmas`].
+    pub noise_bar_sigmas: f64,
+    /// How many sites' fill-ins were dropped.
+    pub dropped: usize,
+    /// The sites' fill-ins dropped, by reason.
+    pub drops: FillInDropCounts,
     /// The sites, in the order their fill-ins were written: by
-    /// [`FillSite::gap_px`] ascending, then by neighbours.
+    /// [`FillSite::gap_px`] ascending, then by neighbours. A site belongs to no
+    /// one point, so this is a plain list, and `advanced`, for a surface to give
+    /// on request: there are as many as the reconstruction has gaps.
+    #[value(advanced)]
     pub sites: Vec<FillSite>,
     /// Whether the value's colour test decided the visibility bits of the
     /// fill-ins' surfaces; `None` only in a report no run made.
@@ -510,36 +642,38 @@ impl FillSurfaceGapsReport {
         })
     }
 
-    /// How many fill-ins were written.
-    pub fn accepted(&self) -> usize {
-        self.fill_ins().count()
+    /// The report of `sites`, with their counts read off them at the bar
+    /// `noise_bar_sigmas`, and nothing else found.
+    pub fn of_sites(sites: Vec<FillSite>, noise_bar_sigmas: f64) -> Self {
+        let mut report = FillSurfaceGapsReport {
+            noise_bar_sigmas,
+            ..Default::default()
+        };
+        let agrees =
+            |a: &Option<SurfaceAgreement>| a.is_some_and(|a| a.z.abs() <= noise_bar_sigmas as f32);
+        for site in &sites {
+            match &site.outcome {
+                FillOutcome::Accepted(fill_in) => {
+                    report.accepted += 1;
+                    report.agreeing_with_both += usize::from(fill_in.agreement.iter().all(agrees));
+                }
+                FillOutcome::Dropped(why) => report.drops.add(why),
+            }
+        }
+        report.dropped = report.drops.total();
+        report.sites = sites;
+        report
     }
 
-    /// How many sites' fill-ins were dropped.
-    pub fn dropped(&self) -> usize {
-        self.sites.len() - self.accepted()
-    }
-
-    /// How many were dropped for the reason named `name`, one of
-    /// [`FillInDrop::NAMES`].
-    pub fn dropped_as(&self, name: &str) -> usize {
-        self.sites
-            .iter()
-            .filter(|site| matches!(&site.outcome, FillOutcome::Dropped(d) if d.name() == name))
-            .count()
-    }
-
-    /// How many fill-ins have an agreement with both neighbours and both
-    /// within `bar_sigmas` (`|z| ≤ bar_sigmas`).
-    pub fn agreeing_with_both(&self, bar_sigmas: f32) -> usize {
-        self.fill_ins()
-            .filter(|(_, fill_in)| {
-                fill_in
-                    .agreement
-                    .iter()
-                    .all(|a| a.is_some_and(|a| a.z.abs() <= bar_sigmas))
-            })
-            .count()
+    /// The fill-ins, the one that agrees worst with a neighbour first: by
+    /// [`FillIn::worst_abs_z`], descending, then by point index. A fill-in with
+    /// no agreement on either side has nothing to be judged by and comes after
+    /// every one that has.
+    pub fn worst_first(&self) -> Vec<(&FillSite, &FillIn)> {
+        let mut fill_ins: Vec<_> = self.fill_ins().collect();
+        let key = |f: &FillIn| f.worst_abs_z().unwrap_or(f32::NEG_INFINITY);
+        fill_ins.sort_by(|a, b| (key(b.1).total_cmp(&key(a.1))).then(a.1.point.cmp(&b.1.point)));
+        fill_ins
     }
 }
 
@@ -706,6 +840,39 @@ impl From<RefitPointsError> for FillSurfaceGapsError {
     }
 }
 
+/// Whether [`fill_surface_gaps`] can run on `edited`, its pending point edits
+/// included, judged on the value alone: the refusals that need no photograph,
+/// for a caller that would decode the photographs first to refuse in front of
+/// that work. The settings have a check of their own
+/// ([`FillSurfaceGapsOptions::check`]).
+///
+/// It does not hold the patch surfaces to the rules of the format, which would
+/// read every height; the run does ([`FillSurfaceGapsError::BadPatchSurface`]).
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::bench::fill_surface_gaps_preconditions;
+/// # fn run(edited: &sfmtool_core::EditedReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+/// fill_surface_gaps_preconditions(edited)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The [`FillSurfaceGapsError`] the run would return, a point named by its
+/// index in `edited`.
+pub fn fill_surface_gaps_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), FillSurfaceGapsError> {
+    check_edited_value(edited)?;
+    if !edited.has_patch_surface() {
+        return Err(FillSurfaceGapsError::NoPatchSurfaces);
+    }
+    Ok(())
+}
+
 /// Add a patch between each pair of neighbouring measured patches of `recon`
 /// that look like one surface and overlap little or not at all, and hand back
 /// a copy of `recon` that holds the added points after its own.
@@ -790,10 +957,10 @@ impl From<RefitPointsError> for FillSurfaceGapsError {
 /// println!(
 ///     "{} sites, {} fill-ins written, {} agree with both neighbours",
 ///     report.sites.len(),
-///     report.accepted(),
-///     report.agreeing_with_both(3.0),
+///     report.accepted,
+///     report.agreeing_with_both,
 /// );
-/// assert_eq!(filled.point_count(), recon.point_count() + report.accepted());
+/// assert_eq!(filled.point_count(), recon.point_count() + report.accepted);
 /// # Ok(())
 /// # }
 /// ```
@@ -955,17 +1122,17 @@ pub(super) fn fill_surface_gaps_in(
         unmeasured_points: found.unmeasured_points,
         candidate_pairs: found.candidate_pairs,
         refusals: found.refusals,
-        sites,
         colour_test: Some(colour_test),
+        ..FillSurfaceGapsReport::of_sites(sites, options.noise_bar_sigmas)
     };
     progress_info!(
         progress,
         "{} fill-ins written at {} sites of {} pairs; {} agree with both neighbours within \
          {} sigma",
-        report.accepted(),
+        report.accepted,
         report.sites.len(),
         report.candidate_pairs,
-        report.agreeing_with_both(options.noise_bar_sigmas as f32),
+        report.agreeing_with_both,
         crate::readable::Readable(options.noise_bar_sigmas)
     );
     Ok((out, report))

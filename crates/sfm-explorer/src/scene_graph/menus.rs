@@ -480,9 +480,10 @@ pub(crate) const FILL_SURFACE_GAPS: &str = "Fill Surface Gaps";
 /// bench's steps as that one is, and reads the patch surfaces that entry's
 /// *Masked Plane* measures. Greyed rather than hidden when it cannot run, on
 /// the gate the job and the wire ask
-/// (`state::edits::fill_surface_gaps_refusal`).
+/// (`state::edits::op_refusal`).
 fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    let refusal = crate::state::edits::fill_surface_gaps_refusal(node, out.edit_refusal(node.id));
+    let fill = ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
+    let refusal = op_refusal(node, out.edit_refusal(node.id), &fill);
     let entry = ui
         .add_enabled(refusal.is_none(), egui::Button::new(FILL_SURFACE_GAPS))
         .on_disabled_hover_text(refusal.unwrap_or_default())
@@ -495,11 +496,8 @@ fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut T
              observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes the \
              added points.",
         );
-    if out
-        .hit(row_id(node.id, "fill_surface_gaps"), entry)
-        .clicked()
-    {
-        out.response.fill_surface_gaps = Some(node.id);
+    if out.hit(row_id(node.id, fill.id()), entry).clicked() {
+        out.response.run_op = Some((node.id, fill));
         ui.close();
     }
 }

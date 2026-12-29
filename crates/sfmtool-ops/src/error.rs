@@ -7,7 +7,8 @@ use std::fmt;
 
 use sfmtool_core::analysis::covered_by_finer::CoveredByFinerError;
 use sfmtool_core::bench::{
-    EvaluateError, ExpandTrackViewsError, NormalError, RefineNormalsError, SiftIndexAbsent,
+    EvaluateError, ExpandTrackViewsError, FillSurfaceGapsError, NormalError, RefineNormalsError,
+    SiftIndexAbsent,
 };
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_core::workspace::cache::WorkspaceCacheError;
@@ -113,6 +114,8 @@ pub enum OpError {
     /// Expand All Track Views refused the reconstruction or its settings, or
     /// failed.
     ExpandTrackViews(ExpandTrackViewsError),
+    /// Fill Surface Gaps refused the reconstruction or its settings, or failed.
+    FillSurfaceGaps(FillSurfaceGapsError),
     /// Prune Covered Observations refused the reconstruction or its
     /// settings.
     PruneCovered(PruneCoveredError),
@@ -163,6 +166,9 @@ impl OpError {
             }
             OpError::PruneCovered(PruneCoveredError::ZeroMinObservations) => {
                 ParamPath::root().key("min_observations")
+            }
+            OpError::FillSurfaceGaps(FillSurfaceGapsError::BadOption { name, .. }) => {
+                ParamPath::root().key(name)
             }
             _ => return None,
         };
@@ -270,6 +276,19 @@ impl OpError {
                 | ExpandTrackViewsError::SiftIndexImages { .. }
                 | ExpandTrackViewsError::Photograph(_)
                 | ExpandTrackViewsError::Cancelled => false,
+            },
+            OpError::FillSurfaceGaps(e) => match e {
+                FillSurfaceGapsError::NoKeypoints
+                | FillSurfaceGapsError::NoPatchFrames
+                | FillSurfaceGapsError::NoPatchSurfaces
+                | FillSurfaceGapsError::BadPatchSurface(_)
+                | FillSurfaceGapsError::NoPosedImage
+                | FillSurfaceGapsError::ImageOutOfRange { .. }
+                | FillSurfaceGapsError::BadOption { .. }
+                | FillSurfaceGapsError::BadMaskedPlaneOption(_) => true,
+                FillSurfaceGapsError::ViewsMissing { .. }
+                | FillSurfaceGapsError::Photograph(_)
+                | FillSurfaceGapsError::Cancelled => false,
             },
             OpError::PruneCovered(e) => match e {
                 PruneCoveredError::NoPatchFrames
@@ -390,6 +409,7 @@ impl fmt::Display for OpError {
                  for views; switch one on"
             ),
             OpError::ExpandTrackViews(e) => e.fmt(f),
+            OpError::FillSurfaceGaps(e) => e.fmt(f),
             OpError::PruneCovered(e) => e.fmt(f),
             OpError::HoldsPatchSurfaces
             | OpError::NoFramesForPatchSurfaces
@@ -462,6 +482,15 @@ impl From<ExpandTrackViewsError> for OpError {
     }
 }
 
+impl From<FillSurfaceGapsError> for OpError {
+    fn from(e: FillSurfaceGapsError) -> Self {
+        match e {
+            FillSurfaceGapsError::Cancelled => OpError::Cancelled,
+            e => OpError::FillSurfaceGaps(e),
+        }
+    }
+}
+
 impl From<PruneCoveredError> for OpError {
     fn from(e: PruneCoveredError) -> Self {
         match e {
@@ -505,10 +534,11 @@ mod tests {
     /// of the input gives none.
     #[test]
     fn a_refused_setting_is_named_apart_from_the_reason() {
-        use crate::{DynOp, ExpandAllTrackViews, PruneCoveredObservations};
+        use crate::{DynOp, ExpandAllTrackViews, FillSurfaceGaps, PruneCoveredObservations};
         use sfmtool_params::serde_json::json;
         let prune: &dyn DynOp = &PruneCoveredObservations;
         let expand: &dyn DynOp = &ExpandAllTrackViews;
+        let fill: &dyn DynOp = &FillSurfaceGaps;
         for (op, params, path, why) in [
             (prune, json!({ "ratio": 0.5 }), "ratio", "0.5 is outside"),
             (
@@ -522,6 +552,12 @@ mod tests {
                 json!({ "geometry": { "enabled": false }, "sift_index": { "enabled": false } }),
                 "geometry.enabled",
                 "no source of views is switched on",
+            ),
+            (
+                fill,
+                json!({ "min_separation": 4 }),
+                "max_separation",
+                "max_separation is 3, and it must be min_separation or more",
             ),
         ] {
             let error = op.check_params(&params).expect_err("refused");
@@ -574,6 +610,7 @@ mod tests {
             }),
             OpError::RefineNormals(RefineNormalsError::NoKeypoints),
             OpError::ExpandTrackViews(ExpandTrackViewsError::NoPosedImage),
+            OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchSurfaces),
             OpError::PruneCovered(PruneCoveredError::NoPatchFrames),
             OpError::HoldsPatchSurfaces,
             OpError::NoFramesForPatchSurfaces,
@@ -602,6 +639,7 @@ mod tests {
                 forest: 2,
                 expected: 2,
             }),
+            OpError::FillSurfaceGaps(FillSurfaceGapsError::Photograph(photograph())),
             OpError::Normal(NormalError::Photograph(photograph())),
             OpError::Photograph("changed".into()),
             OpError::UnexpectedOutput {
