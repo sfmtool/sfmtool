@@ -340,3 +340,96 @@ fn a_commit_selects_its_row_over_a_selection_of_the_other_kind() {
     assert_eq!(state.selected_annotation(), Some(edge));
     assert_eq!(state.selected_measurement(), None);
 }
+
+/// A commit of an item that is not the focused one selects the row it
+/// wrote, so it unfocuses a focused item of the other kind and clears that
+/// item's selected endpoint: an annotation commit with a new measurement
+/// focused, and a measurement commit with an annotation item focused.
+#[test]
+fn a_commit_unfocuses_a_focused_item_of_the_other_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    state.measurement_auto_commit = false;
+    let edge = AnnotationRef::edge(id, 1);
+    state.put_annotation_on_bench(edge).unwrap();
+    let started = state
+        .start_measurement(ImageRef::new(id, 0), [20.0, 20.0])
+        .unwrap();
+    state.select_item_endpoint(id, EndpointSide::A);
+    assert_eq!(state.selected_endpoint, Some(EndpointSide::A), "test setup");
+    assert_eq!(
+        state.focused_item_label(id),
+        Some(started.label.as_str()),
+        "test setup"
+    );
+    let committed = state.commit_bench_annotation(id, "edge #1").unwrap();
+    assert_eq!(state.selected_annotation(), Some(committed.annotation));
+    assert_eq!(state.focused_item_label(id), None);
+    assert_eq!(state.selected_endpoint, None);
+
+    state
+        .put_measurement_on_bench(MeasurementRef::distance(id, 3))
+        .unwrap();
+    state.focus_bench_item(id, "edge #1").unwrap();
+    assert_eq!(state.selected_annotation(), Some(edge), "test setup");
+    assert_eq!(state.focused_item_label(id), Some("edge #1"), "test setup");
+    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
+    assert_eq!(state.selected_measurement(), Some(committed.measurement));
+    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.focused_item_label(id), None);
+}
+
+/// A focused track stays focused while the one selection changes kind, and
+/// the selection keeps its kind across an undo and a redo of a commit of the
+/// other kind: a selected measurement stays on its row, and a selected edge
+/// that the undone commit had appended is cleared and no measurement is
+/// selected in its place.
+#[test]
+fn a_focused_track_stays_and_an_undone_commit_leaves_the_other_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    state.measurement_auto_commit = false;
+    state
+        .put_point_on_bench(PointRef::new(id, 0), None)
+        .unwrap();
+    let track = state.focused_item_label(id).map(str::to_string);
+    assert!(track.is_some(), "test setup");
+    state.select_endpoint(MeasurementRef::distance(id, 4), EndpointSide::A);
+    assert_eq!(state.selected_endpoint, Some(EndpointSide::A), "test setup");
+    state.select_annotation(AnnotationRef::edge(id, 0));
+    assert_eq!(state.focused_item_label(id).map(str::to_string), track);
+    assert_eq!(state.selected_endpoint, None);
+    assert_eq!(state.selected_measurement(), None);
+    state.select_measurement(MeasurementRef::distance(id, 4));
+    assert_eq!(state.focused_item_label(id).map(str::to_string), track);
+    assert_eq!(state.selected_annotation(), None);
+    state.unfocus_bench_item();
+
+    // An item whose stored row was deleted commits as a new row, edge 2.
+    let edge = AnnotationRef::edge(id, 1);
+    let distance = MeasurementRef::distance(id, 3);
+    state.put_annotation_on_bench(edge).unwrap();
+    state.delete_annotation(edge).unwrap();
+    state.select_measurement(distance);
+    assert_eq!(state.focused_item_label(id), None, "test setup");
+    let committed = state.commit_bench_annotation(id, "edge #1").unwrap();
+    assert_eq!(
+        committed.annotation,
+        AnnotationRef::edge(id, 2),
+        "test setup"
+    );
+    assert_eq!(state.selected_annotation(), Some(committed.annotation));
+
+    state.select_measurement(distance);
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_measurement(), Some(distance));
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_measurement(), Some(distance));
+
+    state.select_annotation(committed.annotation);
+    assert_eq!(
+        state.selected_annotation(),
+        Some(committed.annotation),
+        "test setup"
+    );
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_measurement_or_annotation, None);
+}

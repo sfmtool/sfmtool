@@ -24,7 +24,9 @@ text is in
 [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) and
 [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
-each point this draft left open. Nothing else here is built: SfM Explorer
+each point this draft left open. Beside those steps, the one selection of a
+stored measurement or annotation is built (panel step P1, below). Nothing
+else here is built: SfM Explorer
 has no gesture that adds, moves or removes a vertex of an edge on its bench
 or sets its tangent, flags or label; no panel shows an edge; nothing draws
 an edge; and nothing reads a vertex as a 3D position.

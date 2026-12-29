@@ -2698,8 +2698,11 @@ either kind selecting its origin or clearing the selection over a selection
 of the other kind; an image delete, its undo and its redo moving a selected
 measurement by the measurement rows and a selected edge by the annotation
 rows, where the two maps differ; a delete of one kind leaving a selection of
-the other on its row; and a commit selecting its row over a selection of the
-other kind. `mcp/tests/annotations.rs`: `select_annotation` answering the
+the other on its row; a commit selecting its row over a selection of the
+other kind, and unfocusing a focused item of the other kind; a focused track
+staying focused while the selection changes kind; and a selection keeping
+its kind across an undo and a redo of a commit of the other kind.
+`mcp/tests/annotations.rs`: `select_annotation` answering the
 selection block with `measurement` and `measurement_endpoint` null, and
 `select_measurement` answering `annotation` null; the item it unfocuses and
 the one it keeps; its refusal, with the selection unchanged, of an index that
