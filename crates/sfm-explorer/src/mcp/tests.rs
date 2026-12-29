@@ -261,6 +261,7 @@ mod annotation_steps;
 mod annotations;
 mod bench;
 mod catalog;
+mod colour_residuals;
 mod display;
 mod edit;
 mod fill_surface_gaps;

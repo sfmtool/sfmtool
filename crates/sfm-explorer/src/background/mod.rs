@@ -746,6 +746,24 @@ impl Operation {
         locks: false,
     };
 
+    /// The colour residual of every view of every point of the version at the
+    /// cursor, read from the photographs ([`crate::colour_residuals`]).
+    ///
+    /// It locks nothing, since it pushes no version: it reads the value at the
+    /// cursor when it was queued and keeps its answer in the colour residual
+    /// cache. In the slow queue because it reads every calibrated photograph
+    /// and renders every view on every core. Cancellable because the reads of
+    /// the photographs poll the flag between images, and the residuals before
+    /// each view. Its row is filed under the `get_colour_residuals` read, the
+    /// tool that asks for it as the Colour Model panel's button does.
+    pub(crate) const COMPUTE_COLOUR_RESIDUALS: Operation = Operation {
+        name: "Compute colour residuals",
+        cancellable: true,
+        kind: Kind::Query("get_colour_residuals"),
+        queue: QueueRule::Slow,
+        locks: false,
+    };
+
     /// One or more `.sfmr` files read and made nodes, with the columns a file
     /// does not carry filled in for display (`specs/gui/background-tasks.md`
     /// section "Opening a file").
@@ -884,7 +902,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 29] = [
+    pub(crate) const ALL: [Operation; 30] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -909,6 +927,7 @@ impl Operation {
         Operation::CREATE_TRACK_AT_PIXEL,
         Operation::FIND_NEARBY_TRACKS,
         Operation::FIND_POINTS,
+        Operation::COMPUTE_COLOUR_RESIDUALS,
         Operation::LIVE_EVALUATION,
         Operation::CAMERA_MODEL_PROPOSAL,
         Operation::TRACK_TABLE_COLUMNS,
@@ -1098,6 +1117,12 @@ pub(crate) enum Finished {
     /// ([`crate::track_table`]). A run for a serial the node has left is
     /// dropped with a failed row.
     FoundPoints(Box<crate::track_table::FindPointsRun>),
+    /// A *Compute colour residuals* run: the colour residuals of the document
+    /// serial the job read.
+    ///
+    /// Not a version: the GUI thread puts them in the colour residual cache
+    /// and writes the row ([`crate::colour_residuals`]).
+    ColourResiduals(Box<crate::colour_residuals::ColourResidualsRun>),
     /// The files an open read, each with what it filled in for display, and
     /// the ones it could not read.
     ///
@@ -2458,6 +2483,18 @@ impl AppState {
                         found_points = found.map(Box::new);
                         outcome
                     }
+                }
+            }
+            // The residuals go into their cache, whatever version the cursor
+            // has moved to meanwhile, since they are those of the version they
+            // are kept under.
+            Finished::ColourResiduals(run) => {
+                match self.scene.iter().position(|n| Some(n.id) == locked) {
+                    None => Err(format!(
+                        "{} of {label} finished, but it is no longer loaded.",
+                        operation.name
+                    )),
+                    Some(index) => Ok(self.land_colour_residuals(index, *run)),
                 }
             }
             // Each file becomes a node in the order it was asked for, and the

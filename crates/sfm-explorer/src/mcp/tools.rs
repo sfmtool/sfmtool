@@ -205,6 +205,13 @@ pub(crate) fn parse(
                 .optional_usize_at_least("limit", 1)?
                 .unwrap_or(super::read::DEFAULT_LIMIT),
         },
+        "get_colour_residuals" => Command::GetColourResiduals {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+            offset: args.optional_usize("offset")?.unwrap_or(0),
+            limit: args
+                .optional_usize_at_least("limit", 1)?
+                .unwrap_or(super::read::DEFAULT_LIMIT),
+        },
         "get_point" => Command::GetPoint {
             point: args.point("point")?,
         },

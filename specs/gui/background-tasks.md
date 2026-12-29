@@ -26,10 +26,12 @@ read one reconstruction and push its next version
 plane normal` and `Find nearby tracks` among them, run from the bench
 ([bench.md](bench.md)). `Find points` computes the track table
 columns a `find_points` call needs and the track table cache lacks
-([mcp-server.md](mcp-server.md) § "`find_points`"). `Switch camera model` is a
-camera model proposal's Apply: the switch of one camera followed by the
-retriangulation of the tracks its images observe, as one version
-([edits/switch-camera-model.md](edits/switch-camera-model.md)); it polls the
+([mcp-server.md](mcp-server.md) § "`find_points`"), and `Compute colour
+residuals` reads the colour residual of every view from the photographs into its
+own cache ([colour-model-panel.md](colour-model-panel.md#computing-them)).
+`Switch camera model` is a camera model proposal's Apply: the switch of one
+camera followed by the retriangulation of the tracks its images observe, as one
+version ([edits/switch-camera-model.md](edits/switch-camera-model.md)); it polls the
 flag on either side of the switch and inside the retriangulation. Every
 operation is **cancellable**. Five of them are **quiet tasks**: work the viewer
 starts by itself to keep a panel current, which runs from the fast queue,
@@ -72,7 +74,8 @@ front of every query of the self-join, between the photographs it decodes and
 in front of every cluster it refines.
 The extraction of `.sift` files polls it before each image starts and again before its
 extraction and its write. Find points polls it between blocks of points as it
-computes the columns.
+computes the columns, and Compute colour residuals between the photographs it
+decodes and before each view it reads.
 
 This covers the worker and what makes it safe, the panel, what the rest of the
 viewer may do meanwhile, what is written when a task ends, and the wire.
@@ -230,6 +233,7 @@ with `AppState::start_quiet_task`. The table's last column says which are.
 | Create track at pixel, Find nearby tracks | slow where the run would build the SIFT index or cluster patches, fast otherwise | yes | no |
 | Fit track, Set track stage, Grown plane normal, Masked plane normal, Geometry search | fast | yes | no |
 | Find points | fast | no; it pushes no version (it fills the track table cache) | no |
+| Compute colour residuals | slow | no; it pushes no version (it fills the colour residual cache) | no |
 | Live evaluation | fast | no; it does not start on a locked node (§ "Quiet tasks") | yes |
 | Camera model proposal | fast | no; it pushes no version (Apply installs its answer), and an open proposal refuses every task on its node | yes |
 | Track Table columns | fast | no; it pushes no version (it fills the track table cache), and it runs on a locked node (§ "Quiet tasks") | yes |
@@ -295,7 +299,11 @@ it locks nothing and is not refused by a busy node or by an open camera model
 proposal: it runs beside a bundle adjustment of the same node, against the
 version on screen. A run that lands after its node's document serial has
 moved is dropped with a failed row ([mcp-server.md](mcp-server.md)
-§ "`find_points`").
+§ "`find_points`"). Compute colour residuals locks nothing for the same reason,
+and is in the slow queue because it decodes every calibrated photograph and
+renders every view on every core. A run of it that lands after the serial has
+moved is kept, for the version it read
+([colour-model-panel.md](colour-model-panel.md#computing-them)).
 
 The camera model proposal's job locks nothing either, but it does not meet a
 locking task on its node: an open proposal refuses every task start on its
@@ -1562,6 +1570,11 @@ pub(crate) enum Finished {
     /// GUI thread before the query runs ([mcp-server.md](mcp-server.md)
     /// § "`find_points`"). Not a version.
     FoundPoints(Box<FindPointsRun>),
+    /// A Compute colour residuals run: the residual of every view of the
+    /// document serial the job read, put in the colour residual cache on the
+    /// GUI thread ([colour-model-panel.md](colour-model-panel.md)
+    /// § "Computing them"). Not a version.
+    ColourResiduals(Box<ColourResidualsRun>),
     /// The files an open read, each with what it filled in for display or
     /// the sentence saying why it could not be read. Appended in order.
     Opened(Vec<OpenedFile>),
@@ -1748,9 +1761,11 @@ entry of the node the open made, with `already_open` saying whether the path was
 open when the call was made; the pending reply records which answer it owes as
 `Answer::Opened { already_open }`, where an edit's is `Answer::Version(node)`,
 `create_track_at_pixel`'s `Answer::CreatedTrack(node)`,
-`find_nearby_tracks`'s `Answer::FoundNearby(node)` and `find_points`'s
+`find_nearby_tracks`'s `Answer::FoundNearby(node)`, `find_points`'s
 `Answer::FoundPoints(page)`, the page of matched points it owes, read from the
-track table cache once *Find points* has landed.
+track table cache once *Find points* has landed, and `get_colour_residuals`'s
+`Answer::ColourResiduals(page)`, the page of views it owes, read from the colour
+residual cache once *Compute colour residuals* has.
 Its handle's `reconstruction_label` is the file's stem, the label the node
 arrives with unless another node already holds it.
 

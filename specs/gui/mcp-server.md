@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and forty-nine tools. Thirty-four read -- thirty-three that answer with JSON, and
+One hundred and fifty tools. Thirty-five read -- thirty-four that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- one hundred and five
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -210,6 +210,7 @@ spelling").
 | `get_intrinsic_adjustments` | read | Every camera image of one intrinsics record with its intrinsic adjustment |
 | `get_colour_model` | read | What one reconstruction's colour model holds: the last joint calibration's figures, each camera's vignetting and response, and the Colour Model panel's histograms |
 | `get_colour_records` | read | Every camera image's part of the colour model, paginated: its offsets, their standard errors, whether it is calibrated, and its connected set |
+| `get_colour_residuals` | read | How far each view of each point is from what the colour model predicts for it, paginated, with the Colour Model panel's two histograms of that; computes them where the version has none with *Compute colour residuals*, on a worker thread |
 | `get_point` | read | One 3D point: position, colour, RMS reprojection error (`rms_error_px`), patch frame, full track, and the viewed track's evaluation for the viewed point |
 | `find_points` | read | The points of one reconstruction that pass bounds on the track table's columns, optionally only those one camera image sees, sorted by a column, a page at a time with the values asked for; computes the columns it lacks with *Find points*, on a worker thread |
 | `get_point_reference_pixel` | read | A 3D point's reference pixel, the image and keypoint of its reference observation, which the 3D view's *New Measurement from Here* starts a measurement at and its *Set Endpoint A Here* and *Set Endpoint B Here* set a measurement endpoint to where the right-click was not on the point's drawn patch |
@@ -378,7 +379,7 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
+Every tool is annotated: the thirty-four reads that answer with JSON and `screenshot` carry
 `readOnlyHint: true`, the one hundred and five writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
@@ -1305,6 +1306,60 @@ gives the formulas.
 at most, and an `offset` past the end is an empty page. An image that is not
 calibrated is a row with `calibrated` false and every figure `null`; a standard
 error the calibration does not know is `null` alone.
+
+### `get_colour_residuals`
+
+```jsonc
+// get_colour_residuals { "reconstruction_label": "dino", "limit": 2 }
+{ "reconstruction_label": "dino", "total": 23432, "with_residual": 23102,
+  "without_residual": { "no_photograph": 270, "no_texel_read": 60 },
+  "histograms": {                        // each null where no view has a residual
+    "level_stops": { "mean": 0.001, "edges": [/* … */], "counts": [/* … */] },
+    "chroma_stops": { "mean": 0.031, "edges": [/* … */], "counts": [/* … */] } },
+  "offset": 0,
+  "views": [
+    { "point_index": 0, "point_id": "pt3d_1f0c2a77_0",
+      "camera_image_index": 3, "camera_image_name": "images/IMG_0042.jpg",
+      "colour_residual": {
+        "level_stops": 0.12, "level_uncertainty_stops": 0.07,
+        "chroma_stops": 0.03, "chroma_uncertainty_stops": 0.05,
+        "stops_rgb": [0.13, 0.15, 0.08] },
+      "view_count": 5, "read_texels": 412, "no_residual_reason": null },
+    { "point_index": 0, "point_id": "pt3d_1f0c2a77_0",
+      "camera_image_index": 9, "camera_image_name": "images/IMG_0048.jpg",
+      "colour_residual": null, "view_count": null, "read_texels": null,
+      "no_residual_reason": "no_photograph" } ] }
+```
+
+The numbers above are illustrations. The colour residual is that of
+[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md),
+and the reply is what the *Residuals* section of the Colour Model panel shows
+([colour-model-panel.md](colour-model-panel.md#residuals)), in
+[mcp/colour_model.rs](../../crates/sfm-explorer/src/mcp/colour_model.rs).
+
+- **`views` is a page of the views of the points**, in order of the point's index
+  and then of its track. It pages as `list_camera_images` does: 50 rows by
+  default, 500 at most, and an `offset` past `total` is an empty page. A view
+  with no residual is a row, with the reason by core's name
+  (`NoColourResidualReason::name`).
+- **`colour_residual`** has the fields `get_bench_track` gives one. `view_count`
+  is the number of the point's views it is compared with, itself among them: at
+  few views a residual is smaller than the same error gives at many.
+- **The histograms** are of every view with a residual, whatever the page, as
+  the panel bins them, end bins included.
+- **A call the cache answers is answered in the frame it is drained.** Otherwise
+  it starts **Compute colour residuals** and waits for it as
+  [`find_points`](#find_points) waits for *Find points*: a reply when it lands
+  within `REPLY_DIRECTLY_WITHIN`, and otherwise a handle, after which the caller
+  polls `get_background_tasks` and calls again. A call made while a run for the
+  version is under way, the panel's or another call's, waits for that run. The
+  task reads every calibrated photograph and is in the slow queue, so it waits
+  behind a bundle adjustment.
+- **Refusals.** A reconstruction with no calibrated image and one that stores no
+  keypoints, in the sentences the panel gives; and *"{label} changed before its
+  colour residuals could be read back; call get_colour_residuals again."* where
+  the version at the cursor is not the one the call was made at when its run
+  lands. The run's answer is kept for the version it is of.
 
 ### `find_points`
 
@@ -8470,6 +8525,12 @@ where a test hands no host over.
   found cached, is refused with "call find_points again". The cache's keying,
   its merge of a second run, its replacement after an edit, the dropped run that lands after one, and the close that drops it
   are in `track_table::tests`.
+- **`get_colour_residuals`**, in `mcp::tests::colour_residuals`: a call with
+  nothing cached waits for *Compute colour residuals* and answers when it lands,
+  and a second call waits for the same run; the counts, the histograms and the
+  rows, with and without a residual, are those of the cache; the pages are
+  slices of one order; bad arguments, no calibrated image and an unknown label
+  are refused; and so is a call whose version moved or whose run was cancelled.
 - **`get_track_table_query` / `set_track_table_query`**, in
   `mcp::tests::track_table_query`: the get answers with the default query and
   the selected reconstruction's label, under a `Query` row; a set changes the
@@ -8917,7 +8978,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and forty-nine tools**, thirty-four of them reads, six of the
+- **The catalog is one hundred and fifty tools**, thirty-five of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and
@@ -9209,6 +9270,7 @@ Other candidates, in rough order of value:
 | `list_camera_images` `limit` | `50` (`read::DEFAULT_LIMIT`) | Rows per page. `0` is refused, as the schema's `"minimum": 1` says. |
 | `list_camera_images` `limit` cap | `500` (`read::MAX_LIMIT`) | The most one call will return, whatever it asked for. |
 | `find_points` `limit` | `50` (`read::DEFAULT_LIMIT`), at most `500` (`read::MAX_LIMIT`) | Points per page, as `list_camera_images`. |
+| `get_colour_residuals` `limit` | `50` (`read::DEFAULT_LIMIT`), at most `500` (`read::MAX_LIMIT`) | Views per page, as `list_camera_images`. |
 | `screenshot` `max_dimension` | none — the native size of whatever was photographed | Longest side of the returned PNG. Below `16` (`frame::MIN_MAX_DIMENSION`, the schema's `"minimum"`) is refused. |
 | `get_action_log` `limit` | `200` (`read::ACTION_LOG_DEFAULT_LIMIT`) | Entries per call. `0` is refused, as the schema's `"minimum": 1` says. |
 | `get_action_log` `limit` cap | `1000` (`read::ACTION_LOG_MAX_LIMIT`) | The most one call will return, whatever it asked for. |
