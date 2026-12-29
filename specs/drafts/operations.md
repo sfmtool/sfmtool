@@ -1597,7 +1597,7 @@ the panel, the lock and the cancel work from
 
 The per-task `Job` closure goes with it. Today each starter builds a `Job`
 (`Box<dyn FnOnce(&Progress) -> Finished + Send>`) that captures its inputs,
-and the job returns one of sixteen `Finished` variants. The common one is
+and the job returns one of seventeen `Finished` variants. The common one is
 `Finished::Produced { value, map, version_label, text }`: the next value, its
 `PointMap`, the version's label and the Action Log sentence. The others
 carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
@@ -1610,11 +1610,11 @@ share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` had 35 constants, all listed in `Operation::ALL`. Nine are gone, since
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Nine are gone, since
 their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
 Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
 to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model. The
-other 26 are left. The table lists all 35:
+other 27 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -1623,6 +1623,7 @@ other 26 are left. The table lists all 35:
 | Grown Plane Normal, Masked Plane Normal (2) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
+| Compute colour residuals (1) | an op with values only: the colour residual of each view of each point, which are values per observation |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
 | Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
 | Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
@@ -2268,7 +2269,7 @@ One op at a time, each step leaving every surface working:
    own, since `OpTransform` would change what the options print and what they do where
    there is nothing to drop or a photograph is missing.
 
-   Left of this step: the other 26 constants, converted one at a time, each with
+   Left of this step: the other 27 constants, converted one at a time, each with
    its job builder and the `Finished` variant that only it uses; the declaration of a
    kind for an op with values alone; a run whose output is kept as a preview; and
    internal ops. The adapter and `background::Operation` are removed with the last
