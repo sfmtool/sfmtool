@@ -285,6 +285,12 @@ already there: a photograph on disk can have changed, and the button computes
 the residuals again. A version with an overlay is materialised first, on the
 worker, and the residuals keep the version's own point indexes.
 
+The time grows with the number of views. The 23,432 views and 85 photographs of
+`dino_dog_toy` take about a second while the photograph cache has room for the
+photographs, and 24 to 29 seconds with a cache of 1 MB, where their tiles are
+decoded again and again. A cancel is checked before each view, and the task ends
+about 0.03 s after it.
+
 **The answer** is kept in the colour residual cache, `AppState::colour_residuals`
 ([colour_residuals.rs](../../crates/sfm-explorer/src/colour_residuals.rs)),
 under `(ReconId, document_serial)`, and is not written to the file. What bounds
