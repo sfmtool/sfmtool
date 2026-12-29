@@ -81,7 +81,9 @@ settings to a pipeline file. The maintainer decided too that an op's outputs
 are ports as its inputs are, so that one run can return several objects of
 different types, such as a mesh and a reconstruction
 ([What a run returns](#what-a-run-returns)), and that one run is one undo step
-([One run is one undo step](#one-run-is-one-undo-step)). The maintainer decided
+([One run is one undo step](#one-run-is-one-undo-step)), and that an op on a whole
+reconstruction always returns one with no pending edits, even where it changed
+nothing ([Settled choices](#settled-choices)). The maintainer decided
 one name too:
 **field type** names what the schema says a param or value field holds,
 and the **field type system** is the set of field types and the rules that
@@ -451,7 +453,8 @@ has one output, and none makes a new object.
 
 What a run did on an output port is one of these:
 
-- on a `Replaces` port, **unchanged**: the input stands as it was given;
+- on a `Replaces` port, **unchanged**: the input stands as it was given, which for a
+  reconstruction is an answer only where it had no pending edits;
 - on a `Replaces` port, a **next** object, with an index map for each of its
   element types ([Index maps](#index-maps));
 - on a `New` port, a **new** object, or as many as the port's arity allows,
@@ -472,7 +475,8 @@ pub trait Object: Any + Send + Sync {
 /// What a run did on a `Replaces` port, in an op's typed `Outputs`.
 pub enum Replaced<T: Object> {
     Unchanged,
-    Next { object: Arc<T>, maps: T::Maps },
+    // only_merged: the object is the input with its pending edits merged.
+    Next { object: Arc<T>, maps: T::Maps, only_merged: bool },
 }
 
 /// The maps of a reconstruction, its `Object::Maps`.
@@ -481,7 +485,7 @@ pub struct ReconstructionMaps { pub points: PointMap }
 /// What a run did on any output port, as `DynOp` returns it.
 pub enum OutputValue {
     Unchanged,
-    Next { object: ObjectValue, maps: IndexMaps },
+    Next { object: ObjectValue, maps: IndexMaps, only_merged: bool },
     New(Vec<ObjectValue>), // as many as the port's arity allows
 }
 
@@ -2039,6 +2043,17 @@ gives the reasons:
   has the map from the input's points to its own, the fold of pending edits
   included. "Unchanged" needs none, since the input stands with its indexes as
   they were.
+- **What a run returns for an input with pending edits**, decided by the
+  maintainer: "if an op applies the edits to make a straight reconstruction, it
+  should return that instead of the original with edits. I.e. a whole-reconstruction
+  op always returns a result with no edits, even if it didn't modify the input
+  data". So a run that changes nothing gives the fold as the next value, with the
+  fold's map, and "unchanged" is the answer only where there was nothing to fold in.
+  Built for every op; `DynOp::run` refuses the output of an op that breaks it, and
+  the contract test goes through the registry
+  ([ops.md](../ops.md#why-it-is-shaped-this-way)). The viewer's older edits that push
+  no version where they change nothing leave the edits pending until step 7 makes
+  them ops.
 - **Which field type marks a value per point, and what its indexes name**,
   decided by the maintainer: `PerPoint<T>` is a field type of the values schema,
   which a surface treats by the schema and not by an op's field names. Its
@@ -2051,8 +2066,9 @@ gives the reasons:
   points, so it makes a next version ([ops.md](../ops.md#the-ops)).
 - **Whether a run that changes nothing makes a version in the viewer**, decided by
   the maintainer: it does, for every op, so that applying an op and undoing it is
-  predictable. The version shares the reconstruction of the one before it and is
-  labelled with the run's sentence; a cancelled, failed or refused run makes none
+  predictable. The version shares the reconstruction of the one before it, or has its
+  pending edits merged, and is labelled with the run's sentence; a cancelled, failed
+  or refused run makes none
   ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
   through `start_op`, push no version where they change nothing until step 7 makes
   them ops.

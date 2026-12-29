@@ -565,14 +565,24 @@ fn refine_all_normals_defers_and_comes_back_with_a_version() {
     assert!(report.contains("finite points turned"), "{report}");
 }
 
-/// A refinement that turns no normal answers `changed: false` at the version it
-/// made, which holds the reconstruction of the one before it, a version of
-/// pending point deletions.
+/// A refinement that turns no normal, of a node with pending point deletions,
+/// answers `changed: true` at the version it made, which holds them merged, and
+/// says both in its report. Run again, with nothing left to merge, it answers
+/// `changed: false`.
 #[test]
-fn refine_all_normals_that_turns_nothing_answers_changed_false() {
+fn refine_all_normals_that_turns_nothing_answers_whether_it_merged_edits() {
     let (mut state, _, _) = crate::state::edits::unturnable_state();
-    let reply = refined(&mut state, Some(json!({ "op": "grown_plane_normal" })));
+    let merged = refined(&mut state, Some(json!({ "op": "grown_plane_normal" })));
     assert_eq!(version_count(&state), 3);
+    assert_eq!(merged["changed"], json!(true), "{merged}");
+    assert_eq!(merged["values"]["turned"], json!(0), "{merged}");
+    let report = merged["report"].as_str().expect("a report");
+    let label = merged["label"].as_str().expect("a label");
+    assert!(report.starts_with(label), "{label} in {report}");
+    assert!(label.ends_with("; pending edits merged"), "{label}");
+
+    let reply = refined(&mut state, Some(json!({ "op": "grown_plane_normal" })));
+    assert_eq!(version_count(&state), 4);
     assert_eq!(reply["changed"], json!(false), "{reply}");
     assert_eq!(reply["serial"], json!(newest_serial(&state)), "{reply}");
     assert_eq!(reply["values"]["turned"], json!(0), "{reply}");
@@ -583,6 +593,7 @@ fn refine_all_normals_that_turns_nothing_answers_changed_false() {
         report.starts_with("Refined the normals of demo with the grown-plane normal: 0 of "),
         "{report}"
     );
+    assert!(!report.contains("merged"), "{report}");
 }
 
 /// `normal` chooses the step, as for `fit_bench_track_normal`; with none it

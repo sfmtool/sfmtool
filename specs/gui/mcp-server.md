@@ -4949,7 +4949,9 @@ across calls ([bench.md](bench.md) § "The wire"). Those seven tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
-answers `changed: false`, with `serial` and `cursor` the version it made. Their
+answers `changed: false`, with `serial` and `cursor` the version it made. Where
+the node had pending edits, such a run makes a version with them merged and answers
+`changed: true`, and `report` and `label` end in `; pending edits merged`. Their
 reply also has `values`, what the run measured
 (§ "`prune_covered_observations`"). The cursor moves below
 (`undo`, `redo`, `jump_to_version`) answer without it.
@@ -6429,7 +6431,8 @@ reply's `values` has the same counts by name, and `get_op_values` gives what
 became of each point. A run
 that turns no normal away from the stored one and discards no measured patch
 surface makes a version that holds the same reconstruction, and answers
-`changed: false` with the same sentence.
+`changed: false` with the same sentence, or `changed: true` where it merged pending
+edits.
 
 It is the tool of the op Refine All Normals, and what §
 "`prune_covered_observations`" says of an op's command, version and reply holds for
@@ -6736,7 +6739,8 @@ of its search, how many the descriptor search moved and how far, and the points
 skipped by reason. The reply's `values` has them
 by name, and `get_op_values` gives what became of each point. A run that adds
 no observation makes a version that holds the same reconstruction, and answers
-`changed: false` with the same sentence. What § "`prune_covered_observations`"
+`changed: false` with the same sentence, or `changed: true` where it merged pending
+edits. What § "`prune_covered_observations`"
 says of an op's parse, command, version and reply holds for this tool; its
 description is written for it.
 
@@ -6828,7 +6832,8 @@ value per point.
 
 A prune that retires nothing reports that it had no effect and answers
 `changed: false`, with the version it made, which holds the same reconstruction as
-the one before it. An operation that was refused makes no version and answers with
+the one before it. On a node with pending edits it answers `changed: true`, with a
+version that has them merged. An operation that was refused makes no version and answers with
 an error. A refusal begins `Prune covered observations of <label>
 refused:` and goes on with the words the greyed `Prune Covered Observations...`
 entry in the Scene tree carries, which are the op's: a reconstruction whose

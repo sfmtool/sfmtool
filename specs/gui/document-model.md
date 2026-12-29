@@ -26,7 +26,9 @@ it -- the things being worked on but not yet written into the reconstruction
 the next version with the same bench and transform, a bench step with the same
 value and transform, and a **reframe** with the same value and bench. A run of an
 op that found nothing to change makes a version with the same three halves, so that
-every run is taken back by one undo ([../ops.md](../ops.md) § "The surfaces"). The commit
+every run is taken back by one undo; where the value had pending edits, the run gives
+it with them merged, which is a next value ([../ops.md](../ops.md) § "The surfaces").
+The commit
 of a bench track states the value and the bench, and the bake of a transform
 states all three ([edits/bake-transform.md](edits/bake-transform.md)). One
 cursor therefore walks all three, and the person never has to know which of
@@ -91,7 +93,8 @@ impl History {
     pub fn push_transform(&mut self, transform: Se3Transform,
                           label: impl Into<String>) -> VersionSerial;
     /// The version a finished op run made, with what it reported: the next value
-    /// and the map to it, or `None` for a run that left its input unchanged.
+    /// and the map to it, or `None` for a run that left its input unchanged,
+    /// which had no pending edits.
     pub fn push_op_run(&mut self, next: Option<(EditedReconstruction, PointMap)>,
                        run: OpRun, label: impl Into<String>) -> VersionSerial;
     /// As many of the three halves as the step changed: `None` carries the one

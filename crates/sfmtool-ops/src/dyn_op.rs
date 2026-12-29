@@ -15,6 +15,7 @@ use crate::object::ObjectValue;
 use crate::op::{Op, OpMeta};
 use crate::output::OutputValue;
 use crate::port::{Inputs, Outputs, Port};
+use crate::reconstruction::refuse_pending_edits;
 use crate::text::OpText;
 
 /// What a [`DynOp`] run gives: its outputs, one per output port in order, its
@@ -70,7 +71,9 @@ pub trait DynOp: Send + Sync {
     /// # Errors
     ///
     /// As [`DynOp::check`], then [`OpError::Cancelled`] for a run that was
-    /// asked to stop, and what the run fails on.
+    /// asked to stop, and what the run fails on; and
+    /// [`OpError::UnexpectedOutput`] for an op that breaks the rule of
+    /// [`Op::run`] on pending edits.
     fn run(
         &self,
         inputs: &[ObjectValue],
@@ -142,12 +145,14 @@ impl<T: Op> DynOp for T {
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<DynRun, OpError> {
-        let (inputs, params) = read::<T>(inputs, params)?;
-        T::check(&inputs, &params)?;
-        let (outputs, values) = T::run(inputs, &params, ctx, progress)?;
+        let (typed, params) = read::<T>(inputs, params)?;
+        T::check(&typed, &params)?;
+        let (outputs, values) = T::run(typed, &params, ctx, progress)?;
+        let outputs = outputs.into_values();
+        refuse_pending_edits(self, inputs, &outputs)?;
         Ok(DynRun {
             text: T::text(&params, &values),
-            outputs: outputs.into_values(),
+            outputs,
             values: values.to_value(),
         })
     }

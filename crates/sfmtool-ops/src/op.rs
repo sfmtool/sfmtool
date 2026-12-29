@@ -121,6 +121,13 @@ pub trait Op: Send + Sync + 'static {
     /// Runs the op on `inputs`, with the caller's context `ctx`, which holds
     /// the workspace's cache.
     ///
+    /// The reconstruction a caller holds after a run that replaces it has no
+    /// pending edits, whether or not the run changed anything: a run on an
+    /// input with pending edits merges them and gives a next version, and only
+    /// an input with none is answered as unchanged
+    /// ([`Replaced`](crate::Replaced)). [`DynOp::run`](crate::DynOp::run)
+    /// refuses the outputs of an op that breaks this.
+    ///
     /// # Errors
     ///
     /// What [`Op::check`] refuses, [`OpError::Cancelled`] for a run that was

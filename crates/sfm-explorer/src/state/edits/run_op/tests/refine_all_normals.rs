@@ -3,7 +3,7 @@
 
 //! Refine All Normals through [`AppState::start_op`]: one version per run of
 //! each step, that of a run that turns nothing holding the reconstruction it
-//! was given, Undo back out of it, the overlay folded in with the selection
+//! was given with the pending edits merged, Undo back out of it, the overlay folded in with the selection
 //! following it, the phases of a run and that it gives what core gives on
 //! photographs decoded beforehand, the failed entries of a cancel and of an unreadable
 //! photograph, and the refusal in the menu's words. The Action Log's sentence
@@ -199,48 +199,72 @@ pub(crate) fn unturnable_state() -> (AppState, ReconId, Vec<u32>) {
     (state, id, left)
 }
 
-/// A refinement that turns no normal pushes a version that holds the
-/// reconstruction it was given: the deletions made before it stay pending, the
-/// selected point keeps its index, the row in the Action Log says what the run
-/// found and is not a failed one, and one Undo takes back the run and leaves
-/// the deletions.
+/// A refinement that turns no normal, of a node with pending deletions, pushes a
+/// version of its own that is those deletions merged. The selected point, the
+/// origin of a track on the bench and the id of a point go through the map; the
+/// label and the row in the Action Log say what the run found and that edits were
+/// merged; and one Undo takes back the run and brings the deletions back pending.
 #[test]
-fn a_refinement_that_turns_nothing_pushes_a_version_that_keeps_pending_edits() {
+fn a_refinement_that_turns_nothing_merges_the_pending_edits() {
     let (mut state, id, left) = unturnable_state();
-    // Folded in, the deletions would give this point another index.
+    let benched = left[left.len() - 2];
+    let item = state
+        .put_point_on_bench(PointRef::new(id, benched as usize), None)
+        .expect("a live point");
+    // The merge gives this point another index.
     let selected = PointRef::new(id, *left.last().expect("a point left") as usize);
     assert!(selected.point as usize >= left.len());
     state.selected_point = Some(selected);
     let before = state.scene[0].edited().clone();
-    assert_eq!(versions(&state), 2);
+    let copied = crate::point_ids::mint(&state.scene[0], selected.point).expect("an id");
+    let (_, copied) = copied.rsplit_once("pt3d_").expect("an id");
+    let (hash, row) = copied.split_once('_').expect("a hash and an index");
+    let made = versions(&state);
 
     start(&mut state, id, NormalStep::grown_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
-    assert_eq!(versions(&state), 3);
-    let after = state.scene[0].edited();
-    assert!(Arc::ptr_eq(&before.base, &after.base));
-    assert_eq!(after.deleted_points, before.deleted_points);
-    assert_eq!(after.live_indexes().collect::<Vec<_>>(), left);
-    assert_eq!(state.selected_point, Some(selected));
+    assert_eq!(versions(&state), made + 1);
+    let last = left.len() as u32 - 1;
+    let node = &state.scene[0];
+    assert!(!node.edited().has_edits());
+    let content = |recon: &SfmrReconstruction| recon.content_xxh128().unwrap().content_xxh128;
+    assert_eq!(
+        content(&node.edited().base),
+        content(&before.materialize().0)
+    );
+    assert_eq!(state.selected_point, Some(PointRef::new(id, last as usize)));
+    let id_of = crate::point_ids::resolve(node, hash, row.parse().unwrap());
+    assert_eq!(id_of, Ok(last));
+    let origin = |state: &AppState| {
+        let node = &state.scene[0];
+        let track = node.history.current_bench().track(&item);
+        state.resolved_origin(node, track.expect("the track on the bench"))
+    };
+    assert_eq!(origin(&state), Some(last - 1));
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
     let count = left.len();
     let said = format!(
         "Refined the normals of demo with the grown-plane normal: 0 of {count} finite \
-         points turned, {count} points left as they were ({count} with too few observations)"
+         points turned, {count} points left as they were ({count} with too few observations); \
+         pending edits merged"
     );
     let history = &state.scene[0].history;
-    let [from, to] = [1, 2].map(|at| history.versions()[at].serial);
+    let [from, to] = [made - 1, made].map(|at| history.versions()[at].serial);
     assert_eq!(entry.text, format!("{said} ({from} \u{2192} {to})"));
     let version = history.current_version();
     assert_eq!(version.label, said);
-    assert_eq!(version.document_serial, history.versions()[1].serial);
+    assert_eq!(version.document_serial, version.serial);
 
     state.undo(id).expect("the run to take back");
     let after = state.scene[0].edited();
+    assert!(Arc::ptr_eq(&before.base, &after.base));
     assert_eq!(after.deleted_points, before.deleted_points);
+    assert_eq!(after.live_indexes().collect::<Vec<_>>(), left);
+    assert_eq!(state.selected_point, Some(selected));
+    assert_eq!(origin(&state), Some(benched));
 }
 
 /// Of each step.

@@ -26,6 +26,9 @@ use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
 use sfmtool_progress::{Event, Progress};
 
+#[path = "support/pending_edits.rs"]
+mod pending_edits;
+
 static SOLVE: LazyLock<SfmrReconstruction> = LazyLock::new(|| {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
         "../../test-data/images/seoul_bull_sculpture/\
@@ -120,8 +123,17 @@ fn a_run_builds_what_the_workspace_is_missing_and_resects_from_it() {
     let (dir, mut recon) = workspace();
     // A pose the structure contradicts.
     recon.image_set.images[IMAGE as usize].translation_xyz.x += 0.4;
-    let mut edited = EditedReconstruction::new(Arc::new(recon));
-    edited.delete_points(&[0]).unwrap();
+    // A point at infinity that the image does not observe, so it is not
+    // triangulated again.
+    let far = (2..recon.point_count())
+        .find(|&p| {
+            let mut seen = recon.observations_for_point(p).unwrap().iter();
+            seen.all(|o| o.image_index != IMAGE)
+        })
+        .expect("a point the image does not observe");
+    let point = &mut recon.point_set.points[far];
+    (point.position, point.w) = (point.position.coords.normalize().into(), 0.0);
+    let edited = pending_edits::with_pending_edits(&Arc::new(recon), far as u32);
     let cache = cache(dir.path(), true);
 
     let (first, phases) = run(&edited, &cache, None);
@@ -154,7 +166,7 @@ fn a_run_builds_what_the_workspace_is_missing_and_resects_from_it() {
         let output =
             replaced_reconstruction(registry::op("resect_image").unwrap(), run.outputs.clone())
                 .unwrap();
-        let Replaced::Next { object, maps } = output else {
+        let Replaced::Next { object, maps, .. } = output else {
             panic!("a next version, not {output:?}");
         };
         (object, maps.points)
@@ -169,7 +181,13 @@ fn a_run_builds_what_the_workspace_is_missing_and_resects_from_it() {
 
     // The map takes each point that is left to the point its track became, and the
     // deleted one to none.
-    assert_eq!(map.forward(0), None);
+    let op = registry::op("resect_image").unwrap();
+    let merged = pending_edits::assert_merged(op, &edited, &first, false);
+    let far = (edited.live_indexes())
+        .find(|&i| edited.point(i).unwrap().point().is_at_infinity())
+        .and_then(|i| map.forward(i))
+        .expect("the point at infinity is kept");
+    assert!(merged.point(far).unwrap().point().is_at_infinity());
     let images_of = |edited: &EditedReconstruction, point: u32| -> Vec<u32> {
         let point = edited.point(point).expect("live");
         point.observations().iter().map(|o| o.image_index).collect()

@@ -576,11 +576,11 @@ if done.changed:
   `added`, `added_images`, the four counts by source and the three readings of
   the placement) or `"skipped"`
   (and `why`, a dict whose `kind` is the reason). `points` has one dict per
-  live point of `done.reconstruction`, in the order of their indexes, with the
+  point of `done.reconstruction`, in the order of their indexes, with the
   point's `index` there.
-- **`changed`** is `False` where the run added no observation. `reconstruction`
-  is then the input with its edits still pending, and the indexes in `points` are
-  the input's, with gaps where it has deleted or replaced points.
+- **`changed`** is `False` where the run added no observation and the input had no
+  pending edits. A run that added none to an input with pending edits gives the input
+  with them merged, and `changed` is `True`; `values["added"]` is 0 in both cases.
 
 ## Testing
 
@@ -660,8 +660,8 @@ report's totals are the sums of its statuses and the output's observation count 
 the input's plus `added`; that no observation the input had is gone or moved, no
 position moves and the input is unchanged; that `changed` says whether an
 observation was added; that a run which adds none, on an input with a point
-deleted and one replaced, keeps those edits and has one status per live point at
-the index it has there; that the geometry's bar reaches the search, with fewer
+deleted and one replaced, gives that input merged, with one status per point at
+its index there; that the geometry's bar reaches the search, with fewer
 candidates at a bar of 1 and more at 0; that settings left out are the defaults;
 that a setting the op does not take and every source off are refused by path, and
 a value with no JSON form is a `TypeError`; that the settings are refused before

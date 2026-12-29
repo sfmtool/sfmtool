@@ -10,7 +10,7 @@
 //! The reconstruction is seoul_bull's checked-in solve file, 623 points. No
 //! test here reads a photograph's file: the photographs are blank ones of the
 //! camera's size in the run's cache, and every run that would sample one is
-//! refused or cancelled first.
+//! refused or cancelled first, or run at settings under which it changes nothing.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -35,15 +35,18 @@ use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap}
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
-    registry, replaced_reconstruction, ConvertToPatchSurfaces, DropColourModel,
-    DropColourModelReport, DropPatchSurfaces, DropPatchSurfacesReport, DynOp, DynRun,
-    ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, PhotographScope,
+    edits_one_reconstruction, registry, replaced_reconstruction, ConvertToPatchSurfaces,
+    DropColourModel, DropColourModelReport, DropPatchSurfaces, DropPatchSurfacesReport, DynOp,
+    DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, PhotographScope,
     PruneCoveredObservations, ReconstructionInput, RefineAllNormals, RefineAllNormalsOptions,
     Replaced, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
 use sfmtool_progress::{Event, Progress};
+
+#[path = "support/pending_edits.rs"]
+mod pending_edits;
 
 static SOLVE: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
     let path = concat!(
@@ -606,7 +609,7 @@ fn next_of(
         .expect("the op runs");
     op.values_schema().check_values(&run.values).unwrap();
     match replaced_reconstruction(op, run.outputs.clone()).unwrap() {
-        Replaced::Next { object, maps } => (object, maps.points, run),
+        Replaced::Next { object, maps, .. } => (object, maps.points, run),
         Replaced::Unchanged => panic!("{id} changed nothing"),
     }
 }
@@ -894,7 +897,10 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
         run.outputs.clone(),
     )
     .unwrap();
-    let Replaced::Next { object: next, maps } = output else {
+    let Replaced::Next {
+        object: next, maps, ..
+    } = output
+    else {
         panic!("a next reconstruction, not {output:?}");
     };
     let map = maps.points;
@@ -943,24 +949,81 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
     );
 }
 
-/// A prune that retires nothing says that the input stands, pending edits and
-/// all, and gives no value to push.
+/// Settings under which `op` finds nothing to change in the solve file, or `None`
+/// for an op that changes any input it takes, or for one this does not know.
+fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
+    match op.id() {
+        RefineAllNormals::ID => Some(json!({ "point_indexes": [] })),
+        // No view agrees perfectly with a track.
+        ExpandAllTrackViews::ID => Some(json!({
+            "geometry": { "min_relative_zncc": 1.0 },
+            "sift_index": { "enabled": false },
+        })),
+        // No observation is a billion times finer than another.
+        PruneCoveredObservations::ID => Some(json!({ "ratio": 1e9 })),
+        _ => None,
+    }
+}
+
+/// A finished run of any op leaves its caller with a reconstruction that has no
+/// pending edits: the next version, which is the input merged where the run
+/// changed nothing. An input with none is left unchanged by such a run.
+///
+/// The run of Resect Image needs files that a workspace of this module does not
+/// have; `resect_ops.rs` holds it to the same rule. An op that is not named in
+/// this module runs on the solve file at its defaults.
 #[test]
-fn a_prune_that_retires_nothing_leaves_its_input_unchanged() {
+fn a_finished_run_leaves_no_pending_edits() {
+    for op in registry::OPS
+        .iter()
+        .copied()
+        .filter(|op| edits_one_reconstruction(*op))
+    {
+        if op.id() == ResectImage::ID {
+            continue;
+        }
+        let mut base = SfmrReconstruction::clone(&taken_by(op).base);
+        move_to_infinity(&mut base);
+        let base = Arc::new(base);
+        let nothing = settings_that_change_nothing(op);
+        let params = nothing.clone().unwrap_or_else(|| params_of(op));
+        let run = |edited: &EditedReconstruction| {
+            with_channels(&[3; IMAGES], |ctx| {
+                let inputs = [ObjectValue::new(edited.clone())];
+                op.run(&inputs, &params, ctx, &Progress::none())
+                    .unwrap_or_else(|error| panic!("{}: {error}", op.id()))
+            })
+        };
+
+        let edited = pending_edits::with_pending_edits(&base, AT_INFINITY as u32);
+        let merged = run(&edited);
+        let next = pending_edits::assert_merged(op, &edited, &merged, nothing.is_some());
+
+        if nothing.is_some() {
+            let plain = run(&next);
+            let output = replaced_reconstruction(op, plain.outputs).unwrap();
+            assert!(
+                matches!(output, Replaced::Unchanged),
+                "{}: {output:?}",
+                op.id()
+            );
+            assert!(output.changed_nothing());
+            assert_eq!(output.maps().points.forward(7), Some(7));
+            // The merge alone makes no difference to what the run measured.
+            assert_eq!(plain.values, merged.values, "{}", op.id());
+            assert_eq!(plain.text, merged.text, "{}", op.id());
+        }
+    }
+}
+
+/// A prune that retires nothing says so in its values and its outcome, whether
+/// or not it merged pending edits.
+#[test]
+fn a_prune_that_retires_nothing_says_so() {
     let mut edited = solve();
     edited.delete_points(&[0]).unwrap();
     for input in [solve(), edited] {
         let run = prune(&input, json!({}));
-        let output = replaced_reconstruction(
-            registry::op("prune_covered_observations").unwrap(),
-            run.outputs.clone(),
-        )
-        .unwrap();
-        assert!(matches!(output, Replaced::Unchanged), "{output:?}");
-        // The input is not renumbered, and the values name no point.
-        assert!(input
-            .live_indexes()
-            .all(|i| output.maps().points.forward(i) == Some(i)));
         assert_eq!(run.values["changed"], json!(false));
         assert_eq!(
             run.text.outcome,

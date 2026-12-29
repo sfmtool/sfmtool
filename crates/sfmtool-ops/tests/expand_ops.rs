@@ -335,18 +335,16 @@ fn observations(recon: &SfmrReconstruction, p: usize) -> Vec<(u32, [f32; 2])> {
 /// The next reconstruction of `output`, with its map.
 fn next_of(output: Replaced<EditedReconstruction>) -> (Arc<EditedReconstruction>, PointMap) {
     match output {
-        Replaced::Next { object, maps } => (object, maps.points),
+        Replaced::Next { object, maps, .. } => (object, maps.points),
         Replaced::Unchanged => panic!("the run changed something"),
     }
 }
 
-/// A run that adds nothing says that its input stands, pending edits and all,
-/// its map leads each live index to itself, and the statuses go by those
-/// indexes, one per live point.
-/// No image of a real track agrees with it perfectly, so a bar of 1 admits
+/// A run that adds nothing gives its input with the pending edits merged, and the
+/// statuses go by the indexes there, one per point. No image of a real track agrees with it perfectly, so a bar of 1 admits
 /// none.
 #[test]
-fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
+fn an_expansion_that_adds_nothing_gives_its_input_merged() {
     let shortened = Shortened::get();
     let mut pending = shortened.edited();
     pending.delete_points(&[0, 1]).expect("live points");
@@ -368,15 +366,16 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
         run.outputs.clone(),
     )
     .unwrap();
-    assert!(matches!(output, Replaced::Unchanged), "{output:?}");
-    assert!(live
-        .iter()
-        .all(|&i| output.maps().points.forward(i) == Some(i)));
-    // The run numbered the replaced point second, as the merged input does,
-    // and its status goes by the index the point has in the input.
+    assert!(output.changed_nothing());
+    let (next, map) = next_of(output);
+    assert!(!next.has_edits());
+    assert_eq!(next_content(&run), content(&pending.materialize().0));
+    // The merge puts the replaced point back in its place, the second left.
+    let led: Vec<Option<u32>> = live.iter().map(|&i| map.forward(i)).collect();
+    assert_eq!(led, [0, 2, 3, 1].map(Some));
     let points = run.values["points"].as_array().unwrap();
     let reported: Vec<&Value> = points.iter().map(|p| &p["index"]).collect();
-    assert_eq!(reported, [2, 4, 5, 6]);
+    assert_eq!(reported, [0, 1, 2, 3]);
     ExpandTrackViewsReport::schema()
         .check_values(&run.values)
         .unwrap();
@@ -549,6 +548,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     let Replaced::Next {
         object: output,
         maps,
+        ..
     } = output
     else {
         panic!("a next reconstruction, not {output:?}");

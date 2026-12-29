@@ -18,7 +18,7 @@ use crate::error::OpError;
 use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
 use crate::photographs::{note_region_reads, read_views};
-use crate::reconstruction::{of_the_input, ReconstructionInput};
+use crate::reconstruction::ReconstructionInput;
 use crate::text::{counted, reasons, OpText, VersionLabel};
 
 /// Expand All Track Views: [`expand_track_views()`] on every point of a
@@ -26,10 +26,9 @@ use crate::text::{counted, reasons, OpText, VersionLabel};
 ///
 /// A reconstruction with point edits not yet merged is materialised first,
 /// and the output is a reconstruction with none. A run that adds no
-/// observation leaves the input unchanged
-/// ([`Replaced::Unchanged`]). The report's
-/// [`points`](ExpandTrackViewsReport::points) go by the indexes of the output,
-/// or of the input as it was given where that is unchanged.
+/// observation gives the input with its pending edits merged, or leaves it
+/// unchanged ([`Replaced::Unchanged`]) where it has none. The report's
+/// [`points`](ExpandTrackViewsReport::points) go by the indexes of the output.
 ///
 /// The run loads what it reads from the cache of its context, before the first
 /// point is searched. Where the index's source is switched on it asks for the
@@ -111,10 +110,9 @@ impl Op for ExpandAllTrackViews {
         let expanded =
             expand_track_views(&recon, &read.views(), &pool, sift_index, params, &p_expand);
         note_region_reads(&pool, &p_expand);
-        let (next, mut report) = expanded?;
+        let (next, report) = expanded?;
         let output = if report.added == 0 {
-            report.points = of_the_input(report.points, &map);
-            Replaced::Unchanged
+            inputs.nothing_changed(recon, map)
         } else {
             Replaced::next(next, map)
         };

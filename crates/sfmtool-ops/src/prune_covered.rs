@@ -4,8 +4,6 @@
 //! Prune Covered Observations as an op: every observation a finer one covers
 //! in the same image retired, and the points left with too few dropped.
 
-use std::sync::Arc;
-
 use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, prune_covered_preconditions, PruneCoveredOptions,
     PruneCoveredReport,
@@ -17,11 +15,13 @@ use crate::context::OpContext;
 use crate::error::OpError;
 use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
-use crate::reconstruction::{ReconstructionInput, ReconstructionMaps};
+use crate::reconstruction::ReconstructionInput;
 use crate::text::{OpText, VersionLabel};
 
 /// Prune Covered Observations: [`prune_covered_observations`] on a
-/// reconstruction. It reads no photograph.
+/// reconstruction. It reads no photograph. A prune that retires nothing gives the
+/// input with its pending edits merged, or leaves it unchanged
+/// ([`Replaced::Unchanged`]) where it has none.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PruneCoveredObservations;
 
@@ -73,12 +73,9 @@ impl Op for PruneCoveredObservations {
         let (next, map, report) =
             prune_covered_observations(&inputs.reconstruction, params, progress)?;
         let output = if report.changed {
-            Replaced::Next {
-                object: Arc::new(next),
-                maps: ReconstructionMaps { points: map },
-            }
+            Replaced::next(next.base, map)
         } else {
-            Replaced::Unchanged
+            inputs.nothing_changed(next.base, map)
         };
         Ok((output, report))
     }
