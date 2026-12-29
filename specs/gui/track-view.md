@@ -1264,8 +1264,11 @@ is then no wider than the picture.
   residual is being evaluated: the residuals the rows carry are of the inputs
   before the edit, and added to the prediction of the track as it stands they
   would be the brightness of neither. The table greys its previous numbers
-  instead, but a fainter mark already means a row that is not `in`. Only these
-  marks are filled so; those of the *Heights* column keep their own colours.
+  instead, but a fainter mark already means a row that is not `in`. Where the
+  evaluation was refused or failed those marks are yellow as well, and neither the
+  hover text nor the name says anything of a residual, as the *Colour* cells then
+  print `-`. Only the marks of this picture are filled so; those of the *Heights*
+  column keep their own colours.
 - **Hover.** A mark stands for its view's row. The pointer on it is on the row's
   image (G6), which highlights the row, and its hover text gives the image's
   name, the viewing angle, what the term predicts against the mean of the views
