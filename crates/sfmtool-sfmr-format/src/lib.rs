@@ -21,7 +21,6 @@ mod entries;
 mod float16;
 mod image_readings;
 mod label;
-mod measurements;
 mod observation_readings;
 mod patch_normals;
 mod patch_surface;
@@ -32,6 +31,11 @@ mod verify;
 mod view_direction_terms;
 mod write;
 
+pub use annotations::distance::{
+    validate_distance_annotations, DistanceAnnotationRow, DistanceAnnotationsData,
+    DistanceAnnotationsMetadata, DistanceEndpoint, LengthUnit, ABSENT_ENDPOINT_IMAGE,
+    LENGTH_UNIT_CM, LENGTH_UNIT_FT, LENGTH_UNIT_IN, LENGTH_UNIT_M, LENGTH_UNIT_MM,
+};
 pub use annotations::{
     validate_annotations, validate_edge_annotations, AnnotationsData, EdgeAnnotationRow,
     EdgeAnnotationsData, EdgeAnnotationsMetadata, EdgeVertex, EDGE_MIN_VERTEX_COUNT,
@@ -50,12 +54,6 @@ pub use colour_model::{
 pub use depth_stats::{compute_depth_statistics, DepthStatsResult};
 pub use image_readings::{validate_image_readings, ImageReadingColumns};
 pub use label::{validate_stored_label, StoredLabelError, STORED_LABEL_MAX_CHARACTERS};
-pub use measurements::{
-    validate_distance_measurements, validate_measurements, DistanceMeasurementEndpoint,
-    DistanceMeasurementRow, DistanceMeasurementsData, DistanceMeasurementsMetadata, LengthUnit,
-    MeasurementsData, ABSENT_ENDPOINT_IMAGE, LENGTH_UNIT_CM, LENGTH_UNIT_FT, LENGTH_UNIT_IN,
-    LENGTH_UNIT_M, LENGTH_UNIT_MM,
-};
 pub use observation_readings::{
     ObservationReading, ObservationReadingColumns, ObservationReadingOptions, ReadingSampler,
     ReadingWindow, HAS_OBSERVATION_READINGS, OBSERVATION_READING_OPTIONS,

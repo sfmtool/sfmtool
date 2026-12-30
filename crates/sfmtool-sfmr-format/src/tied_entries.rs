@@ -17,7 +17,8 @@
 //! The entries tied in this way whose rules carry more than presence are
 //! checked where those rules are: the underived normals in
 //! [`crate::patch_normals`], the patch surface in [`crate::patch_surface`], and
-//! the `frames/`, `measurements/` and `annotations/` sections in `read`. A per-image
+//! the `frames/` and `annotations/` sections, and the `measurements/` section of
+//! an older file, in `read`. A per-image
 //! adjustment column of the file's image count is read and hashed wherever it
 //! is stored, so the adjustment rules name one that no camera lists; this
 //! module reports an entry of that stem under another name.
@@ -33,30 +34,31 @@
 
 use std::io::{Read, Seek};
 
-use crate::entries::{self, ReadingColumn};
+use crate::entries::{self, DistanceNames, ReadingColumn};
 use crate::types::{FEATURE_SOURCE_EMBEDDED_PATCHES, FEATURE_SOURCE_SIFT_FILES};
 use sfmtool_archive_io::entry_stem as stem;
 
 /// The counts some entry names take from a section's own metadata rather
 /// than from the top level, as the reader takes them: the rigs'
 /// `sensor_count`, the frames' `frame_count`, the depth statistics'
-/// `num_histogram_buckets`, the distance measurements'
-/// `distance_measurement_count` and the edges' `annotation_edge_count` and
+/// `num_histogram_buckets`, the distances'
+/// `annotation_distance_count` (under the name the file's version gives it) and the edges' `annotation_edge_count` and
 /// `edge_vertex_count`, each `None` where its entry is absent or does not
 /// state it, which the section's own checks report.
 pub(crate) struct SectionNameCounts {
     sensor_count: Option<u64>,
     frame_count: Option<u64>,
     histogram_buckets: Option<u64>,
-    distance_measurement_count: Option<u64>,
+    annotation_distance_count: Option<u64>,
     annotation_edge_count: Option<u64>,
     edge_vertex_count: Option<u64>,
 }
 
 impl SectionNameCounts {
-    /// Read the six counts from their JSON entries, decompressing no other
-    /// entry.
-    pub(crate) fn read<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Self {
+    /// Read the six counts from the JSON entries of a file of `version`,
+    /// decompressing no other entry.
+    pub(crate) fn read<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, version: u32) -> Self {
+        let distance = DistanceNames::of_version(version);
         let mut count = |entry: &str, key: &str| -> Option<u64> {
             archive.index_for_name(entry)?;
             let raw = sfmtool_archive_io::read_zst_entry(archive, entry).ok()?;
@@ -69,10 +71,7 @@ impl SectionNameCounts {
             sensor_count: count(entries::rigs_metadata(), "sensor_count"),
             frame_count: count(entries::frames_metadata(), "frame_count"),
             histogram_buckets: count(entries::depth_statistics(), "num_histogram_buckets"),
-            distance_measurement_count: count(
-                entries::distance_measurements_metadata(),
-                "distance_measurement_count",
-            ),
+            annotation_distance_count: count(&distance.metadata(), distance.count_key),
             annotation_edge_count: count(
                 entries::edge_annotations_metadata(),
                 "annotation_edge_count",
@@ -131,7 +130,7 @@ impl TiedEntryContext<'_> {
     /// entry holds. A name is checked where the counts it carries are known:
     /// the `rigs/` and `frames/` columns where their section metadata states
     /// them, the patch bitmaps where `points3d/metadata.json` gives their
-    /// resolution, the distance measurements and the edges where their
+    /// resolution, the distances and the edges where their
     /// section metadata gives their counts. The normals' names are checked by
     /// [`crate::patch_normals`] in a file with the patch frame, and the
     /// underived normals' in every file; the patch surface's three entries'
@@ -177,6 +176,7 @@ impl TiedEntryContext<'_> {
         let n = metadata.image_count;
         let p = metadata.point_count;
         let m = metadata.observation_count;
+        let distance = DistanceNames::of_version(metadata.version);
         let points_u64 = |key: &str| self.points3d_meta.get(key).and_then(|v| v.as_u64());
         let flag = |key: &str| {
             self.points3d_meta
@@ -225,8 +225,8 @@ impl TiedEntryContext<'_> {
             entries::tracks_observation_counts(p),
             entries::tracks_reference_observations(p),
             entries::tracks_point_indexes(m),
-            entries::distance_measurements_metadata().into(),
-            entries::distance_measurements_labels().into(),
+            distance.metadata(),
+            distance.labels(),
             entries::edge_annotations_metadata().into(),
             entries::edge_annotations_labels().into(),
             entries::colour_model_metadata().into(),
@@ -267,12 +267,12 @@ impl TiedEntryContext<'_> {
         if let Some(r) = points_u64("patch_bitmap_resolution") {
             expected.push(entries::points3d_patch_bitmaps_y_x_rgba(p, r));
         }
-        if let Some(d) = self.section_counts.distance_measurement_count {
+        if let Some(d) = self.section_counts.annotation_distance_count {
             expected.extend([
-                entries::distance_measurements_distances(d),
-                entries::distance_measurements_endpoints_xy(d),
-                entries::distance_measurements_image_indexes(d),
-                entries::distance_measurements_units(d),
+                distance.distances(d),
+                distance.endpoints_xy(d),
+                distance.image_indexes(d),
+                distance.units(d),
             ]);
         }
         if let Some(e) = self.section_counts.annotation_edge_count {

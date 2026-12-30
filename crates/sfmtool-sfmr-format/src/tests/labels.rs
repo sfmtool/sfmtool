@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The rule for a label as a file meets it: the labels of each kind of
-//! measurement and annotation round-trip as given, and write, read and verify
+//! annotation round-trip as given, and write, read and verify
 //! refuse the same ones, naming the entry and the row. What the rule itself
 //! accepts is tested in `label/tests.rs`.
 
+use super::annotations::distance::sample_distances;
 use super::annotations::sample_edges;
-use super::measurements::sample_measurements;
 use super::{decompressed_entries, make_test_data, write_restamped};
 use crate::*;
 
 /// The labels entries of a file, each by its path without `.json.zst`.
-const LABEL_ENTRIES: [&str; 2] = ["measurements/distance/labels", "annotations/edge/labels"];
+const LABEL_ENTRIES: [&str; 2] = ["annotations/distance/labels", "annotations/edge/labels"];
 
-/// Two distance measurements and two edges.
+/// Two distances and two edges.
 fn labelled() -> SfmrData {
     let mut data = make_test_data();
-    data.measurements.distance = Some(sample_measurements(2));
+    data.annotations.distance = Some(sample_distances(2));
     data.annotations.edge = Some(sample_edges());
     data
 }
@@ -25,7 +25,7 @@ fn labelled() -> SfmrData {
 /// The labels of `entry` in `data`.
 fn labels_of<'a>(data: &'a mut SfmrData, entry: &str) -> &'a mut Vec<String> {
     if entry == LABEL_ENTRIES[0] {
-        &mut data.measurements.distance.as_mut().unwrap().labels
+        &mut data.annotations.distance.as_mut().unwrap().labels
     } else {
         &mut data.annotations.edge.as_mut().unwrap().labels
     }

@@ -5,8 +5,12 @@ versions. It rewrites each `.sfmr`, `.matches`, `.camrig` and `.kdf` file
 below the current version that the current reader reads, at its own path as
 the current version, so that a later release that stops reading that version
 reads every file in the workspace. Today the `.sfmr` reader reads versions 16
-to 21, so the command rewrites version 16, 17, 18, 19 and 20 `.sfmr` files as
-version 21, which stores no patch surface for a version 16 or 17 file,
+to 22, so the command rewrites version 16, 17, 18, 19, 20 and 21 `.sfmr` files
+as version 22, which stores the distances of a version 17 to 21 file under
+`annotations/distance/`, where that file has them under
+`measurements/distance/`
+([sfmr-file-format.md § Version 21 → Version 22](../../formats/sfmr-file-format.md#version-21--version-22)),
+stores no patch surface for a version 16 or 17 file,
 stores the identity colour model, with no image calibrated, for a version
 16, 17 or 18 file, stores a version 19 file's colour model with every
 camera's response the identity and the calibration's leftover in stored
@@ -114,8 +118,8 @@ The command then runs these phases in order.
    save would give, so a dry run reports it as a run does.
 3. **Rewrite the files**, each atomically at its own path (a temporary file
    beside the target, renamed over it):
-   - a `.sfmr` file below version 21 (version 16, 17, 18, 19 or 20) is
-     loaded and saved as version 21. A version 16 `sift_files` file without `tracks/keypoints_xy`
+   - a `.sfmr` file below version 22 (version 16, 17, 18, 19, 20 or 21) is
+     loaded and saved as version 22. A version 16 `sift_files` file without `tracks/keypoints_xy`
      gets the column from its `.sift` files, which have to match the file's
      `sift_content_hashes`; when one is missing or is another extraction the
      file **fails**, with a reason that names that `.sift` file and says to

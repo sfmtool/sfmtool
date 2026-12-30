@@ -14,14 +14,14 @@ use sfmtool_archive_io::{
     unsupported_version_message, with_archive, VersionRefusal,
 };
 
+use crate::annotations::distance::{
+    read_distance_unit_legend, resolve_distance_units, validate_distances_of_file,
+    DistanceAnnotationsData,
+};
 use crate::annotations::{validate_edge_annotations, AnnotationsData, EdgeAnnotationsData};
-use crate::entries::{self, ReadingColumn};
+use crate::entries::{self, DistanceNames, ReadingColumn};
 use crate::float16::{scores_from_deficits, widen_float16};
 use crate::image_readings::image_readings_presence_error;
-use crate::measurements::{
-    read_measurement_unit_legend, resolve_measurement_units, validate_distance_measurements,
-    DistanceMeasurementsData, MeasurementsData,
-};
 use crate::observation_readings::{
     observation_reading_options, observation_readings_flagged, ReadingColumnsBuilder,
 };
@@ -62,12 +62,14 @@ const REQUIRED_DEFAULTED_KEYS: [&str; 2] = ["feature_source", "infinity_point_co
 /// Parse `metadata.json` from its JSON value, checking its version with
 /// [`check_version`] first, so that a file of a version this build does not
 /// read is refused for its version rather than for a key that version lacks,
-/// and then that it holds every key a file requires.
+/// and then that it holds every key a file requires. The number of distances
+/// is read from the key the file's version gives it ([`DistanceNames`]).
 pub(crate) fn parse_metadata(
-    value: serde_json::Value,
+    mut value: serde_json::Value,
     path: &Path,
 ) -> Result<SfmrMetadata, SfmrError> {
-    if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
+    let version = value.get("version").and_then(serde_json::Value::as_u64);
+    if let Some(version) = version {
         check_version(version, path)?;
     }
     if let Some(key) = REQUIRED_DEFAULTED_KEYS
@@ -78,20 +80,15 @@ pub(crate) fn parse_metadata(
             "metadata.json.zst has no {key}"
         )));
     }
-    let metadata: SfmrMetadata = serde_json::from_value(value)?;
-    if metadata.version < MEASUREMENTS_FORMAT_VERSION
-        && metadata.distance_measurement_count.is_some()
-    {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {} .sfmr file must not carry distance_measurement_count (introduced in \
-             version {MEASUREMENTS_FORMAT_VERSION})",
-            metadata.version
-        )));
+    if let Some(version) = version {
+        settle_distance_count_key(&mut value, version as u32).map_err(SfmrError::InvalidFormat)?;
     }
-    if metadata.distance_measurement_count == Some(0) {
-        return Err(SfmrError::InvalidFormat(
-            "metadata.json.zst distance_measurement_count must be >= 1 when present".into(),
-        ));
+    let metadata: SfmrMetadata = serde_json::from_value(value)?;
+    if metadata.annotation_distance_count == Some(0) {
+        return Err(SfmrError::InvalidFormat(format!(
+            "metadata.json.zst {} must be >= 1 when present",
+            DistanceNames::of_version(metadata.version).count_key
+        )));
     }
     if metadata.version < ANNOTATIONS_FORMAT_VERSION && metadata.annotation_edge_count.is_some() {
         return Err(SfmrError::InvalidFormat(format!(
@@ -108,6 +105,47 @@ pub(crate) fn parse_metadata(
     Ok(metadata)
 }
 
+/// Refuse a top-level `metadata.json` of `version` that counts its distances
+/// under a key the version does not define, and rename the key an older
+/// version defines to the current one, so that what follows reads one key.
+fn settle_distance_count_key(value: &mut serde_json::Value, version: u32) -> Result<(), String> {
+    let current = DistanceNames::CURRENT.count_key;
+    let former = DistanceNames::IN_MEASUREMENTS.count_key;
+    let states = |key: &str| value.get(key).is_some_and(|v| !v.is_null());
+    let refuse = |key: &str, why: String| {
+        Err(format!(
+            "version {version} .sfmr file must not carry {key} ({why})"
+        ))
+    };
+    if version >= ANNOTATION_DISTANCE_FORMAT_VERSION {
+        if states(former) {
+            return refuse(
+                former,
+                format!("version {ANNOTATION_DISTANCE_FORMAT_VERSION} names it {current}"),
+            );
+        }
+        return Ok(());
+    }
+    if states(current) {
+        return refuse(
+            current,
+            format!("introduced in version {ANNOTATION_DISTANCE_FORMAT_VERSION}"),
+        );
+    }
+    if states(former) {
+        if version < MEASUREMENTS_FORMAT_VERSION {
+            return refuse(
+                former,
+                format!("introduced in version {MEASUREMENTS_FORMAT_VERSION}"),
+            );
+        }
+        if let Some(count) = value.as_object_mut().and_then(|map| map.remove(former)) {
+            value[current] = count;
+        }
+    }
+    Ok(())
+}
+
 /// Read the top-level metadata of the archive at `path`: `metadata.json`
 /// ([`parse_metadata`]), with the write timestamp put back from
 /// `written.json`, which a file keeps outside the content digest.
@@ -117,34 +155,27 @@ fn read_metadata<R: std::io::Read + std::io::Seek>(
 ) -> Result<SfmrMetadata, SfmrError> {
     let value: serde_json::Value = read_json_entry(archive, entries::metadata())?;
     let mut metadata = parse_metadata(value, path)?;
-    refuse_entries_newer_than_version(archive, metadata.version)?;
+    refuse_entries_of_another_version(archive, metadata.version)?;
     let record: WriteRecord = read_json_entry(archive, entries::written())?;
     metadata.timestamp = record.timestamp;
     Ok(metadata)
 }
 
 /// Refuse an archive of `version` that holds an entry no writer of that
-/// version wrote: a `measurements/` entry before
-/// [`MEASUREMENTS_FORMAT_VERSION`], an `annotations/` entry before
-/// [`ANNOTATIONS_FORMAT_VERSION`], a `colour_model/` entry before
+/// version wrote: an entry of the annotations where that version keeps none
+/// ([`annotation_entry_errors`]), a `colour_model/` entry before
 /// [`COLOUR_MODEL_FORMAT_VERSION`], or a patch surface entry before
 /// [`PATCH_SURFACE_FORMAT_VERSION`]. Only entry names are read, so every
 /// reader asks this, the cheap ones included.
-fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
+fn refuse_entries_of_another_version<R: std::io::Read + std::io::Seek>(
     archive: &zip::ZipArchive<R>,
     version: u32,
 ) -> Result<(), SfmrError> {
-    if version < MEASUREMENTS_FORMAT_VERSION && has_measurements_entry(archive)? {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {version} .sfmr file must not carry measurements/ entries (introduced in \
-             version {MEASUREMENTS_FORMAT_VERSION})"
-        )));
-    }
-    if version < ANNOTATIONS_FORMAT_VERSION && has_annotations_entry(archive)? {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {version} .sfmr file must not carry annotations/ entries (introduced in \
-             version {ANNOTATIONS_FORMAT_VERSION})"
-        )));
+    if let Some(e) = annotation_entry_errors(archive, version)?
+        .into_iter()
+        .next()
+    {
+        return Err(SfmrError::InvalidFormat(e));
     }
     if version < COLOUR_MODEL_FORMAT_VERSION
         && has_entry_under(archive, entries::colour_model_section_prefix())?
@@ -225,7 +256,7 @@ fn refuse_entries<R: std::io::Read + std::io::Seek>(
         images_meta,
         points3d_meta,
         tracks_meta,
-        section_counts: crate::tied_entries::SectionNameCounts::read(archive),
+        section_counts: crate::tied_entries::SectionNameCounts::read(archive, metadata.version),
     };
     let names = names.iter().map(String::as_str);
     let errors = match check {
@@ -295,39 +326,29 @@ fn read_content_hash(
 ) -> Result<ContentHash, SfmrError> {
     let value: serde_json::Value = read_json_entry(archive, entries::metadata())?;
     let metadata = parse_metadata(value, path)?;
-    refuse_entries_newer_than_version(archive, metadata.version)?;
-    let content_hash: ContentHash = read_json_entry(archive, entries::content_hash())?;
-    if metadata.version < MEASUREMENTS_FORMAT_VERSION && content_hash.measurements_xxh128.is_some()
+    refuse_entries_of_another_version(archive, metadata.version)?;
+    let stored: StoredContentHash = read_json_entry(archive, entries::content_hash())?;
+    if let Some(e) = annotation_hash_key_errors(metadata.version, &stored)
+        .into_iter()
+        .next()
     {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {} .sfmr file must not carry measurements_xxh128 (introduced in version \
-             {MEASUREMENTS_FORMAT_VERSION})",
-            metadata.version
-        )));
+        return Err(SfmrError::InvalidFormat(e));
     }
-    if declares_measurements(&metadata) != content_hash.measurements_xxh128.is_some() {
-        return Err(SfmrError::InvalidFormat(
-            "content_hash.json.zst carries measurements_xxh128 exactly when metadata.json.zst \
-             carries a measurement count (distance_measurement_count), and this file has one \
-             without the other"
-                .into(),
-        ));
+    for section in AnnotationSection::of_file(
+        metadata.version,
+        metadata.annotation_distance_count.is_some(),
+        metadata.annotation_edge_count.is_some(),
+        &stored,
+    ) {
+        if section.present != section.stored_hash.is_some() {
+            return Err(SfmrError::InvalidFormat(format!(
+                "content_hash.json.zst carries {} exactly when metadata.json.zst carries {} \
+                 count ({}), and this file has one without the other",
+                section.hash_key, section.a_kind, section.count_keys
+            )));
+        }
     }
-    if metadata.version < ANNOTATIONS_FORMAT_VERSION && content_hash.annotations_xxh128.is_some() {
-        return Err(SfmrError::InvalidFormat(format!(
-            "version {} .sfmr file must not carry annotations_xxh128 (introduced in version \
-             {ANNOTATIONS_FORMAT_VERSION})",
-            metadata.version
-        )));
-    }
-    if declares_annotations(&metadata) != content_hash.annotations_xxh128.is_some() {
-        return Err(SfmrError::InvalidFormat(
-            "content_hash.json.zst carries annotations_xxh128 exactly when metadata.json.zst \
-             carries an annotation count (annotation_edge_count), and this file has one without \
-             the other"
-                .into(),
-        ));
-    }
+    let content_hash = stored.hash;
     check_colour_model_hash_key(&metadata, &content_hash)?;
     Ok(content_hash)
 }
@@ -379,7 +400,7 @@ pub(crate) fn missing_colour_model_entry(missing: &str, since: u32) -> String {
 /// Read the `colour_model/` section of a file of version
 /// [`COLOUR_MODEL_FORMAT_VERSION`] or later, checked by
 /// [`validate_colour_model`]. A file of an older version holds no section,
-/// which [`refuse_entries_newer_than_version`] has checked, and reads as the
+/// which [`refuse_entries_of_another_version`] has checked, and reads as the
 /// identity model with no image calibrated. A file older than
 /// [`COLOUR_RESPONSE_FORMAT_VERSION`] holds the section without the three
 /// response entries, which the same check has refused, and reads with the
@@ -632,13 +653,6 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
         _ => None,
     };
     let rig_frame_data = read_rig_frames(archive, image_count)?;
-    let measurements = read_measurements_section(
-        archive,
-        &metadata,
-        &content_hash,
-        &images.camera_indexes,
-        &cameras,
-    )?;
     let annotations = read_annotations_section(
         archive,
         &metadata,
@@ -659,7 +673,7 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
     let (colour_model, view_direction_terms) = read_colour_model_section(
         archive,
         &metadata,
-        &content_hash,
+        &content_hash.hash,
         &ViewDirectionTermContext {
             w: &w,
             frame: u.as_deref().zip(v.as_deref()),
@@ -676,7 +690,7 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
     Ok(SfmrData {
         workspace_dir,
         metadata,
-        content_hash,
+        content_hash: content_hash.hash,
         cameras,
         rig_frame_data,
         image_names: images.image_names,
@@ -714,7 +728,6 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
         point_indexes: tracks.point_indexes,
         observation_counts: tracks.observation_counts,
         reference_observations: tracks.reference_observations,
-        measurements,
         annotations,
         colour_model: Some(colour_model),
         view_direction_terms: Some(view_direction_terms),
@@ -725,10 +738,10 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
 fn read_top_level(
     archive: &mut zip::ZipArchive<std::fs::File>,
     path: &Path,
-) -> Result<(SfmrMetadata, ContentHash), SfmrError> {
+) -> Result<(SfmrMetadata, StoredContentHash), SfmrError> {
     // The version is checked first, before any entry whose layout depends on it.
     let metadata = read_metadata(archive, path)?;
-    let content_hash: ContentHash = read_json_entry(archive, entries::content_hash())?;
+    let content_hash: StoredContentHash = read_json_entry(archive, entries::content_hash())?;
     validate_world_space_unit(metadata.world_space_unit.as_deref())
         .map_err(SfmrError::InvalidFormat)?;
 
@@ -1725,180 +1738,104 @@ pub(crate) fn has_entry_under<R: std::io::Read + std::io::Seek>(
     Ok(false)
 }
 
-/// Whether any archive entry belongs to the `measurements/` section.
-pub(crate) fn has_measurements_entry<R: std::io::Read + std::io::Seek>(
-    archive: &zip::ZipArchive<R>,
-) -> Result<bool, zip::result::ZipError> {
-    has_entry_under(archive, entries::measurements_section_prefix())
-}
-
-/// Whether the top-level metadata carries the count of any kind of
-/// measurement, and so says the `measurements/` section is present.
-pub(crate) fn declares_measurements(metadata: &SfmrMetadata) -> bool {
-    metadata.distance_measurement_count.is_some()
-}
-
-/// Read and validate the optional `measurements/` section: each kind it
-/// holds, then the section's presence against `measurements_xxh128`.
-fn read_measurements_section(
-    archive: &mut zip::ZipArchive<std::fs::File>,
-    metadata: &SfmrMetadata,
-    content_hash: &ContentHash,
-    camera_indexes: &Array1<u32>,
-    cameras: &[SfmrCamera],
-) -> Result<MeasurementsData, SfmrError> {
-    if metadata.version < MEASUREMENTS_FORMAT_VERSION {
-        if has_measurements_entry(archive)? {
-            return Err(SfmrError::InvalidFormat(format!(
-                "version {} .sfmr file must not carry measurements/ entries (introduced in \
-                 version {MEASUREMENTS_FORMAT_VERSION})",
-                metadata.version
-            )));
-        }
-        if content_hash.measurements_xxh128.is_some() {
-            return Err(SfmrError::InvalidFormat(format!(
-                "version {} .sfmr file must not carry measurements_xxh128 (introduced in \
-                 version {MEASUREMENTS_FORMAT_VERSION})",
-                metadata.version
-            )));
-        }
-        return Ok(MeasurementsData::default());
-    }
-
-    let measurements = MeasurementsData {
-        distance: read_distance_measurements(archive, metadata, camera_indexes, cameras)?,
-    };
-    match (
-        measurements.is_empty(),
-        content_hash.measurements_xxh128.is_some(),
-    ) {
-        (true, true) => Err(SfmrError::InvalidFormat(
-            "content_hash.json.zst sets measurements_xxh128, but the file has no measurements/ \
-             section (no kind of measurement)"
-                .into(),
-        )),
-        (false, false) => Err(SfmrError::InvalidFormat(
-            "the measurements/ section is present, but content_hash.json.zst has no \
-             measurements_xxh128"
-                .into(),
-        )),
-        _ => Ok(measurements),
-    }
-}
-
-/// Read and validate the distance kind of the `measurements/` section, under
-/// `measurements/distance/`, normalizing unit codes through the file's
+/// Read and validate the distances, under the names the file's version gives
+/// them ([`DistanceNames`]), normalizing unit codes through the file's
 /// `unit_names` legend onto the canonical [`LengthUnit`](crate::LengthUnit)
-/// order. `None` when the file has no distance measurements.
-fn read_distance_measurements(
+/// order. `None` when the file has no distances.
+fn read_distance_annotations(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
     camera_indexes: &Array1<u32>,
     cameras: &[SfmrCamera],
-) -> Result<Option<DistanceMeasurementsData>, SfmrError> {
-    if archive
-        .index_for_name(entries::distance_measurements_metadata())
-        .is_none()
-    {
-        if has_entry_under(archive, entries::distance_measurements_prefix())? {
-            return Err(SfmrError::InvalidFormat(
-                "measurements/distance/ entries are present without \
-                 measurements/distance/metadata.json.zst"
-                    .into(),
-            ));
+) -> Result<Option<DistanceAnnotationsData>, SfmrError> {
+    let names = DistanceNames::of_version(metadata.version);
+    let DistanceNames { prefix, count_key } = names;
+    if archive.index_for_name(&names.metadata()).is_none() {
+        if has_entry_under(archive, prefix)? {
+            return Err(SfmrError::InvalidFormat(format!(
+                "{prefix} entries are present without {prefix}metadata.json.zst"
+            )));
         }
-        if metadata.distance_measurement_count.is_some() {
-            return Err(SfmrError::InvalidFormat(
-                "metadata.json.zst sets distance_measurement_count, but the file has no \
-                 measurements/distance/ entries"
-                    .into(),
-            ));
+        if metadata.annotation_distance_count.is_some() {
+            return Err(SfmrError::InvalidFormat(format!(
+                "metadata.json.zst sets {count_key}, but the file has no {prefix} entries"
+            )));
         }
         return Ok(None);
     }
 
-    let Some(top_count) = metadata.distance_measurement_count else {
-        return Err(SfmrError::InvalidFormat(
-            "measurements/distance/ is present, but metadata.json.zst has no \
-             distance_measurement_count"
-                .into(),
-        ));
+    let Some(top_count) = metadata.annotation_distance_count else {
+        return Err(SfmrError::InvalidFormat(format!(
+            "{prefix} is present, but metadata.json.zst has no {count_key}"
+        )));
     };
 
-    let meas_meta: serde_json::Value =
-        read_json_entry(archive, entries::distance_measurements_metadata())?;
-    let section_count = meas_meta
-        .get("distance_measurement_count")
-        .and_then(|v| v.as_u64())
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| {
-            SfmrError::InvalidFormat(
-                "measurements/distance/metadata.json.zst has no u32 distance_measurement_count"
-                    .into(),
-            )
-        })?;
+    let distance_meta: serde_json::Value = read_json_entry(archive, &names.metadata())?;
+    let section_count =
+        distance_annotation_count(&distance_meta, names).map_err(SfmrError::InvalidFormat)?;
     if section_count == 0 {
-        return Err(SfmrError::InvalidFormat(
-            "measurements/distance/metadata.json.zst distance_measurement_count must be >= 1"
-                .into(),
-        ));
+        return Err(SfmrError::InvalidFormat(format!(
+            "{prefix}metadata.json.zst {count_key} must be >= 1"
+        )));
     }
     if section_count != top_count {
         return Err(SfmrError::InvalidFormat(format!(
-            "measurements/distance/metadata.json.zst distance_measurement_count \
-             ({section_count}) doesn't match top-level metadata distance_measurement_count \
-             ({top_count})"
+            "{prefix}metadata.json.zst {count_key} ({section_count}) doesn't match top-level \
+             metadata {count_key} ({top_count})"
         )));
     }
 
-    let legend = read_measurement_unit_legend(&meas_meta).map_err(SfmrError::InvalidFormat)?;
+    let legend =
+        read_distance_unit_legend(&distance_meta, names).map_err(SfmrError::InvalidFormat)?;
     let n = section_count as usize;
 
-    let distances_vec: Vec<f32> =
-        read_binary_array(archive, &entries::distance_measurements_distances(n), n)?;
+    let distances_vec: Vec<f32> = read_binary_array(archive, &names.distances(n), n)?;
     let distances = Array1::from_vec(distances_vec);
 
-    let endpoints_vec: Vec<f32> = read_binary_array(
-        archive,
-        &entries::distance_measurements_endpoints_xy(n),
-        n * 4,
-    )?;
-    let endpoints_xy = Array3::from_shape_vec((n, 2, 2), endpoints_vec).map_err(|e| {
-        SfmrError::ShapeMismatch(format!("measurements/distance/endpoints_xy reshape: {e}"))
-    })?;
+    let endpoints_vec: Vec<f32> = read_binary_array(archive, &names.endpoints_xy(n), n * 4)?;
+    let endpoints_xy = Array3::from_shape_vec((n, 2, 2), endpoints_vec)
+        .map_err(|e| SfmrError::ShapeMismatch(format!("{prefix}endpoints_xy reshape: {e}")))?;
 
-    let image_indexes_vec: Vec<u32> = read_binary_array(
-        archive,
-        &entries::distance_measurements_image_indexes(n),
-        n * 2,
-    )?;
-    let image_indexes = Array2::from_shape_vec((n, 2), image_indexes_vec).map_err(|e| {
-        SfmrError::ShapeMismatch(format!("measurements/distance/image_indexes reshape: {e}"))
-    })?;
+    let image_indexes_vec: Vec<u32> = read_binary_array(archive, &names.image_indexes(n), n * 2)?;
+    let image_indexes = Array2::from_shape_vec((n, 2), image_indexes_vec)
+        .map_err(|e| SfmrError::ShapeMismatch(format!("{prefix}image_indexes reshape: {e}")))?;
 
-    let labels: Vec<String> = read_json_entry(archive, entries::distance_measurements_labels())?;
+    let labels: Vec<String> = read_json_entry(archive, &names.labels())?;
 
-    let units_raw: Vec<u8> =
-        read_binary_array(archive, &entries::distance_measurements_units(n), n)?;
+    let units_raw: Vec<u8> = read_binary_array(archive, &names.units(n), n)?;
     let resolved_units =
-        resolve_measurement_units(&units_raw, &legend).map_err(SfmrError::InvalidFormat)?;
+        resolve_distance_units(&units_raw, &legend, names).map_err(SfmrError::InvalidFormat)?;
     let units = Array1::from_vec(resolved_units.iter().map(|u| u.code()).collect());
 
-    let measurements = DistanceMeasurementsData {
+    let columns = DistanceAnnotationsData {
         distances,
         units,
         image_indexes,
         endpoints_xy,
         labels,
     };
-    validate_distance_measurements(
-        &measurements,
+    validate_distances_of_file(
+        &columns,
         camera_indexes.as_slice().expect("read in standard layout"),
         cameras,
+        names,
     )
     .map_err(SfmrError::InvalidFormat)?;
 
-    Ok(Some(measurements))
+    Ok(Some(columns))
+}
+
+/// The number of distances the distance kind's own `metadata.json` states,
+/// under the key `names` gives, or what is wrong with it.
+pub(crate) fn distance_annotation_count(
+    meta: &serde_json::Value,
+    names: DistanceNames,
+) -> Result<u32, String> {
+    let DistanceNames { prefix, count_key } = names;
+    meta.get(count_key)
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| format!("{prefix}metadata.json.zst has no u32 {count_key}"))
 }
 
 /// Whether `images/metadata.json` says the thumbnail entry is present: its
@@ -1954,64 +1891,212 @@ pub fn resolve_workspace_dir(
     .in_file(sfmr_path))
 }
 
-/// Whether any archive entry belongs to the `annotations/` section.
-pub(crate) fn has_annotations_entry<R: std::io::Read + std::io::Seek>(
+/// One message for each part of the annotations' entries that a file of
+/// `version` holds and that version does not define: `measurements/` before
+/// [`MEASUREMENTS_FORMAT_VERSION`] and from
+/// [`ANNOTATION_DISTANCE_FORMAT_VERSION`] on, `annotations/` before
+/// [`ANNOTATIONS_FORMAT_VERSION`], and `annotations/distance/` before
+/// [`ANNOTATION_DISTANCE_FORMAT_VERSION`]. Only entry names are read. The
+/// readers refuse the file with the first; the verifier reports them all.
+pub(crate) fn annotation_entry_errors<R: std::io::Read + std::io::Seek>(
     archive: &zip::ZipArchive<R>,
-) -> Result<bool, zip::result::ZipError> {
-    has_entry_under(archive, entries::annotations_section_prefix())
+    version: u32,
+) -> Result<Vec<String>, zip::result::ZipError> {
+    let introduced = |version: u32| format!("introduced in version {version}");
+    let distance = DistanceNames::CURRENT.prefix;
+    let mut undefined: Vec<(&str, String)> = Vec::new();
+    if version < MEASUREMENTS_FORMAT_VERSION {
+        undefined.push((
+            entries::measurements_section_prefix(),
+            introduced(MEASUREMENTS_FORMAT_VERSION),
+        ));
+    } else if version >= ANNOTATION_DISTANCE_FORMAT_VERSION {
+        undefined.push((
+            entries::measurements_section_prefix(),
+            format!(
+                "version {ANNOTATION_DISTANCE_FORMAT_VERSION} stores distances under {distance}"
+            ),
+        ));
+    }
+    if version < ANNOTATIONS_FORMAT_VERSION {
+        undefined.push((
+            entries::annotations_section_prefix(),
+            introduced(ANNOTATIONS_FORMAT_VERSION),
+        ));
+    } else if version < ANNOTATION_DISTANCE_FORMAT_VERSION {
+        undefined.push((distance, introduced(ANNOTATION_DISTANCE_FORMAT_VERSION)));
+    }
+    let mut errors = Vec::new();
+    for (prefix, why) in undefined {
+        if has_entry_under(archive, prefix)? {
+            errors.push(format!(
+                "version {version} .sfmr file must not carry {prefix} entries ({why})"
+            ));
+        }
+    }
+    Ok(errors)
 }
 
-/// Whether the top-level metadata carries the count of any kind of
-/// annotation, and so says the `annotations/` section is present.
-pub(crate) fn declares_annotations(metadata: &SfmrMetadata) -> bool {
-    metadata.annotation_edge_count.is_some()
+/// One message for each section hash of the annotations that a file of
+/// `version` holds and that version does not define.
+pub(crate) fn annotation_hash_key_errors(version: u32, stored: &StoredContentHash) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut refuse = |key: &str, why: String| {
+        errors.push(format!(
+            "version {version} .sfmr file must not carry {key} ({why})"
+        ));
+    };
+    if stored.measurements_xxh128.is_some() {
+        if version < MEASUREMENTS_FORMAT_VERSION {
+            refuse(
+                "measurements_xxh128",
+                format!("introduced in version {MEASUREMENTS_FORMAT_VERSION}"),
+            );
+        } else if version >= ANNOTATION_DISTANCE_FORMAT_VERSION {
+            refuse(
+                "measurements_xxh128",
+                format!(
+                    "from version {ANNOTATION_DISTANCE_FORMAT_VERSION} on, annotations_xxh128 \
+                     covers the distances"
+                ),
+            );
+        }
+    }
+    if stored.hash.annotations_xxh128.is_some() && version < ANNOTATIONS_FORMAT_VERSION {
+        refuse(
+            "annotations_xxh128",
+            format!("introduced in version {ANNOTATIONS_FORMAT_VERSION}"),
+        );
+    }
+    errors
 }
 
-/// Read and validate the optional `annotations/` section: each kind it
-/// holds, then the section's presence against `annotations_xxh128`.
+/// One section of a file that holds annotations, and whether the file has it.
+pub(crate) struct AnnotationSection<'a> {
+    /// The section's directory, `annotations/` or `measurements/`.
+    pub(crate) prefix: &'static str,
+    /// The section's name at the start of a sentence.
+    pub(crate) title: &'static str,
+    /// The key of its hash in `content_hash.json`.
+    pub(crate) hash_key: &'static str,
+    /// What the section holds one or more kinds of, with its article.
+    pub(crate) a_kind: &'static str,
+    /// The top-level counts that say a kind of it is present.
+    pub(crate) count_keys: &'static str,
+    /// Whether the section holds distances.
+    pub(crate) holds_distances: bool,
+    /// Whether the section holds edges.
+    pub(crate) holds_edges: bool,
+    /// Whether at least one kind the section holds is present.
+    pub(crate) present: bool,
+    /// The hash of it that `content_hash.json` states.
+    pub(crate) stored_hash: Option<&'a str>,
+}
+
+impl<'a> AnnotationSection<'a> {
+    /// The sections that hold annotations in a file of `version`, in the
+    /// order `content_xxh128` folds their hashes in: `annotations/` for both
+    /// kinds from [`ANNOTATION_DISTANCE_FORMAT_VERSION`] on, and before it
+    /// `measurements/` for the distances and then `annotations/` for the
+    /// edges, each from the version that defines it. `distance` and `edge` say
+    /// which kinds the file has.
+    pub(crate) fn of_file(
+        version: u32,
+        distance: bool,
+        edge: bool,
+        stored: &'a StoredContentHash,
+    ) -> Vec<Self> {
+        let annotations_hash = stored.hash.annotations_xxh128.as_deref();
+        let one_section = version >= ANNOTATION_DISTANCE_FORMAT_VERSION;
+        let mut sections = Vec::new();
+        if version >= MEASUREMENTS_FORMAT_VERSION && !one_section {
+            sections.push(Self {
+                prefix: entries::measurements_section_prefix(),
+                title: "Measurements",
+                hash_key: "measurements_xxh128",
+                a_kind: "a measurement",
+                count_keys: "distance_measurement_count",
+                holds_distances: true,
+                holds_edges: false,
+                present: distance,
+                stored_hash: stored.measurements_xxh128.as_deref(),
+            });
+        }
+        if version >= ANNOTATIONS_FORMAT_VERSION {
+            sections.push(Self {
+                prefix: entries::annotations_section_prefix(),
+                title: "Annotations",
+                hash_key: "annotations_xxh128",
+                a_kind: "an annotation",
+                count_keys: if one_section {
+                    "annotation_distance_count or annotation_edge_count"
+                } else {
+                    "annotation_edge_count"
+                },
+                holds_distances: one_section,
+                holds_edges: true,
+                present: edge || (one_section && distance),
+                stored_hash: annotations_hash,
+            });
+        }
+        sections
+    }
+
+    /// The message for a file whose `content_hash.json` states this section's
+    /// hash when the file has no such section, or states none when it has.
+    pub(crate) fn presence_error(&self) -> Option<String> {
+        let Self {
+            prefix, hash_key, ..
+        } = self;
+        match (self.present, self.stored_hash.is_some()) {
+            (false, true) => Some(format!(
+                "content_hash.json.zst sets {hash_key}, but the file has no {prefix} section (no \
+                 kind of {})",
+                self.a_kind.split_once(' ').map_or("", |(_, kind)| kind)
+            )),
+            (true, false) => Some(format!(
+                "the {prefix} section is present, but content_hash.json.zst has no {hash_key}"
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// Read and validate the annotations: each kind the file's version defines,
+/// then the presence of each section that holds them against its hash.
 fn read_annotations_section(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
-    content_hash: &ContentHash,
+    stored: &StoredContentHash,
     camera_indexes: &Array1<u32>,
     cameras: &[SfmrCamera],
 ) -> Result<AnnotationsData, SfmrError> {
-    if metadata.version < ANNOTATIONS_FORMAT_VERSION {
-        if has_annotations_entry(archive)? {
-            return Err(SfmrError::InvalidFormat(format!(
-                "version {} .sfmr file must not carry annotations/ entries (introduced in \
-                 version {ANNOTATIONS_FORMAT_VERSION})",
-                metadata.version
-            )));
-        }
-        if content_hash.annotations_xxh128.is_some() {
-            return Err(SfmrError::InvalidFormat(format!(
-                "version {} .sfmr file must not carry annotations_xxh128 (introduced in \
-                 version {ANNOTATIONS_FORMAT_VERSION})",
-                metadata.version
-            )));
-        }
-        return Ok(AnnotationsData::default());
+    let version = metadata.version;
+    let mut errors = annotation_hash_key_errors(version, stored).into_iter();
+    if let Some(e) = errors.next() {
+        return Err(SfmrError::InvalidFormat(e));
     }
-
     let annotations = AnnotationsData {
-        edge: read_edge_annotations(archive, metadata, camera_indexes, cameras)?,
+        distance: if version >= MEASUREMENTS_FORMAT_VERSION {
+            read_distance_annotations(archive, metadata, camera_indexes, cameras)?
+        } else {
+            None
+        },
+        edge: if version >= ANNOTATIONS_FORMAT_VERSION {
+            read_edge_annotations(archive, metadata, camera_indexes, cameras)?
+        } else {
+            None
+        },
     };
-    match (
-        annotations.is_empty(),
-        content_hash.annotations_xxh128.is_some(),
-    ) {
-        (true, true) => Err(SfmrError::InvalidFormat(
-            "content_hash.json.zst sets annotations_xxh128, but the file has no annotations/ \
-             section (no kind of annotation)"
-                .into(),
-        )),
-        (false, false) => Err(SfmrError::InvalidFormat(
-            "the annotations/ section is present, but content_hash.json.zst has no \
-             annotations_xxh128"
-                .into(),
-        )),
-        _ => Ok(annotations),
+    let sections = AnnotationSection::of_file(
+        version,
+        annotations.distance.is_some(),
+        annotations.edge.is_some(),
+        stored,
+    );
+    match sections.iter().find_map(AnnotationSection::presence_error) {
+        Some(e) => Err(SfmrError::InvalidFormat(e)),
+        None => Ok(annotations),
     }
 }
 

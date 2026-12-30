@@ -1,27 +1,27 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Measurements (`measurements/`, the distance kind under `measurements/distance/`),
-//! version 16/17 compatibility, and read/write/verify validation.
+//! The distance kind of the annotations, under `annotations/distance/`: the
+//! round trip, the hashes, the unit legend, and what write, read and verify
+//! refuse.
 
 use std::io::{Read, Write};
 use std::path::Path;
 
 use ndarray::{Array1, Array2, Array3};
-use sfmtool_archive_io::{format_hash, read_zst_entry, SectionDigests};
 
-use super::{
-    archive_names, make_embedded_test_data, make_test_data, read_json_entry_of, relabel_version,
-    rewrite_as_version_before_patch_surface, rewrite_entries,
+use super::super::{
+    archive_names, decompressed_entries, make_embedded_test_data, make_test_data,
+    read_json_entry_of, rewrite_entries, write_restamped,
 };
 use crate::*;
 
-/// Build `n` valid physical distance measurements for `make_test_data`'s three
+/// Build `n` valid physical distances for `make_test_data`'s three
 /// `1920x1080` images, cycling through all five units, both same-image and
 /// cross-image endpoint pairs and UTF-8 labels. From row 3 on it also holds
 /// the absent parts a row may have: row 3 states no distance (`NaN`) and has
 /// no endpoint `0`, and row 4 has no endpoint `1`.
-pub(super) fn sample_measurements(n: usize) -> DistanceMeasurementsData {
+pub(crate) fn sample_distances(n: usize) -> DistanceAnnotationsData {
     let distances = Array1::from_iter((0..n).map(|i| 0.25 + (i as f32) * 12.5));
     let units =
         Array1::from_iter((0..n).map(|i| LengthUnit::ALL[i % LengthUnit::ALL.len()].code()));
@@ -47,7 +47,7 @@ pub(super) fn sample_measurements(n: usize) -> DistanceMeasurementsData {
             _ => format!("span #{i}"),
         })
         .collect();
-    let mut m = DistanceMeasurementsData {
+    let mut m = DistanceAnnotationsData {
         distances,
         units,
         image_indexes,
@@ -67,16 +67,16 @@ pub(super) fn sample_measurements(n: usize) -> DistanceMeasurementsData {
     m
 }
 
-/// XXH128 over the decompressed `measurements/` entries of a written file, in
+/// XXH128 over the decompressed `annotations/` entries of a written file, in
 /// lexicographic path order: the format's rule, spelled out independently of
 /// the writer.
-fn measurements_digest(path: &Path) -> u128 {
+fn annotations_digest(path: &Path) -> u128 {
     let file = std::fs::File::open(path).unwrap();
     let mut archive = zip::ZipArchive::new(file).unwrap();
     let mut names: Vec<String> = archive
         .file_names()
         .map(Result::unwrap)
-        .filter(|n| n.starts_with("measurements/"))
+        .filter(|n| n.starts_with("annotations/"))
         .map(String::from)
         .collect();
     names.sort();
@@ -93,52 +93,10 @@ fn measurements_digest(path: &Path) -> u128 {
     hasher.digest128()
 }
 
-/// Recompute `metadata_xxh128`, `measurements_xxh128` (when present) and
-/// `content_xxh128` in `path` after a surgical entry edit, so `verify_sfmr`
-/// checks the structural rules with intact digests.
-fn restamp_metadata_and_measurements_hashes(src: &Path, dst: &Path) {
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
-    let metadata_raw = read_zst_entry(&mut archive, "metadata.json.zst").unwrap();
-    let stored: ContentHash =
-        serde_json::from_slice(&read_zst_entry(&mut archive, "content_hash.json.zst").unwrap())
-            .unwrap();
-    let has_measurements = archive
-        .file_names()
-        .any(|n| n.unwrap().starts_with("measurements/"));
-    drop(archive);
-
-    let metadata_hash = xxhash_rust::xxh3::xxh3_128(&metadata_raw);
-    let meas_hash = has_measurements.then(|| measurements_digest(src));
-
-    let mut digests = SectionDigests::new();
-    digests.push(metadata_hash);
-    digests.push(u128::from_str_radix(&stored.cameras_xxh128, 16).unwrap());
-    if let Some(h) = &stored.rigs_xxh128 {
-        digests.push(u128::from_str_radix(h, 16).unwrap());
-    }
-    if let Some(h) = &stored.frames_xxh128 {
-        digests.push(u128::from_str_radix(h, 16).unwrap());
-    }
-    digests.push(u128::from_str_radix(&stored.images_xxh128, 16).unwrap());
-    digests.push(u128::from_str_radix(&stored.points3d_xxh128, 16).unwrap());
-    digests.push(u128::from_str_radix(&stored.tracks_xxh128, 16).unwrap());
-    if let Some(h) = meas_hash {
-        digests.push(h);
-    }
-    if let Some(h) = &stored.colour_model_xxh128 {
-        digests.push(u128::from_str_radix(h, 16).unwrap());
-    }
-
-    let updated = ContentHash {
-        metadata_xxh128: format_hash(metadata_hash),
-        measurements_xxh128: meas_hash.map(format_hash),
-        content_xxh128: format_hash(digests.finish()),
-        ..stored
-    };
-    let hash_bytes = serde_json::to_vec(&updated).unwrap();
-    rewrite_entries(src, dst, |name, _| {
-        (name == "content_hash.json.zst").then(|| hash_bytes.clone())
-    });
+/// Recompute every hash of `src` into `dst` after a surgical entry edit, so
+/// `verify_sfmr` checks the structural rules with intact digests.
+fn restamp(src: &Path, dst: &Path) {
+    write_restamped(&decompressed_entries(src), dst);
 }
 
 #[test]
@@ -162,56 +120,56 @@ fn length_unit_table_agrees_with_world_space_units() {
 }
 
 #[test]
-fn round_trip_with_measurements_in_both_feature_sources() {
+fn round_trip_with_distances_in_both_feature_sources() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let expected = sample_measurements(5);
+    let expected = sample_distances(5);
 
     for (name, mut data) in [
         ("sift.sfmr", make_test_data()),
         ("embedded.sfmr", make_embedded_test_data()),
     ] {
-        data.measurements.distance = Some(expected.clone());
+        data.annotations.distance = Some(expected.clone());
         let path = dir.join(name);
         write_sfmr(&path, &mut data).unwrap();
         assert_eq!(data.metadata.version, SFMR_FORMAT_VERSION);
-        assert_eq!(data.metadata.distance_measurement_count, Some(5));
+        assert_eq!(data.metadata.annotation_distance_count, Some(5));
 
         let loaded = read_sfmr(&path).unwrap();
         assert_eq!(loaded.metadata.version, SFMR_FORMAT_VERSION);
-        assert_eq!(loaded.metadata.distance_measurement_count, Some(5));
-        assert_eq!(loaded.measurements.distance.as_ref(), Some(&expected));
+        assert_eq!(loaded.metadata.annotation_distance_count, Some(5));
+        assert_eq!(loaded.annotations.distance.as_ref(), Some(&expected));
         // The absent parts come back as absent, and the rows write the same
         // columns back.
-        let rows = loaded.measurements.distance.as_ref().unwrap().rows();
+        let rows = loaded.annotations.distance.as_ref().unwrap().rows();
         assert_eq!(rows[3].distance, None);
         assert_eq!(rows[3].endpoints[0], None);
         assert!(rows[3].endpoints[1].is_some());
         assert_eq!(rows[4].distance, Some(expected.distances[4]));
         assert!(rows[4].endpoints[0].is_some());
         assert_eq!(rows[4].endpoints[1], None);
-        assert_eq!(DistanceMeasurementsData::from_rows(&rows), expected);
+        assert_eq!(DistanceAnnotationsData::from_rows(&rows), expected);
 
-        // Canonical legend and count in measurements/distance/metadata.json.
-        let meta = read_json_entry_of(&path, "measurements/distance/metadata.json.zst");
-        assert_eq!(meta["distance_measurement_count"], serde_json::json!(5));
+        // Canonical legend and count in annotations/distance/metadata.json.
+        let meta = read_json_entry_of(&path, "annotations/distance/metadata.json.zst");
+        assert_eq!(meta["annotation_distance_count"], serde_json::json!(5));
         assert_eq!(
             meta["unit_names"],
             serde_json::json!(["mm", "cm", "m", "in", "ft"])
         );
 
-        // Section digest matches lexicographic XXH128 over measurements/ entries.
+        // Section digest matches lexicographic XXH128 over annotations/ entries.
         let stored = read_sfmr_content_hash(&path).unwrap();
         assert_eq!(
-            stored.measurements_xxh128.as_deref(),
-            Some(format!("{:032x}", measurements_digest(&path)).as_str()),
+            stored.annotations_xxh128.as_deref(),
+            Some(format!("{:032x}", annotations_digest(&path)).as_str()),
             "{name}"
         );
 
         // content_hash_of agrees with what write_sfmr stored.
         let mut for_hash = loaded.clone_for_hash_test();
         let computed = content_hash_of(&mut for_hash, &WriteOptions::default()).unwrap();
-        assert_eq!(computed.measurements_xxh128, stored.measurements_xxh128);
+        assert_eq!(computed.annotations_xxh128, stored.annotations_xxh128);
         assert_eq!(computed.content_xxh128, stored.content_xxh128);
 
         let (valid, errors) = verify_sfmr(&path).unwrap();
@@ -223,21 +181,21 @@ fn round_trip_with_measurements_in_both_feature_sources() {
 fn a_row_with_only_a_label_and_a_unit_round_trips() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("bare.sfmr");
-    let row = DistanceMeasurementRow {
+    let row = DistanceAnnotationRow {
         endpoints: [None, None],
         distance: None,
         unit: LengthUnit::Inch,
         label: "measurement 1".into(),
     };
-    let columns = DistanceMeasurementsData::from_rows(std::slice::from_ref(&row));
+    let columns = DistanceAnnotationsData::from_rows(std::slice::from_ref(&row));
     assert_eq!(columns.image_indexes.as_slice().unwrap(), &[u32::MAX; 2]);
     assert!(columns.endpoints_xy.iter().all(|v| v.is_nan()));
     assert!(columns.distances[0].is_nan());
     let mut data = make_test_data();
-    data.measurements.distance = Some(columns);
+    data.annotations.distance = Some(columns);
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    assert_eq!(loaded.measurements.distance.unwrap().rows(), vec![row]);
+    assert_eq!(loaded.annotations.distance.unwrap().rows(), vec![row]);
     let (valid, errors) = verify_sfmr(&path).unwrap();
     assert!(valid, "{errors:?}");
 }
@@ -285,7 +243,6 @@ impl SfmrData {
             reference_observations: self.reference_observations.clone(),
             depth_statistics: self.depth_statistics.clone(),
             observed_depth_histogram_counts: self.observed_depth_histogram_counts.clone(),
-            measurements: self.measurements.clone(),
             annotations: self.annotations.clone(),
             colour_model: self.colour_model.clone(),
             view_direction_terms: self.view_direction_terms.clone(),
@@ -294,53 +251,53 @@ impl SfmrData {
 }
 
 #[test]
-fn round_trip_without_measurements_omits_section_and_keys() {
+fn round_trip_without_distances_omits_section_and_keys() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("plain.sfmr");
     let mut data = make_test_data();
-    assert!(data.measurements.is_empty());
+    assert!(data.annotations.is_empty());
     write_sfmr(&path, &mut data).unwrap();
 
     assert!(
         !archive_names(&path)
             .iter()
-            .any(|n| n.starts_with("measurements/")),
-        "no measurements/ entry should be written"
+            .any(|n| n.starts_with("annotations/")),
+        "no annotations/ entry should be written"
     );
     let top_meta = read_json_entry_of(&path, "metadata.json.zst");
-    assert!(top_meta.get("distance_measurement_count").is_none());
+    assert!(top_meta.get("annotation_distance_count").is_none());
     let hash_json = read_json_entry_of(&path, "content_hash.json.zst");
-    assert!(hash_json.get("measurements_xxh128").is_none());
+    assert!(hash_json.get("annotations_xxh128").is_none());
 
     let loaded = read_sfmr(&path).unwrap();
-    assert!(loaded.metadata.distance_measurement_count.is_none());
-    assert!(loaded.content_hash.measurements_xxh128.is_none());
-    assert!(loaded.measurements.is_empty());
+    assert!(loaded.metadata.annotation_distance_count.is_none());
+    assert!(loaded.content_hash.annotations_xxh128.is_none());
+    assert!(loaded.annotations.is_empty());
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
 }
 
 #[test]
-fn every_measurement_field_reaches_the_section_and_content_hash() {
+fn every_distance_field_reaches_the_section_and_content_hash() {
     let options = WriteOptions {
         skip_recompute_depth_stats: true,
         ..Default::default()
     };
-    let hash_of = |edit: fn(&mut DistanceMeasurementsData)| {
+    let hash_of = |edit: fn(&mut DistanceAnnotationsData)| {
         let mut data = make_test_data();
-        let mut m = sample_measurements(3);
+        let mut m = sample_distances(3);
         edit(&mut m);
-        data.measurements.distance = Some(m);
+        data.annotations.distance = Some(m);
         content_hash_of(&mut data, &options).unwrap()
     };
     let base = hash_of(|_| {});
     let mut bare_data = make_test_data();
     let bare = content_hash_of(&mut bare_data, &options).unwrap();
     assert_ne!(base.content_xxh128, bare.content_xxh128);
-    assert!(base.measurements_xxh128.is_some());
-    assert!(bare.measurements_xxh128.is_none());
+    assert!(base.annotations_xxh128.is_some());
+    assert!(bare.annotations_xxh128.is_none());
 
-    type Edit = fn(&mut DistanceMeasurementsData);
+    type Edit = fn(&mut DistanceAnnotationsData);
     let edits: [(&str, Edit); 5] = [
         ("distances", |m| m.distances[0] += 0.5),
         ("units", |m| m.units[0] = LENGTH_UNIT_FT),
@@ -351,8 +308,8 @@ fn every_measurement_field_reaches_the_section_and_content_hash() {
     for (what, edit) in edits {
         let changed = hash_of(edit);
         assert_ne!(
-            changed.measurements_xxh128, base.measurements_xxh128,
-            "{what} must change measurements_xxh128"
+            changed.annotations_xxh128, base.annotations_xxh128,
+            "{what} must change annotations_xxh128"
         );
         assert_ne!(
             changed.content_xxh128, base.content_xxh128,
@@ -363,12 +320,12 @@ fn every_measurement_field_reaches_the_section_and_content_hash() {
 }
 
 #[test]
-fn measurements_read_and_verify_through_permuted_and_subset_unit_legends() {
+fn distances_read_and_verify_through_permuted_and_subset_unit_legends() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let good = dir.join("good.sfmr");
     let mut data = make_test_data();
-    data.measurements.distance = Some(sample_measurements(5));
+    data.annotations.distance = Some(sample_distances(5));
     write_sfmr(&good, &mut data).unwrap();
 
     // 1. Permuted full legend: reversed canonical order.
@@ -382,11 +339,11 @@ fn measurements_read_and_verify_through_permuted_and_subset_unit_legends() {
     let permuted_raw = dir.join("permuted_raw.sfmr");
     let permuted_path = dir.join("permuted.sfmr");
     rewrite_entries(&good, &permuted_raw, |name, raw| {
-        if name == "measurements/distance/metadata.json.zst" {
+        if name == "annotations/distance/metadata.json.zst" {
             let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
             json["unit_names"] = serde_json::json!(permuted.map(|u| u.name()));
             Some(serde_json::to_vec(&json).unwrap())
-        } else if name == "measurements/distance/units.5.uint8.zst" {
+        } else if name == "annotations/distance/units.5.uint8.zst" {
             Some(
                 raw.iter()
                     .map(|&code| {
@@ -399,17 +356,11 @@ fn measurements_read_and_verify_through_permuted_and_subset_unit_legends() {
             None
         }
     });
-    restamp_metadata_and_measurements_hashes(&permuted_raw, &permuted_path);
+    restamp(&permuted_raw, &permuted_path);
 
     let loaded = read_sfmr(&permuted_path).unwrap();
     assert_eq!(
-        loaded
-            .measurements
-            .distance
-            .as_ref()
-            .unwrap()
-            .units
-            .to_vec(),
+        loaded.annotations.distance.as_ref().unwrap().units.to_vec(),
         vec![
             LENGTH_UNIT_MM,
             LENGTH_UNIT_CM,
@@ -425,17 +376,15 @@ fn measurements_read_and_verify_through_permuted_and_subset_unit_legends() {
     let mut again = loaded;
     write_sfmr(&resaved, &mut again).unwrap();
     assert_eq!(
-        read_sfmr_content_hash(&resaved)
-            .unwrap()
-            .measurements_xxh128,
-        read_sfmr_content_hash(&good).unwrap().measurements_xxh128
+        read_sfmr_content_hash(&resaved).unwrap().annotations_xxh128,
+        read_sfmr_content_hash(&good).unwrap().annotations_xxh128
     );
 
     // 2. Subset legend naming only the two units used by the rows.
     let mut sub_data = make_test_data();
-    let mut m = sample_measurements(2);
+    let mut m = sample_distances(2);
     m.units = Array1::from_vec(vec![LENGTH_UNIT_IN, LENGTH_UNIT_CM]);
-    sub_data.measurements.distance = Some(m);
+    sub_data.annotations.distance = Some(m);
     let sub_good = dir.join("sub_good.sfmr");
     write_sfmr(&sub_good, &mut sub_data).unwrap();
 
@@ -443,21 +392,21 @@ fn measurements_read_and_verify_through_permuted_and_subset_unit_legends() {
     let sub_raw = dir.join("sub_raw.sfmr");
     let sub_path = dir.join("sub.sfmr");
     rewrite_entries(&sub_good, &sub_raw, |name, raw| {
-        if name == "measurements/distance/metadata.json.zst" {
+        if name == "annotations/distance/metadata.json.zst" {
             let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
             json["unit_names"] = serde_json::json!(subset.map(|u| u.name()));
             Some(serde_json::to_vec(&json).unwrap())
-        } else if name == "measurements/distance/units.2.uint8.zst" {
+        } else if name == "annotations/distance/units.2.uint8.zst" {
             Some(vec![1u8, 0u8]) // 1 -> "in", 0 -> "cm"
         } else {
             None
         }
     });
-    restamp_metadata_and_measurements_hashes(&sub_raw, &sub_path);
+    restamp(&sub_raw, &sub_path);
 
     let loaded_sub = read_sfmr(&sub_path).unwrap();
     assert_eq!(
-        loaded_sub.measurements.distance.unwrap().units.to_vec(),
+        loaded_sub.annotations.distance.unwrap().units.to_vec(),
         vec![LENGTH_UNIT_IN, LENGTH_UNIT_CM]
     );
     assert_eq!(verify_sfmr(&sub_path).unwrap(), (true, vec![]));
@@ -469,7 +418,7 @@ fn malformed_unit_legend_is_rejected_on_read_and_verify() {
     let dir = tmp.path().to_path_buf();
     let good = dir.join("good.sfmr");
     let mut data = make_test_data();
-    data.measurements.distance = Some(sample_measurements(5));
+    data.annotations.distance = Some(sample_distances(5));
     write_sfmr(&good, &mut data).unwrap();
 
     type Case = (&'static str, Option<serde_json::Value>, &'static str);
@@ -506,7 +455,7 @@ fn malformed_unit_legend_is_rejected_on_read_and_verify() {
         let path = dir.join("bad.sfmr");
         let _ = std::fs::remove_file(&path);
         rewrite_entries(&good, &path, |name, raw| {
-            (name == "measurements/distance/metadata.json.zst").then(|| {
+            (name == "annotations/distance/metadata.json.zst").then(|| {
                 let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
                 let obj = json.as_object_mut().unwrap();
                 match &legend {
@@ -539,7 +488,7 @@ fn malformed_unit_legend_is_rejected_on_read_and_verify() {
 }
 
 #[test]
-fn invalid_measurements_are_rejected_on_write() {
+fn invalid_distances_are_rejected_on_write() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let path = dir.join("bad.sfmr");
@@ -547,9 +496,9 @@ fn invalid_measurements_are_rejected_on_write() {
     type Case = (&'static str, Box<dyn Fn(&mut SfmrData)>, &'static str);
     let cases: Vec<Case> = vec![
         (
-            "empty measurements section",
+            "empty distance kind",
             Box::new(|d| {
-                d.measurements.distance = Some(DistanceMeasurementsData {
+                d.annotations.distance = Some(DistanceAnnotationsData {
                     distances: Array1::from_vec(vec![]),
                     units: Array1::from_vec(vec![]),
                     image_indexes: Array2::zeros((0, 2)),
@@ -557,39 +506,37 @@ fn invalid_measurements_are_rejected_on_write() {
                     labels: vec![],
                 });
             }),
-            "at least one measurement",
+            "at least one distance",
         ),
         (
             "zero distance",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().distances[0] = 0.0),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().distances[0] = 0.0),
             "finite and strictly positive",
         ),
         (
             "negative distance",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().distances[1] = -2.5),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().distances[1] = -2.5),
             "finite and strictly positive",
         ),
         (
             "negative infinite distance",
-            Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().distances[0] = f32::NEG_INFINITY
-            }),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().distances[0] = f32::NEG_INFINITY),
             "finite and strictly positive",
         ),
         (
             "empty label",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().labels[1] = String::new()),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().labels[1] = String::new()),
             "labels row 1 is \"\", and a label must not be empty or only white space",
         ),
         (
             "white-space label",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().labels[2] = " \t".into()),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().labels[2] = " \t".into()),
             "labels row 2 is \" \\t\", and a label must not be empty",
         ),
         (
             "absent image index with finite coordinates",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().image_indexes[[1, 0]] =
+                d.annotations.distance.as_mut().unwrap().image_indexes[[1, 0]] =
                     ABSENT_ENDPOINT_IMAGE
             }),
             "an absent endpoint, whose coordinates must both be NaN",
@@ -597,7 +544,7 @@ fn invalid_measurements_are_rejected_on_write() {
         (
             "absent image index with one NaN coordinate",
             Box::new(|d| {
-                let m = d.measurements.distance.as_mut().unwrap();
+                let m = d.annotations.distance.as_mut().unwrap();
                 m.image_indexes[[1, 1]] = ABSENT_ENDPOINT_IMAGE;
                 m.endpoints_xy[[1, 1, 0]] = f32::NAN;
             }),
@@ -606,7 +553,7 @@ fn invalid_measurements_are_rejected_on_write() {
         (
             "NaN coordinates with a present image index",
             Box::new(|d| {
-                let m = d.measurements.distance.as_mut().unwrap();
+                let m = d.annotations.distance.as_mut().unwrap();
                 m.endpoints_xy[[2, 0, 0]] = f32::NAN;
                 m.endpoints_xy[[2, 0, 1]] = f32::NAN;
             }),
@@ -614,99 +561,95 @@ fn invalid_measurements_are_rejected_on_write() {
         ),
         (
             "infinite distance",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().distances[0] = f32::INFINITY),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().distances[0] = f32::INFINITY),
             "finite and strictly positive",
         ),
         (
             "unit code out of range",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().units[0] = 5),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().units[0] = 5),
             "past the 5 names",
         ),
         (
             "units length mismatch",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().units = Array1::from_vec(vec![0])
+                d.annotations.distance.as_mut().unwrap().units = Array1::from_vec(vec![0])
             }),
-            "measurements/distance/units len 1 != distance_measurement_count 3",
+            "annotations/distance/units len 1 != annotation_distance_count 3",
         ),
         (
             "image index out of range",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().image_indexes[[1, 1]] = 3),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().image_indexes[[1, 1]] = 3),
             "out of range for 3 images",
         ),
         (
             "image_indexes shape mismatch",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().image_indexes = Array2::zeros((2, 2))
+                d.annotations.distance.as_mut().unwrap().image_indexes = Array2::zeros((2, 2))
             }),
-            "measurements/distance/image_indexes shape",
+            "annotations/distance/image_indexes shape",
         ),
         (
             "NaN endpoint coordinate",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().endpoints_xy[[0, 1, 0]] = f32::NAN
+                d.annotations.distance.as_mut().unwrap().endpoints_xy[[0, 1, 0]] = f32::NAN
             }),
             "not finite",
         ),
         (
             "infinite endpoint coordinate",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().endpoints_xy[[0, 0, 1]] = f32::INFINITY
+                d.annotations.distance.as_mut().unwrap().endpoints_xy[[0, 0, 1]] = f32::INFINITY
             }),
             "not finite",
         ),
         (
             "negative endpoint x",
-            Box::new(|d| d.measurements.distance.as_mut().unwrap().endpoints_xy[[0, 0, 0]] = -0.1),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().endpoints_xy[[0, 0, 0]] = -0.1),
             "outside image bounds",
         ),
         (
             "endpoint x at width",
-            Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().endpoints_xy[[0, 0, 0]] = 1920.0
-            }),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().endpoints_xy[[0, 0, 0]] = 1920.0),
             "outside image bounds",
         ),
         (
             "endpoint y at height",
-            Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().endpoints_xy[[0, 1, 1]] = 1080.0
-            }),
+            Box::new(|d| d.annotations.distance.as_mut().unwrap().endpoints_xy[[0, 1, 1]] = 1080.0),
             "outside image bounds",
         ),
         (
             "endpoints_xy shape mismatch",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().endpoints_xy = Array3::zeros((2, 2, 2))
+                d.annotations.distance.as_mut().unwrap().endpoints_xy = Array3::zeros((2, 2, 2))
             }),
-            "measurements/distance/endpoints_xy shape",
+            "annotations/distance/endpoints_xy shape",
         ),
         (
             "labels length mismatch",
             Box::new(|d| {
-                d.measurements.distance.as_mut().unwrap().labels.pop();
+                d.annotations.distance.as_mut().unwrap().labels.pop();
             }),
-            "measurements/distance/labels len 2 != distance_measurement_count 3",
+            "annotations/distance/labels len 2 != annotation_distance_count 3",
         ),
         (
-            "metadata.distance_measurement_count disagrees with measurements len",
-            Box::new(|d| d.metadata.distance_measurement_count = Some(9)),
-            "metadata.distance_measurement_count (9) != distance measurements len (3)",
+            "metadata.annotation_distance_count disagrees with distances len",
+            Box::new(|d| d.metadata.annotation_distance_count = Some(9)),
+            "metadata.annotation_distance_count (9) != distances len (3)",
         ),
         (
-            "metadata.distance_measurement_count set while measurements.distance is None",
+            "metadata.annotation_distance_count set while annotations.distance is None",
             Box::new(|d| {
-                d.measurements.distance = None;
-                d.metadata.distance_measurement_count = Some(1);
+                d.annotations.distance = None;
+                d.metadata.annotation_distance_count = Some(1);
             }),
-            "metadata.distance_measurement_count is set, but measurements.distance is None",
+            "metadata.annotation_distance_count is set, but annotations.distance is None",
         ),
     ];
 
     for (what, break_it, expected) in cases {
         let _ = std::fs::remove_file(&path);
         let mut data = make_test_data();
-        data.measurements.distance = Some(sample_measurements(3));
+        data.annotations.distance = Some(sample_distances(3));
         break_it(&mut data);
         let err = write_sfmr(&path, &mut data)
             .err()
@@ -721,23 +664,23 @@ fn invalid_measurements_are_rejected_on_write() {
 }
 
 #[test]
-fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
+fn invalid_distances_in_archive_are_rejected_on_read_and_verify() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let good = dir.join("good.sfmr");
     let mut data = make_test_data();
-    data.measurements.distance = Some(sample_measurements(2));
+    data.annotations.distance = Some(sample_distances(2));
     write_sfmr(&good, &mut data).unwrap();
 
     // 1. Bad distance (<= 0), bad image_index, bad endpoint, bad labels length,
-    //    mismatched top-level distance_measurement_count, missing top-level distance_measurement_count,
-    //    missing measurements_xxh128.
+    //    mismatched top-level annotation_distance_count, missing top-level annotation_distance_count,
+    //    missing annotations_xxh128.
     type EditFn = Box<dyn Fn(&str, &[u8]) -> Option<Vec<u8>>>;
     let cases: Vec<(&str, EditFn, &str)> = vec![
         (
             "non-positive distance",
             Box::new(|name, raw| {
-                (name == "measurements/distance/distances.2.float32.zst").then(|| {
+                (name == "annotations/distance/distances.2.float32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[0..4].copy_from_slice(&0.0f32.to_le_bytes());
                     out
@@ -748,7 +691,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "infinite distance",
             Box::new(|name, raw| {
-                (name == "measurements/distance/distances.2.float32.zst").then(|| {
+                (name == "annotations/distance/distances.2.float32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[4..8].copy_from_slice(&f32::INFINITY.to_le_bytes());
                     out
@@ -759,7 +702,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "empty label",
             Box::new(|name, _| {
-                (name == "measurements/distance/labels.json.zst")
+                (name == "annotations/distance/labels.json.zst")
                     .then(|| serde_json::to_vec(&vec!["ruler", ""]).unwrap())
             }),
             "labels row 1 is \"\", and a label must not be empty",
@@ -767,7 +710,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "absent image index with finite coordinates",
             Box::new(|name, raw| {
-                (name == "measurements/distance/image_indexes.2.2.uint32.zst").then(|| {
+                (name == "annotations/distance/image_indexes.2.2.uint32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[4..8].copy_from_slice(&ABSENT_ENDPOINT_IMAGE.to_le_bytes());
                     out
@@ -778,7 +721,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "NaN coordinates with a present image index",
             Box::new(|name, raw| {
-                (name == "measurements/distance/endpoints_xy.2.2.2.float32.zst").then(|| {
+                (name == "annotations/distance/endpoints_xy.2.2.2.float32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
                     out[12..16].copy_from_slice(&f32::NAN.to_le_bytes());
@@ -790,7 +733,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "image index out of range",
             Box::new(|name, raw| {
-                (name == "measurements/distance/image_indexes.2.2.uint32.zst").then(|| {
+                (name == "annotations/distance/image_indexes.2.2.uint32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[0..4].copy_from_slice(&99u32.to_le_bytes());
                     out
@@ -801,7 +744,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "endpoint out of bounds",
             Box::new(|name, raw| {
-                (name == "measurements/distance/endpoints_xy.2.2.2.float32.zst").then(|| {
+                (name == "annotations/distance/endpoints_xy.2.2.2.float32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[0..4].copy_from_slice(&2000.0f32.to_le_bytes());
                     out
@@ -812,7 +755,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "NaN endpoint",
             Box::new(|name, raw| {
-                (name == "measurements/distance/endpoints_xy.2.2.2.float32.zst").then(|| {
+                (name == "annotations/distance/endpoints_xy.2.2.2.float32.zst").then(|| {
                     let mut out = raw.to_vec();
                     out[4..8].copy_from_slice(&f32::NAN.to_le_bytes());
                     out
@@ -823,45 +766,45 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         (
             "labels length mismatch",
             Box::new(|name, _| {
-                (name == "measurements/distance/labels.json.zst")
+                (name == "annotations/distance/labels.json.zst")
                     .then(|| serde_json::to_vec(&vec!["only one"]).unwrap())
             }),
-            "measurements/distance/labels len 1 != distance_measurement_count 2",
+            "annotations/distance/labels len 1 != annotation_distance_count 2",
         ),
         (
-            "top-level distance_measurement_count disagrees with section",
+            "top-level annotation_distance_count disagrees with section",
             Box::new(|name, raw| {
                 (name == "metadata.json.zst").then(|| {
                     let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-                    json["distance_measurement_count"] = serde_json::json!(7);
+                    json["annotation_distance_count"] = serde_json::json!(7);
                     serde_json::to_vec(&json).unwrap()
                 })
             }),
-            "doesn't match top-level metadata distance_measurement_count",
+            "doesn't match top-level metadata annotation_distance_count",
         ),
         (
-            "missing top-level distance_measurement_count when section is present",
+            "missing top-level annotation_distance_count when section is present",
             Box::new(|name, raw| {
                 (name == "metadata.json.zst").then(|| {
                     let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
                     json.as_object_mut()
                         .unwrap()
-                        .remove("distance_measurement_count");
+                        .remove("annotation_distance_count");
                     serde_json::to_vec(&json).unwrap()
                 })
             }),
-            "has no distance_measurement_count",
+            "has no annotation_distance_count",
         ),
         (
-            "missing measurements_xxh128 when section is present",
+            "missing annotations_xxh128 when section is present",
             Box::new(|name, raw| {
                 (name == "content_hash.json.zst").then(|| {
                     let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-                    json.as_object_mut().unwrap().remove("measurements_xxh128");
+                    json.as_object_mut().unwrap().remove("annotations_xxh128");
                     serde_json::to_vec(&json).unwrap()
                 })
             }),
-            "has no measurements_xxh128",
+            "has no annotations_xxh128",
         ),
     ];
 
@@ -884,7 +827,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         );
     }
 
-    // 2. Plain file (no measurements/) with stray distance_measurement_count or measurements_xxh128.
+    // 2. Plain file (no annotations/) with stray annotation_distance_count or annotations_xxh128.
     let plain = dir.join("plain.sfmr");
     write_sfmr(&plain, &mut make_test_data()).unwrap();
 
@@ -892,7 +835,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
     rewrite_entries(&plain, &extra_count, |name, raw| {
         (name == "metadata.json.zst").then(|| {
             let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-            json["distance_measurement_count"] = serde_json::json!(2);
+            json["annotation_distance_count"] = serde_json::json!(2);
             serde_json::to_vec(&json).unwrap()
         })
     });
@@ -900,7 +843,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         .err()
         .unwrap()
         .to_string()
-        .contains("no measurements/distance/ entries"));
+        .contains("no annotations/distance/ entries"));
     assert!(read_sfmr_content_hash(&extra_count)
         .err()
         .unwrap()
@@ -911,14 +854,14 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         !valid
             && errors
                 .iter()
-                .any(|e| e.contains("no measurements/distance/ entries"))
+                .any(|e| e.contains("no annotations/distance/ entries"))
     );
 
     let extra_hash = dir.join("extra_hash.sfmr");
     rewrite_entries(&plain, &extra_hash, |name, raw| {
         (name == "content_hash.json.zst").then(|| {
             let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-            json["measurements_xxh128"] = serde_json::json!("0".repeat(32));
+            json["annotations_xxh128"] = serde_json::json!("0".repeat(32));
             serde_json::to_vec(&json).unwrap()
         })
     });
@@ -926,28 +869,23 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         .err()
         .unwrap()
         .to_string()
-        .contains("no measurements/ section"));
+        .contains("no annotations/ section"));
     assert!(read_sfmr_content_hash(&extra_hash)
         .err()
         .unwrap()
         .to_string()
         .contains("this file has one without the other"));
     let (valid, errors) = verify_sfmr(&extra_hash).unwrap();
-    assert!(
-        !valid
-            && errors
-                .iter()
-                .any(|e| e.contains("no measurements/ section"))
-    );
+    assert!(!valid && errors.iter().any(|e| e.contains("no annotations/ section")));
 
-    // 3. Stray measurements/ entry without measurements/distance/metadata.json.zst.
+    // 3. Stray annotations/ entry without annotations/distance/metadata.json.zst.
     let stray = dir.join("stray.sfmr");
     {
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&good).unwrap()).unwrap();
         let mut out = zip::ZipWriter::new(std::fs::File::create(&stray).unwrap());
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i).unwrap();
-            if entry.name().unwrap() != "measurements/distance/metadata.json.zst" {
+            if entry.name().unwrap() != "annotations/distance/metadata.json.zst" {
                 out.raw_copy_file(entry).unwrap();
             }
         }
@@ -957,17 +895,17 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         .err()
         .unwrap()
         .to_string()
-        .contains("without measurements/distance/metadata.json.zst"));
+        .contains("without annotations/distance/metadata.json.zst"));
     let (valid, errors) = verify_sfmr(&stray).unwrap();
     assert!(
         !valid
             && errors
                 .iter()
-                .any(|e| e.contains("without measurements/distance/metadata.json.zst"))
+                .any(|e| e.contains("without annotations/distance/metadata.json.zst"))
     );
 
-    // 4. measurements/distance/metadata.json with distance_measurement_count == 0, while
-    //    top-level distance_measurement_count and measurements_xxh128 are present so
+    // 4. annotations/distance/metadata.json with annotation_distance_count == 0, while
+    //    top-level annotation_distance_count and annotations_xxh128 are present so
     //    read_sfmr reaches the section_count == 0 guard.
     let zero_count = dir.join("zero_count.sfmr");
     {
@@ -977,7 +915,7 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
             .compression_method(zip::CompressionMethod::Stored);
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i).unwrap();
-            if !entry.name().unwrap().starts_with("measurements/") {
+            if !entry.name().unwrap().starts_with("annotations/") {
                 out.raw_copy_file(entry).unwrap();
             }
         }
@@ -988,32 +926,32 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
         };
         add_entry(
             &mut out,
-            "measurements/distance/metadata.json.zst",
-            br#"{"distance_measurement_count":0,"unit_names":["mm"]}"#,
+            "annotations/distance/metadata.json.zst",
+            br#"{"annotation_distance_count":0,"unit_names":["mm"]}"#,
         );
         add_entry(
             &mut out,
-            "measurements/distance/distances.0.float32.zst",
+            "annotations/distance/distances.0.float32.zst",
             &[],
         );
         add_entry(
             &mut out,
-            "measurements/distance/endpoints_xy.0.2.2.float32.zst",
+            "annotations/distance/endpoints_xy.0.2.2.float32.zst",
             &[],
         );
         add_entry(
             &mut out,
-            "measurements/distance/image_indexes.0.2.uint32.zst",
+            "annotations/distance/image_indexes.0.2.uint32.zst",
             &[],
         );
-        add_entry(&mut out, "measurements/distance/labels.json.zst", b"[]");
-        add_entry(&mut out, "measurements/distance/units.0.uint8.zst", &[]);
+        add_entry(&mut out, "annotations/distance/labels.json.zst", b"[]");
+        add_entry(&mut out, "annotations/distance/units.0.uint8.zst", &[]);
         out.finish().unwrap();
     }
     let err = read_sfmr(&zero_count).err().unwrap().to_string();
     assert!(
         err.contains(
-            "measurements/distance/metadata.json.zst distance_measurement_count must be >= 1"
+            "annotations/distance/metadata.json.zst annotation_distance_count must be >= 1"
         ),
         "{err}"
     );
@@ -1021,14 +959,14 @@ fn invalid_measurements_in_archive_are_rejected_on_read_and_verify() {
     assert!(
         !valid
             && errors.iter().any(|e| e.contains(
-                "measurements/distance/metadata.json.zst distance_measurement_count must be >= 1"
+                "annotations/distance/metadata.json.zst annotation_distance_count must be >= 1"
             )),
         "{errors:?}"
     );
 }
 
 #[test]
-fn top_level_zero_distance_measurement_count_is_refused_by_every_reader_and_verifier() {
+fn top_level_zero_annotation_distance_count_is_refused_by_every_reader_and_verifier() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let plain = dir.join("plain.sfmr");
@@ -1038,12 +976,12 @@ fn top_level_zero_distance_measurement_count_is_refused_by_every_reader_and_veri
     rewrite_entries(&plain, &zero, |name, raw| {
         (name == "metadata.json.zst").then(|| {
             let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-            json["distance_measurement_count"] = serde_json::json!(0);
+            json["annotation_distance_count"] = serde_json::json!(0);
             serde_json::to_vec(&json).unwrap()
         })
     });
 
-    let expected = "metadata.json.zst distance_measurement_count must be >= 1 when present";
+    let expected = "metadata.json.zst annotation_distance_count must be >= 1 when present";
     for (reader, error) in [
         ("read_sfmr", read_sfmr(&zero).err()),
         ("read_sfmr_metadata", read_sfmr_metadata(&zero).err()),
@@ -1055,7 +993,7 @@ fn top_level_zero_distance_measurement_count_is_refused_by_every_reader_and_veri
     ] {
         let err = error
             .unwrap_or_else(|| {
-                panic!("{reader}: accepted top-level distance_measurement_count == 0")
+                panic!("{reader}: accepted top-level annotation_distance_count == 0")
             })
             .to_string();
         assert!(
@@ -1066,305 +1004,10 @@ fn top_level_zero_distance_measurement_count_is_refused_by_every_reader_and_veri
     let (valid, errors) = verify_sfmr(&zero).unwrap();
     assert!(
         !valid,
-        "verify_sfmr accepted top-level distance_measurement_count == 0"
+        "verify_sfmr accepted top-level annotation_distance_count == 0"
     );
     assert!(
         errors.iter().any(|e| e.contains(expected)),
         "expected {expected:?} in {errors:?}"
-    );
-}
-
-#[test]
-fn version_16_reads_and_verifies_without_measurements_and_refuses_measurements() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_path_buf();
-
-    // A valid version 16 file (no measurements) reads, verifies, and rewrites
-    // at the current version.
-    let current_plain = dir.join("current_plain.sfmr");
-    let v16_plain = dir.join("v16_plain.sfmr");
-    write_sfmr(&current_plain, &mut make_test_data()).unwrap();
-    rewrite_as_version_before_patch_surface(&current_plain, &v16_plain, 16);
-
-    assert_eq!(read_sfmr_metadata(&v16_plain).unwrap().version, 16);
-    assert_eq!(read_sfmr_image_names(&v16_plain).unwrap().0.version, 16);
-    assert!(read_sfmr_content_hash(&v16_plain)
-        .unwrap()
-        .measurements_xxh128
-        .is_none());
-    let mut loaded = read_sfmr(&v16_plain).unwrap();
-    assert_eq!(loaded.metadata.version, 16);
-    assert!(loaded.metadata.distance_measurement_count.is_none());
-    assert!(loaded.measurements.is_empty());
-    assert_eq!(verify_sfmr(&v16_plain).unwrap(), (true, vec![]));
-
-    // Writing what was read produces the current version.
-    let upgraded = dir.join("upgraded.sfmr");
-    write_sfmr(&upgraded, &mut loaded).unwrap();
-    assert_eq!(
-        read_sfmr_metadata(&upgraded).unwrap().version,
-        SFMR_FORMAT_VERSION
-    );
-    assert_eq!(verify_sfmr(&upgraded).unwrap(), (true, vec![]));
-
-    // 1. A version 16 file carrying measurements/ entries (relabelled from a v17 with measurements)
-    //    is refused by every reader and by verify_sfmr.
-    let v17_meas = dir.join("v17_meas.sfmr");
-    let mut with_meas = make_test_data();
-    with_meas.measurements.distance = Some(sample_measurements(2));
-    write_sfmr(&v17_meas, &mut with_meas).unwrap();
-
-    let v16_with_all = dir.join("v16_with_all.sfmr");
-    relabel_version(&v17_meas, &v16_with_all, 16);
-    assert!(read_sfmr(&v16_with_all)
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("must not carry distance_measurement_count"));
-    assert!(read_sfmr_metadata(&v16_with_all).is_err());
-    assert!(read_sfmr_image_names(&v16_with_all).is_err());
-    assert!(read_sfmr_content_hash(&v16_with_all).is_err());
-    let (valid, errors) = verify_sfmr(&v16_with_all).unwrap();
-    assert!(
-        !valid
-            && errors
-                .iter()
-                .any(|e| e.contains("must not carry distance_measurement_count")),
-        "{errors:?}"
-    );
-
-    // 2. A version 16 file carrying measurements_xxh128 alone is refused.
-    let v16_with_hash = dir.join("v16_with_hash.sfmr");
-    rewrite_entries(&v16_plain, &v16_with_hash, |name, raw| {
-        (name == "content_hash.json.zst").then(|| {
-            let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
-            json["measurements_xxh128"] = serde_json::json!("0".repeat(32));
-            serde_json::to_vec(&json).unwrap()
-        })
-    });
-    assert!(read_sfmr(&v16_with_hash)
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("must not carry measurements_xxh128"));
-    assert!(read_sfmr_content_hash(&v16_with_hash).is_err());
-    let (valid, errors) = verify_sfmr(&v16_with_hash).unwrap();
-    assert!(
-        !valid
-            && errors
-                .iter()
-                .any(|e| e.contains("must not carry measurements_xxh128")),
-        "{errors:?}"
-    );
-
-    // 3. A version 16 file carrying a measurements/ entry without distance_measurement_count or
-    //    measurements_xxh128 is refused by every reader and by verify_sfmr.
-    let v16_with_entry = dir.join("v16_with_entry.sfmr");
-    {
-        let mut archive = zip::ZipArchive::new(std::fs::File::open(&v16_plain).unwrap()).unwrap();
-        let mut out = zip::ZipWriter::new(std::fs::File::create(&v16_with_entry).unwrap());
-        let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-        for i in 0..archive.len() {
-            let entry = archive.by_index_raw(i).unwrap();
-            out.raw_copy_file(entry).unwrap();
-        }
-        out.start_file("measurements/distance/metadata.json.zst", stored)
-            .unwrap();
-        out.write_all(
-            &zstd::bulk::compress(br#"{"distance_measurement_count":1,"unit_names":["m"]}"#, 3)
-                .unwrap(),
-        )
-        .unwrap();
-        out.finish().unwrap();
-    }
-    assert!(read_sfmr(&v16_with_entry)
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("must not carry measurements/ entries"));
-    assert!(read_sfmr_metadata(&v16_with_entry).is_err());
-    assert!(read_sfmr_image_names(&v16_with_entry).is_err());
-    assert!(read_sfmr_content_hash(&v16_with_entry).is_err());
-    let (valid, errors) = verify_sfmr(&v16_with_entry).unwrap();
-    assert!(
-        !valid
-            && errors
-                .iter()
-                .any(|e| e.contains("must not carry measurements/ entries")),
-        "{errors:?}"
-    );
-}
-
-/// Copy `src` to `dst` with each entry passed through `edit`, which returns the
-/// entry's new name and decompressed bytes, or `None` to drop it; then add
-/// `extra` entries.
-fn rebuild_archive(
-    src: &Path,
-    dst: &Path,
-    edit: impl Fn(&str, Vec<u8>) -> Option<(String, Vec<u8>)>,
-    extra: &[(&str, &[u8])],
-) {
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
-    let names: Vec<String> = archive.file_names().map(|n| n.unwrap().into()).collect();
-    let mut out = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
-    let stored =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let mut add = |name: &str, bytes: &[u8]| {
-        out.start_file(name, stored).unwrap();
-        out.write_all(&zstd::bulk::compress(bytes, 3).unwrap())
-            .unwrap();
-    };
-    for name in &names {
-        let raw = read_zst_entry(&mut archive, name).unwrap();
-        if let Some((new_name, bytes)) = edit(name, raw) {
-            add(&new_name, &bytes);
-        }
-    }
-    for (name, bytes) in extra {
-        add(name, bytes);
-    }
-    out.finish().unwrap();
-}
-
-/// The distance kind lives under `measurements/distance/`. A file in the
-/// first version 17 layout, which kept the same entries directly under
-/// `measurements/` with a top-level `measurement_count`, holds no entry or key
-/// this layout defines, so a reader treats them as unknown and finds no kind
-/// of measurement; its `measurements_xxh128` then names a section the file
-/// does not have, and every reader that checks it and the verifier refuse it.
-#[test]
-fn the_flat_measurements_layout_is_not_read_as_distance_measurements() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_path_buf();
-    let good = dir.join("good.sfmr");
-    let mut data = make_test_data();
-    data.measurements.distance = Some(sample_measurements(3));
-    write_sfmr(&good, &mut data).unwrap();
-    let names = archive_names(&good);
-    let under_measurements: Vec<&str> = names
-        .iter()
-        .map(String::as_str)
-        .filter(|n| n.starts_with("measurements/"))
-        .collect();
-    assert_eq!(under_measurements.len(), 6, "{under_measurements:?}");
-    assert!(
-        under_measurements
-            .iter()
-            .all(|n| n.starts_with("measurements/distance/")),
-        "{under_measurements:?}"
-    );
-
-    // Move the six entries up a level and rename the counts, as the first
-    // layout spelled them, keeping every hash consistent with that layout.
-    let rename_count = |raw: Vec<u8>| {
-        let mut json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        let map = json.as_object_mut().unwrap();
-        let count = map.remove("distance_measurement_count").unwrap();
-        map.insert("measurement_count".into(), count);
-        serde_json::to_vec(&json).unwrap()
-    };
-    let flat_raw = dir.join("flat_raw.sfmr");
-    rebuild_archive(
-        &good,
-        &flat_raw,
-        |name, raw| match name.strip_prefix("measurements/distance/") {
-            Some("metadata.json.zst") => {
-                Some(("measurements/metadata.json.zst".into(), rename_count(raw)))
-            }
-            Some(rest) => Some((format!("measurements/{rest}"), raw)),
-            None if name == "metadata.json.zst" => Some((name.into(), rename_count(raw))),
-            None => Some((name.into(), raw)),
-        },
-        &[],
-    );
-    let flat = dir.join("flat.sfmr");
-    restamp_metadata_and_measurements_hashes(&flat_raw, &flat);
-    assert!(archive_names(&flat)
-        .iter()
-        .all(|n| !n.starts_with("measurements/distance/")));
-    assert!(read_sfmr_content_hash(&flat)
-        .unwrap_err()
-        .to_string()
-        .contains("this file has one without the other"));
-
-    // The old top-level count is a key this layout does not define.
-    let metadata = read_sfmr_metadata(&flat).unwrap();
-    assert_eq!(metadata.distance_measurement_count, None);
-    let err = read_sfmr(&flat).err().unwrap().to_string();
-    assert!(
-        err.contains("sets measurements_xxh128, but the file has no measurements/ section"),
-        "{err}"
-    );
-    let (valid, errors) = verify_sfmr(&flat).unwrap();
-    assert!(!valid);
-    // The refusal, and the whole-file digest that no longer folds in the
-    // section; every section hash the old layout stated still matches.
-    assert_eq!(errors.len(), 2, "{errors:?}");
-    assert!(
-        errors[0].contains("sets measurements_xxh128, but the file has no measurements/"),
-        "{errors:?}"
-    );
-    assert!(
-        errors[1].starts_with("Overall content hash mismatch"),
-        "{errors:?}"
-    );
-}
-
-/// An entry under `measurements/` that no kind defines, such as a flat
-/// `measurements/metadata.json.zst` or one in a kind directory this version
-/// does not define, is an unknown entry: a version 17 reader reads the file as
-/// if it were absent, outside every hash, and a version 16 file carrying it is
-/// still refused.
-#[test]
-fn unknown_entries_under_measurements_are_ignored() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_path_buf();
-    let good = dir.join("good.sfmr");
-    let mut data = make_test_data();
-    data.measurements.distance = Some(sample_measurements(3));
-    write_sfmr(&good, &mut data).unwrap();
-    let expected = read_sfmr(&good).unwrap();
-
-    let extra: [(&str, &[u8]); 2] = [
-        (
-            "measurements/metadata.json.zst",
-            br#"{"measurement_count":1,"unit_names":["m"]}"#,
-        ),
-        ("measurements/gps/metadata.json.zst", br#"{"gps_count":1}"#),
-    ];
-    let with_unknown = dir.join("with_unknown.sfmr");
-    rebuild_archive(&good, &with_unknown, |n, raw| Some((n.into(), raw)), &extra);
-    let loaded = read_sfmr(&with_unknown).unwrap();
-    assert_eq!(loaded.measurements, expected.measurements);
-    // The verifier recomputes every hash from the archive, so a pass says no
-    // hash covers the unknown entries.
-    let (valid, errors) = verify_sfmr(&with_unknown).unwrap();
-    assert!(valid, "{errors:?}");
-
-    // Alone, without the distance kind, they make no measurements/ section.
-    let plain = dir.join("plain.sfmr");
-    write_sfmr(&plain, &mut make_test_data()).unwrap();
-    let plain_with_unknown = dir.join("plain_with_unknown.sfmr");
-    rebuild_archive(
-        &plain,
-        &plain_with_unknown,
-        |n, raw| Some((n.into(), raw)),
-        &extra,
-    );
-    assert!(read_sfmr(&plain_with_unknown)
-        .unwrap()
-        .measurements
-        .is_empty());
-    let (valid, errors) = verify_sfmr(&plain_with_unknown).unwrap();
-    assert!(valid, "{errors:?}");
-
-    // A version 16 file carrying any measurements/ entry is refused.
-    let v16 = dir.join("v16.sfmr");
-    relabel_version(&plain_with_unknown, &v16, 16);
-    let err = read_sfmr(&v16).err().unwrap().to_string();
-    assert!(
-        err.contains("must not carry measurements/ entries"),
-        "{err}"
     );
 }

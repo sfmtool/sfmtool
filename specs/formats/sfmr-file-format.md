@@ -25,14 +25,16 @@ system: `.sfmr` data is stored in the canonical right-handed, Z-up world /
 ## Format versions
 
 `metadata.version` records the format version. The current version, which a
-conforming writer writes, is `21`, and the oldest version a reader reads is
-`16`: every entry and key below is that of version 21, with entries added in
+conforming writer writes, is `22`, and the oldest version a reader reads is
+`16`: every entry and key below is that of version 22, with entries added in
 version 17 tagged `(Optional, version 17+)`, those added in version 18
 tagged `(Optional, version 18+)`, the section added in version 19 tagged
 `(version 19+)`, the entries and keys added to it in version 20 tagged
 `(version 20+)`, the entries and keys added to it in version 21 tagged
-`(version 21+)` and the optional section added in version 21 tagged
-`(Optional, version 21+)`. A reader refuses a file of any other version:
+`(version 21+)` and the optional entries added in version 21 tagged
+`(Optional, version 21+)`. The distances, which version 17 added, have other
+names in versions 17 to 21, given in
+[Version 21 → Version 22](#version-21--version-22). A reader refuses a file of any other version:
 
 - **Versions 1 to 15**, which releases before sfmtool 0.4 wrote, with a
   message that names the file, its version, the oldest version read and the
@@ -53,7 +55,7 @@ tagged `(Optional, version 18+)`, the section added in version 19 tagged
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
   version: `unsupported .sfmr format version V (this build reads versions 16
-  to 21)`.
+  to 22)`.
 
 A writer always writes the current version, whatever optional columns a
 file carries.
@@ -79,7 +81,9 @@ any `measurements/` entry, a top-level `distance_measurement_count` key or a
 The version changed because a version 16 reader does not know `measurements/`:
 without a new version it would silently ignore stored measurements and drop
 them on re-save, and its `content_xxh128` check would fail because
-`measurements_xxh128` participates in the whole-file digest.
+`measurements_xxh128` participates in the whole-file digest. Version 22 stores
+the same distances under other names
+([Version 21 → Version 22](#version-21--version-22)).
 
 A version 16 `sift_files` file without `tracks/keypoints_xy` reads with the
 column absent, and is written back at the current version only once the
@@ -246,7 +250,7 @@ version:
 | A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` in every version from 16 to 20 | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
 | The `parameters` of an `EQUIRECTANGULAR` camera | `focal_length_x`, `focal_length_y`, `principal_point_x` and `principal_point_y` in every version from 16 to 20, which can describe a panorama of part of the sphere | Empty: the camera is the full 360° × 180° panorama of its image size, as COLMAP's model of that name is |
 | The camera models | No `FISHEYE` | COLMAP's `FISHEYE`, `SIMPLE_FISHEYE` with a focal length for each axis |
-| `annotations/` | No such section | The optional [annotations](#12-annotations-optional-version-21) section, with its one kind, edges drawn in the photographs, under `annotations/edge/`; top-level `annotation_edge_count`; and `annotations_xxh128`, folded into `content_xxh128` after `measurements_xxh128` |
+| `annotations/` | No such section | The optional [annotations](#10-annotations-optional-version-17) section, with one kind in this version, edges drawn in the photographs, under `annotations/edge/`; top-level `annotation_edge_count`; and `annotations_xxh128`, folded into `content_xxh128` after `measurements_xxh128` |
 
 A version 20 file reads with every point's view-direction term
 `not_fitted`. Its `calibration`, where it has one, reads with
@@ -312,8 +316,8 @@ two names stand for the same projection with the same parameters,
 `focal_length`, `principal_point_x` and `principal_point_y`. A read followed by a
 write stores the new name, so `cameras_xxh128` changes with `content_xxh128`; a
 verifier checks an older file's hashes over the bytes it stores, the old name
-included. A version 21 file does not use the old name: a reader and a verifier
-refuse a version 21 file with a camera of that name, and a writer refuses to
+included. A file of version 21 or later does not use the old name: a reader and a
+verifier refuse such a file with a camera of that name, and a writer refuses to
 write one, naming the camera and `SIMPLE_FISHEYE`.
 
 The name changed in place while version 21 was current: no release writes the
@@ -342,7 +346,7 @@ it as not converted with that reason and leaves it as it is. A file holds one if
 it was made through the Python or Rust API or by hand, or if sfmtool 0.4.1's own
 bundle adjustment, in the viewer or through
 `EditedReconstruction.bundle_adjust`, released each image's principal point on a
-full panorama, as described next. In a version 21 file an `EQUIRECTANGULAR`
+full panorama, as described next. In a file of version 21 or later an `EQUIRECTANGULAR`
 camera with any parameter is refused by a reader, a verifier and a writer.
 
 An `EQUIRECTANGULAR` camera has no focal length or principal point for its images
@@ -383,6 +387,46 @@ version 21 file written before the section joined reads as it did. A
 development build from before the change does not know the section and would
 not keep it on a re-save, so a file that holds one is for builds from the
 change on.
+
+### Version 21 → Version 22
+
+A distance is a kind of [annotation](#10-annotations-optional-version-17), and
+version 22 stores it as one, beside the edges.
+
+| Area | Versions 17 to 21 | Version 22 |
+|------|-------------------|------------|
+| The distances' directory | `measurements/distance/` | `annotations/distance/`; there is no `measurements/` section |
+| Their number, in the top-level `metadata.json` and in the kind's own | `distance_measurement_count` | `annotation_distance_count` |
+| Their hash in `content_hash.json` | `measurements_xxh128`, a section hash of its own over the entries of `measurements/`, folded into `content_xxh128` after `tracks_xxh128` and before `annotations_xxh128` | `annotations_xxh128`, over the entries of both kinds, the distances' and then the edges' in lexicographic path order; there is no `measurements_xxh128` |
+
+The six entries of the distances keep their file names, shapes, data types,
+sentinels and rules, and `metadata.json` its other key, `unit_names`. Nothing
+else changes: a file without distances differs from a version 21 one only in
+the version its `metadata.json` states and in the hashes that cover it,
+`metadata_xxh128` and `content_xxh128`.
+
+A file of version 17 to 21 reads with the same distances, and a verifier
+checks it against the hashes it stores and names its entries as it does. The
+rules of [Distances](#distances-annotationsdistance) and
+[Presence and validity of the annotations](#presence-and-validity-of-the-annotations)
+hold for it with the names of the left column, its `measurements/` section and
+its `annotations/` section (version 21) each with the hash of its own. A read
+followed by a write rewrites it at version 22 in the new layout, with a new
+`content_xxh128`, as for every version change.
+
+No version holds any part of the other layout. A reader and a verifier refuse
+a version 22 file that carries `distance_measurement_count`,
+`measurements_xxh128` or any entry under `measurements/`, and a file of
+version 16 to 21 that carries `annotation_distance_count` or any entry under
+`annotations/distance/`, since no writer of those versions wrote them.
+
+The version changed because entry names, a key and what a hash covers did. A
+version 21 reader does not know `annotations/distance/`: under the old number
+it would read the file without its distances, drop them on a re-save, and find
+a hash that does not match. Version 21 is one that no release writes, but it
+could not change in place, since a file under `test-data/`,
+`seattle_backyard_ground_truth_v01.sfmr`, stores distances the former way
+([format-versions.md](format-versions.md#when-a-formats-version-changes)).
 
 ## Coordinate System Conventions
 
@@ -515,10 +559,10 @@ back to the OpenCV optical frame — equivalently, conjugate by `S`, since
 ## Labels
 
 A **label** is text that a person gives a row of the file, or that a program
-gives it in the same place, for people to read: `ruler edge` for a distance
-measurement, `roof ridge` for an edge. One rule holds for every label the file
+gives it in the same place, for people to read: `ruler edge` for a
+distance, `roof ridge` for an edge. One rule holds for every label the file
 stores, now those of
-[`measurements/distance/labels.json.zst`](#measurementsdistancelabelsjsonzst)
+[`annotations/distance/labels.json.zst`](#annotationsdistancelabelsjsonzst)
 and [`annotations/edge/labels.json.zst`](#annotationsedgelabelsjsonzst), and
 for the labels of any kind of row the format gains later. A label:
 
@@ -554,7 +598,7 @@ escaped, and says which part is broken, with the length or with the
 character's code point and place:
 
 ```
-measurements/distance/labels row 1 is "ear\nto ear", and a label must not hold
+annotations/distance/labels row 1 is "ear\nto ear", and a label must not hold
 a control character, and this one holds U+000A at index 3, counting characters
 from 0
 ```
@@ -566,8 +610,8 @@ file, and has [a rule of its own](#imagesnamesjsonzst). The names of rigs and
 sensors, the names in a legend and the values of the metadata follow what
 their own entries say.
 
-The rule took no version change. Versions 17, which added the measurements,
-and 21, which added the annotations, are ones no release wrote: sfmtool 0.4.1,
+The rule took no version change. Versions 17, which added the distances,
+and 21, which added the edges, are ones no release wrote: sfmtool 0.4.1,
 the last release, writes version 16. Such a version changes in place where no
 file under `test-data/` holds what the change affects
 ([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
@@ -650,16 +694,15 @@ reconstruction.sfmr (ZIP archive)
 │   ├── zncc_self_similarity_tilt_angle.{M}.float16.zst              # (Optional, readings) tilt direction of the render, radians
 │   ├── zncc_self_similarity_zoom.{M}.2.float16.zst                  # (Optional, readings) [least, most] zoom of the render
 │   └── metadata.json.zst                      # Tracks metadata
-├── measurements/                              # (Optional, version 17+) One subdirectory per kind of measurement
-│   └── distance/                              # (Optional) Physical distance measurements
-│       ├── distances.{N}.float32.zst          # Stated physical distance per measurement (NaN for none)
-│       ├── endpoints_xy.{N}.2.2.float32.zst   # Sub-pixel (x, y) coordinates of the two endpoints (NaN for an absent one)
-│       ├── image_indexes.{N}.2.uint32.zst     # Observing image index pair per measurement (0xFFFFFFFF for an absent endpoint)
-│       ├── labels.json.zst                    # Human-readable label per measurement
-│       ├── metadata.json.zst                  # Measurement count and unit_names legend
-│       └── units.{N}.uint8.zst                # Length unit code per measurement, indexing unit_names
-├── annotations/                               # (Optional, version 21+) One subdirectory per kind of annotation
-│   └── edge/                                  # (Optional) Edges drawn in the photographs
+├── annotations/                               # (Optional, version 17+) One subdirectory per kind of annotation
+│   ├── distance/                              # (Optional) Physical distances, under measurements/distance/ before version 22
+│   │   ├── distances.{N}.float32.zst          # Stated physical distance per row (NaN for none)
+│   │   ├── endpoints_xy.{N}.2.2.float32.zst   # Sub-pixel (x, y) coordinates of the two endpoints (NaN for an absent one)
+│   │   ├── image_indexes.{N}.2.uint32.zst     # Observing image index pair per row (0xFFFFFFFF for an absent endpoint)
+│   │   ├── labels.json.zst                    # Human-readable label per distance
+│   │   ├── metadata.json.zst                  # Distance count and unit_names legend
+│   │   └── units.{N}.uint8.zst                # Length unit code per distance, indexing unit_names
+│   └── edge/                                  # (Optional, version 21+) Edges drawn in the photographs
 │       ├── image_indexes.{V}.uint32.zst       # Per vertex, the image its pixel is in
 │       ├── labels.json.zst                    # Human-readable label per edge
 │       ├── metadata.json.zst                  # Edge count and vertex count
@@ -730,7 +773,7 @@ the entry names are compared, so the outcome does not depend on the bytes the
 entry holds.
 
 Where:
-- `{N}` = number of items (images, points, measurements, etc.)
+- `{N}` = number of items (images, points, distances, etc.)
 - `{C}` = number of cameras
 - `{S}` = total number of sensors across all rigs
 - `{F}` = number of frames (temporal instants)
@@ -779,12 +822,8 @@ JSON structure describing the reconstruction:
   "rig_count": 1,
   "sensor_count": 6,
   "frame_count": 3,
-  "distance_measurement_count": 2
-}
-```
-
-**Field descriptions:**
-- `version`: Format version number, `19` (see [Format versions](#format-versions)).
+  "frame_count": 3,
+  "annotation_distance_count": 2ersion`: Format version number, `19` (see [Format versions](#format-versions)).
 - `feature_source`: (required) How each observation's 2D coordinate is carried
   — `"sift_files"` (a reference into a per-image `.sift` file) or
   `"embedded_patches"` (an inline patch-derived keypoint). A file is wholly one
@@ -829,8 +868,8 @@ JSON structure describing the reconstruction:
 - `rig_count`: (Optional) Number of rig definitions. Present only when rig data exists.
 - `sensor_count`: (Optional) Total sensors across all rigs. Present only when rig data exists.
 - `frame_count`: (Optional) Number of frames (temporal instants). Present only when rig data exists.
-- `distance_measurement_count`: (Optional, version 17+) Number of physical distance measurements (`>= 1`). Present if and only if the `measurements/distance/` kind exists. Each kind of [measurement](#10-measurements-optional-version-17) has its own `<kind>_measurement_count` key, present if and only if the kind is.
-- `annotation_edge_count`: (Optional, version 21+) Number of edges drawn in the photographs (`>= 1`). Present if and only if the `annotations/edge/` kind exists. Each kind of [annotation](#12-annotations-optional-version-21) has its own `annotation_<kind>_count` key, present if and only if the kind is.
+- `annotation_distance_count`: (Optional, version 17+) Number of physical distances (`>= 1`), named `distance_measurement_count` before version 22. Present if and only if the `annotations/distance/` kind exists. Each kind of [annotation](#10-annotations-optional-version-17) has its own `annotation_<kind>_count` key, present if and only if the kind is.
+- `annotation_edge_count`: (Optional, version 21+) Number of edges drawn in the photographs (`>= 1`). Present if and only if the `annotations/edge/` kind exists.
 
 #### The retired `lineage` key
 
@@ -929,7 +968,6 @@ XXH128 hashes for integrity verification:
   "images_xxh128": "...",
   "points3d_xxh128": "...",
   "tracks_xxh128": "...",
-  "measurements_xxh128": "...",
   "annotations_xxh128": "...",
   "colour_model_xxh128": "...",
   "derived_xxh128": "...",
@@ -951,11 +989,10 @@ in the `content_xxh128` entry below.
 - `images_xxh128`: The `images/` section hash. It does not cover the depth statistics and histogram files, which are the `derived/` section. The mode-dependent per-image hash files are included as present: `feature_tool_hashes` + `sift_content_hashes` for a `sift_files` file, or `image_file_hashes` for an `embedded_patches` file. The optional `thumbnails_y_x_rgb` participates only when present, in its lexicographic slot (after `sift_content_hashes`, before `translations_xyz`). The optional per-image intrinsic adjustment columns participate only when present, each in its lexicographic slot: `focal_adjustments` after `feature_tool_hashes` (in an `embedded_patches` file, after `camera_indexes`) and before `image_file_hashes` and `metadata.json`; `principal_point_adjustments_xy` after `names.json` and before `quaternions_wxyz`. The optional per-image radial B-spline correction and rolling-shutter rates participate the same way, `radial_bspline_adjustments` then `rolling_shutter_rates_xyz`, after `quaternions_wxyz` and before `sift_content_hashes` (in an `embedded_patches` file, before `thumbnails_y_x_rgb` and `translations_xyz`). The two image-reading columns (required) take their lexicographic slots: `gradient_structure_tensors_xx_yy_xy` after `focal_adjustments` (after `feature_tool_hashes` in a file without focal adjustments, after `camera_indexes` in an `embedded_patches` file without them) and before `image_file_hashes` and `metadata.json`; `sharpness` after `rolling_shutter_rates_xyz` (after `radial_bspline_adjustments` or `quaternions_wxyz` when those are absent) and before `sift_content_hashes` (in an `embedded_patches` file, before `thumbnails_y_x_rgb` and `translations_xyz`). The `images/metadata.json` bytes, which carry the `has_thumbnails` flag and the readings' `image_to_gray`, are always included, so two files that differ only in whether they carry thumbnails hash differently.
 - `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, and the patch surface's `patch_height_codes_y_x` and `patch_surface_status` (version 18+; in that order, after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`) — only when they are present.
 - `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The patch surface's `patch_visibility_y_x_bits` (version 18+) participates when present, after `observation_counts` and before `plain_bitmap_zncc_deficit` (before `point_indexes` without the observation readings). The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
-- `measurements_xxh128`: (Optional, version 17+) The `measurements/` section hash, over the entries of every kind present in lexicographic path order: for the distance kind, `measurements/distance/distances`, `measurements/distance/endpoints_xy`, `measurements/distance/image_indexes`, `measurements/distance/labels.json`, `measurements/distance/metadata.json` and `measurements/distance/units`, in that order. Present if and only if the `measurements/` section exists, that is, if at least one kind is present.
-- `annotations_xxh128`: (Optional, version 21+) The `annotations/` section hash, over the entries of every kind present in lexicographic path order: for the edge kind, `annotations/edge/image_indexes`, `annotations/edge/labels.json`, `annotations/edge/metadata.json`, `annotations/edge/vertex_counts`, `annotations/edge/vertex_sides_left_right`, `annotations/edge/vertex_tangents_xy` and `annotations/edge/vertices_xy`, in that order. Present if and only if the `annotations/` section exists, that is, if at least one kind is present. It is part of `content_xxh128`: an annotation is stated by the file's author and derived from nothing else in the file, as a measurement is, so drawing an edge changes `content_xxh128` and with it the hash prefix of every [Point ID](#point-id-portable-3d-point-references) of the file.
-- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, thirteen in a file of version 21: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offset_standard_errors`, `image_channel_offsets_rgb`, `image_exposure_offset_standard_errors`, `image_exposure_offsets`, `image_status`, `metadata.json`, `point_view_direction_coefficients` and `point_view_direction_status`; in a version 20 file, the eleven of them that do not start `point_view_direction_`, and in a version 19 file, the eight of those that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
+- `annotations_xxh128`: (Optional, version 21+) The `annotations/` section hash, over the entries of every kind present in lexicographic path order: `annotations/distance/distances`, `annotations/distance/endpoints_xy`, `annotations/distance/image_indexes`, `annotations/distance/labels.json`, `annotations/distance/metadata.json` and `annotations/distance/units` for the distance kind, then `annotations/edge/image_indexes`, `annotations/edge/labels.json`, `annotations/edge/metadata.json`, `annotations/edge/vertex_counts`, `annotations/edge/vertex_sides_left_right`, `annotations/edge/vertex_tangents_xy` and `annotations/edge/vertices_xy` for the edge kind. Present if and only if the `annotations/` section exists, that is, if at least one kind is present. In a file of version 17 to 21 the distances have a hash of their own instead, `measurements_xxh128` ([Version 21 → Version 22](#version-21--version-22)). It is part of `content_xxh128`: an annotation is stated by the file's author and derived from nothing else in the file, so drawing an edge or adding a distance changes `content_xxh128` and with it the hash prefix of every [Point ID](#point-id-portable-3d-point-references) of the file.
+- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, thirteen in a file of version 21 or later: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offset_standard_errors`, `image_channel_offsets_rgb`, `image_exposure_offset_standard_errors`, `image_exposure_offsets`, `image_status`, `metadata.json`, `point_view_direction_coefficients` and `point_view_direction_status`; in a version 20 file, the eleven of them that do not start `point_view_direction_`, and in a version 19 file, the eight of those that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
 - `derived_xxh128`: (required) The `derived/` section hash, over `depth_statistics.json.zst` then `observed_depth_histogram_counts`. Verified like every other section hash, and **not** part of `content_xxh128`. A file without it is refused.
-- `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, measurements (if present), annotations (if present), colour model (version 19+). The `derived/` section is excluded (see "Derived data is verified but not identifying").
+- `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, annotations (if present), colour model (version 19+). The `derived/` section is excluded (see "Derived data is verified but not identifying").
 
 **Note**: The two top-level entries `content_hash.json.zst` and
 `written.json.zst` are outside every section hash and so outside
@@ -3827,34 +3864,48 @@ surface without reading it again breaks this rule;
 [sfmr-v18-patch-surface.md](../drafts/sfmr-v18-patch-surface.md#what-is-built-and-what-is-not)
 tracks them.
 
-### 10. Measurements (Optional, version 17+)
+### 10. Annotations (Optional, version 17+)
 
-The `measurements/` section stores measurements of the scene made independently of the
-reconstruction, one subdirectory per **kind** of measurement, each with its own
-`metadata.json.zst` and columns. Version 17 defines one kind, physical
-distance measurements, under `measurements/distance/`.
+The `annotations/` section stores **annotations**: what a person marked in the
+photographs, by the places that say where something of the scene is. It has
+one subdirectory per **kind** of annotation, each with its own
+`metadata.json.zst` and columns. There are two kinds: the
+[distance](#distances-annotationsdistance), a stated length between two
+places, under `annotations/distance/` (version 17+, under
+`measurements/distance/` before version 22), and the
+[edge](#edges-annotationsedge), a polyline drawn along an edge of the scene,
+under `annotations/edge/` (version 21+). An annotation whose kind states a
+quantity, as a distance does, is a **measurement**; an edge states none.
 
 - A kind is present if and only if its `metadata.json.zst` is, and has at
-  least one measurement then. Its count is a top-level `metadata.json.zst` key
-  named for the kind, `<kind>_measurement_count` (`distance_measurement_count`),
-  present if and only if the kind is, in the flat style of `image_count` and
-  `point_count`.
+  least one row then. Its count is a top-level `metadata.json.zst` key named
+  for the kind, `annotation_<kind>_count` (`annotation_distance_count`,
+  `annotation_edge_count`), present if and only if the kind is, and the
+  kind's own metadata holds it under the same name.
 - The section is present if and only if at least one kind is, and absent when
-  there are no measurements.
-- One section hash, `measurements_xxh128`, covers the entries of every kind
+  there are no annotations.
+- One section hash, `annotations_xxh128`, covers the entries of every kind
   present, in lexicographic path order, and is folded into `content_xxh128`
   ([Content Hash](#2-content-hash-content_hashjsonzst)).
-- An entry under `measurements/` that is not an entry of a kind this version
+- An entry under `annotations/` that is not an entry of a kind this version
   defines, such as one in another subdirectory, is an unknown entry: a reader
-  reads the file as if the entry were absent, and no hash covers it, as for an unknown
-  entry anywhere in the file
+  reads the file as if the entry were absent, and no hash covers it, as for
+  an unknown entry anywhere in the file
   ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
   A new kind is a new optional entry and so changes the version.
 
-#### Distance measurements (`measurements/distance/`)
+A row's label follows the rule for [labels](#labels). A place a kind marks in
+a photograph, a distance's present **endpoint** or an edge's **vertex**, is an
+index into `images/` and an `(x, y)` pixel of that image, in one form and
+under one validity rule.
 
-The distance kind stores physical distance measurements between pairs of
-points observed in images of the reconstruction. Each row records a stated
+#### Distances (`annotations/distance/`)
+
+The distance kind stores physical distances between pairs of points observed
+in images of the reconstruction, each measured independently of the
+reconstruction. In a file of version 17 to 21 its entries are under
+`measurements/distance/` and its count is `distance_measurement_count`
+([Version 21 → Version 22](#version-21--version-22)). Each row records a stated
 length, its physical unit, the pair of images in which the two endpoints were
 observed, the sub-pixel image coordinates of both endpoints, and a
 human-readable label.
@@ -3871,26 +3922,26 @@ unit and the label are required on every row.
 
 **Why image observations rather than 3D point indexes.** Each endpoint is
 stored as an image index and pixel coordinate `(x, y)` rather than an index
-into `points3d/` because a measurement may reference 3D points that have no
+into `points3d/` because a distance may join 3D points that have no
 clear definition in the reconstruction yet. Once the square of an observation
 in that image, in a patch-based `.sfmr`, covers the coordinate, the point's
 patch maps the coordinate to a 3D point
 ([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
 
-##### `measurements/distance/metadata.json.zst`
+##### `annotations/distance/metadata.json.zst`
 
 ```json
 {
-  "distance_measurement_count": 2,
+  "annotation_distance_count": 2,
   "unit_names": ["mm", "cm", "m", "in", "ft"]
 }
 ```
 
 **Field descriptions:**
-- `distance_measurement_count`: Number of distance measurements (`>= 1`). Must
-  match the top-level `distance_measurement_count` in `metadata.json.zst`, and
+- `annotation_distance_count`: Number of distances (`>= 1`). Must
+  match the top-level `annotation_distance_count` in `metadata.json.zst`, and
   has the same name, as `rigs/metadata.json.zst`'s `rig_count` does.
-- `unit_names`: The legend `measurements/distance/units` indexes, one unit name per code
+- `unit_names`: The legend `annotations/distance/units` indexes, one unit name per code
   in code order. The five defined unit names and their metre conversion factors
   are those of [World-Space Unit](#world-space-unit): `"mm"`, `"cm"`, `"m"`,
   `"in"` and `"ft"`. Following the format's legend-indexed enumeration rule
@@ -3900,15 +3951,15 @@ patch maps the coordinate to a 3D point
   names in any order, validates every code against it, and normalises the
   column onto the canonical order at the I/O boundary.
 
-##### `measurements/distance/distances.{N}.float32.zst`
+##### `annotations/distance/distances.{N}.float32.zst`
 
-Stated physical distance for each measurement:
+Stated physical distance of each row:
 
-- **Shape**: `(N,)` where `N = distance_measurement_count`
+- **Shape**: `(N,)` where `N = annotation_distance_count`
 - **Data type**: `float32` (little-endian)
 - **Format**: Strictly positive, finite distance (`> 0.0` and finite), in the
-  unit named by the matching row of `measurements/distance/units`, or `NaN`
-  for a measurement that states no distance. Infinity, zero and negative
+  unit named by the matching row of `annotations/distance/units`, or `NaN`
+  for a row that states no distance. Infinity, zero and negative
   values are invalid.
 - **Precision**: Physical distance measurements (tape measures, laser
   rangefinders, calibrated scale bars) carry at most four to five significant
@@ -3918,13 +3969,13 @@ Stated physical distance for each measurement:
   physical measurements by orders of magnitude at half the storage of
   `float64`.
 
-##### `measurements/distance/units.{N}.uint8.zst`
+##### `annotations/distance/units.{N}.uint8.zst`
 
-Physical length unit per measurement:
+Physical length unit of each row:
 
-- **Shape**: `(N,)` where `N = distance_measurement_count`
+- **Shape**: `(N,)` where `N = annotation_distance_count`
 - **Data type**: `uint8`
-- **Format**: An index into `measurements/distance/metadata.json`'s `unit_names` legend.
+- **Format**: An index into `annotations/distance/metadata.json`'s `unit_names` legend.
   A writer emits the canonical codes (`0` = `"mm"`, `1` = `"cm"`, `2` = `"m"`,
   `3` = `"in"`, `4` = `"ft"`). A reader resolves every code through the file's
   `unit_names` legend and hands back the canonical numbering, so a caller of
@@ -3932,11 +3983,11 @@ Physical length unit per measurement:
   states no distance it is the unit the distance is to be given in, so a
   writer that later states one keeps the row's unit.
 
-##### `measurements/distance/image_indexes.{N}.2.uint32.zst`
+##### `annotations/distance/image_indexes.{N}.2.uint32.zst`
 
-Observing image pair for each measurement:
+Observing image pair of each row:
 
-- **Shape**: `(N, 2)` where `N = distance_measurement_count`
+- **Shape**: `(N, 2)` where `N = annotation_distance_count`
 - **Data type**: `uint32` (little-endian)
 - **Format**: Row `i` holds `[img_0, img_1]`, the indexes into `images/` of the
   images in which endpoint `0` and endpoint `1` are observed, or `0xFFFFFFFF`
@@ -3944,11 +3995,11 @@ Observing image pair for each measurement:
   index must be `< image_count`. Both endpoints may lie in the same image
   (`img_0 == img_1`), and both may be absent.
 
-##### `measurements/distance/endpoints_xy.{N}.2.2.float32.zst`
+##### `annotations/distance/endpoints_xy.{N}.2.2.float32.zst`
 
-Sub-pixel image coordinates of the two endpoints of each measurement:
+Sub-pixel image coordinates of the two endpoints of each row:
 
-- **Shape**: `(N, 2, 2)` where `N = distance_measurement_count`
+- **Shape**: `(N, 2, 2)` where `N = annotation_distance_count`
 - **Data type**: `float32` (little-endian)
 - **Format**: Element `[i, k, 0..2]` is `(x, y)` in pixel coordinates of
   `images[image_indexes[i, k]]` for endpoint `k ∈ {0, 1}`, following the same
@@ -3962,37 +4013,170 @@ Sub-pixel image coordinates of the two endpoints of each measurement:
   on images up to tens of thousands of pixels wide need far fewer than seven
   significant digits.
 
-##### `measurements/distance/labels.json.zst`
+##### `annotations/distance/labels.json.zst`
 
-Human-readable label or description for each measurement:
+Human-readable label or description for each distance:
 
 ```json
 [
   "ruler edge",
-  "measurement 2"
+  "distance 2"
 ]
 ```
 
-- **Format**: JSON array of `N` UTF-8 strings (`N = distance_measurement_count`),
-  mirroring `images/names.json.zst`. Every measurement has a label, and each
+- **Format**: JSON array of `N` UTF-8 strings (`N = annotation_distance_count`),
+  mirroring `images/names.json.zst`. Every distance has a label, and each
   follows the rule for [labels](#labels).
 
-#### Presence and validity
+#### Edges (`annotations/edge/`)
 
-A valid `measurements/` section satisfies all of the following; the writer,
-reader and verifier all enforce them:
+An edge is a polyline a person drew along an edge of the scene: a list of
+two or more vertices in the order the polyline is parametrised, each with
+its own image, and a label. Each vertex also stores the direction of the
+edge there and on which sides of the edge there is a surface. The vertices
+of one edge may name different images, in any order and with an image named
+again after another, and may all name one. Two vertices in different images
+are a valid edge: its one segment joins two places of the scene and is a
+line in neither photograph.
 
-- the section is present, and `content_hash.measurements_xxh128` with it, if
-  and only if at least one kind is present; a file with `measurements_xxh128`
-  and no kind, or a kind and no `measurements_xxh128`, is refused;
+An edge has a variable number of vertices, so the kind is stored as the
+[tracks](#9-tracks) are: flat per-vertex columns and a per-edge count. With
+`N` the number of edges and `V` the total number of vertices, edge `i`'s
+vertices are the next `vertex_counts[i]` rows of `image_indexes`,
+`vertices_xy`, `vertex_tangents_xy` and `vertex_sides_left_right`, row `j`
+of each being the same vertex.
+
+An edge has no absent vertex and no absent value: a vertex that is not
+placed is not in the row, and every vertex has its image, pixel, tangent and
+side flags. The format does not say whether a polyline is closed.
+
+##### `annotations/edge/metadata.json.zst`
+
+```json
+{
+  "annotation_edge_count": 2,
+  "edge_vertex_count": 9
+}
+```
+
+**Field descriptions:**
+- `annotation_edge_count`: Number of edges, `N` (`>= 1`). Must match the
+  top-level `annotation_edge_count` in `metadata.json.zst`.
+- `edge_vertex_count`: Total number of vertices of all the edges, `V`. Must
+  equal the sum of `vertex_counts`, as `observation_count` equals the sum of
+  `tracks/observation_counts`.
+
+##### `annotations/edge/vertex_counts.{N}.uint32.zst`
+
+Number of vertices of each edge:
+
+- **Shape**: `(N,)` where `N = annotation_edge_count`
+- **Data type**: `uint32` (little-endian)
+- **Format**: Each value is at least `2`, so every stored edge has a
+  segment. The values sum to `edge_vertex_count`.
+
+##### `annotations/edge/image_indexes.{V}.uint32.zst`
+
+The image each vertex is a pixel of:
+
+- **Shape**: `(V,)` where `V = edge_vertex_count`
+- **Data type**: `uint32` (little-endian)
+- **Format**: Row `j` is the index into `images/` of the image that row `j`
+  of `vertices_xy` is a pixel of, and must be `< image_count`. The column has
+  no value for an absent vertex: `0xFFFFFFFF`, which
+  `annotations/distance/image_indexes` stores for an absent endpoint, is
+  refused here as any other index that is not below `image_count` is.
+
+##### `annotations/edge/vertices_xy.{V}.2.float32.zst`
+
+Sub-pixel image coordinates of every edge's vertices, edge by edge:
+
+- **Shape**: `(V, 2)` where `V = edge_vertex_count`
+- **Data type**: `float32` (little-endian)
+- **Format**: Row `j` is `(x, y)` in pixel coordinates of
+  `images[image_indexes[j]]`, following the same top-left origin,
+  half-pixel-centre convention as
+  [`tracks/keypoints_xy`](#trackskeypoints_xym2float32zst). The coordinates
+  must be finite and lie within `[0, width) × [0, height)` of that image's
+  camera intrinsics. Two neighbouring vertices of an edge may be at the same
+  pixel of the same image.
+- **Precision**: `float32` matches `tracks/keypoints_xy`.
+
+##### `annotations/edge/vertex_tangents_xy.{V}.2.float32.zst`
+
+The direction of the edge at each vertex:
+
+- **Shape**: `(V, 2)` where `V = edge_vertex_count`
+- **Data type**: `float32` (little-endian)
+- **Format**: Row `j` is `(tx, ty)`, a unit vector along the edge at vertex
+  `j` in the pixel axes of the vertex's own image, `x` to the right and `y`
+  downward ([Pixel space](#pixel-space)), pointing the way the vertex index
+  increases. Both components are finite, and the vector's Euclidean length
+  differs from `1` by at most `1e-5`. A `float32` vector normalised in
+  `float32` is within a few `10^-7` of unit length, so the tolerance refuses
+  nothing a writer normalised and refuses a vector that was not. A reader
+  does not normalise a row: one of another length is refused, the zero vector
+  included, so the column has no value for a tangent that is not stated.
+- **Precision**: `float32` is the type of the pixel the tangent is a
+  direction at and of the stored normals. It holds a direction to about
+  `10^-7` of a radian, far finer than a person sets one.
+
+No rule compares a tangent with the neighbouring vertices: a file whose
+tangent points against the order of its edge's vertices is valid.
+
+##### `annotations/edge/vertex_sides_left_right.{V}.2.uint8.zst`
+
+On which sides of the edge there is a surface, at each vertex:
+
+- **Shape**: `(V, 2)` where `V = edge_vertex_count`
+- **Data type**: `uint8`
+- **Format**: Column `0` is `1` where there is a surface to the left of the
+  edge at that vertex and `0` where there is not, and column `1` is the same
+  for the right. Left and right are those of someone looking at the
+  vertex's image as it is displayed and facing along the vertex's tangent:
+  with the tangent `(tx, ty)`, the left side is the side of `(ty, −tx)` and
+  the right side that of `(−ty, tx)`. Any other value than `0` and `1` is
+  refused, and so is a row with both columns `0`: a vertex with a surface on
+  neither side marks no edge. So a row holds one of `(1, 0)`, `(0, 1)` and
+  `(1, 1)`.
+
+##### `annotations/edge/labels.json.zst`
+
+Human-readable label for each edge:
+
+```json
+[
+  "roof ridge",
+  "door frame"
+]
+```
+
+- **Format**: JSON array of `N` UTF-8 strings (`N = annotation_edge_count`),
+  mirroring `images/names.json.zst`. Every edge has a label, and each follows
+  the rule for [labels](#labels).
+
+#### Presence and validity of the annotations
+
+A valid `annotations/` section satisfies all of the following; the writer,
+reader and verifier all enforce them, and a refusal of a vertex names the
+entry, the vertex and its edge, as in `annotations/edge/vertex_sides_left_right:
+vertex 2 of edge 0 (row 5) has neither side flag set; at least one of left
+and right must be 1`:
+
+- the section is present, and `content_hash.annotations_xxh128` with it, if
+  and only if at least one kind is present; a file with `annotations_xxh128`
+  and no kind, or a kind and no `annotations_xxh128`, is refused.
+
+The distance kind:
+
 - the distance kind is present if and only if
-  `measurements/distance/metadata.json.zst` and top-level
-  `metadata.distance_measurement_count` are; a file with any
-  `measurements/distance/` entry without
-  `measurements/distance/metadata.json.zst`, or with the top-level key without
+  `annotations/distance/metadata.json.zst` and top-level
+  `metadata.annotation_distance_count` are; a file with any
+  `annotations/distance/` entry without
+  `annotations/distance/metadata.json.zst`, or with the top-level key without
   the kind, is refused;
-- `distance_measurement_count` in `measurements/distance/metadata.json.zst` is
-  `>= 1` and equals top-level `metadata.distance_measurement_count`;
+- `annotation_distance_count` in `annotations/distance/metadata.json.zst` is
+  `>= 1` and equals top-level `metadata.annotation_distance_count`;
 - `unit_names` is a non-empty list of unique names from `["mm", "cm", "m",
   "in", "ft"]`;
 - every `units` code is below `unit_names.len()`;
@@ -4007,7 +4191,29 @@ reader and verifier all enforce them:
 - every present endpoint's coordinate `(x, y)` is finite and within
   `[0, width) × [0, height)` of the camera assigned to
   `images[image_indexes[i, k]]`;
-- `labels.json.zst` is a JSON array of exactly `distance_measurement_count`
+- `labels.json.zst` is a JSON array of exactly `annotation_distance_count`
+  strings, each a valid [label](#labels).
+
+The edge kind:
+
+- the edge kind is present if and only if
+  `annotations/edge/metadata.json.zst` and top-level
+  `metadata.annotation_edge_count` are; a file with any `annotations/edge/`
+  entry without `annotations/edge/metadata.json.zst`, or with the top-level
+  key without the kind, is refused;
+- `annotation_edge_count` in `annotations/edge/metadata.json.zst` is `>= 1`
+  and equals top-level `metadata.annotation_edge_count`;
+- every `vertex_counts` value is `>= 2`, and the values sum to
+  `edge_vertex_count`;
+- every `image_indexes` value is `< image_count`;
+- every vertex's coordinate `(x, y)` is finite and within
+  `[0, width) × [0, height)` of the camera assigned to
+  `images[image_indexes[j]]`;
+- every tangent has finite components and a Euclidean length that differs
+  from `1` by at most `1e-5`;
+- every `vertex_sides_left_right` value is `0` or `1`, and no row is
+  `(0, 0)`;
+- `labels.json.zst` is a JSON array of exactly `annotation_edge_count`
   strings, each a valid [label](#labels).
 
 ### 11. Colour model (version 19+)
@@ -4293,7 +4499,7 @@ sum to `0`, within `10⁻⁴` stops.
 
 The metadata states the model in the file itself, so that a reader with the
 file alone can apply it, and records the calibration that fitted it. In a
-version 21 file it has exactly these eight keys:
+file of version 21 or later it has exactly these eight keys:
 
 ```json
 {
@@ -4519,7 +4725,7 @@ and a reader takes the nearest `float32` of the number it reads.)
 - **`applied_to`** names the four kinds of content of a file that are
   computed from the photographs and could be computed through the colour
   model: the patch bitmaps, the observation readings, the visibility bits
-  and the keypoints. In versions 19 to 21 each flag is `false`: nothing a file
+  and the keypoints. In versions 19 to 22 each flag is `false`: nothing a file
   holds is computed through its colour model, and every value in the other
   sections means what it means in a file with the identity model. A reader
   refuses a flag that is not `false`, so a file cannot make a claim this
@@ -4875,8 +5081,8 @@ except for zero and `NaN`, so the format fixes those two:
 
 The identity model of a version 20 file is the version 19 identity model
 with every response coefficient and covered level `+0` and every camera's
-response status `not_calibrated`, and that of a version 21 file the version
-20 one with every view-direction coefficient `+0` and every point's status
+response status `not_calibrated`, and that of a file of version 21 or
+later the version 20 one with every view-direction coefficient `+0` and every point's status
 `not_fitted`.
 
 A writer brings the values it is handed to this spelling before it writes
@@ -4890,7 +5096,7 @@ not written by a conforming writer.
 A valid `colour_model/` section satisfies all of the following; the writer,
 the reader and the verifier all enforce them:
 
-- a file of version 21 holds all thirteen entries and
+- a file of version 21 or later holds all thirteen entries and
   `content_hash.colour_model_xxh128`; a file of version 20 holds the eleven
   that do not start `colour_model/point_view_direction_`, none that does,
   and the hash key; a file of version 19 holds the eight of those eleven
@@ -4899,7 +5105,7 @@ the reader and the verifier all enforce them:
   under `colour_model/` nor the hash key;
 - each entry has the shape its name gives for the file's `image_count`,
   `camera_count` and `point_count`;
-- `metadata.json.zst` holds exactly the eight keys in a version 21 file, the
+- `metadata.json.zst` holds exactly the eight keys in a file of version 21 or later, the
   seven in a version 20 file and
   the six in a version 19 file, its counts equal the top-level ones, and
   its `model` and `applied_to` are exactly the objects the file's version
@@ -4907,8 +5113,8 @@ the reader and the verifier all enforce them:
 - `image_status_names` is a non-empty list of unique names from
   `["not_calibrated", "calibrated"]`, and every `image_status` code is below
   its length; from version 20 `camera_response_status_names` is
-  the same, for every `camera_response_status` code; and in a version 21
-  file `point_view_direction_status_names` is a non-empty list of unique
+  the same, for every `camera_response_status` code; and in a file
+  of version 21 or later `point_view_direction_status_names` is a non-empty list of unique
   names from `["not_fitted", "fitted"]`, and every
   `point_view_direction_status` code is below its length;
 - every view-direction coefficient is finite, and those of a point that is
@@ -4941,200 +5147,11 @@ the reader and the verifier all enforce them:
   negative, and a
   `colour_test` that is `null` or an object whose keys and values are
   those [The colour test](#the-colour-test) defines;
-- in a version 21 file `calibration.view_direction_term` is an object whose
+- in a file of version 21 or later `calibration.view_direction_term` is an object whose
   keys and values are those
   [The view-direction term](#the-view-direction-term) defines where some
   point is `fitted`, and `null`, or absent with the state `not_calibrated`,
   where none is.
-
-### 12. Annotations (Optional, version 21+)
-
-The `annotations/` section stores **geometric annotations**: places a person
-marked in the photographs that say where something of the scene is, and
-state no quantity, which is what tells an annotation from a
-[measurement](#10-measurements-optional-version-17). It has one subdirectory
-per **kind** of annotation, each with its own `metadata.json.zst` and
-columns. Version 21 defines one kind, edges, under `annotations/edge/`.
-
-- A kind is present if and only if its `metadata.json.zst` is, and has at
-  least one row then. Its count is a top-level `metadata.json.zst` key named
-  for the kind, `annotation_<kind>_count` (`annotation_edge_count`), present
-  if and only if the kind is, and the kind's own metadata holds it under the
-  same name.
-- The section is present if and only if at least one kind is, and absent when
-  there are no annotations.
-- One section hash, `annotations_xxh128`, covers the entries of every kind
-  present, in lexicographic path order, and is folded into `content_xxh128`
-  ([Content Hash](#2-content-hash-content_hashjsonzst)).
-- An entry under `annotations/` that is not an entry of a kind this version
-  defines, such as one in another subdirectory, is an unknown entry: a reader
-  reads the file as if the entry were absent, and no hash covers it, as for
-  an unknown entry anywhere in the file
-  ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
-  A new kind is a new optional entry and so changes the version.
-
-A row's label follows the rule for [labels](#labels). A **vertex**, the
-place a kind marks in a photograph, is an index into `images/` and an
-`(x, y)` pixel of that image, in the form and under the validity rule of a
-distance measurement's present endpoint.
-
-#### Edges (`annotations/edge/`)
-
-An edge is a polyline a person drew along an edge of the scene: a list of
-two or more vertices in the order the polyline is parametrised, each with
-its own image, and a label. Each vertex also stores the direction of the
-edge there and on which sides of the edge there is a surface. The vertices
-of one edge may name different images, in any order and with an image named
-again after another, and may all name one. Two vertices in different images
-are a valid edge: its one segment joins two places of the scene and is a
-line in neither photograph.
-
-An edge has a variable number of vertices, so the kind is stored as the
-[tracks](#9-tracks) are: flat per-vertex columns and a per-edge count. With
-`N` the number of edges and `V` the total number of vertices, edge `i`'s
-vertices are the next `vertex_counts[i]` rows of `image_indexes`,
-`vertices_xy`, `vertex_tangents_xy` and `vertex_sides_left_right`, row `j`
-of each being the same vertex.
-
-An edge has no absent vertex and no absent value: a vertex that is not
-placed is not in the row, and every vertex has its image, pixel, tangent and
-side flags. The format does not say whether a polyline is closed.
-
-##### `annotations/edge/metadata.json.zst`
-
-```json
-{
-  "annotation_edge_count": 2,
-  "edge_vertex_count": 9
-}
-```
-
-**Field descriptions:**
-- `annotation_edge_count`: Number of edges, `N` (`>= 1`). Must match the
-  top-level `annotation_edge_count` in `metadata.json.zst`.
-- `edge_vertex_count`: Total number of vertices of all the edges, `V`. Must
-  equal the sum of `vertex_counts`, as `observation_count` equals the sum of
-  `tracks/observation_counts`.
-
-##### `annotations/edge/vertex_counts.{N}.uint32.zst`
-
-Number of vertices of each edge:
-
-- **Shape**: `(N,)` where `N = annotation_edge_count`
-- **Data type**: `uint32` (little-endian)
-- **Format**: Each value is at least `2`, so every stored edge has a
-  segment. The values sum to `edge_vertex_count`.
-
-##### `annotations/edge/image_indexes.{V}.uint32.zst`
-
-The image each vertex is a pixel of:
-
-- **Shape**: `(V,)` where `V = edge_vertex_count`
-- **Data type**: `uint32` (little-endian)
-- **Format**: Row `j` is the index into `images/` of the image that row `j`
-  of `vertices_xy` is a pixel of, and must be `< image_count`. The column has
-  no value for an absent vertex: `0xFFFFFFFF`, which
-  `measurements/distance/image_indexes` stores for an absent endpoint, is
-  refused here as any other index that is not below `image_count` is.
-
-##### `annotations/edge/vertices_xy.{V}.2.float32.zst`
-
-Sub-pixel image coordinates of every edge's vertices, edge by edge:
-
-- **Shape**: `(V, 2)` where `V = edge_vertex_count`
-- **Data type**: `float32` (little-endian)
-- **Format**: Row `j` is `(x, y)` in pixel coordinates of
-  `images[image_indexes[j]]`, following the same top-left origin,
-  half-pixel-centre convention as
-  [`tracks/keypoints_xy`](#trackskeypoints_xym2float32zst). The coordinates
-  must be finite and lie within `[0, width) × [0, height)` of that image's
-  camera intrinsics. Two neighbouring vertices of an edge may be at the same
-  pixel of the same image.
-- **Precision**: `float32` matches `tracks/keypoints_xy`.
-
-##### `annotations/edge/vertex_tangents_xy.{V}.2.float32.zst`
-
-The direction of the edge at each vertex:
-
-- **Shape**: `(V, 2)` where `V = edge_vertex_count`
-- **Data type**: `float32` (little-endian)
-- **Format**: Row `j` is `(tx, ty)`, a unit vector along the edge at vertex
-  `j` in the pixel axes of the vertex's own image, `x` to the right and `y`
-  downward ([Pixel space](#pixel-space)), pointing the way the vertex index
-  increases. Both components are finite, and the vector's Euclidean length
-  differs from `1` by at most `1e-5`. A `float32` vector normalised in
-  `float32` is within a few `10^-7` of unit length, so the tolerance refuses
-  nothing a writer normalised and refuses a vector that was not. A reader
-  does not normalise a row: one of another length is refused, the zero vector
-  included, so the column has no value for a tangent that is not stated.
-- **Precision**: `float32` is the type of the pixel the tangent is a
-  direction at and of the stored normals. It holds a direction to about
-  `10^-7` of a radian, far finer than a person sets one.
-
-No rule compares a tangent with the neighbouring vertices: a file whose
-tangent points against the order of its edge's vertices is valid.
-
-##### `annotations/edge/vertex_sides_left_right.{V}.2.uint8.zst`
-
-On which sides of the edge there is a surface, at each vertex:
-
-- **Shape**: `(V, 2)` where `V = edge_vertex_count`
-- **Data type**: `uint8`
-- **Format**: Column `0` is `1` where there is a surface to the left of the
-  edge at that vertex and `0` where there is not, and column `1` is the same
-  for the right. Left and right are those of someone looking at the
-  vertex's image as it is displayed and facing along the vertex's tangent:
-  with the tangent `(tx, ty)`, the left side is the side of `(ty, −tx)` and
-  the right side that of `(−ty, tx)`. Any other value than `0` and `1` is
-  refused, and so is a row with both columns `0`: a vertex with a surface on
-  neither side marks no edge. So a row holds one of `(1, 0)`, `(0, 1)` and
-  `(1, 1)`.
-
-##### `annotations/edge/labels.json.zst`
-
-Human-readable label for each edge:
-
-```json
-[
-  "roof ridge",
-  "door frame"
-]
-```
-
-- **Format**: JSON array of `N` UTF-8 strings (`N = annotation_edge_count`),
-  mirroring `images/names.json.zst`. Every edge has a label, and each follows
-  the rule for [labels](#labels).
-
-#### Presence and validity of the annotations
-
-A valid `annotations/` section satisfies all of the following; the writer,
-reader and verifier all enforce them, and a refusal of a vertex names the
-entry, the vertex and its edge, as in `annotations/edge/vertex_sides_left_right:
-vertex 2 of edge 0 (row 5) has neither side flag set; at least one of left
-and right must be 1`:
-
-- the section is present, and `content_hash.annotations_xxh128` with it, if
-  and only if at least one kind is present; a file with `annotations_xxh128`
-  and no kind, or a kind and no `annotations_xxh128`, is refused;
-- the edge kind is present if and only if
-  `annotations/edge/metadata.json.zst` and top-level
-  `metadata.annotation_edge_count` are; a file with any `annotations/edge/`
-  entry without `annotations/edge/metadata.json.zst`, or with the top-level
-  key without the kind, is refused;
-- `annotation_edge_count` in `annotations/edge/metadata.json.zst` is `>= 1`
-  and equals top-level `metadata.annotation_edge_count`;
-- every `vertex_counts` value is `>= 2`, and the values sum to
-  `edge_vertex_count`;
-- every `image_indexes` value is `< image_count`;
-- every vertex's coordinate `(x, y)` is finite and within
-  `[0, width) × [0, height)` of the camera assigned to
-  `images[image_indexes[j]]`;
-- every tangent has finite components and a Euclidean length that differs
-  from `1` by at most `1e-5`;
-- every `vertex_sides_left_right` value is `0` or `1`, and no row is
-  `(0, 0)`;
-- `labels.json.zst` is a JSON array of exactly `annotation_edge_count`
-  strings, each a valid [label](#labels).
 
 ### Observation source
 
@@ -5291,8 +5308,8 @@ frame is per point (not per observation), two views of the same point share
 - `image_indexes[j]` → index into `images` arrays
 - `feature_indexes[j]` (sift_files) → index into feature file for `images[image_indexes[j]]`; in `embedded_patches`, `keypoints_xy[j]` carries the 2D coordinate directly
 - `point_indexes[j]` → index into `points3d` arrays
-- `measurements/distance/image_indexes[i, k]` → index into `images` arrays (for endpoint `k ∈ {0, 1}` of distance measurement `i`), or `0xFFFFFFFF` for an absent endpoint
-- `measurements/distance/units[i]` → index into `measurements/distance/metadata.json`'s `unit_names` legend
+- `annotations/distance/image_indexes[i, k]` → index into `images` arrays (for endpoint `k ∈ {0, 1}` of distance `i`), or `0xFFFFFFFF` for an absent endpoint
+- `annotations/distance/units[i]` → index into `annotations/distance/metadata.json`'s `unit_names` legend
 - `annotations/edge/image_indexes[j]` → index into `images` arrays (for vertex `j` of the edges)
 - `colour_model/image_status[i]` → index into `colour_model/metadata.json`'s `image_status_names` legend
 - `colour_model/metadata.json`'s `calibration.image_connected_sets[i]` → the connected set of image `i`, a number with no meaning beyond which images share it
@@ -5397,8 +5414,13 @@ For the structure, a file fails verification when:
   extra or holds another number of rows than the file has underived points,
   or the entry appears in a file that may not hold it
   ([Derived normals](#derived-normals));
-- a version 16 file carries `distance_measurement_count`,
-  `measurements_xxh128` or any `measurements/` entry;
+- a file carries a part of the annotations that its version does not define
+  ([Version 21 → Version 22](#version-21--version-22)):
+  `distance_measurement_count`, `measurements_xxh128` or any `measurements/`
+  entry in version 16 or from version 22; `annotation_edge_count`,
+  `annotations_xxh128` or any `annotations/` entry before version 21; or
+  `annotation_distance_count` or any `annotations/distance/` entry before
+  version 22;
 - the patch surface's keys or entries break a rule of
   [Validity](#validity), or its rows do: a version 16 or 17 file carries
   any of the patch surface's keys or entries, `has_patch_surface` is set without
@@ -5412,33 +5434,21 @@ For the structure, a file fails verification when:
   unmeasured point with a patch surface holds a row other than the default,
   a point with a patch surface has included texels and no included centre
   texel, or a point at infinity holds a height;
-- `measurements_xxh128` disagrees with whether any kind of measurement is
-  present; `measurements/distance/` entries appear without
-  `measurements/distance/metadata.json.zst`, top-level
-  `distance_measurement_count` disagrees with the distance kind's presence,
-  `measurements/distance/metadata.json.zst` has
-  `distance_measurement_count < 1`, disagrees with top-level
-  `distance_measurement_count` or lacks a valid `unit_names` legend, or any
-  `measurements/distance/` column has the wrong byte length or breaks a rule
-  of [Measurements](#10-measurements-optional-version-17);
-- a file older than version 21 carries `annotation_edge_count`,
-  `annotations_xxh128` or any `annotations/` entry; `annotations_xxh128`
-  disagrees with whether any kind of annotation is present;
-  `annotations/edge/` entries appear without
-  `annotations/edge/metadata.json.zst`, top-level `annotation_edge_count`
-  disagrees with the edge kind's presence,
-  `annotations/edge/metadata.json.zst` lacks either count, has
-  `annotation_edge_count < 1` or disagrees with top-level
-  `annotation_edge_count`, or any `annotations/edge/` column has the wrong
-  byte length or breaks a rule of
-  [Annotations](#12-annotations-optional-version-21);
+- `annotations_xxh128`, or in a version 17 to 21 file `measurements_xxh128`,
+  disagrees with whether any kind of annotation it covers is present; a kind's
+  entries appear without its `metadata.json.zst`, its top-level count
+  disagrees with its presence, or its own metadata lacks the count, states
+  one below 1 or disagrees with the top-level one; the distance kind's lacks
+  a valid `unit_names` legend, or the edge kind's lacks `edge_vertex_count`;
+  or a column of either has the wrong byte length or breaks a rule of
+  [Annotations](#10-annotations-optional-version-17);
 - a file older than version 19 carries `colour_model_xxh128` or any
   `colour_model/` entry, a file older than version 20 carries an entry
   whose name starts `colour_model/camera_response_`, a file older than
   version 21 carries one whose name starts
   `colour_model/point_view_direction_`, a file of version 19
   or later lacks the hash or one of the entries of its version (eight in
-  version 19, eleven in version 20, thirteen in version 21), or the section breaks a rule of
+  version 19, eleven in version 20, thirteen from version 21), or the section breaks a rule of
   [Presence and validity of the colour model](#presence-and-validity-of-the-colour-model).
 
 A verifier reports every failure it finds rather than stopping at the first; a
@@ -5480,8 +5490,9 @@ A file of a version no longer read
 with `SfmrError::VersionNoLongerRead`, which the Python bindings raise as
 `OSError`, and `verify_sfmr` reports it as the file's one error. The
 format crate holds the current version as `SFMR_FORMAT_VERSION`, the
-measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the annotations
-gate as `ANNOTATIONS_FORMAT_VERSION` (`21`), the patch surface
+gate of the distances as `MEASUREMENTS_FORMAT_VERSION` (`17`), that of the
+`annotations/` section as `ANNOTATIONS_FORMAT_VERSION` (`21`), the version from
+which it holds the distances as `ANNOTATION_DISTANCE_FORMAT_VERSION` (`22`), the patch surface
 gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
 `COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
 `COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
@@ -5527,7 +5538,7 @@ describes. Other parts of this spec are implemented by:
 - The rule for [labels](#labels):
   [`sfmtool_sfmr_format::validate_stored_label`](../../crates/sfmtool-sfmr-format/src/label.rs),
   with the limit as `STORED_LABEL_MAX_CHARACTERS` and the broken part as
-  `StoredLabelError`. `validate_distance_measurements` and
+  `StoredLabelError`. `validate_distance_annotations` and
   `validate_edge_annotations` ask it of every row, and the steps that set a
   label in `sfmtool-core`, `set_measurement_label` and `set_annotation_label`,
   and the two commits ask it too, so a label is refused where it is given
@@ -5937,69 +5948,66 @@ describes. Other parts of this spec are implemented by:
   `point_view_direction_status` in the dict `read_sfmr` returns and as
   properties of `SfmrReconstruction`, and the figures as
   `view_direction_term` in the `calibration` dict.
-- Measurements: `MeasurementsData`, the section with one `Option` field per
-  kind (`distance: Option<DistanceMeasurementsData>`; the default, every kind
-  `None`, means no measurements), `DistanceMeasurementsData`,
-  `DistanceMeasurementsMetadata`, `LengthUnit`, `validate_measurements` (each
-  kind present) and `validate_distance_measurements` live in
-  [`measurements.rs`](../../crates/sfmtool-sfmr-format/src/measurements.rs);
-  `LengthUnit` derives its names and metre factors directly from
-  `WORLD_SPACE_UNITS`. The distance columns stay flat arrays in their on-disk
-  shapes, sentinels included; `DistanceMeasurementsData::row`, `rows`,
-  `stated_distance` and `endpoint` read a row as a `DistanceMeasurementRow`
-  whose absent stated distance and endpoints (`DistanceMeasurementEndpoint`)
-  are `None`, and `from_rows` writes the sentinels back
-  (`ABSENT_ENDPOINT_IMAGE`, `NaN`), so a Rust reader outside the crate tests no
-  sentinel. Read, write and
-  verify in `sfmtool-sfmr-format` all
-  route through `validate_distance_measurements`, and every writer of the top-level
-  counts sets them from the data through
-  `MeasurementsData::set_metadata_counts`. In memory, `ImageSet::measurements`
-  holds a `MeasurementsData` (read through
-  `SfmrReconstruction::measurements` and `distance_measurement_count`,
-  preserved across similarity transforms and point filters, and filtered and
-  remapped across `subset_by_image_indices`). Python sees the section as a
-  dict with one key per kind present, `{"distance": {...}}` with the five
-  distance columns (`distances`, `units`, `image_indexes`, `endpoints_xy`,
-  `labels`), or `None` when there are no measurements; a kind that is absent
-  has no key, and a dict naming no kind or an unknown kind is refused. The
-  arrays carry the file's sentinels as they are: `NaN` in `distances` for no
-  stated distance, and `4294967295` (`0xFFFFFFFF`) in `image_indexes` with
-  `NaN` in both of its `endpoints_xy` coordinates for an absent endpoint.
-  `sfmtool.fileio.LENGTH_UNIT_NAMES` names the canonical unit codes. The form
-  is taken by `read_sfmr` / `write_sfmr`, `SfmrReconstruction.from_data`,
-  `SfmrReconstruction.measurements`,
-  `SfmrReconstruction.distance_measurement_count` and
-  `clone_with_changes(measurements=...)`.
 - Annotations: `AnnotationsData`, the section with one `Option` field per
-  kind (`edge: Option<EdgeAnnotationsData>`; the default, every kind `None`,
-  means no annotations), `EdgeAnnotationsData`, `EdgeAnnotationsMetadata`,
-  `validate_annotations` (each kind present) and `validate_edge_annotations`
-  live in
-  [`annotations.rs`](../../crates/sfmtool-sfmr-format/src/annotations.rs),
-  with the tolerance on a tangent's length as
-  `EDGE_TANGENT_LENGTH_TOLERANCE` and the least number of vertices as
-  `EDGE_MIN_VERTEX_COUNT`. The edge columns stay flat arrays in their
-  on-disk shapes; `EdgeAnnotationsData::rows` reads them as one
-  `EdgeAnnotationRow` per edge, each a label and its `EdgeVertex` values
-  with the side flags as booleans, and `from_rows` writes the columns back.
-  Read, write and verify all route through `validate_edge_annotations`, and
-  every writer of the top-level count sets it from the data through
-  `AnnotationsData::set_metadata_counts`. In memory,
-  `ImageSet::annotations` holds an `AnnotationsData` (read through
-  `SfmrReconstruction::annotations`, `annotation_edge_count` and
+  kind (`distance: Option<DistanceAnnotationsData>` and
+  `edge: Option<EdgeAnnotationsData>`; the default, every kind `None`, means
+  no annotations), and `validate_annotations`, which validates each kind
+  present, live in
+  [`annotations.rs`](../../crates/sfmtool-sfmr-format/src/annotations.rs).
+  Read, write and verify all route through one validation function per kind,
+  and every writer of the top-level counts sets them from the data through
+  `AnnotationsData::set_metadata_counts`. In memory, `ImageSet::annotations`
+  holds an `AnnotationsData` (read through `SfmrReconstruction::annotations`,
+  `annotation_distance_count`, `annotation_edge_count` and
   `edge_vertex_count`), which each operation on a reconstruction carries as
   [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md)
   says. Python sees the section as a dict with one key per kind present,
-  `{"edge": {...}}` with the six edge columns (`vertex_counts`,
-  `image_indexes`, `vertices_xy`, `vertex_tangents_xy`,
-  `vertex_sides_left_right`, `labels`), or `None` when there are no
-  annotations; a kind that is absent has no key, and a dict naming no kind
-  or an unknown kind is refused. The form is taken by `read_sfmr` /
-  `write_sfmr`, `SfmrReconstruction.from_data` and
-  `clone_with_changes(annotations=...)`, and
-  `SfmrReconstruction.annotation_edge_count` and `edge_vertex_count` give
-  the two counts.
+  `{"distance": {...}, "edge": {...}}`, or `None` when there are no
+  annotations; a kind that is absent has no key, and a dict naming no kind or
+  an unknown kind is refused. The form is taken by `read_sfmr` /
+  `write_sfmr`, `SfmrReconstruction.from_data`,
+  `SfmrReconstruction.annotations` and `clone_with_changes(annotations=...)`,
+  which replaces every kind at once, and
+  `SfmrReconstruction.annotation_distance_count`, `annotation_edge_count` and
+  `edge_vertex_count` give the counts.
+  - The distance kind: `DistanceAnnotationsData`,
+    `DistanceAnnotationsMetadata`, `LengthUnit` and
+    `validate_distance_annotations` live in
+    [`annotations/distance.rs`](../../crates/sfmtool-sfmr-format/src/annotations/distance.rs).
+    `LengthUnit` derives its names and metre factors directly from
+    `WORLD_SPACE_UNITS`. The columns stay flat arrays in their on-disk shapes,
+    sentinels included; `DistanceAnnotationsData::row`, `rows`,
+    `stated_distance` and `endpoint` read a row as a `DistanceAnnotationRow`
+    whose absent stated distance and endpoints (`DistanceEndpoint`) are `None`,
+    and `from_rows` writes the sentinels back (`ABSENT_ENDPOINT_IMAGE`,
+    `NaN`), so a Rust reader outside the crate tests no sentinel. Its dict
+    has five columns (`distances`, `units`, `image_indexes`, `endpoints_xy`,
+    `labels`), whose arrays carry the file's sentinels as they are: `NaN` in
+    `distances` for no stated distance, and `4294967295` (`0xFFFFFFFF`) in
+    `image_indexes` with `NaN` in both of its `endpoints_xy` coordinates for
+    an absent endpoint. `sfmtool.fileio.LENGTH_UNIT_NAMES` names the canonical
+    unit codes.
+  - The edge kind: `EdgeAnnotationsData`, `EdgeAnnotationsMetadata` and
+    `validate_edge_annotations`, with the tolerance on a tangent's length as
+    `EDGE_TANGENT_LENGTH_TOLERANCE` and the least number of vertices as
+    `EDGE_MIN_VERTEX_COUNT`. The columns stay flat arrays in their on-disk
+    shapes; `EdgeAnnotationsData::rows` reads them as one `EdgeAnnotationRow`
+    per edge, each a label and its `EdgeVertex` values with the side flags as
+    booleans, and `from_rows` writes the columns back. Its dict has six
+    columns (`vertex_counts`, `image_indexes`, `vertices_xy`,
+    `vertex_tangents_xy`, `vertex_sides_left_right`, `labels`).
+  - The two layouts of the distances: `DistanceNames` in
+    [`entries.rs`](../../crates/sfmtool-sfmr-format/src/entries.rs) holds
+    what they are called in a file of each version, the directory and the
+    count key, and the reader, the verifier and the entry-name checks take
+    the names of the file's version, so one path reads, validates and names
+    the distances of every version. The top-level count is renamed as
+    `metadata.json` is parsed, and `AnnotationSection` in
+    [`read.rs`](../../crates/sfmtool-sfmr-format/src/read.rs) gives the
+    sections and hashes a file of each version has, in the order they fold
+    into `content_xxh128`. `ContentHash` has no field for
+    `measurements_xxh128`: the reader and `verify_sfmr` check an older file's
+    key, and a value read from the file does not carry it.
 - The presence rules between the optional per-point pieces and
   `feature_source`: `write_sfmr`, `read_sfmr` and `verify_sfmr` apply the one
   predicate in [`types.rs`](../../crates/sfmtool-sfmr-format/src/types.rs)
@@ -6014,7 +6022,8 @@ describes. Other parts of this spec are implemented by:
   [`tied_entries.rs`](../../crates/sfmtool-sfmr-format/src/tied_entries.rs),
   except for the entries whose rules carry more than presence, which are
   checked with those rules: the underived normals, the patch surface, and the
-  `frames/`, `measurements/` and `annotations/` sections. A per-image adjustment column named
+  `frames/` and `annotations/` sections, with an older file's
+  `measurements/`. A per-image adjustment column named
   for the file's image count is read wherever it is stored, so the rules of
   [Per-image intrinsic adjustments](#per-image-intrinsic-adjustments-optional)
   refuse one that no camera lists; the table refuses one named otherwise.
@@ -6030,8 +6039,8 @@ describes. Other parts of this spec are implemented by:
   file and checks it no further. The tied-entry table runs after the
   sections, so that a section's own rule on its flags is reported first. The
   module reads the six counts a section's own metadata gives
-  (`sensor_count`, `frame_count`, `num_histogram_buckets`, the distance
-  measurements' `distance_measurement_count` and the edges'
+  (`sensor_count`, `frame_count`, `num_histogram_buckets`, the
+  distances' `annotation_distance_count` and the edges'
   `annotation_edge_count` and `edge_vertex_count`) from their JSON entries, and
   leaves the normals to the derived-normals check, which names the expected
   `points3d/underived_normals_xyz` entry and refuses a full `normals_xyz`
@@ -6288,7 +6297,7 @@ When absent, the reconstruction is in arbitrary (unscaled) units — the default
 solve.
 
 The length of one unit in metres (the authoritative unit table shared by
-`world_space_unit` and `measurements/distance/units`):
+`world_space_unit` and `annotations/distance/units`):
 
 | `world_space_unit` | Metres |
 |--------------------|--------|
@@ -6319,10 +6328,17 @@ appropriate units (e.g., "xyz: (1234.0, -567.0, 2891.0) mm" instead of bare numb
 ## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
-reads versions 1 to 15; this build reads versions 16 to 21
+reads versions 1 to 15; this build reads versions 16 to 22
 ([Format versions](#format-versions)).
 
-- **Version 21**: the current version. Adds `colour_test` to the colour
+- **Version 22**: the current version. Stores the distances as a kind of
+  annotation, beside the edges: the six entries of `measurements/distance/`
+  move to `annotations/distance/`, unchanged but for the count key in their
+  `metadata.json`; `distance_measurement_count` becomes
+  `annotation_distance_count` there and at the top level; and
+  `annotations_xxh128` covers both kinds, `measurements_xxh128` being gone. A
+  file of version 17 to 21 reads with the same distances.
+- **Version 21**: Adds `colour_test` to the colour
   model's `calibration` object: the noise floors, the bar and the minimum
   region of the colour test the calibration read from the reconstruction,
   the null they were read from, and the settings, or `null` where it read
@@ -6346,7 +6362,7 @@ reads versions 1 to 15; this build reads versions 16 to 21
   panorama of its image size; an older file's reads so when its four values
   describe that, and is refused when they describe part of the sphere. Adds the
   camera model `FISHEYE`. Adds the optional `annotations/` section, one
-  subdirectory per kind of geometric annotation, with its one kind, edges
+  subdirectory per kind of annotation, with one kind, edges
   drawn in the photographs, under `annotations/edge/` (`image_indexes`,
   `labels.json`, `metadata.json`, `vertex_counts`,
   `vertex_sides_left_right`, `vertex_tangents_xy`, `vertices_xy`), top-level

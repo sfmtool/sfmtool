@@ -173,7 +173,7 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
     );
     assert_eq!(test.bar.map(f32::to_bits), Some(31.7f32.to_bits()));
     assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
-    assert_eq!(loaded.metadata.version, 21);
+    assert_eq!(loaded.metadata.version, SFMR_FORMAT_VERSION);
 
     // The metadata states the calibration, the legend and the flags.
     let meta = stored_metadata(&path);
@@ -958,7 +958,7 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
             |m| {
                 m["model"]["stages"].as_array_mut().unwrap().pop();
             },
-            "colour_model/metadata.json's model is not the model format version 21 defines",
+            "colour_model/metadata.json's model is not the model format version 22 defines",
         ),
         (
             |m| m["model"]["stages"][3]["definition"] = "log2_response = b*q^3".into(),
@@ -1268,7 +1268,10 @@ pub(super) fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec
                 "colour_model/metadata.json.zst" => edit_json(&raw, &|m| {
                     let legend = "point_view_direction_status_names";
                     assert!(m.as_object_mut().unwrap().remove(legend).is_some());
-                    if let Some(calibration) = m["calibration"].as_object_mut() {
+                    let calibration = m["calibration"].as_object_mut();
+                    if let Some(calibration) =
+                        calibration.filter(|c| c["state"] != "not_calibrated")
+                    {
                         assert!(calibration.remove("colour_test").is_some());
                         assert!(calibration.remove("view_direction_term").is_some());
                         for key in NOT_MEASURED_BEFORE_21 {
