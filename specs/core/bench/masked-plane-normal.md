@@ -1220,9 +1220,9 @@ colours are not consistent, and the colour model is what makes them so.
   side of the centre, or the value holds no patch surface), reads the colour
   test once on the flat square of the frame it turned the patch to, against
   `MAX_FLAGGED_SHARE_FLAT`, the limit that step has for a flat point, and
-  leaves the views over it out of the next pass. So a view that shows something else is found also
-  where it kept the pass from measuring a surface, as a reference view
-  under a wide highlight does.
+  leaves the views over it out of the next pass. So a view that shows something
+  else is found also where it kept the pass from measuring a surface, as a
+  reference view under a wide highlight does.
 - **What still reads ZNCC at such a point.** The Grown Plane stage, which
   runs before the masked fit, fits its plane by ZNCC
   ([grown-plane-normal.md](grown-plane-normal.md)); the reading the step
@@ -1522,8 +1522,8 @@ there, in the frame the texels are read in:
    whose mean is `0`. Where it leaves none, whether or not the main piece held
    one, what it leaves must surround the patch centre: the directions from the
    centre to its texel centres leave no gap of half a turn or more, a gap of
-   exactly half a turn being too wide. Then the patch lies on a surface measured all
-   around the point, and the measured centre texels are kept as an
+   exactly half a turn being too wide. Then the patch lies on a surface
+   measured all around the point, and the measured centre texels are kept as an
    **island**, since the format needs an included centre texel and the height
    at the centre is `0`. Otherwise the views agree only on something to one
    side of the point, and the point has no measured surface
@@ -2248,13 +2248,12 @@ joined to a small part around the centre by a link one texel wide is kept with
 the centre texels as an island where it surrounds the centre, and gives no
 surface where it lies to one side, also with the centre on the link itself; of
 two equal parts joined by such a link the one that holds the centre is kept; a
-kept piece with no
-held height keeps the candidate's; an enclosed hole of 4 texels is filled
-while one of 5, or one on the square's edge, is not; a measured centre
-texel that meets the rest only at a corner, or by a spur one texel wide, is
-kept through the neck cut; by colour, a texel one of three compared views
-is flagged at is a member, one two of three are flagged at is not, one a
-single view reads is not, a view the test does not judge counts for
+kept piece with no held height keeps the candidate's; an enclosed hole of 4
+texels is filled while one of 5, or one on the square's edge, is not; a
+measured centre texel that meets the rest only at a corner, or by a spur one
+texel wide, is kept through the neck cut; by colour, a texel one of three
+compared views is flagged at is a member, one two of three are flagged at is
+not, one a single view reads is not, a view the test does not judge counts for
 nothing, two views that differ at a texel leave it out, and with no view
 compared anywhere the measured texels are the members; a view flagged at
 193 of 576 compared texels is named as over the limit of a measured
@@ -2284,20 +2283,20 @@ point is not measured, says why, and is turned to the masked fit's answer, on
 the bench and in a run alike, and so are two points of the `seoul_bull` ground
 truth, one of which would else be turned 12.9° away to the normal of the cells
 ([test_refine_all_normals_rust_bindings.py](../../../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py));
-and a roof of 15° faces through the point, with each of its four observations as the stored
-bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
-heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
-reference sees every included texel. On the bench, the roof's measured track,
-fitted or slid 0.9 half-extents, starts its next masked fit from its own
-frame with the Grown Plane stage skipped for the measured surface, while
-slid 1.1 half-extents, tilted 2° or put on the bench unmeasured it runs the
-stage; tilted 20°, committed and put on the bench again, it continues from
-the turned frame. Each run there is over a value given
-patch surfaces, every point unmeasured. A masked fit made to end with too few
-member cells measures no surface and turns the patch to the masked fit's
-answer, both before its first step (a per-cell state that selects no cell)
-and after a step (one that selects every cell, with a bar on a height's σ
-that no later round's cell clears)
+and a roof of 15° faces through the point, with each of its four observations
+as the stored bitmap's reference, is turned to within 7.5° of the ridge's
+bisector, its heights falling away from the ridge at 0.8 to 1.2 of the true
+slope, and its reference sees every included texel. On the bench, the
+roof's measured track, fitted or slid 0.9 half-extents, starts its next masked
+fit from its own frame with the Grown Plane stage skipped for the measured
+surface, while slid 1.1 half-extents, tilted 2° or put on the bench unmeasured
+it runs the stage; tilted 20°, committed and put on the bench again, it
+continues from the turned frame. Each run there is over a value given patch
+surfaces, every point unmeasured. A masked fit made to end with too few member
+cells measures no surface and turns the patch to the masked fit's answer, both
+before its first step (a per-cell state that selects no cell) and after a step
+(one that selects every cell, with a bar on a height's σ that
+no later round's cell clears)
 ([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
 On the bench, in the same file as the run's: the step on the roof's track,
 committed, stores exactly the status, height codes, visibility bits and patch
