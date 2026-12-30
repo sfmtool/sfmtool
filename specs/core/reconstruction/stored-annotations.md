@@ -15,10 +15,10 @@ image, and none leaves an edge out without saying so.
 
 An endpoint or a vertex names its image by index and states everything else, its
 pixel and a vertex's tangent and side flags, in that image's own pixel axes. So
-an operation that keeps every image at its index carries the annotations as they are, whatever
-it does to poses, cameras and points, and only an operation that drops
-images, puts them in another order or writes other images has a rule of its
-own.
+an operation that keeps every image at its index carries the annotations as they
+are, whatever it does to poses, cameras and points, and only an operation that
+drops images, puts them in another order or writes other images has a rule of
+its own.
 
 ## Rust API
 

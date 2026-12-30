@@ -41,9 +41,9 @@ use sfmtool_archive_io::entry_stem as stem;
 /// The counts some entry names take from a section's own metadata rather
 /// than from the top level, as the reader takes them: the rigs'
 /// `sensor_count`, the frames' `frame_count`, the depth statistics'
-/// `num_histogram_buckets`, the distances'
-/// `annotation_distance_count` (under the name the file's version gives it) and the edges' `annotation_edge_count` and
-/// `edge_vertex_count`, each `None` where its entry is absent or does not
+/// `num_histogram_buckets`, the distances' `annotation_distance_count` (under
+/// the name the file's version gives it) and the edges' `annotation_edge_count`
+/// and `edge_vertex_count`, each `None` where its entry is absent or does not
 /// state it, which the section's own checks report.
 pub(crate) struct SectionNameCounts {
     sensor_count: Option<u64>,

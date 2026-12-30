@@ -5086,8 +5086,8 @@ except for zero and `NaN`, so the format fixes those two:
 The identity model of a version 20 file is the version 19 identity model
 with every response coefficient and covered level `+0` and every camera's
 response status `not_calibrated`, and that of a file of version 21 or
-later the version 20 one with every view-direction coefficient `+0` and every point's status
-`not_fitted`.
+later the version 20 one with every view-direction coefficient `+0` and every
+point's status `not_fitted`.
 
 A writer brings the values it is handed to this spelling before it writes
 and hashes them, as it sorts the tracks it is handed. A reader refuses a
@@ -5109,16 +5109,15 @@ the reader and the verifier all enforce them:
   under `colour_model/` nor the hash key;
 - each entry has the shape its name gives for the file's `image_count`,
   `camera_count` and `point_count`;
-- `metadata.json.zst` holds exactly the eight keys in a file of version 21 or later, the
-  seven in a version 20 file and
-  the six in a version 19 file, its counts equal the top-level ones, and
-  its `model` and `applied_to` are exactly the objects the file's version
-  states;
+- `metadata.json.zst` holds exactly the eight keys in a file of version 21 or
+  later, the seven in a version 20 file and the six in a version 19 file, its
+  counts equal the top-level ones, and its `model` and `applied_to` are exactly
+  the objects the file's version states;
 - `image_status_names` is a non-empty list of unique names from
   `["not_calibrated", "calibrated"]`, and every `image_status` code is below
   its length; from version 20 `camera_response_status_names` is
-  the same, for every `camera_response_status` code; and in a file
-  of version 21 or later `point_view_direction_status_names` is a non-empty list of unique
+  the same, for every `camera_response_status` code; and in a file of version 21
+  or later `point_view_direction_status_names` is a non-empty list of unique
   names from `["not_fitted", "fitted"]`, and every
   `point_view_direction_status` code is below its length;
 - every view-direction coefficient is finite, and those of a point that is
@@ -5151,11 +5150,10 @@ the reader and the verifier all enforce them:
   negative, and a
   `colour_test` that is `null` or an object whose keys and values are
   those [The colour test](#the-colour-test) defines;
-- in a file of version 21 or later `calibration.view_direction_term` is an object whose
-  keys and values are those
-  [The view-direction term](#the-view-direction-term) defines where some
-  point is `fitted`, and `null`, or absent with the state `not_calibrated`,
-  where none is.
+- in a file of version 21 or later `calibration.view_direction_term` is an
+  object whose keys and values are those
+  [The view-direction term](#the-view-direction-term) defines where some point
+  is `fitted`, and `null`, or absent with the state `not_calibrated`, where none is.
 
 ### Observation source
 
@@ -5452,7 +5450,8 @@ For the structure, a file fails verification when:
   version 21 carries one whose name starts
   `colour_model/point_view_direction_`, a file of version 19
   or later lacks the hash or one of the entries of its version (eight in
-  version 19, eleven in version 20, thirteen from version 21), or the section breaks a rule of
+  version 19, eleven in version 20, thirteen from version 21), or the section
+  breaks a rule of
   [Presence and validity of the colour model](#presence-and-validity-of-the-colour-model).
 
 A verifier reports every failure it finds rather than stopping at the first; a
@@ -5496,8 +5495,9 @@ with `SfmrError::VersionNoLongerRead`, which the Python bindings raise as
 format crate holds the current version as `SFMR_FORMAT_VERSION`, the
 gate of the distances as `MEASUREMENTS_FORMAT_VERSION` (`17`), that of the
 `annotations/` section as `ANNOTATIONS_FORMAT_VERSION` (`21`), the version from
-which it holds the distances as `ANNOTATION_DISTANCE_FORMAT_VERSION` (`22`), the patch surface
-gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
+which it holds the distances as `ANNOTATION_DISTANCE_FORMAT_VERSION` (`22`), the
+patch surface gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model
+gate as
 `COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
 `COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
 `COLOUR_TEST_FORMAT_VERSION` (`21`), the view-direction term gate as

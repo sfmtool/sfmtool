@@ -171,8 +171,9 @@ pub struct DistanceAnnotationsMetadata {
 ///
 /// Each row records a physical distance between two points observed in
 /// images of the reconstruction. Absent (`None` on
-/// [`AnnotationsData::distance`](crate::AnnotationsData::distance)) when the reconstruction has no
-/// distances; when present, there is at least one (`len() >= 1`).
+/// [`AnnotationsData::distance`](crate::AnnotationsData::distance)) when the
+/// reconstruction has no distances; when present, there is at least one
+/// (`len() >= 1`).
 ///
 /// The columns are flat arrays in the shapes the file stores, as every other
 /// column of the format is, and the Python binding hands them over as arrays.

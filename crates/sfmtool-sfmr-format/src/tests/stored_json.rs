@@ -46,10 +46,10 @@ fn edit(entries: &mut BTreeMap<String, Vec<u8>>, name: &str, f: impl Fn(&str) ->
 /// of `version` wrote for the same value: the version in `metadata.json`,
 /// without the `colour_model/` section, which no version before 19 defines,
 /// the distances under `measurements/distance/` with their number named
-/// `distance_measurement_count`, and, for a file without a patch surface, without the two patch surface
-/// keys of `points3d/metadata.json`, which versions 16 and 17 do not define. Edited
-/// as text rather than parsed and written again, so that the edit itself
-/// spells nothing.
+/// `distance_measurement_count`, and, for a file without a patch surface,
+/// without the two patch surface keys of `points3d/metadata.json`, which
+/// versions 16 and 17 do not define. Edited as text rather than parsed and
+/// written again, so that the edit itself spells nothing.
 fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
     if version == SFMR_FORMAT_VERSION {
         return;

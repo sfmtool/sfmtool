@@ -676,9 +676,9 @@ fn halfvec_row(arr: &Option<Array2<f32>>, i: usize) -> Option<[f32; 3]> {
 ///
 /// Equality is over the base's *contents* and the edits, so two values built
 /// from equal bases with equal edits are equal even when the bases are separate
-/// allocations. It compares the point side and the annotations, which is what an overlay edit can change, and it reads two
-/// `NaN` constraint distances as agreeing, since both say the point is at no
-/// distance from anything.
+/// allocations. It compares the point side and the annotations, which is what
+/// an overlay edit can change, and it reads two `NaN` constraint distances as
+/// agreeing, since both say the point is at no distance from anything.
 pub struct EditedReconstruction {
     /// What was loaded, or the last materialisation. Shared by every version in
     /// a run of point edits.
