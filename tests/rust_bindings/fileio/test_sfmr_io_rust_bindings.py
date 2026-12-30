@@ -501,7 +501,7 @@ class TestReferenceObservations:
         out = tmp_path / "no_column.sfmr"
         write_sfmr(out, data, skip_recompute_depth_stats=True)
         assert np.all(read_sfmr(out)["reference_observations"] == -1)
-        assert read_sfmr_metadata(out)["version"] == 21
+        assert read_sfmr_metadata(out)["version"] == 22
 
 
 # ── The patch surface (points3d/patch_height_codes_y_x,
@@ -585,7 +585,7 @@ class TestPatchSurface:
         _assert_columns_identical(data, again)
         np.testing.assert_array_equal(again["patch_surface_status"], status)
         assert verify_sfmr(out) == (True, [])
-        assert read_sfmr_metadata(out)["version"] == 21
+        assert read_sfmr_metadata(out)["version"] == 22
 
         # The file states its legend and codings, verbatim.
         import json
@@ -1091,7 +1091,7 @@ class TestOptionalThumbnails:
         recon.clone_with_changes(thumbnails_y_x_rgb=None).save(out)
         loaded = SfmrReconstruction.load(out)
         assert loaded.thumbnails_y_x_rgb is None
-        assert loaded.metadata()["version"] == 21
+        assert loaded.metadata()["version"] == 22
         ok, errors = verify_sfmr(out)
         assert ok, errors
 
@@ -1190,7 +1190,7 @@ class TestPerImageIntrinsicAdjustments:
         out = tmp_path / "flagged.sfmr"
         write_sfmr(out, data)
         again = read_sfmr(out)
-        assert read_sfmr_metadata(out)["version"] == 21
+        assert read_sfmr_metadata(out)["version"] == 22
         assert again["per_image_adjustments"] == data["per_image_adjustments"]
         assert again["focal_adjustments"].dtype == np.float64
         assert again["focal_adjustments"].shape == (n_img,)
@@ -1311,7 +1311,7 @@ class TestPerImageLensCorrections:
         out = tmp_path / "scanlines.sfmr"
         write_sfmr(out, data)
         again = read_sfmr(out)
-        assert read_sfmr_metadata(out)["version"] == 21
+        assert read_sfmr_metadata(out)["version"] == 22
         assert again["rolling_shutter_scanlines"] == settings
         assert again["radial_bspline_adjustments"] is None
         assert again["rolling_shutter_rates_xyz"] is None
@@ -1421,7 +1421,7 @@ def _sample_measurements_dict() -> dict:
     """The columns of five valid distance measurements exercising all five
     length units, a same-image pair, cross-image pairs, UTF-8 labels, and a row
     with no stated distance (NaN) and no endpoint A (0xFFFFFFFF with NaN
-    coordinates): the value of `measurements["distance"]`."""
+    coordinates): the value of `annotations["distance"]`."""
     return {
         "distances": np.array([150.0, np.nan, 1.25, 12.0, 6.5], dtype=np.float32),
         "units": np.array([0, 1, 2, 3, 4], dtype=np.uint8),
@@ -1442,11 +1442,11 @@ def _sample_measurements_dict() -> dict:
     }
 
 
-def _assert_measurements_identical(measurements: dict, rhs: dict) -> None:
-    """`measurements`, a dict of kinds, holds the distance columns `rhs` and
+def _assert_measurements_identical(annotations: dict, rhs: dict) -> None:
+    """`annotations`, a dict of kinds, holds the distance columns `rhs` and
     no other kind."""
-    assert set(measurements.keys()) == {"distance"}
-    lhs = measurements["distance"]
+    assert set(annotations.keys()) == {"distance"}
+    lhs = annotations["distance"]
     assert set(lhs.keys()) == {
         "distances",
         "units",
@@ -1463,8 +1463,8 @@ def _assert_measurements_identical(measurements: dict, rhs: dict) -> None:
 
 
 class TestMeasurementsIo:
-    """`.sfmr` version 17 `measurements/` dict I/O, its one kind
-    `measurements/distance/`, and `LENGTH_UNIT_NAMES`."""
+    """`.sfmr` `annotations/distance/` dict I/O, the `"distance"` kind of
+    `annotations`, and `LENGTH_UNIT_NAMES`."""
 
     def test_length_unit_names(self):
         assert isinstance(LENGTH_UNIT_NAMES, tuple)
@@ -1474,22 +1474,22 @@ class TestMeasurementsIo:
         self, seoul_bull_ground_truth_sfmr, tmp_path
     ):
         data = read_sfmr(seoul_bull_ground_truth_sfmr)
-        assert data["measurements"] is None
-        assert "distance_measurement_count" not in read_sfmr_metadata(
+        assert data["annotations"] is None
+        assert "annotation_distance_count" not in read_sfmr_metadata(
             seoul_bull_ground_truth_sfmr
         )
 
         # Writing without the key or with None writes a valid file with None.
         out_none = tmp_path / "none.sfmr"
         write_sfmr(out_none, data)
-        assert read_sfmr(out_none)["measurements"] is None
-        assert "distance_measurement_count" not in read_sfmr_metadata(out_none)
+        assert read_sfmr(out_none)["annotations"] is None
+        assert "annotation_distance_count" not in read_sfmr_metadata(out_none)
         assert verify_sfmr(out_none) == (True, [])
 
-        del data["measurements"]
+        del data["annotations"]
         out_omitted = tmp_path / "omitted.sfmr"
         write_sfmr(out_omitted, data)
-        assert read_sfmr(out_omitted)["measurements"] is None
+        assert read_sfmr(out_omitted)["annotations"] is None
         assert verify_sfmr(out_omitted) == (True, [])
 
     def test_round_trip_with_measurements(self, seoul_bull_ground_truth_sfmr, tmp_path):
@@ -1499,7 +1499,7 @@ class TestMeasurementsIo:
         plain_hash = read_sfmr(plain)["content_hash"]
 
         m = _sample_measurements_dict()
-        data["measurements"] = {"distance": m}
+        data["annotations"] = {"distance": m}
         out = tmp_path / "measured.sfmr"
         write_sfmr(out, data)
 
@@ -1507,12 +1507,12 @@ class TestMeasurementsIo:
         assert ok, errors
 
         meta = read_sfmr_metadata(out)
-        assert meta["version"] == 21
-        assert meta["distance_measurement_count"] == 5
+        assert meta["version"] == 22
+        assert meta["annotation_distance_count"] == 5
 
         reloaded = read_sfmr(out)
-        _assert_measurements_identical(reloaded["measurements"], m)
-        assert reloaded["content_hash"]["measurements_xxh128"] is not None
+        _assert_measurements_identical(reloaded["annotations"], m)
+        assert reloaded["content_hash"]["annotations_xxh128"] is not None
         assert (
             reloaded["content_hash"]["content_xxh128"] != plain_hash["content_xxh128"]
         )
@@ -1541,15 +1541,15 @@ class TestMeasurementsIo:
 
         out_c = tmp_path / "c.sfmr"
         out_f = tmp_path / "f.sfmr"
-        data["measurements"] = {"distance": c_m}
+        data["annotations"] = {"distance": c_m}
         write_sfmr(out_c, data)
-        data["measurements"] = {"distance": f_m}
+        data["annotations"] = {"distance": f_m}
         write_sfmr(out_f, data)
 
         reloaded_c = read_sfmr(out_c)
         reloaded_f = read_sfmr(out_f)
         _assert_measurements_identical(
-            reloaded_f["measurements"], reloaded_c["measurements"]["distance"]
+            reloaded_f["annotations"], reloaded_c["annotations"]["distance"]
         )
         assert reloaded_f["content_hash"] == reloaded_c["content_hash"]
 
@@ -1557,17 +1557,17 @@ class TestMeasurementsIo:
         base = read_sfmr(seoul_bull_ground_truth_sfmr)
         out = tmp_path / "bad.sfmr"
 
-        # Non-dict measurements.
+        # Non-dict annotations.
         for bad in (123, [], "nope"):
-            d = dict(base, measurements=bad)
-            with pytest.raises(TypeError, match="measurements must be a dict"):
+            d = dict(base, annotations=bad)
+            with pytest.raises(TypeError, match="annotations must be a dict"):
                 write_sfmr(out, d)
 
         # A non-dict distance kind; a kind that is absent has no key.
         for bad in (None, 123, []):
-            d = dict(base, measurements={"distance": bad})
+            d = dict(base, annotations={"distance": bad})
             with pytest.raises(
-                TypeError, match=r"measurements\['distance'\] must be a dict"
+                TypeError, match=r"annotations\['distance'\] must be a dict"
             ):
                 write_sfmr(out, d)
 
@@ -1579,22 +1579,22 @@ class TestMeasurementsIo:
             _sample_measurements_dict(),
         ):
             with pytest.raises(ValueError, match="unexpected kind"):
-                write_sfmr(out, dict(base, measurements=bad))
+                write_sfmr(out, dict(base, annotations=bad))
         with pytest.raises(ValueError, match="names no kind"):
-            write_sfmr(out, dict(base, measurements={}))
+            write_sfmr(out, dict(base, annotations={}))
 
         # Missing required key -> KeyError.
         for key in ("distances", "units", "image_indexes", "endpoints_xy", "labels"):
             m = _sample_measurements_dict()
             del m[key]
             with pytest.raises(KeyError, match=key):
-                write_sfmr(out, dict(base, measurements={"distance": m}))
+                write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # Unexpected extra key -> ValueError.
         m = _sample_measurements_dict()
         m["extra"] = 1
         with pytest.raises(ValueError, match="unexpected key"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # Wrong dtype or rank or non-array -> TypeError naming the key.
         bad_columns = [
@@ -1615,7 +1615,7 @@ class TestMeasurementsIo:
             m = _sample_measurements_dict()
             m[key] = bad_val
             with pytest.raises(TypeError, match=key):
-                write_sfmr(out, dict(base, measurements={"distance": m}))
+                write_sfmr(out, dict(base, annotations={"distance": m}))
 
     def test_format_validation_errors(self, seoul_bull_ground_truth_sfmr, tmp_path):
         base = read_sfmr(seoul_bull_ground_truth_sfmr)
@@ -1632,7 +1632,7 @@ class TestMeasurementsIo:
             "labels": [],
         }
         with pytest.raises(ValueError, match="at least one"):
-            write_sfmr(out, dict(base, measurements={"distance": empty_m}))
+            write_sfmr(out, dict(base, annotations={"distance": empty_m}))
 
         # A non-positive or infinite distance; NaN is no stated distance.
         for bad_dist in (0.0, -1.0, np.inf):
@@ -1640,40 +1640,40 @@ class TestMeasurementsIo:
             m["distances"] = m["distances"].copy()
             m["distances"][0] = bad_dist
             with pytest.raises(ValueError, match="distances"):
-                write_sfmr(out, dict(base, measurements={"distance": m}))
+                write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # Out-of-range unit code.
         m = _sample_measurements_dict()
         m["units"] = m["units"].copy()
         m["units"][0] = len(LENGTH_UNIT_NAMES)
         with pytest.raises(ValueError, match="units"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # Out-of-range image index.
         m = _sample_measurements_dict()
         m["image_indexes"] = m["image_indexes"].copy()
         m["image_indexes"][0, 1] = n_img
         with pytest.raises(ValueError, match="image_indexes"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # Out-of-bounds endpoint coordinate.
         m = _sample_measurements_dict()
         m["endpoints_xy"] = m["endpoints_xy"].copy()
         m["endpoints_xy"][0, 0, 0] = float(cam.width)
         with pytest.raises(ValueError, match="endpoints_xy"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # An absent endpoint's index and coordinates that disagree.
         m = _sample_measurements_dict()
         m["endpoints_xy"] = m["endpoints_xy"].copy()
         m["endpoints_xy"][1, 0, 1] = 5.0
         with pytest.raises(ValueError, match="must both be NaN"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
         m = _sample_measurements_dict()
         m["endpoints_xy"] = m["endpoints_xy"].copy()
         m["endpoints_xy"][2, 0] = np.nan
         with pytest.raises(ValueError, match="an absent endpoint, but image_indexes"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # A label that breaks the format's rule, or is not Unicode text.
         for label, message in [
@@ -1687,25 +1687,25 @@ class TestMeasurementsIo:
             m = _sample_measurements_dict()
             m["labels"] = [label] + m["labels"][1:]
             with pytest.raises(ValueError, match=message):
-                write_sfmr(out, dict(base, measurements={"distance": m}))
+                write_sfmr(out, dict(base, annotations={"distance": m}))
 
         # Mismatched labels length.
         m = _sample_measurements_dict()
         m["labels"] = m["labels"][:-1]
         with pytest.raises(ValueError, match="labels"):
-            write_sfmr(out, dict(base, measurements={"distance": m}))
+            write_sfmr(out, dict(base, annotations={"distance": m}))
 
-        # Metadata distance_measurement_count mismatching the distance kind or None.
-        bad_meta = dict(base["metadata"], distance_measurement_count=3)
-        with pytest.raises(ValueError, match="distance_measurement_count"):
-            write_sfmr(out, dict(base, metadata=bad_meta, measurements=None))
-        with pytest.raises(ValueError, match="distance_measurement_count"):
+        # Metadata annotation_distance_count mismatching the distance kind or None.
+        bad_meta = dict(base["metadata"], annotation_distance_count=3)
+        with pytest.raises(ValueError, match="annotation_distance_count"):
+            write_sfmr(out, dict(base, metadata=bad_meta, annotations=None))
+        with pytest.raises(ValueError, match="annotation_distance_count"):
             write_sfmr(
                 out,
                 dict(
                     base,
                     metadata=bad_meta,
-                    measurements={"distance": _sample_measurements_dict()},
+                    annotations={"distance": _sample_measurements_dict()},
                 ),
             )
         assert not out.exists()

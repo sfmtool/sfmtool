@@ -15,9 +15,9 @@ use nalgebra::Point3;
 use ndarray::Array4;
 
 use sfmtool_sfmr_format::{
-    AnnotationsData, DepthStatistics, DistanceMeasurementRow, DistanceMeasurementsData,
-    EdgeAnnotationRow, EdgeAnnotationsData, FramesMetadata, ImageDepthStats, MeasurementsData,
-    RigFrameData, EDGE_MIN_VERTEX_COUNT,
+    AnnotationsData, DepthStatistics, DistanceAnnotationRow, DistanceAnnotationsData,
+    EdgeAnnotationRow, EdgeAnnotationsData, FramesMetadata, ImageDepthStats, RigFrameData,
+    EDGE_MIN_VERTEX_COUNT,
 };
 
 use super::data::{compute_observation_offsets, count_points_at_infinity};
@@ -217,11 +217,10 @@ impl SfmrReconstruction {
                 image_to_gray: self.image_set.image_to_gray.clone(),
                 depth_statistics,
                 depth_histogram_counts: self.image_set.depth_histogram_counts.clone(),
-                // Physical distances and pixel coordinates are invariant under
-                // a 3D similarity transform.
-                measurements: self.image_set.measurements.clone(),
-                // So are the edges: each vertex is a pixel of an image, with a
-                // tangent and sides in that image's pixel axes.
+                // The annotations are invariant under a 3D similarity
+                // transform: a distance is a physical length between two
+                // pixels, and each vertex of an edge is a pixel of an image,
+                // with a tangent and sides in that image's pixel axes.
                 annotations: self.image_set.annotations.clone(),
                 // So is the colour model, which describes the photographs.
                 colour_model: self.image_set.colour_model.clone(),
@@ -620,31 +619,24 @@ impl SfmrReconstruction {
             .map(|rf| subset_rig_frame_data(rf, image_indices))
             .transpose()?;
 
-        // Filter and remap physical distance measurements: keep only rows whose
-        // both observing images survive, remapping both image indexes.
-        let new_measurements = MeasurementsData {
-            distance: self
-                .image_set
-                .measurements
+        // The annotations follow the images. A distance is kept when every
+        // image it observes is, its image indexes remapped. An edge follows
+        // them vertex by vertex: a vertex in a kept image takes that image's
+        // new index, a vertex in a dropped image is dropped, and an edge left
+        // with too few vertices is dropped whole.
+        let annotations = &self.image_set.annotations;
+        let new_annotations = AnnotationsData {
+            distance: annotations
                 .distance
                 .as_ref()
-                .and_then(|m| subset_distance_measurements(m, &old_to_new)),
-        };
-
-        // The edges follow the images vertex by vertex: a vertex in a kept
-        // image takes that image's new index, a vertex in a dropped image is
-        // dropped, and an edge left with too few vertices is dropped whole.
-        let new_annotations = AnnotationsData {
-            edge: self
-                .image_set
-                .annotations
+                .and_then(|d| subset_distance_annotations(d, &old_to_new)),
+            edge: annotations
                 .edge
                 .as_ref()
                 .and_then(|e| subset_edge_annotations(e, &old_to_new)),
         };
 
         let mut metadata = self.metadata.clone();
-        new_measurements.set_metadata_counts(&mut metadata);
         new_annotations.set_metadata_counts(&mut metadata);
 
         // Each kept image keeps its colour record, its standard error and
@@ -689,7 +681,6 @@ impl SfmrReconstruction {
                 depth_statistics: new_depth_statistics,
                 depth_histogram_counts: new_depth_histogram_counts,
                 rig_frame_data: new_rig_frame_data,
-                measurements: new_measurements,
                 annotations: new_annotations,
                 colour_model: new_colour_model,
             },
@@ -1035,24 +1026,24 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> Result<Rig
     })
 }
 
-/// Filter and remap a `DistanceMeasurementsData` onto a subset of images.
+/// Filter and remap a `DistanceAnnotationsData` onto a subset of images.
 ///
-/// Keeps every measurement whose present endpoints all lie in surviving images
+/// Keeps every distance whose present endpoints all lie in surviving images
 /// (`old_to_new[img]` is `Some(new_idx)`), remaps their image indexes, and
-/// returns `None` when no measurement survives. An absent endpoint lies in no
+/// returns `None` when no distance survives. An absent endpoint lies in no
 /// image, so it never drops its row and stays absent.
 ///
-/// The rows are read through `DistanceMeasurementsData::row`, so a value built
+/// The rows are read through `DistanceAnnotationsData::row`, so a value built
 /// by hand whose columns disagree in length does not panic: a missing image
 /// index reads as an absent endpoint, a missing distance as none, a missing
 /// pixel as not a number, a missing unit as metres and a missing label as
 /// empty. A load refuses such a value, so a row read from a file is carried
 /// exactly.
-fn subset_distance_measurements(
-    m: &DistanceMeasurementsData,
+fn subset_distance_annotations(
+    m: &DistanceAnnotationsData,
     old_to_new: &[Option<u32>],
-) -> Option<DistanceMeasurementsData> {
-    let kept: Vec<DistanceMeasurementRow> = m
+) -> Option<DistanceAnnotationsData> {
+    let kept: Vec<DistanceAnnotationRow> = m
         .rows()
         .into_iter()
         .filter_map(|mut row| {
@@ -1062,7 +1053,7 @@ fn subset_distance_measurements(
             Some(row)
         })
         .collect();
-    (!kept.is_empty()).then(|| DistanceMeasurementsData::from_rows(&kept))
+    (!kept.is_empty()).then(|| DistanceAnnotationsData::from_rows(&kept))
 }
 
 /// Filter and remap an `EdgeAnnotationsData` onto a subset of images.

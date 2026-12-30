@@ -696,9 +696,8 @@ impl AppState {
     /// edit, as a track's commit is: one version stating the value and the
     /// bench, one Action Log row of kind `Edit`, and the node marked dirty.
     /// The value shares the base's points, tracks and patch bitmaps
-    /// ([`sfmtool_core::EditedReconstruction::with_measurements`],
-    /// [`sfmtool_core::EditedReconstruction::with_annotations`]), and no point
-    /// index moves.
+    /// ([`sfmtool_core::EditedReconstruction::with_annotations`]), and no
+    /// point index moves.
     ///
     /// The item stays on the bench and focused, its origin re-seated on the
     /// row written, which is selected. A replaced row is seated at the version

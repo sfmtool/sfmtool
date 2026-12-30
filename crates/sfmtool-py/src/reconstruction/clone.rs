@@ -203,12 +203,10 @@ struct DeferredChanges {
     image_to_gray: Option<Option<serde_json::Value>>,
     sharpness: Option<Option<Vec<f32>>>,
     gradient_structure_tensors_xx_yy_xy: Option<Option<Vec<[f32; 3]>>>,
-    /// `measurements`, applied and validated once `cameras`, `image_names` and
+    /// `annotations`, applied and validated once `cameras`, `image_names` and
     /// `camera_indexes` are settled: the outer `Option` is "was the kwarg
     /// passed" and the value what it was passed with, every kind `None` for
     /// `None`, which drops them.
-    measurements: Option<sfmtool_core::MeasurementsData>,
-    /// `annotations`, applied and validated with the measurements.
     annotations: Option<sfmtool_core::AnnotationsData>,
     /// `colour_model`, applied last, once every image and camera is settled:
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
@@ -616,9 +614,6 @@ fn apply_image_field(
                 recon.image_set.rig_frame_data = extract_rig_frame_data(py, &tmp)?;
             }
         }
-        "measurements" => {
-            deferred.measurements = Some(crate::measurements::measurements_from_py(value)?);
-        }
         "annotations" => {
             deferred.annotations = Some(crate::annotations::annotations_from_py(value)?);
         }
@@ -926,7 +921,6 @@ fn finalize(
         image_to_gray,
         sharpness,
         gradient_structure_tensors_xx_yy_xy,
-        measurements,
         annotations,
         colour_model,
         point_view_direction_coefficients,
@@ -963,18 +957,14 @@ fn finalize(
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     })?;
 
-    // Apply `measurements` and `annotations` (if passed) and validate each
-    // against the settled cameras and image camera assignments, whether
-    // replaced or kept from `inner`, so shrinking `image_names` or changing
-    // `cameras` / `camera_indexes` cannot leave an invalid measurement or
-    // edge behind.
-    if let Some(new_measurements) = measurements {
-        recon.image_set.measurements = new_measurements;
-    }
+    // Apply `annotations` (if passed) and validate them against the settled
+    // cameras and image camera assignments, whether replaced or kept from
+    // `inner`, so shrinking `image_names` or changing `cameras` /
+    // `camera_indexes` cannot leave an invalid distance or edge behind.
     if let Some(new_annotations) = annotations {
         recon.image_set.annotations = new_annotations;
     }
-    if !recon.image_set.measurements.is_empty() || !recon.image_set.annotations.is_empty() {
+    if !recon.image_set.annotations.is_empty() {
         let img_cam_indexes: Vec<u32> = recon
             .image_set
             .images
@@ -987,25 +977,15 @@ fn finalize(
             .iter()
             .map(sfmtool_sfmr_format::SfmrCamera::from)
             .collect();
-        let refused =
-            |e| pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"));
-        sfmtool_sfmr_format::validate_measurements(
-            &recon.image_set.measurements,
-            &img_cam_indexes,
-            &sfmr_cameras,
-        )
-        .map_err(refused)?;
         sfmtool_sfmr_format::validate_annotations(
             &recon.image_set.annotations,
             &img_cam_indexes,
             &sfmr_cameras,
         )
-        .map_err(refused)?;
+        .map_err(|e| {
+            pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
+        })?;
     }
-    recon
-        .image_set
-        .measurements
-        .set_metadata_counts(&mut recon.metadata);
     recon
         .image_set
         .annotations

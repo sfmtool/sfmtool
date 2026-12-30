@@ -19,9 +19,9 @@ use nalgebra::{Point3, Vector3};
 use ndarray::{Array1, Array2, Array3, Array4};
 
 use sfmtool_sfmr_format::{
-    ContentHash, DepthStatistics, DistanceMeasurementsData, ImageDepthStats, MeasurementsData,
-    ObservedDepthStats, SfmrMetadata, WorkspaceContents, WorkspaceMetadata,
-    FEATURE_SOURCE_EMBEDDED_PATCHES, LENGTH_UNIT_M,
+    ContentHash, DepthStatistics, DistanceAnnotationsData, ImageDepthStats, ObservedDepthStats,
+    SfmrMetadata, WorkspaceContents, WorkspaceMetadata, FEATURE_SOURCE_EMBEDDED_PATCHES,
+    LENGTH_UNIT_M,
 };
 
 use crate::camera::image::{Gamma, ImageU8};
@@ -172,12 +172,10 @@ impl DemoScene {
             self.render_bitmaps(&mut recon, &poses, &phase)?;
         }
         if let Some(measurement) = cube_edge_measurement(&recon, &camera, &poses) {
-            recon.image_set.measurements = MeasurementsData {
-                distance: Some(measurement),
-            };
+            recon.image_set.annotations.distance = Some(measurement);
             recon
                 .image_set
-                .measurements
+                .annotations
                 .set_metadata_counts(&mut recon.metadata);
         }
         Ok(recon)
@@ -298,7 +296,7 @@ impl DemoScene {
             rig_count: None,
             sensor_count: None,
             frame_count: None,
-            distance_measurement_count: None,
+            annotation_distance_count: None,
             annotation_edge_count: None,
             world_space_unit: Some("m".into()),
             feature_source: FEATURE_SOURCE_EMBEDDED_PATCHES.to_string(),
@@ -337,7 +335,6 @@ impl DemoScene {
                     image_count
                 ],
                 rig_frame_data: None,
-                measurements: MeasurementsData::default(),
                 annotations: Default::default(),
                 colour_model: crate::reconstruction::colour_model::StoredColourModel::identity(
                     image_count,
@@ -446,7 +443,7 @@ fn cube_edge_measurement(
     recon: &SfmrReconstruction,
     camera: &crate::camera::CameraIntrinsics,
     poses: &[DemoPose],
-) -> Option<DistanceMeasurementsData> {
+) -> Option<DistanceAnnotationsData> {
     let corners = measurement_corners();
     let mut endpoints = Array3::<f32>::zeros((1, 2, 2));
     for (k, &(image, corner)) in corners.iter().enumerate() {
@@ -475,7 +472,7 @@ fn cube_edge_measurement(
         let d = [0, 1, 2].map(|i| corners[1].1[i] - corners[0].1[i]);
         dot(d, d).sqrt()
     };
-    Some(DistanceMeasurementsData {
+    Some(DistanceAnnotationsData {
         distances: Array1::from(vec![length as f32]),
         units: Array1::from(vec![LENGTH_UNIT_M]),
         image_indexes: Array2::from_shape_vec((1, 2), corners.map(|(image, _)| image).to_vec())

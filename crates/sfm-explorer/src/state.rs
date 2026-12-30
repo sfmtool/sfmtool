@@ -1811,7 +1811,7 @@ impl AppState {
         let node = self.node(measurement.recon)?;
         match measurement.kind() {
             sfmtool_core::bench::MeasurementKind::Distance => {
-                crate::annotations::distance::distance_rows(node.edited().measurements())
+                crate::annotations::distance::distance_rows(node.edited().annotations())
                     .into_iter()
                     .nth(measurement.index())
             }

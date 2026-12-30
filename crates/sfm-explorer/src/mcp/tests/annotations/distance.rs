@@ -64,7 +64,7 @@ fn list_annotations_gives_each_row_and_reading() {
 #[test]
 fn a_ruler_and_an_unplaced_endpoint_read_as_null_and_their_states() {
     let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
-    let m = recon.image_set.measurements.distance.as_mut().unwrap();
+    let m = recon.image_set.annotations.distance.as_mut().unwrap();
     m.distances[0] = f32::NAN;
     m.image_indexes[[1, 1]] = u32::MAX;
     m.endpoints_xy[[1, 1, 0]] = f32::NAN;
@@ -572,9 +572,8 @@ fn an_endpoint_switched_over_the_wire_lands_on_the_same_point() {
     let chosen = resolution["chosen"].as_u64().unwrap() as usize;
     assert_eq!(resolution["candidates"][chosen]["point"], 1);
     assert_eq!(
-        crate::annotations::distance::distance_rows(
-            state.node(id).unwrap().edited().measurements()
-        )[1]
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations())
+            [1]
         .endpoints
         .map(|e| e.map(|e| e.image)),
         [Some(0), Some(1)],
@@ -807,8 +806,8 @@ fn create_bench_distance_starts_an_item_the_other_tools_finish() {
         .node(id)
         .unwrap()
         .edited()
-        .measurements()
-        .distance_measurement_count();
+        .annotations()
+        .annotation_distance_count();
     let committed = call(
         &mut state,
         &mut viewer,
@@ -821,8 +820,8 @@ fn create_bench_distance_starts_an_item_the_other_tools_finish() {
             .node(id)
             .unwrap()
             .edited()
-            .measurements()
-            .distance_measurement_count(),
+            .annotations()
+            .annotation_distance_count(),
         stored + 1
     );
 
@@ -1060,9 +1059,8 @@ fn the_step_tools_follow_auto_commit() {
         "Set the label of distance #2 to \"paw width\" and committed distance #2 in measured"
     );
     assert_eq!(
-        crate::annotations::distance::distance_rows(
-            state.node(id).unwrap().edited().measurements()
-        )[2]
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations())
+            [2]
         .label,
         "paw width"
     );
@@ -1098,9 +1096,8 @@ fn the_step_tools_follow_auto_commit() {
     );
     assert_eq!(ticked["annotation_auto_commit"]["enabled"], true);
     assert_eq!(ticked["committed"], row, "{ticked}");
-    let stored = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let stored =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(stored[2].stated, Some(42.0));
 
     let moved = call(
@@ -1166,9 +1163,8 @@ fn create_bench_distance_appends_its_row_or_says_why_not() {
         "{refused}"
     );
     assert_eq!(
-        crate::annotations::distance::distance_rows(
-            state.node(id).unwrap().edited().measurements()
-        )[5]
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations())
+            [5]
         .stated,
         None
     );

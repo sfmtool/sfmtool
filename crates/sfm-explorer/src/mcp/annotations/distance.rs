@@ -50,7 +50,7 @@ struct EndpointRead<'a> {
 
 /// Every stored distance of `node`, as `list_annotations` lists it.
 pub(super) fn listed(node: &SceneNode) -> Vec<StoredFields> {
-    let rows = distance::distance_rows(node.edited().measurements());
+    let rows = distance::distance_rows(node.edited().annotations());
     let readings = distance::readings(node);
     (0..rows.len())
         .map(|index| row_fields(node, &rows, &readings, index, Detail::Listed))
@@ -59,7 +59,7 @@ pub(super) fn listed(node: &SceneNode) -> Vec<StoredFields> {
 
 /// The stored distance at row `index` of `node`, as `get_annotation` gives it.
 pub(super) fn stored(node: &SceneNode, index: usize) -> StoredFields {
-    let rows = distance::distance_rows(node.edited().measurements());
+    let rows = distance::distance_rows(node.edited().annotations());
     row_fields(node, &rows, &distance::readings(node), index, Detail::Whole)
 }
 
@@ -116,7 +116,7 @@ pub(super) fn item(node: &SceneNode, item: &EditableMeasurement) -> Fields {
     let result = distance::distance_result(&row, &reading.resolved, unit);
     let mut fields = fields(node, &row, result, endpoints, Detail::Whole);
     let line = distance::item_scale_comparison(
-        &distance::distance_rows(node.edited().measurements()),
+        &distance::distance_rows(node.edited().annotations()),
         &distance::readings(node).distance,
         AnnotationItem::Distance(item)
             .origin_in(node)

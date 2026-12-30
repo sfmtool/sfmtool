@@ -856,7 +856,7 @@ def _with_measurements(recon, rows, **changes):
         "endpoints_xy": np.array([[[10, 20], [30, 40]]] * len(rows), dtype=np.float32),
         "labels": [r[4] for r in rows],
     }
-    return recon.clone_with_changes(measurements={"distance": distance}, **changes)
+    return recon.clone_with_changes(annotations={"distance": distance}, **changes)
 
 
 class TestMergeMeasurements:
@@ -881,9 +881,10 @@ class TestMergeMeasurements:
         )
         # Each input stores edges. The second input's first edge is the first
         # input's, in images 5 and 9 of the whole, under another label.
-        a = a.clone_with_changes(annotations=edges_in([[5, 9], [3, 3]], ["a", "b"]))
+        a_edges = edges_in([[5, 9], [3, 3]], ["a", "b"])
+        a = a.clone_with_changes(annotations={**a.annotations, **a_edges})
         b_edges = edges_in([[0, 4], [11, 2, 0]], ["a again", "c"])
-        b = b.clone_with_changes(annotations=b_edges)
+        b = b.clone_with_changes(annotations={**b.annotations, **b_edges})
 
         merged = merge_reconstructions([a, b], input_names=["a.sfmr", "b.sfmr"])
         out = capsys.readouterr().out
@@ -902,9 +903,8 @@ class TestMergeMeasurements:
         assert [names[i] for i in edges["image_indexes"]] == [
             whole[i] for i in (5, 9, 3, 3, 16, 7, 5)
         ]
-        a_edges = a.annotations["edge"]
         for column in ("vertices_xy", "vertex_tangents_xy", "vertex_sides_left_right"):
-            np.testing.assert_array_equal(edges[column][:4], a_edges[column])
+            np.testing.assert_array_equal(edges[column][:4], a_edges["edge"][column])
             np.testing.assert_array_equal(
                 edges[column][4:], b_edges["edge"][column][2:]
             )
@@ -913,7 +913,7 @@ class TestMergeMeasurements:
             "    Left out 1 that an earlier reconstruction also holds\n"
         ) in out
 
-        distance = merged.measurements["distance"]
+        distance = merged.annotations["distance"]
         assert distance["labels"] == ["shelf", "table", "door"]
         np.testing.assert_array_equal(
             distance["distances"], np.float32([0.42, 1.5, 12.5])
@@ -951,17 +951,16 @@ class TestMergeMeasurements:
             ]
         )
         out = capsys.readouterr().out
-        assert merged.measurements is None
+        assert merged.annotations is None
         assert merged.world_space_unit == "m"
         assert "Merge complete" in out
         assert "measurement" not in out
-        assert merged.annotations is None
         assert "Edges:" not in out
         assert "World-space unit" not in out
 
 
 def test_the_merge_says_what_it_dropped_of_the_edges(capsys):
-    """`sfm merge` maps every image, so only a caller of `merge_annotations`
+    """`sfm merge` maps every image, so only a caller of `merge_edge_annotations`
     with a narrower mapping has a vertex dropped; the report still says it."""
     from sfmtool.merge.reconstructions import _report_edges
 

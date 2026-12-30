@@ -14,7 +14,6 @@ mod image_readings;
 mod labels;
 mod layout;
 mod lens_corrections;
-mod measurements;
 mod observation_readings;
 mod patch_normals;
 mod patch_surface;
@@ -95,7 +94,7 @@ fn make_test_data() -> SfmrData {
             rig_count: None,
             sensor_count: None,
             frame_count: None,
-            distance_measurement_count: None,
+            annotation_distance_count: None,
             annotation_edge_count: None,
             world_space_unit: None,
             feature_source: FEATURE_SOURCE_SIFT_FILES.to_string(),
@@ -109,7 +108,6 @@ fn make_test_data() -> SfmrData {
             images_xxh128: String::new(),
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
-            measurements_xxh128: None,
             annotations_xxh128: None,
             colour_model_xxh128: None,
             content_xxh128: String::new(),
@@ -256,7 +254,6 @@ fn make_test_data() -> SfmrData {
             ],
         },
         observed_depth_histogram_counts: Array2::zeros((image_count, num_buckets)),
-        measurements: MeasurementsData::default(),
         annotations: Default::default(),
         colour_model: None,
         view_direction_terms: None,
@@ -746,10 +743,14 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 21 as it changed in place, which no release
-    // wrote: the `colour_model/` section holds the two view-direction
-    // entries and their legend; the fixture has no term. Before that it was
-    // frozen at format version 21 as it changed in place: the `clipped` text of the colour model's `model` object names
+    // Frozen at format version 22, which stamps the new version into
+    // `metadata.json`, hashed; the fixture has no annotation, so nothing else
+    // of it changed, which the end of this test checks against the hash
+    // frozen before. Before that it was frozen at format version 21 as it
+    // changed in place, which no release wrote: the `colour_model/` section
+    // holds the two view-direction entries and their legend; the fixture has no
+    // term. Before that it was frozen at format version 21 as it changed in
+    // place: the `clipped` text of the colour model's `model` object names
     // 255 alone. Before that it was frozen at format version 21 as it changed
     // in place: the standard error of each image's colour record became two
     // entries, of the exposure offset and of the channel offsets, in place
@@ -799,6 +800,23 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
+        "05821d0f3eb6f9206214713acda38d55"
+    );
+    // The same entries labelled version 21 have the hash frozen then.
+    let entries: Vec<(String, Vec<u8>)> = decompressed_entries(&path)
+        .into_iter()
+        .map(|(name, raw)| {
+            if name != "metadata.json.zst" {
+                return (name, raw);
+            }
+            let text = String::from_utf8(raw).unwrap();
+            let relabelled = text.replace("\"version\":22", "\"version\":21");
+            assert_ne!(relabelled, text);
+            (name, relabelled.into_bytes())
+        })
+        .collect();
+    assert_eq!(
+        restamped_content_hash(&entries).hash.content_xxh128,
         "8cb1aa25b93a2386b76a834a2d74974d"
     );
 
@@ -817,13 +835,18 @@ fn test_content_hash_populated() {
 /// Copy the archive at `src` to `dst` with `metadata.json`'s version set to
 /// `version`. For a version before the colour model the `colour_model/`
 /// section and its hash key are left out too
-/// ([`without_colour_model`]), since no file of such a version holds them.
-/// Nothing else is changed, and no hash is recomputed.
+/// ([`without_colour_model`]), since no file of such a version holds them,
+/// and for one before the distances were annotations they are stored as such
+/// a version stores them ([`with_distances_in_measurements`]). Nothing else
+/// is changed, and no other hash is recomputed.
 fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
     use std::io::Write;
     let mut entries = decompressed_entries(src);
     if version < u64::from(COLOUR_MODEL_FORMAT_VERSION) {
         entries = without_colour_model(entries);
+    }
+    if version < u64::from(ANNOTATION_DISTANCE_FORMAT_VERSION) {
+        entries = with_distances_in_measurements(entries);
     }
     let mut zip = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
     let stored =
@@ -859,6 +882,59 @@ pub(crate) fn without_colour_model(entries: Vec<(String, Vec<u8>)>) -> Vec<(Stri
             (name, serde_json::to_vec(&json).unwrap())
         })
         .collect()
+}
+
+/// `entries` (decompressed) of a file this build wrote, with its distances
+/// stored as a file older than version 22 stores them: the entries under
+/// `measurements/distance/`, their number named `distance_measurement_count`
+/// in the two `metadata.json` entries, and the two sections each with its own
+/// hash key. The other hashes are left as they are. A file without distances
+/// comes back unchanged.
+pub(crate) fn with_distances_in_measurements(
+    entries: Vec<(String, Vec<u8>)>,
+) -> Vec<(String, Vec<u8>)> {
+    let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
+        let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        f(json.as_object_mut().unwrap());
+        serde_json::to_vec(&json).unwrap()
+    };
+    if !(entries.iter()).any(|(name, _)| name.starts_with("annotations/distance/")) {
+        return entries;
+    }
+    let mut entries: Vec<(String, Vec<u8>)> = entries
+        .into_iter()
+        .map(|(name, raw)| {
+            let raw = match name.as_str() {
+                "metadata.json.zst" | "annotations/distance/metadata.json.zst" => {
+                    edit(&raw, &|o| {
+                        let count = o.remove("annotation_distance_count").unwrap();
+                        o.insert("distance_measurement_count".into(), count);
+                    })
+                }
+                _ => raw,
+            };
+            let name = name.replace("annotations/distance/", "measurements/distance/");
+            (name, raw)
+        })
+        .collect();
+    let hash = |prefix| section_digest(&entries, prefix).map(sfmtool_archive_io::format_hash);
+    let keys = [
+        ("measurements_xxh128", hash("measurements/")),
+        ("annotations_xxh128", hash("annotations/")),
+    ];
+    for (name, raw) in &mut entries {
+        if name == "content_hash.json.zst" {
+            *raw = edit(raw, &|o| {
+                for (key, hash) in &keys {
+                    match hash {
+                        Some(hash) => o.insert((*key).into(), hash.as_str().into()),
+                        None => o.remove(*key),
+                    };
+                }
+            });
+        }
+    }
+    entries
 }
 
 /// The patch surface of `data` at resolution `r` whose every point is
@@ -915,7 +991,7 @@ pub(crate) fn section_digest(entries: &[(String, Vec<u8>)], prefix: &str) -> Opt
 
 /// The `content_hash.json` of `entries` (decompressed): every hash
 /// recomputed from them by the format's rule.
-pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHash {
+pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> StoredContentHash {
     use sfmtool_archive_io::{format_hash, SectionDigests};
     let digest = |prefix: &str| section_digest(entries, prefix);
     let hex = |h: Option<u128>| h.map(format_hash);
@@ -943,7 +1019,7 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
     {
         digests.push(h);
     }
-    ContentHash {
+    let hash = ContentHash {
         metadata_xxh128: format_hash(metadata),
         cameras_xxh128: format_hash(cameras),
         rigs_xxh128: hex(rigs),
@@ -951,12 +1027,28 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
         images_xxh128: format_hash(images),
         points3d_xxh128: format_hash(points3d),
         tracks_xxh128: format_hash(tracks),
-        measurements_xxh128: hex(measurements),
         annotations_xxh128: hex(annotations),
         colour_model_xxh128: hex(colour_model),
         derived_xxh128: format_hash(digest("derived/").unwrap()),
         content_xxh128: format_hash(digests.finish()),
+    };
+    StoredContentHash {
+        hash,
+        measurements_xxh128: hex(measurements),
     }
+}
+
+/// The JSON of `hashes` as a writer of any version wrote it: the keys of
+/// [`ContentHash`] in its order, `measurements_xxh128` after `tracks_xxh128`.
+pub(crate) fn content_hash_json(hashes: &StoredContentHash) -> Vec<u8> {
+    let mut text = serde_json::to_string(&hashes.hash).unwrap();
+    if let Some(measurements) = &hashes.measurements_xxh128 {
+        let tracks = format!("\"tracks_xxh128\":\"{}\",", hashes.hash.tracks_xxh128);
+        let both = format!("{tracks}\"measurements_xxh128\":\"{measurements}\",");
+        assert_eq!(text.matches(&tracks).count(), 1);
+        text = text.replace(&tracks, &both);
+    }
+    text.into_bytes()
 }
 
 /// Write `entries` (decompressed) to `dst` with every hash in
@@ -965,7 +1057,7 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
 pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Path) {
     use std::io::Write;
     let hashes = restamped_content_hash(entries);
-    let hash_bytes = serde_json::to_vec(&hashes).unwrap();
+    let hash_bytes = content_hash_json(&hashes);
     let mut zip = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
     let stored =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -988,13 +1080,14 @@ pub(crate) fn write_restamped(entries: &[(String, Vec<u8>)], dst: &std::path::Pa
 /// and `tracks/metadata.json`, which those versions do not define. A file with
 /// a patch surface has no such version, so its entries stay. The
 /// `colour_model/` section, which those versions do not define either, is
-/// left out ([`without_colour_model`]).
+/// left out ([`without_colour_model`]), and distances are stored as those
+/// versions store them ([`with_distances_in_measurements`]).
 pub(crate) fn as_version_before_patch_surface(
     entries: Vec<(String, Vec<u8>)>,
     version: u32,
 ) -> Vec<(String, Vec<u8>)> {
     assert!(version < PATCH_SURFACE_FORMAT_VERSION);
-    let entries = without_colour_model(entries);
+    let entries = with_distances_in_measurements(without_colour_model(entries));
     let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
         let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
         f(json.as_object_mut().unwrap());
@@ -1215,7 +1308,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let dst = dir.join(format!("v{version}.sfmr"));
         relabel_version(&src, &dst, version.into());
         let expected = format!(
-            "unsupported .sfmr format version {version} (this build reads versions 16 to 21)"
+            "unsupported .sfmr format version {version} (this build reads versions 16 to 22)"
         );
         for (reader, error) in every_reader_error(&dst) {
             match error.map(|e| problem_in(e, &dst)) {
@@ -1240,7 +1333,7 @@ fn a_version_at_or_beyond_the_largest_u32_is_refused_by_its_own_number() {
             Err(SfmrError::InvalidFormat(message)) => assert_eq!(
                 message,
                 format!(
-                    "unsupported .sfmr format version {version} (this build reads versions 16 to 21)"
+                    "unsupported .sfmr format version {version} (this build reads versions 16 to 22)"
                 )
             ),
             other => panic!("version {version} gave {other:?}"),
@@ -1312,7 +1405,7 @@ fn test_empty_reconstruction() {
             rig_count: None,
             sensor_count: None,
             frame_count: None,
-            distance_measurement_count: None,
+            annotation_distance_count: None,
             annotation_edge_count: None,
             world_space_unit: None,
             feature_source: FEATURE_SOURCE_SIFT_FILES.to_string(),
@@ -1326,7 +1419,6 @@ fn test_empty_reconstruction() {
             images_xxh128: String::new(),
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
-            measurements_xxh128: None,
             annotations_xxh128: None,
             colour_model_xxh128: None,
             content_xxh128: String::new(),
@@ -1371,7 +1463,6 @@ fn test_empty_reconstruction() {
             images: vec![],
         },
         observed_depth_histogram_counts: Array2::zeros((0, num_buckets)),
-        measurements: MeasurementsData::default(),
         annotations: Default::default(),
         colour_model: None,
         view_direction_terms: None,
@@ -3957,32 +4048,37 @@ fn entry_names_are_pinned() {
         "annotations/edge/vertex_sides_left_right.41.2.uint8.zst"
     );
 
-    // Distance measurements.  distance_measurement_count = 37.
+    // Distances.  annotation_distance_count = 37, under the names of each
+    // layout.
     assert_eq!(e::measurements_section_prefix(), "measurements/");
-    assert_eq!(
-        e::distance_measurements_metadata(),
-        "measurements/distance/metadata.json.zst"
-    );
-    assert_eq!(
-        e::distance_measurements_labels(),
-        "measurements/distance/labels.json.zst"
-    );
-    assert_eq!(
-        e::distance_measurements_distances(37),
-        "measurements/distance/distances.37.float32.zst"
-    );
-    assert_eq!(
-        e::distance_measurements_endpoints_xy(37),
-        "measurements/distance/endpoints_xy.37.2.2.float32.zst"
-    );
-    assert_eq!(
-        e::distance_measurements_image_indexes(37),
-        "measurements/distance/image_indexes.37.2.uint32.zst"
-    );
-    assert_eq!(
-        e::distance_measurements_units(37),
-        "measurements/distance/units.37.uint8.zst"
-    );
+    for (names, version, prefix, count_key) in [
+        (
+            e::DistanceNames::CURRENT,
+            22,
+            "annotations/distance/",
+            "annotation_distance_count",
+        ),
+        (
+            e::DistanceNames::IN_MEASUREMENTS,
+            21,
+            "measurements/distance/",
+            "distance_measurement_count",
+        ),
+    ] {
+        assert_eq!(e::DistanceNames::of_version(version), names);
+        assert_eq!(names.prefix, prefix);
+        assert_eq!(names.count_key, count_key);
+        for (name, file) in [
+            (names.metadata(), "metadata.json.zst"),
+            (names.labels(), "labels.json.zst"),
+            (names.distances(37), "distances.37.float32.zst"),
+            (names.endpoints_xy(37), "endpoints_xy.37.2.2.float32.zst"),
+            (names.image_indexes(37), "image_indexes.37.2.uint32.zst"),
+            (names.units(37), "units.37.uint8.zst"),
+        ] {
+            assert_eq!(name, format!("{prefix}{file}"));
+        }
+    }
     assert_eq!(
         e::colour_model_point_view_direction_coefficients(37),
         "colour_model/point_view_direction_coefficients.37.3.float16.zst"
@@ -4016,7 +4112,7 @@ fn archive_entry_names_pin_call_sites() {
     let mut data = make_test_data();
     data.observation_confidence = Some(Array1::from_vec(vec![255u8; 8]));
     with_point_constraints(&mut data);
-    data.measurements.distance = Some(measurements::sample_measurements(7));
+    data.annotations.distance = Some(annotations::distance::sample_distances(7));
     // Two edges of six vertices together, counts that differ from each other
     // and from every count above.
     data.annotations.edge = Some(annotations::sample_edges_of_six_vertices());
@@ -4036,6 +4132,12 @@ fn archive_entry_names_pin_call_sites() {
     got.sort();
 
     let expected = [
+        "annotations/distance/distances.7.float32.zst",
+        "annotations/distance/endpoints_xy.7.2.2.float32.zst",
+        "annotations/distance/image_indexes.7.2.uint32.zst",
+        "annotations/distance/labels.json.zst",
+        "annotations/distance/metadata.json.zst",
+        "annotations/distance/units.7.uint8.zst",
         "annotations/edge/image_indexes.6.uint32.zst",
         "annotations/edge/labels.json.zst",
         "annotations/edge/metadata.json.zst",
@@ -4070,12 +4172,6 @@ fn archive_entry_names_pin_call_sites() {
         "images/sift_content_hashes.3.uint128.zst",
         "images/thumbnails_y_x_rgb.3.128.128.3.uint8.zst",
         "images/translations_xyz.3.3.float64.zst",
-        "measurements/distance/distances.7.float32.zst",
-        "measurements/distance/endpoints_xy.7.2.2.float32.zst",
-        "measurements/distance/image_indexes.7.2.uint32.zst",
-        "measurements/distance/labels.json.zst",
-        "measurements/distance/metadata.json.zst",
-        "measurements/distance/units.7.uint8.zst",
         "metadata.json.zst",
         "points3d/colors_rgb.5.3.uint8.zst",
         "points3d/constraint_distances.5.float64.zst",
@@ -4132,7 +4228,7 @@ fn data_with_every_optional_column() -> SfmrData {
     data.cameras[0].per_image_adjustments = vec!["focal".into(), "principal_point".into()];
     data.focal_adjustments = Some(Array1::zeros(3));
     data.principal_point_adjustments_xy = Some(Array2::zeros((3, 2)));
-    data.measurements.distance = Some(measurements::sample_measurements(2));
+    data.annotations.distance = Some(annotations::distance::sample_distances(2));
     data.annotations.edge = Some(annotations::sample_edges());
     data
 }
@@ -4251,7 +4347,6 @@ fn verification_reports_multiple_section_mismatches_in_order() {
     hashes.images_xxh128 = wrong.clone();
     hashes.points3d_xxh128 = wrong.clone();
     hashes.tracks_xxh128 = wrong.clone();
-    hashes.measurements_xxh128 = Some(wrong.clone());
     hashes.annotations_xxh128 = Some(wrong.clone());
     hashes.content_xxh128 = wrong;
 
@@ -4290,7 +4385,6 @@ fn verification_reports_multiple_section_mismatches_in_order() {
             "Images hash mismatch",
             "Points3D hash mismatch",
             "Tracks hash mismatch",
-            "Measurements hash mismatch",
             "Annotations hash mismatch",
             "Overall content hash mismatch",
         ],
@@ -4430,7 +4524,6 @@ fn content_hash_of_matches_what_a_write_stores() {
     assert_eq!(computed.images_xxh128, stored.images_xxh128);
     assert_eq!(computed.points3d_xxh128, stored.points3d_xxh128);
     assert_eq!(computed.tracks_xxh128, stored.tracks_xxh128);
-    assert_eq!(computed.measurements_xxh128, stored.measurements_xxh128);
     assert!(stored.annotations_xxh128.is_some());
     assert_eq!(computed.annotations_xxh128, stored.annotations_xxh128);
     assert_eq!(computed.content_xxh128, stored.content_xxh128);

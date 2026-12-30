@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{decompressed_entries, restamped_content_hash};
+use super::{content_hash_json, decompressed_entries, restamped_content_hash};
 use crate::*;
 
 /// The checked-in `.sfmr` files, in path order.
@@ -36,24 +36,27 @@ fn replace_once(text: &str, from: &str, to: &str, what: &str) -> String {
     text.replacen(from, to, 1)
 }
 
+/// Replace the text of the entry `name` by what `f` makes of it.
+fn edit(entries: &mut BTreeMap<String, Vec<u8>>, name: &str, f: impl Fn(&str) -> String) {
+    let text = String::from_utf8(entries[name].clone()).unwrap();
+    entries.insert(name.to_string(), f(&text).into_bytes());
+}
+
 /// `entries` of a file this build wrote, edited as text into what a writer
 /// of `version` wrote for the same value: the version in `metadata.json`,
 /// without the `colour_model/` section, which no version before 19 defines,
-/// and, for a file without a patch surface, without the two patch surface
-/// keys of `points3d/metadata.json`, which versions 16 and 17 do not define. Edited
-/// as text rather than parsed and written again, so that the edit itself
-/// spells nothing.
+/// the distances under `measurements/distance/` with their number named
+/// `distance_measurement_count`, and, for a file without a patch surface,
+/// without the two patch surface keys of `points3d/metadata.json`, which
+/// versions 16 and 17 do not define. Edited as text rather than parsed and
+/// written again, so that the edit itself spells nothing.
 fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
     if version == SFMR_FORMAT_VERSION {
         return;
     }
     assert!(version < COLOUR_MODEL_FORMAT_VERSION, "version {version}");
     entries.retain(|name, _| !name.starts_with("colour_model/"));
-    let mut edit = |name: &str, f: &dyn Fn(&str) -> String| {
-        let text = String::from_utf8(entries[name].clone()).unwrap();
-        entries.insert(name.to_string(), f(&text).into_bytes());
-    };
-    edit("metadata.json.zst", &|text| {
+    edit(entries, "metadata.json.zst", |text| {
         let current = format!("{{\"version\":{SFMR_FORMAT_VERSION},");
         replace_once(
             text,
@@ -62,10 +65,32 @@ fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
             "version",
         )
     });
+    if entries.contains_key("annotations/distance/metadata.json.zst") {
+        for name in [
+            "metadata.json.zst",
+            "annotations/distance/metadata.json.zst",
+        ] {
+            edit(entries, name, |text| {
+                replace_once(
+                    text,
+                    "\"annotation_distance_count\":",
+                    "\"distance_measurement_count\":",
+                    name,
+                )
+            });
+        }
+        *entries = std::mem::take(entries)
+            .into_iter()
+            .map(|(name, raw)| {
+                let name = name.replace("annotations/distance/", "measurements/distance/");
+                (name, raw)
+            })
+            .collect();
+    }
     if version >= PATCH_SURFACE_FORMAT_VERSION {
         return;
     }
-    edit("points3d/metadata.json.zst", &|text| {
+    edit(entries, "points3d/metadata.json.zst", |text| {
         let text = replace_once(
             text,
             "\"has_patch_surface\":false,",
@@ -105,7 +130,7 @@ fn every_checked_in_file_is_written_again_with_the_same_bytes() {
         let hashes = restamped_content_hash(&written.clone().into_iter().collect::<Vec<_>>());
         written.insert(
             "content_hash.json.zst".to_string(),
-            sfmtool_archive_io::json_entry_bytes(&hashes).unwrap(),
+            content_hash_json(&hashes),
         );
 
         assert_eq!(
@@ -154,7 +179,7 @@ fn every_checked_in_file_is_written_again_with_the_same_bytes() {
             ("rigs", "rigs/metadata.json.zst", "\"sensor_count\""),
             ("frames", "frames/metadata.json.zst", "\"frame_count\""),
             (
-                "distance measurements",
+                "distances of an older file",
                 "measurements/distance/metadata.json.zst",
                 "\"distance_measurement_count\"",
             ),
@@ -196,7 +221,7 @@ const UNGUARDED: &[&str] = &[
 const FIXED_VALUE_JSON: &[(&str, &str)] = &[
     (
         "metadata.json.zst",
-        r#"{"version":21,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
+        r#"{"version":22,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
     ),
     (
         "cameras/metadata.json.zst",

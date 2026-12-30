@@ -336,11 +336,12 @@ depends on how `sfmtool-core` stores the column:
   pair could then only be freed by the cycle collector.
 
 `observation_readings` returns a dict of arrays built on each read,
-`measurements` a dict of kinds holding such dicts (`{"distance": {...}}`, or
-`None` when there are no measurements; the distance arrays carry the file's
+`annotations` a dict of kinds holding such dicts
+(`{"distance": {...}, "edge": {...}}`, or
+`None` when there are no annotations; the distance arrays carry the file's
 sentinels, `NaN` for no stated distance and `0xFFFFFFFF` with `NaN`
 coordinates for an absent endpoint,
-[formats/sfmr-file-format.md](formats/sfmr-file-format.md#distance-measurements-measurementsdistance)),
+[formats/sfmr-file-format.md](formats/sfmr-file-format.md#distances-annotationsdistance)),
 `image_to_gray` a new dict on each
 read, and the list getters (`cameras`, `image_names`, the hash lists, …) build
 a new list on each read.
@@ -489,7 +490,7 @@ and `sfm embed-patches` passes it.
 `SfmrReconstruction` has two read-only properties for the colour model.
 `colour_model` is the model as a dict of the form below, built on each read
 with read-only arrays, in the one spelling a file stores (`+0` for a `-0`,
-the format's one `NaN`), as `observation_readings` and `measurements` are
+the format's one `NaN`), as `observation_readings` and `annotations` are
 built on each read. `colour_model_is_identity` is `True` where no image is
 calibrated and no camera has a vignetting curve or a response (a covered
 radius, a covered level or a calibrated response), which `sfm merge` reads to
@@ -1043,7 +1044,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's ten columns and its `calibration` record, absent or `None` on a write for the identity model, with the view-direction terms (version 21) as `point_view_direction_coefficients` and `point_view_direction_status` beside it, and the annotations (version 21) as `annotations`, a dict of kinds or `None` ([stored-annotations.md](core/reconstruction/stored-annotations.md#python-bindings)) | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's ten columns and its `calibration` record, absent or `None` on a write for the identity model, with the view-direction terms (version 21) as `point_view_direction_coefficients` and `point_view_direction_status` beside it, and the annotations (the distances and the edges) as `annotations`, a dict of kinds or `None` ([stored-annotations.md](core/reconstruction/stored-annotations.md#python-bindings)) | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, each but `read_sift_metadata` with `progress=None`, a `sfmtool.progress.Progress` receiving the count of `entry`s (§ "Signal handlers during a run"), `SiftFile`, whose `read_*` methods take the same keyword `progress=None` for a call that reads the file, `SiftWriteQueue`, whose `progress=None`, given when it is made, cancels its pending saves and receives from each wait the count of files saved, as `file` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
@@ -1084,7 +1085,7 @@ Paths in the *Source* column are relative to
 | [reconstruction/measurement_scale.rs](../crates/sfmtool-py/src/reconstruction/measurement_scale.rs) | `SfmrReconstruction.distance_measurement_scale` | [measurement-scale.md](core/reconstruction/measurement-scale.md) |
 | [reconstruction/drop_image_adjustments.rs](../crates/sfmtool-py/src/reconstruction/drop_image_adjustments.rs) | `SfmrReconstruction.drop_image_adjustments`, `SfmrReconstruction.varied_image_adjustments` | [drop-image-adjustments.md](core/reconstruction/drop-image-adjustments.md); `varied_image_adjustments` in [switch-camera-model.md](core/reconstruction/switch-camera-model.md) |
 | [reconstruction/add_images.rs](../crates/sfmtool-py/src/reconstruction/add_images.rs) | `SfmrReconstruction.add_images` | [add-images.md](core/reconstruction/add-images.md) |
-| [annotations.rs](../crates/sfmtool-py/src/annotations.rs) | the dict form of the annotations, taken by `read_sfmr`, `write_sfmr`, `SfmrReconstruction.from_data` and `clone_with_changes(annotations=...)`; the getter `SfmrReconstruction.annotations` and the counts `annotation_edge_count` and `edge_vertex_count` are in [sfmr_reconstruction.rs](../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs) | [stored-annotations.md](core/reconstruction/stored-annotations.md) |
+| [annotations.rs](../crates/sfmtool-py/src/annotations.rs) | the dict form of the annotations, taken by `read_sfmr`, `write_sfmr`, `SfmrReconstruction.from_data` and `clone_with_changes(annotations=...)`; the getter `SfmrReconstruction.annotations` and the counts `annotation_distance_count`, `annotation_edge_count` and `edge_vertex_count` are in [sfmr_reconstruction.rs](../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs) | [stored-annotations.md](core/reconstruction/stored-annotations.md) |
 | [reconstruction/sort_images.rs](../crates/sfmtool-py/src/reconstruction/sort_images.rs) | `SfmrReconstruction.sort_images_by_name` | [sort-images.md](core/reconstruction/sort-images.md) |
 | [reconstruction/triangulate_points.rs](../crates/sfmtool-py/src/reconstruction/triangulate_points.rs) | `triangulate_points`, `VERDICT_CODES` | [triangulation-rules.md](core/reconstruction/triangulation-rules.md) |
 | [reconstruction/demo_scene.rs](../crates/sfmtool-py/src/reconstruction/demo_scene.rs) | `DemoScene` | [demo-scene.md](drafts/demo-scene.md) § "Python binding" |
@@ -1150,7 +1151,7 @@ Paths in the *Source* column are relative to
 | Source | Exposes | Spec |
 |--------|---------|------|
 | [analysis/core.rs](../crates/sfmtool-py/src/analysis/core.rs) | `estimate_alignment` | [reconstruction-alignment.md](core/analysis/reconstruction-alignment.md) |
-| | `find_point_correspondences`, `find_point_correspondences_by_coordinate`, `merge_points_and_tracks`, `merge_measurements`, `merge_annotations` | [point-correspondence.md](core/reconstruction/point-correspondence.md) |
+| | `find_point_correspondences`, `find_point_correspondences_by_coordinate`, `merge_points_and_tracks`, `merge_distance_annotations`, `merge_edge_annotations` | [point-correspondence.md](core/reconstruction/point-correspondence.md) |
 | | `compute_narrow_track_mask` | [batch-triangulation-api.md](core/reconstruction/batch-triangulation-api.md) |
 | [analysis/triangulation.rs](../crates/sfmtool-py/src/analysis/triangulation.rs), [point_or_bearing.rs](../crates/sfmtool-py/src/analysis/point_or_bearing.rs) | `triangulate_batch`, `fit_point_and_bearing_batch`, `bearing_score_batch`, `observed_rays` and the triangulation default constants | [batch-triangulation-api.md](core/reconstruction/batch-triangulation-api.md) |
 | [analysis/epipolar.rs](../crates/sfmtool-py/src/analysis/epipolar.rs) | `epipolar_curves` | [epipolar-curves.md](core/camera/epipolar-curves.md) |

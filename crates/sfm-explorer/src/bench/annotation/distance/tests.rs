@@ -61,8 +61,7 @@ fn set_stated(item: &mut EditableMeasurement, stated: f64, unit: LengthUnit) {
 }
 
 fn stated_of(state: &AppState, id: ReconId, row: usize) -> f64 {
-    crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().measurements())
-        [row]
+    crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations())[row]
         .stated
         .expect("a stated distance")
 }
@@ -83,9 +82,8 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
     let held = item(&state, id, "distance #1");
     assert_eq!(held.label, "nose to tail");
     let d = held.as_distance().unwrap();
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     let row = &rows[1];
     assert_eq!((d.distance, d.unit), (row.stated, LengthUnit::Metre));
     assert_eq!(d.endpoints, row.endpoints);
@@ -218,9 +216,8 @@ fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
     assert!(committed.changed);
     assert!(!committed.replaced);
     assert_eq!(committed.annotation, DistanceRef::new(id, 3).into());
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[3].label, "to the sky");
     // The commit seats the item on the row it added and selects it.
@@ -574,9 +571,8 @@ fn setting_the_label_is_one_bench_step_and_undoes() {
     assert!(!node.history.is_dirty());
     assert_eq!(item(&state, id, "distance #2").label, "paw width");
     assert_eq!(state.focused_item().unwrap().item, item_id);
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(rows[2].label, "bare pixel", "the stored row changed");
     assert!(last_row(&state)
         .0
@@ -658,9 +654,8 @@ fn setting_the_stated_distance_reads_the_unit_and_is_one_bench_step() {
     state.redo(id).unwrap();
     let committed = state.commit_bench_annotation(id, "distance #2").unwrap();
     assert!(committed.changed);
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(
         (rows[2].stated.map(|d| d as f32), rows[2].unit),
         (Some(4.2), LengthUnit::Centimetre)
@@ -873,7 +868,7 @@ fn switching_an_endpoint_is_one_bench_step_and_undoes() {
     let now = endpoints_of(&state, id, "distance #1");
     assert_eq!(now[0].map(|e| (e.image, e.pixel)), Some((1, view.pixel)));
     assert_eq!(now[1], was[1]);
-    let rows = crate::annotations::distance::distance_rows(node.edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(node.edited().annotations());
     assert_eq!(
         rows[1].endpoints.map(|e| e.map(|e| e.image)),
         [Some(0), Some(1)],
@@ -1482,16 +1477,14 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
         .start_measurement(ImageRef::new(id, 0), [100.0, 50.0])
         .unwrap()
         .label;
-    let stored = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    )
-    .len();
+    let stored =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations())
+            .len();
     assert_eq!(state.annotation_commit_refusal(id, &label), None);
     let bare = state.commit_bench_annotation(id, &label).unwrap();
     assert_eq!(bare.annotation, DistanceRef::new(id, stored).into());
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(rows[stored].endpoint(EndpointSide::B), None);
     assert_eq!(rows[stored].stated, None);
     assert_eq!(rows[stored].label, "measurement 1");
@@ -1546,9 +1539,8 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
         version_label(&state, id),
         format!("Added distance #{stored} in {node_label}")
     );
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(rows.len(), stored + 1);
     assert_eq!(rows[stored].label, "door width");
     assert_eq!(rows[stored].stated, Some(42.0));
@@ -1559,9 +1551,8 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
     assert!(state.node(id).unwrap().history.is_dirty());
 
     state.undo(id).unwrap();
-    let rows = crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
-    );
+    let rows =
+        crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations());
     assert_eq!(rows.len(), stored);
 }
 
@@ -1569,7 +1560,7 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
 
 /// The stored distance rows of the version `id` stands at.
 fn stored_rows(state: &AppState, id: ReconId) -> Vec<crate::annotations::distance::DistanceRow> {
-    crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().measurements())
+    crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().annotations())
 }
 
 /// The newest Action Log row's kind.

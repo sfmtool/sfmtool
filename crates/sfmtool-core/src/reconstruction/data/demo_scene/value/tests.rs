@@ -266,7 +266,7 @@ fn the_measurement_is_the_cube_edge_and_resolves_to_1_m() {
     let recon = recon();
     let m = recon
         .image_set
-        .measurements
+        .annotations
         .distance
         .as_ref()
         .expect("a distance measurement");
@@ -274,7 +274,7 @@ fn the_measurement_is_the_cube_edge_and_resolves_to_1_m() {
     assert_eq!(m.distances[0], 1.0);
     assert_eq!(m.units[0], LENGTH_UNIT_M);
     assert_eq!(m.labels, ["cube edge"]);
-    assert_eq!(recon.metadata.distance_measurement_count, Some(1));
+    assert_eq!(recon.metadata.annotation_distance_count, Some(1));
     let edited = EditedReconstruction::new(Arc::new(recon.clone()));
     let options = MeasurementEndpointOptions::default();
     for (k, (image, corner)) in measurement_corners().into_iter().enumerate() {
@@ -336,8 +336,8 @@ fn an_option_set_that_leaves_a_corner_in_no_patch_leaves_the_measurement_out() {
     .reconstruction(&Progress::none())
     .unwrap();
     assert!(recon.point_count() > 400);
-    assert!(recon.image_set.measurements.distance.is_none());
-    assert_eq!(recon.metadata.distance_measurement_count, None);
+    assert!(recon.image_set.annotations.distance.is_none());
+    assert_eq!(recon.metadata.annotation_distance_count, None);
 }
 
 /// Write the default scene's workspace into `dir`, returning the `.sfmr`
@@ -385,7 +385,7 @@ fn the_value_saves_verifies_and_loads_back_equal_with_the_workspace_directory_se
         loaded.point_set.reference_observations,
         value.point_set.reference_observations
     );
-    assert_eq!(loaded.image_set.measurements, value.image_set.measurements);
+    assert_eq!(loaded.image_set.annotations, value.image_set.annotations);
 
     // The image file hashes are those of the written files, which are the
     // scene's JPEGs.

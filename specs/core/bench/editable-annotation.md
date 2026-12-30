@@ -18,8 +18,8 @@ The bench and its other kinds of item are [bench.md](bench.md),
 [editable-measurement.md](editable-measurement.md), and the editable
 annotation follows the editable measurement wherever this spec does not say
 otherwise. What the file stores is
-[`../../formats/sfmr-file-format.md`](../../formats/sfmr-file-format.md#12-annotations-optional-version-21)
-§ 12 "Annotations", and what a reconstruction in memory and each command do
+[`../../formats/sfmr-file-format.md`](../../formats/sfmr-file-format.md#10-annotations-optional-version-17)
+§ 10 "Annotations", and what a reconstruction in memory and each command do
 with stored annotations is
 [`../reconstruction/stored-annotations.md`](../reconstruction/stored-annotations.md).
 SfM Explorer lists the stored annotations and reads them over MCP

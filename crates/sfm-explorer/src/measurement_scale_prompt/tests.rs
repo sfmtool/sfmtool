@@ -108,7 +108,7 @@ fn a_tie_goes_to_the_first_unit_and_unusable_rows_do_not_count() {
     // unusable rows, still in m, would make m the most common if they counted.
     let mut recon = measured_reconstruction(None);
     {
-        let m = recon.image_set.measurements.distance.as_mut().unwrap();
+        let m = recon.image_set.annotations.distance.as_mut().unwrap();
         m.units[0] = LengthUnit::Foot.code();
         m.distances[0] = (1.53 / 0.3048) as f32;
         m.units[1] = LengthUnit::Inch.code();

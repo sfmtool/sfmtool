@@ -771,9 +771,9 @@ points. Each column, and why it is exact or what it is computed from:
 | `tracks/keypoints_xy` | each point's projection into the image, `f32` | projected through the camera; the keypoint is where the photograph sees the patch's centre, since the photograph was rendered from the same pose |
 | `tracks/reference_observations` | the reference-view rule's pick for each point | the same render `--add-patch-bitmaps` runs |
 | `points3d/patch_bitmaps_y_x_rgba` | each point's reference observation's `24 × 24` render | rendered from the decoded JPEGs by `render_patch_cloud_bitmaps` with `UnreferencedPoints::Pick` |
-| `measurements/distance/` | one measurement, a cube edge of 1 m ([The measurement](#the-measurement)) | the edge's length is the cube's side; the endpoints are the corners' projections |
+| `annotations/distance/` | one measurement, a cube edge of 1 m ([The measurement](#the-measurement)) | the edge's length is the cube's side; the endpoints are the corners' projections |
 | `derived/` depth statistics | `recompute_depth_statistics` | computed from the poses and points |
-| `metadata` | `operation: "demo"`, `world_space_unit: "m"`, `feature_source: "embedded_patches"`, `distance_measurement_count: 1` | |
+| `metadata` | `operation: "demo"`, `world_space_unit: "m"`, `feature_source: "embedded_patches"`, `annotation_distance_count: 1` | |
 
 Absent: rigs and frames, per-image adjustments, normal confidence, point
 constraints, observation confidence and observation readings.
@@ -815,8 +815,8 @@ covers a path not measured, such as arm64's decoder.
 
 ### The measurement
 
-The value holds one distance measurement in the version 17 `measurements/`
-section ([sfmr-file-format.md § 10. Measurements](../formats/sfmr-file-format.md#10-measurements-optional-version-17)):
+The value holds one distance measurement in the `annotations/`
+section ([sfmr-file-format.md § 10. Annotations](../formats/sfmr-file-format.md#10-annotations-optional-version-17)):
 the cube's vertical edge where the faces `-a` and `-b` meet, which is exactly
 1 m long. Its corners are `-0.5·a - 0.5·b` at the base and at the top,
 `(-0.1, -0.7, 0)` and `(-0.1, -0.7, 1)`. Both faces are observed by the
@@ -827,14 +827,14 @@ view of all five cameras. The measurement fills the distance kind's columns:
 |---|---|
 | `distances` | `[1.0]` |
 | `units` | `[2]`, `"m"` in the canonical legend |
-| `metadata.json` | `distance_measurement_count: 1` and the canonical `unit_names` `["mm", "cm", "m", "in", "ft"]` |
+| `metadata.json` | `annotation_distance_count: 1` and the canonical `unit_names` `["mm", "cm", "m", "in", "ft"]` |
 | `image_indexes` | `[[2, 1]]`: the base corner in `demo_2` (0°, 1.2 m) and the top corner in `demo_1` (−27.5°, 3.0 m) |
 | `endpoints_xy` | each corner's projection into its image, rounded to `f32`, in the convention of `tracks/keypoints_xy` |
 | `labels.json` | `["cube edge"]` |
 
-The top-level `distance_measurement_count` is 1, and the content hash gains
-`measurements_xxh128`. In Rust this is `ImageSet::measurements`, a
-`MeasurementsData` whose `distance` is a `DistanceMeasurementsData`. The two
+The top-level `annotation_distance_count` is 1, and the content hash gains
+`annotations_xxh128`. In Rust this is `ImageSet::annotations`, an
+`AnnotationsData` whose `distance` is a `DistanceAnnotationsData`. The two
 endpoints are in different images on purpose: an endpoint resolved through one
 view carries none of that view's keypoint residual into the distance
 ([measurement-endpoint.md § From the pixel to a texel](../core/reconstruction/measurement-endpoint.md#from-the-pixel-to-a-texel)),

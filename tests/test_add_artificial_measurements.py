@@ -51,7 +51,7 @@ def copies(tmp_path_factory):
 def _scales(recon):
     """Each measurement's stated distance over the reconstruction's reading of
     it, both in metres, or ``None`` where it has no reading."""
-    measurements = recon.measurements["distance"]
+    measurements = recon.annotations["distance"]
     names = script.LENGTH_UNIT_NAMES
     metres = script.METRES[recon.world_space_unit or "m"]
     out = []
@@ -68,7 +68,7 @@ def _scales(recon):
 def test_the_copy_holds_every_case_with_its_known_reading(copies):
     with_unit, _ = copies
     recon = SfmrReconstruction.load(with_unit)
-    labels = recon.measurements["distance"]["labels"]
+    labels = recon.annotations["distance"]["labels"]
     assert labels == [
         "one image",
         "two images",
@@ -77,7 +77,7 @@ def test_the_copy_holds_every_case_with_its_known_reading(copies):
         "refused endpoint",
         "several squares",
     ]
-    images = recon.measurements["distance"]["image_indexes"]
+    images = recon.annotations["distance"]["image_indexes"]
     assert images[0, 0] == images[0, 1], "the first case is not in one image"
     assert images[1, 0] != images[1, 1], "the second case is not in two images"
 
@@ -101,9 +101,7 @@ def test_the_copy_without_a_unit_holds_the_same_measurements(copies):
     assert a.world_space_unit == "m"
     assert b.world_space_unit is None
     for key in ("distances", "units", "image_indexes", "endpoints_xy"):
-        assert (
-            a.measurements["distance"][key] == b.measurements["distance"][key]
-        ).all()
+        assert (a.annotations["distance"][key] == b.annotations["distance"][key]).all()
 
 
 def test_the_copy_records_the_source_workspace(copies):

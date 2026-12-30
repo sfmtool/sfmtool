@@ -80,24 +80,18 @@ pub use sfmtool_progress::{progress_info, progress_note, progress_status, progre
 /// size buffers from the same constant the format pins, without depending on
 /// `sfmtool-sfmr-format` directly.
 pub use sfmtool_sfmr_format::THUMBNAIL_SIZE;
-/// Re-exported alongside [`ImageSet::measurements`], whose kinds are these
-/// types and whose distance entries carry these unit codes: a consumer reading
-/// or building measurements needs to name them without depending on
+/// Re-exported alongside [`ImageSet::annotations`], whose kinds are these
+/// types and whose distances carry these unit codes: a consumer reading or
+/// building annotations needs to name them without depending on
 /// `sfmtool-sfmr-format` itself.
 pub use sfmtool_sfmr_format::{
-    DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData, LengthUnit,
-    MeasurementsData, LENGTH_UNIT_CM, LENGTH_UNIT_FT, LENGTH_UNIT_IN, LENGTH_UNIT_M,
+    AnnotationsData, DistanceAnnotationRow, DistanceAnnotationsData, DistanceEndpoint,
+    EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, LengthUnit, EDGE_MIN_VERTEX_COUNT,
+    EDGE_TANGENT_LENGTH_TOLERANCE, LENGTH_UNIT_CM, LENGTH_UNIT_FT, LENGTH_UNIT_IN, LENGTH_UNIT_M,
     LENGTH_UNIT_MM,
 };
 
-/// Re-exported alongside [`ImageSet::annotations`], whose kinds are these
-/// types, for the same reason.
-pub use sfmtool_sfmr_format::{
-    AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, EDGE_MIN_VERTEX_COUNT,
-    EDGE_TANGENT_LENGTH_TOLERANCE,
-};
-
-/// The rule for the label of a stored measurement or annotation, re-exported
+/// The rule for the label of a stored annotation, re-exported
 /// with them so a caller that sets one checks it as the file does.
 pub use sfmtool_sfmr_format::{
     validate_stored_label, StoredLabelError, STORED_LABEL_MAX_CHARACTERS,

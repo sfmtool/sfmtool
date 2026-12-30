@@ -282,14 +282,15 @@ pub struct SfmrMetadata {
     /// Number of frames (temporal instants). Present only when rig data exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame_count: Option<u32>,
-    /// Number of physical distance measurements (`>= 1`). Present only when
-    /// the optional `measurements/distance/` kind exists. Each kind of
-    /// measurement has its own `<kind>_measurement_count`.
+    /// Number of physical distances (`>= 1`). Present only when the optional
+    /// `annotations/distance/` kind exists. Each kind of annotation has its
+    /// own `annotation_<kind>_count`. A file older than
+    /// [`ANNOTATION_DISTANCE_FORMAT_VERSION`] names it
+    /// `distance_measurement_count`, which the readers read into this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub distance_measurement_count: Option<u32>,
+    pub annotation_distance_count: Option<u32>,
     /// Number of edges drawn in the photographs (`>= 1`). Present only when
-    /// the optional `annotations/edge/` kind exists. Each kind of annotation
-    /// has its own `annotation_<kind>_count`.
+    /// the optional `annotations/edge/` kind exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotation_edge_count: Option<u32>,
     /// Physical unit of 3D world-space coordinates (point positions and camera
@@ -1033,7 +1034,16 @@ impl OptionalPresence {
 /// version; [`crate::read_sfmr`] accepts every version from
 /// [`SFMR_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
-pub const SFMR_FORMAT_VERSION: u32 = 21;
+pub const SFMR_FORMAT_VERSION: u32 = 22;
+
+/// First `.sfmr` format version that stores distances as a kind of annotation:
+/// under `annotations/distance/`, counted by `annotation_distance_count` and
+/// covered by `annotations_xxh128`. A file of [`MEASUREMENTS_FORMAT_VERSION`]
+/// up to the version before this one stores the same entries under
+/// `measurements/distance/`, counted by `distance_measurement_count` and
+/// covered by `measurements_xxh128`, and reads as the same distances. Neither
+/// layout is accepted in a file of the other's versions.
+pub const ANNOTATION_DISTANCE_FORMAT_VERSION: u32 = 22;
 
 /// First `.sfmr` format version whose `colour_model/` section holds the
 /// view-direction terms: the two `point_view_direction_*` entries
@@ -1076,8 +1086,9 @@ pub const COLOUR_RESPONSE_FORMAT_VERSION: u32 = 20;
 /// none and reads as the identity model with no image calibrated.
 pub const COLOUR_MODEL_FORMAT_VERSION: u32 = 19;
 
-/// First `.sfmr` format version that defines the optional `measurements/`
-/// section, top-level `distance_measurement_count` and `measurements_xxh128`.
+/// First `.sfmr` format version that stores distances, in a `measurements/`
+/// section with the top-level `distance_measurement_count` and
+/// `measurements_xxh128`, until [`ANNOTATION_DISTANCE_FORMAT_VERSION`].
 pub const MEASUREMENTS_FORMAT_VERSION: u32 = 17;
 
 /// First `.sfmr` format version that defines the optional `annotations/`
@@ -1146,8 +1157,8 @@ fn default_feature_source() -> String {
 /// Content integrity hashes from `content_hash.json.zst`.
 ///
 /// All hash values are plain 32-character lowercase hex strings.
-/// The `rigs_xxh128`, `frames_xxh128`, `measurements_xxh128` and
-/// `annotations_xxh128` fields are only present when the `.sfmr` file contains the corresponding optional section,
+/// The `rigs_xxh128`, `frames_xxh128` and `annotations_xxh128` fields are only
+/// present when the `.sfmr` file contains the corresponding optional section,
 /// and `colour_model_xxh128` in every file of version
 /// [`COLOUR_MODEL_FORMAT_VERSION`] or later.
 ///
@@ -1169,23 +1180,22 @@ pub struct ContentHash {
     /// present.
     pub points3d_xxh128: String,
     pub tracks_xxh128: String,
-    /// Hash of the optional `measurements/` section, over the entries of every
-    /// kind it holds in lexicographic path order. Present only when the
-    /// `.sfmr` file carries at least one kind of measurement, and folded into
-    /// `content_xxh128` after `tracks_xxh128`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub measurements_xxh128: Option<String>,
     /// Hash of the optional `annotations/` section, over the entries of every
     /// kind it holds in lexicographic path order. Present only when the
     /// `.sfmr` file carries at least one kind of annotation, and folded into
-    /// `content_xxh128` after `measurements_xxh128` where the file has one.
+    /// `content_xxh128` after `tracks_xxh128`.
+    ///
+    /// A file older than [`ANNOTATION_DISTANCE_FORMAT_VERSION`] covers its
+    /// distances by a hash of its own, `measurements_xxh128`, folded in before
+    /// this one. The readers and the verifier check that key and this struct
+    /// does not hold it, so for such a file this is the hash of its edges.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations_xxh128: Option<String>,
     /// Hash of the `colour_model/` section, over its entries in lexicographic
     /// path order. Present in every file of version
     /// [`COLOUR_MODEL_FORMAT_VERSION`] or later and absent from an older one,
-    /// and folded into `content_xxh128` last, after `measurements_xxh128`
-    /// and `annotations_xxh128` where the file has them: the colour model is part of what the
+    /// and folded into `content_xxh128` last, after `annotations_xxh128`
+    /// where the file has it: the colour model is part of what the
     /// reconstruction is, not derived from the rest of the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour_model_xxh128: Option<String>,
@@ -1197,6 +1207,20 @@ pub struct ContentHash {
     /// there are the same reconstruction. See the `.sfmr` spec, "Derived".
     pub derived_xxh128: String,
     pub content_xxh128: String,
+}
+
+/// `content_hash.json` as a file of any version read stores it: the
+/// [`ContentHash`] and the key that only a file older than
+/// [`ANNOTATION_DISTANCE_FORMAT_VERSION`] may hold.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct StoredContentHash {
+    #[serde(flatten)]
+    pub(crate) hash: ContentHash,
+    /// Hash of the `measurements/` section, over its entries in lexicographic
+    /// path order, folded into `content_xxh128` after `tracks_xxh128` and
+    /// before `annotations_xxh128`.
+    #[serde(default)]
+    pub(crate) measurements_xxh128: Option<String>,
 }
 
 /// Statistics for observed points in a single image.
@@ -1601,12 +1625,6 @@ pub struct SfmrData {
     pub depth_statistics: DepthStatistics,
     /// `(N, 128)` depth histogram counts per image.
     pub observed_depth_histogram_counts: Array2<u32>,
-
-    // Measurements (optional)
-    /// The measurements stored in the optional `measurements/` section, one
-    /// field per kind; every kind `None` (the default) when the file carries
-    /// no measurements.
-    pub measurements: crate::MeasurementsData,
 
     // Annotations (optional)
     /// The geometric annotations stored in the optional `annotations/`

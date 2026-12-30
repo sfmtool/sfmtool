@@ -1225,7 +1225,7 @@ fn view_at(
 }
 
 /// Resolve both endpoints of every distance measurement the reconstruction
-/// stores ([`MeasurementsData::distance`](crate::MeasurementsData::distance)), in
+/// stores ([`AnnotationsData::distance`](crate::AnnotationsData::distance)), in
 /// stored order, with the distance between them in scene units where both
 /// are finite. Empty where it stores none. An endpoint the row leaves absent
 /// reads as [`EndpointRefusal::NotPlaced`].
@@ -1252,7 +1252,7 @@ pub fn resolve_distance_measurements(
     edited: &EditedReconstruction,
     options: &MeasurementEndpointOptions,
 ) -> Vec<ResolvedDistanceMeasurement> {
-    let Some(m) = edited.measurements().distance.as_ref() else {
+    let Some(m) = edited.annotations().distance.as_ref() else {
         return Vec::new();
     };
     (0..m.len())

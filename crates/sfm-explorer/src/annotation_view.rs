@@ -768,7 +768,7 @@ impl AnnotationView {
             });
             return response;
         };
-        let rows = distance::distance_rows(node.edited().measurements());
+        let rows = distance::distance_rows(node.edited().annotations());
         let readings = distance::readings(node);
         let selected = state
             .selected_distance()

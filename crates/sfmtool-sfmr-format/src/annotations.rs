@@ -4,19 +4,25 @@
 //! The geometric annotations stored in the optional `annotations/` section of
 //! a `.sfmr` file, one subdirectory per kind of annotation.
 //!
-//! The one kind is **edge**, under `annotations/edge/`: each row is a polyline
+//! An annotation is something a person marked in the photographs. The kinds are
+//! **distance**, under `annotations/distance/`, a physical distance between two
+//! pixels, whose types are in [`distance`], and **edge**, under
+//! `annotations/edge/`, whose types are here: each row is a polyline
 //! a person drew in the photographs where a surface creases or ends. A vertex
 //! of an edge is a pixel of one image, with the edge's tangent there and two
 //! flags that say whether there is a surface to the left of the edge and to
 //! its right, and the vertices of one edge may be in different images. The
 //! file stores no 3D position. See `specs/formats/sfmr-file-format.md`
-//! § "12. Annotations (Optional, version 21+)".
+//! § "10. Annotations (Optional, version 17+)".
+
+pub(crate) mod distance;
 
 use ndarray::{Array1, Array2};
 use serde::{Deserialize, Serialize};
 
 use crate::label::validate_label_row;
 use crate::types::{SfmrCamera, SfmrMetadata};
+use distance::{validate_distance_annotations, DistanceAnnotationsData};
 
 /// The largest amount by which the Euclidean length of a stored tangent
 /// ([`EdgeAnnotationsData::vertex_tangents_xy`]) may differ from `1`.
@@ -201,7 +207,7 @@ impl EdgeAnnotationsData {
     }
 }
 
-/// The geometric annotations a `.sfmr` file stores in its optional
+/// The annotations a `.sfmr` file stores in its optional
 /// `annotations/` section, one field per kind of annotation, each stored in
 /// the subdirectory of that section named for the kind.
 ///
@@ -210,6 +216,8 @@ impl EdgeAnnotationsData {
 /// value, with every kind `None`, is a reconstruction with no annotations.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AnnotationsData {
+    /// Physical distances, under `annotations/distance/`.
+    pub distance: Option<DistanceAnnotationsData>,
     /// Edges drawn in the photographs, under `annotations/edge/`.
     pub edge: Option<EdgeAnnotationsData>,
 }
@@ -218,7 +226,14 @@ impl AnnotationsData {
     /// Whether no kind of annotation is present, so a file stores no
     /// `annotations/` section.
     pub fn is_empty(&self) -> bool {
-        self.edge.is_none()
+        self.distance.is_none() && self.edge.is_none()
+    }
+
+    /// Number of distances, `0` when there are none.
+    pub fn annotation_distance_count(&self) -> usize {
+        self.distance
+            .as_ref()
+            .map_or(0, DistanceAnnotationsData::len)
     }
 
     /// Number of edges, `0` when there are none.
@@ -235,21 +250,27 @@ impl AnnotationsData {
     }
 
     /// Set each kind's top-level count in `metadata` to what this holds:
-    /// `annotation_edge_count` to the number of edges, or `None` when there
+    /// `annotation_distance_count` to the number of distances and
+    /// `annotation_edge_count` to the number of edges, each `None` when there
     /// are none.
     pub fn set_metadata_counts(&self, metadata: &mut SfmrMetadata) {
+        metadata.annotation_distance_count = self.distance.as_ref().map(|d| d.len() as u32);
         metadata.annotation_edge_count = self.edge.as_ref().map(|e| e.len() as u32);
     }
 }
 
 /// Validate an [`AnnotationsData`] against the reconstruction's images and
 /// cameras: each kind that is present, by its own rules
-/// ([`validate_edge_annotations`] for the edge kind).
+/// ([`validate_distance_annotations`] for the distance kind,
+/// [`validate_edge_annotations`] for the edge kind).
 pub fn validate_annotations(
     annotations: &AnnotationsData,
     camera_indexes: &[u32],
     cameras: &[SfmrCamera],
 ) -> Result<(), String> {
+    if let Some(distance) = &annotations.distance {
+        validate_distance_annotations(distance, camera_indexes, cameras)?;
+    }
     if let Some(edge) = &annotations.edge {
         validate_edge_annotations(edge, camera_indexes, cameras)?;
     }

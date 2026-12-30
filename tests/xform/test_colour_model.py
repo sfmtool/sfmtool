@@ -92,7 +92,7 @@ def test_the_option_takes_which_images_to_calibrate():
 def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace):
     workspace_dir, output = workspace
     path = workspace_dir / "calibrated.sfmr"
-    assert read_sfmr_metadata(path)["version"] == 21
+    assert read_sfmr_metadata(path)["version"] == 22
     verify_sfmr(path)
     recon = SfmrReconstruction.load(path)
     model = recon.colour_model

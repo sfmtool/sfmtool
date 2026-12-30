@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `.sfmr` versions this build reads: versions 16 to 21. A file of an older
+"""The `.sfmr` versions this build reads: versions 16 to 22. A file of an older
 version some release wrote is refused by every reader with one message,
 raised as `OSError`, naming sfmtool 0.4.1 as the last release that reads it,
 and a version above the current one is refused as unsupported. See
@@ -27,6 +27,10 @@ from sfmtool.fileio import (
 )
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_GROUND_TRUTH, mixed_patch_surface
+
+SEATTLE_BACKYARD_DIR = (
+    Path(__file__).parents[1] / "test-data" / "images" / "seattle_backyard"
+)
 
 
 def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
@@ -95,22 +99,22 @@ def test_a_version_15_file_is_refused_naming_the_last_release_that_reads_it(
 def test_a_version_above_the_current_one_is_refused_as_unsupported(tmp_path):
     """A version this build does not know yet is refused as unsupported,
     naming no release."""
-    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v22.sfmr", 22, widen=False)
+    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v23.sfmr", 23, widen=False)
     for read in _READERS:
-        with pytest.raises(OSError, match="unsupported .sfmr format version 22"):
+        with pytest.raises(OSError, match="unsupported .sfmr format version 23"):
             read(path)
     ok, errors = verify_sfmr(path)
     assert not ok
     assert errors == [
-        "Invalid format: unsupported .sfmr format version 22 (this build reads "
-        "versions 16 to 21)"
+        "Invalid format: unsupported .sfmr format version 23 (this build reads "
+        "versions 16 to 22)"
     ]
 
 
 @pytest.mark.parametrize("version", [16, 17])
 def test_a_version_16_or_17_file_is_read(tmp_path, version):
     """A version 16 or 17 file (no patch surface, no colour model) is accepted
-    by every reader and rewritten at version 21 on save, without a patch
+    by every reader and rewritten at version 22 on save, without a patch
     surface and with the identity colour model."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
@@ -128,9 +132,9 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert len(read_sfmr_content_hash(path)) == 32
     recon = SfmrReconstruction.load(path)
     assert recon.metadata()["version"] == version
-    out = tmp_path / "v21.sfmr"
+    out = tmp_path / "v22.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 21
+    assert read_sfmr_metadata(out)["version"] == 22
     saved = read_sfmr(out)
     assert saved["patch_height_codes_y_x"] is None
     assert saved["colour_model"]["calibration"] is None
@@ -158,7 +162,7 @@ def _with_camera(src: Path, dst: Path, model: str, parameters: dict) -> Path:
 def test_an_older_equidistant_camera_reads_under_the_current_name(tmp_path):
     """`EQUIDISTANT_FISHEYE` in a file older than version 21, as sfmtool 0.4.1
     wrote it, loads as `SIMPLE_FISHEYE` with the stored parameters and is saved
-    under that name; in a version 21 file it is refused."""
+    under that name; in a file of version 21 or later it is refused."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
         tmp_path / ".sfm-workspace.json",
@@ -192,7 +196,7 @@ def test_an_older_panorama_is_read_if_it_is_the_full_sphere(tmp_path):
     """The four values of an `EQUIRECTANGULAR` camera in a file older than
     version 21, as sfmtool 0.4.1 wrote them, are dropped when they describe the
     full sphere, and the file is refused, naming the camera, when they do not.
-    In a version 21 file they are refused."""
+    In a file of version 21 or later they are refused."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
         tmp_path / ".sfm-workspace.json",
@@ -317,7 +321,7 @@ def _as_version_20(src: Path, dst: Path) -> Path:
 def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
     """A version 20 file with a fitted model reads, through the dict and a
     reconstruction, with every value as stored and no colour test, and is
-    saved at version 21 with `colour_test` `None`."""
+    saved at version 22 with `colour_test` `None`."""
     from tests.test_colour_model_sfmr import calibrated_model
 
     shutil.copy(
@@ -348,9 +352,9 @@ def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
 
     recon = SfmrReconstruction.load(path)
     assert recon.colour_model["calibration"]["colour_test"] is None
-    out = tmp_path / "v21.sfmr"
+    out = tmp_path / "v22.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 21
+    assert read_sfmr_metadata(out)["version"] == 22
     assert verify_sfmr(out) == (True, [])
     assert read_sfmr(out)["colour_model"]["calibration"]["colour_test"] is None
 
@@ -359,7 +363,7 @@ def test_a_version_19_file_reads_with_the_identity_response(tmp_path):
     """A version 19 file with a fitted model reads, through the dict and a
     reconstruction, with every record as stored, every camera with the
     identity response and the leftover in stored levels `None`, and is
-    saved at version 21."""
+    saved at version 22."""
     from tests.test_colour_model_sfmr import calibrated_model
 
     shutil.copy(
@@ -389,9 +393,9 @@ def test_a_version_19_file_reads_with_the_identity_response(tmp_path):
 
     recon = SfmrReconstruction.load(path)
     assert recon.colour_model["camera_response_status"].tolist() == [0]
-    out = tmp_path / "v21.sfmr"
+    out = tmp_path / "v22.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 21
+    assert read_sfmr_metadata(out)["version"] == 22
     assert verify_sfmr(out) == (True, [])
     saved = read_sfmr(out)["colour_model"]
     assert saved["calibration"]["held_out_leftover_levels_rgb"] is None
@@ -465,3 +469,44 @@ def test_the_checked_in_file_is_read(tmp_path):
     path = shutil.copy(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v16.sfmr")
     assert read_sfmr_metadata(path)["version"] == 16
     assert verify_sfmr(path) == (True, [])
+
+
+def _entry_names(path: Path, directory: str) -> list[str]:
+    with zipfile.ZipFile(path) as z:
+        return sorted(n for n in z.namelist() if n.startswith(directory))
+
+
+def test_distances_stored_under_measurements_are_saved_under_annotations(tmp_path):
+    """The version 17 seattle_backyard ground truth stores its three distances
+    under `measurements/distance/`. It reads and verifies as it stands with
+    them as the `"distance"` kind of the annotations, and `sfm ws upgrade`
+    writes the same distances under `annotations/distance/`."""
+    source = SEATTLE_BACKYARD_DIR / "seattle_backyard_ground_truth_v01.sfmr"
+    shutil.copy(SEATTLE_BACKYARD_DIR / ".sfm-workspace.json", tmp_path)
+    path = Path(shutil.copy(source, tmp_path / source.name))
+    old_names = _entry_names(path, "measurements/")
+    assert read_sfmr_metadata(path)["version"] == 17
+    assert len(old_names) == 6 and not _entry_names(path, "annotations/")
+    assert verify_sfmr(path) == (True, [])
+    recon = SfmrReconstruction.load(path)
+    assert recon.annotation_distance_count == 3
+    before = recon.annotations
+    assert set(before) == {"distance"} and len(before["distance"]["labels"]) == 3
+    old_content = read_sfmr_content_hash(path)
+
+    result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)], input="y\n")
+    assert result.exit_code == 0, result.output
+    metadata = read_sfmr_metadata(path)
+    assert metadata["version"] == 22
+    assert metadata["annotation_distance_count"] == 3
+    assert "distance_measurement_count" not in metadata
+    assert _entry_names(path, "measurements/") == []
+    assert _entry_names(path, "annotations/") == [
+        name.replace("measurements/", "annotations/") for name in old_names
+    ]
+    assert verify_sfmr(path) == (True, [])
+    assert read_sfmr_content_hash(path) != old_content
+    after = SfmrReconstruction.load(path).annotations
+    assert set(after) == {"distance"}
+    for key, column in before["distance"].items():
+        np.testing.assert_array_equal(after["distance"][key], column, err_msg=key)

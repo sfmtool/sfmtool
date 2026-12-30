@@ -2998,7 +2998,7 @@ fn measured_copy() -> (tempfile::TempDir, String) {
             endpoints_xy[[m, k, 1]] = keypoints[[row, 1]];
         }
     }
-    data.measurements.distance = Some(sfmtool_sfmr_format::DistanceMeasurementsData {
+    data.annotations.distance = Some(sfmtool_sfmr_format::DistanceAnnotationsData {
         distances: ndarray::Array1::from(vec![12.0f32, 30.0]),
         units: ndarray::Array1::from(vec![
             sfmtool_sfmr_format::LENGTH_UNIT_CM,
@@ -3008,7 +3008,7 @@ fn measured_copy() -> (tempfile::TempDir, String) {
         endpoints_xy,
         labels: vec!["first".to_string(), "second".to_string()],
     });
-    data.measurements.set_metadata_counts(&mut data.metadata);
+    data.annotations.set_metadata_counts(&mut data.metadata);
     saved_copy(data, "seoul_bull_measured.sfmr")
 }
 

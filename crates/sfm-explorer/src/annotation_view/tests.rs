@@ -160,7 +160,7 @@ fn a_selected_measurement_draws_its_header_endpoints_and_result() {
 fn the_result_block_reads_scene_units_infinity_and_a_refusal() {
     let (rows, readings) = {
         let recon = crate::annotations::distance::fixture::measured_reconstruction(None);
-        let rows = crate::annotations::distance::distance_rows(&recon.image_set.measurements);
+        let rows = crate::annotations::distance::distance_rows(&recon.image_set.annotations);
         let edited = sfmtool_core::EditedReconstruction::new(std::sync::Arc::new(recon));
         (
             rows,
@@ -192,7 +192,7 @@ fn the_result_block_reads_scene_units_infinity_and_a_refusal() {
 fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
     let state_with = |unit: Option<&str>| {
         let mut recon = crate::annotations::distance::fixture::measured_reconstruction(unit);
-        let m = recon.image_set.measurements.distance.as_mut().unwrap();
+        let m = recon.image_set.annotations.distance.as_mut().unwrap();
         m.distances[0] = f32::NAN;
         m.image_indexes[[1, 1]] = u32::MAX;
         m.endpoints_xy[[1, 1, 0]] = f32::NAN;
@@ -452,7 +452,7 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
     let mut moved = (**state.bench_distance(id, "distance #0").unwrap()).clone();
     let sfmtool_core::bench::EditableMeasurementBody::Distance(d) = &mut moved.body;
     let row4 = &crate::annotations::distance::distance_rows(
-        state.node(id).unwrap().edited().measurements(),
+        state.node(id).unwrap().edited().annotations(),
     )[4];
     d.endpoints[1] = row4.endpoints[1];
     let bench = state.scene[index]

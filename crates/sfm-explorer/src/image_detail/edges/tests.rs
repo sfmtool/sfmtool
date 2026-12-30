@@ -405,7 +405,7 @@ fn a_stored_edge_takes_its_press() {
 /// The pixel of the feature measurement 0's endpoint A is on.
 fn on_feature() -> [f32; 2] {
     let measured = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
-    let distance = measured.image_set.measurements.distance.as_ref().unwrap();
+    let distance = measured.image_set.annotations.distance.as_ref().unwrap();
     [
         distance.endpoints_xy[[0, 0, 0]],
         distance.endpoints_xy[[0, 0, 1]],
@@ -643,7 +643,7 @@ fn the_items_mark_is_a_handle_and_leaves_a_right_click_to_the_photograph() {
 #[test]
 fn a_mark_is_tried_before_a_line_of_either_kind() {
     let measured = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
-    let distance = measured.image_set.measurements.distance.as_ref().unwrap();
+    let distance = measured.image_set.annotations.distance.as_ref().unwrap();
     let end = |side: usize| {
         [
             distance.endpoints_xy[[0, side, 0]],

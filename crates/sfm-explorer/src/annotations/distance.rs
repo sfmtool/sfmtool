@@ -6,8 +6,9 @@
 //! the Scene tree's rows, Annotation View and the wire print.
 //!
 //! A distance is the one kind of annotation that states a quantity, so it is
-//! the one kind of measurement, and its rows are in the file's `measurements/`
-//! section. A [`DistanceRef`] names one by its node and its row there. Each
+//! the one kind of measurement, and its rows are in the `distance`
+//! subdirectory of the file's `annotations/` section. A [`DistanceRef`] names
+//! one by its node and its row there. Each
 //! endpoint of a distance is resolved against the version on screen by core's
 //! `resolve_distance_measurements`, once per version: [`readings`] keeps the
 //! result on the node, keyed by the version's document serial, since every
@@ -26,7 +27,7 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
     resolve_distance_measurements, texel_pixel, EndpointRefusal, EndpointResolution,
     MeasurementEndpointOptions, ResolvedDistanceMeasurement,
 };
-use sfmtool_core::{EditedReconstruction, LengthUnit, MeasurementsData, SfmrReconstruction};
+use sfmtool_core::{AnnotationsData, EditedReconstruction, LengthUnit, SfmrReconstruction};
 
 use crate::scene::{ReconId, SceneNode};
 
@@ -52,7 +53,7 @@ impl DistanceRef {
         }
     }
 
-    /// Its kind in the file's `measurements/` section.
+    /// Its kind of measurement.
     pub(crate) fn kind(self) -> MeasurementKind {
         MeasurementKind::Distance
     }
@@ -168,14 +169,14 @@ impl DistanceRow {
 /// distance.
 pub(crate) const NO_STATED_DISTANCE: &str = "No stated distance";
 
-/// The distance measurements `measurements` holds, in stored order; empty
-/// where it holds none.
+/// The distances `annotations` holds, in stored order; empty where it holds
+/// none.
 ///
-/// A version's measurements are its own where an edit set them, so a caller
-/// reads them through `EditedReconstruction::measurements` rather than off the
+/// A version's annotations are its own where an edit set them, so a caller
+/// reads them through `EditedReconstruction::annotations` rather than off the
 /// base.
-pub(crate) fn distance_rows(measurements: &MeasurementsData) -> Vec<DistanceRow> {
-    let Some(m) = measurements.distance.as_ref() else {
+pub(crate) fn distance_rows(annotations: &AnnotationsData) -> Vec<DistanceRow> {
+    let Some(m) = annotations.distance.as_ref() else {
         return Vec::new();
     };
     // The format crate's rows read the absent parts as `None`, and read a
@@ -849,7 +850,7 @@ pub(crate) fn distance_rows_after_deleting_image(
     // A row survives where the image of each placed endpoint does, as the
     // subset keeps it: an image past the set survives no delete.
     let count = recon.image_count() as u32;
-    distance_rows(&recon.image_set.measurements)
+    distance_rows(&recon.image_set.annotations)
         .iter()
         .map(|row| {
             if row

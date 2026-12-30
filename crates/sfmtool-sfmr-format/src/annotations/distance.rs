@@ -1,34 +1,37 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The measurements stored in the optional `measurements/` section of a
-//! `.sfmr` file, one subdirectory per kind of measurement.
+//! The distance kind of the `annotations/` section of a `.sfmr` file, under
+//! `annotations/distance/`: each row records a physical distance between two
+//! points observed at pixel coordinates in a pair of images of the
+//! reconstruction, which makes it a measurement, an annotation whose kind
+//! states a quantity.
 //!
-//! The one kind is **distance**, under `measurements/distance/`: each row
-//! records a physical distance between two points observed at pixel
-//! coordinates in a pair of images of the reconstruction. A row may leave its
-//! stated distance or either endpoint absent, which its columns store as a
-//! sentinel; [`DistanceMeasurementsData::row`] reads those as `None` and
-//! [`DistanceMeasurementsData::from_rows`] writes them, so no reader outside
-//! this crate tests a sentinel. See
-//! `specs/formats/sfmr-file-format.md` § "10. Measurements (Optional, version 17+)".
+//! A row may leave its stated distance or either endpoint absent, which its
+//! columns store as a sentinel; [`DistanceAnnotationsData::row`] reads those as
+//! `None` and [`DistanceAnnotationsData::from_rows`] writes them, so no reader
+//! outside this crate tests a sentinel. A file of version 17 to 21 stores the
+//! same entries under `measurements/distance/`
+//! ([`DistanceNames`]). See
+//! `specs/formats/sfmr-file-format.md` § "10. Annotations (Optional, version 17+)".
 
 use ndarray::{Array1, Array2, Array3};
 use serde::{Deserialize, Serialize};
 
+use crate::entries::DistanceNames;
 use crate::label::validate_label_row;
-use crate::types::{SfmrCamera, SfmrMetadata, WORLD_SPACE_UNITS};
+use crate::types::{SfmrCamera, WORLD_SPACE_UNITS};
 
 /// Physical length unit for a measurement distance — the meaning behind a
-/// `measurements/distance/units` code, drawn from [`WORLD_SPACE_UNITS`].
+/// `annotations/distance/units` code, drawn from [`WORLD_SPACE_UNITS`].
 ///
-/// On disk, `measurements/distance/metadata.json` carries a `unit_names` legend
-/// and each `measurements/distance/units` row is a `uint8` index into *that*
+/// On disk, `annotations/distance/metadata.json` carries a `unit_names` legend
+/// and each `annotations/distance/units` row is a `uint8` index into *that*
 /// legend. A reader
 /// resolves every code through the file's legend and hands back the canonical
 /// numbering this enum defines ([`LENGTH_UNIT_MM`] through [`LENGTH_UNIT_FT`]),
 /// and a writer always states [`Self::NAMES`]. So in memory there is one
-/// numbering, and a consumer of [`DistanceMeasurementsData::units`] reads it with this
+/// numbering, and a consumer of [`DistanceAnnotationsData::units`] reads it with this
 /// enum or those constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -105,20 +108,20 @@ impl LengthUnit {
     }
 }
 
-/// In-memory [`DistanceMeasurementsData::units`] code for [`LengthUnit::Millimetre`].
+/// In-memory [`DistanceAnnotationsData::units`] code for [`LengthUnit::Millimetre`].
 pub const LENGTH_UNIT_MM: u8 = LengthUnit::Millimetre.code();
-/// In-memory [`DistanceMeasurementsData::units`] code for [`LengthUnit::Centimetre`].
+/// In-memory [`DistanceAnnotationsData::units`] code for [`LengthUnit::Centimetre`].
 pub const LENGTH_UNIT_CM: u8 = LengthUnit::Centimetre.code();
-/// In-memory [`DistanceMeasurementsData::units`] code for [`LengthUnit::Metre`].
+/// In-memory [`DistanceAnnotationsData::units`] code for [`LengthUnit::Metre`].
 pub const LENGTH_UNIT_M: u8 = LengthUnit::Metre.code();
-/// In-memory [`DistanceMeasurementsData::units`] code for [`LengthUnit::Inch`].
+/// In-memory [`DistanceAnnotationsData::units`] code for [`LengthUnit::Inch`].
 pub const LENGTH_UNIT_IN: u8 = LengthUnit::Inch.code();
-/// In-memory [`DistanceMeasurementsData::units`] code for [`LengthUnit::Foot`].
+/// In-memory [`DistanceAnnotationsData::units`] code for [`LengthUnit::Foot`].
 pub const LENGTH_UNIT_FT: u8 = LengthUnit::Foot.code();
 
 /// The image index an absent endpoint stores in
-/// `measurements/distance/image_indexes`: `u32::MAX`, the `uint32` form of
-/// `-1`. Its two coordinates in `measurements/distance/endpoints_xy` are both
+/// `annotations/distance/image_indexes`: `u32::MAX`, the `uint32` form of
+/// `-1`. Its two coordinates in `annotations/distance/endpoints_xy` are both
 /// `NaN`, as an unconstrained point stores `NaN` in
 /// `points3d/constraint_distances` beside `0xFFFFFFFF` in
 /// `points3d/constraint_reference_images`.
@@ -127,20 +130,20 @@ pub const ABSENT_ENDPOINT_IMAGE: u32 = u32::MAX;
 /// One endpoint of a stored distance measurement as the file stores it: an
 /// image of the reconstruction and the `float32` pixel in it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DistanceMeasurementEndpoint {
+pub struct DistanceEndpoint {
     /// The image, by its index into `images/`.
     pub image: u32,
     /// The pixel `(x, y)` in that image (top-left origin, half-pixel centres).
     pub xy: [f32; 2],
 }
 
-/// One row of [`DistanceMeasurementsData`] with its absent parts as `None`:
-/// what [`DistanceMeasurementsData::row`] gives and
-/// [`DistanceMeasurementsData::from_rows`] takes.
+/// One row of [`DistanceAnnotationsData`] with its absent parts as `None`:
+/// what [`DistanceAnnotationsData::row`] gives and
+/// [`DistanceAnnotationsData::from_rows`] takes.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DistanceMeasurementRow {
+pub struct DistanceAnnotationRow {
     /// Endpoints `0` and `1`, each `None` where it is absent.
-    pub endpoints: [Option<DistanceMeasurementEndpoint>; 2],
+    pub endpoints: [Option<DistanceEndpoint>; 2],
     /// The stated distance in [`Self::unit`], or `None` where the row states
     /// none.
     pub distance: Option<f32>,
@@ -150,26 +153,27 @@ pub struct DistanceMeasurementRow {
     pub label: String,
 }
 
-/// Metadata from `measurements/distance/metadata.json.zst`.
+/// Metadata from `annotations/distance/metadata.json.zst`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DistanceMeasurementsMetadata {
-    /// Number of distance measurements (`>= 1`). Must match top-level
-    /// `SfmrMetadata::distance_measurement_count`.
-    pub distance_measurement_count: u32,
-    /// The legend `measurements/distance/units` indexes, one unit name per code in code
+pub struct DistanceAnnotationsMetadata {
+    /// Number of distances (`>= 1`). Must match top-level
+    /// `SfmrMetadata::annotation_distance_count`.
+    pub annotation_distance_count: u32,
+    /// The legend `annotations/distance/units` indexes, one unit name per code in code
     /// order. A writer always writes [`LengthUnit::NAMES`]; a reader accepts
     /// any non-empty list of unique defined unit names in any order and
     /// normalises the column onto the canonical order.
     pub unit_names: Vec<String>,
 }
 
-/// Physical distance measurements, the distance kind of the `.sfmr`
-/// `measurements/` section, stored under `measurements/distance/`.
+/// Physical distances, the distance kind of the `.sfmr` `annotations/`
+/// section, stored under `annotations/distance/`.
 ///
 /// Each row records a physical distance between two points observed in
 /// images of the reconstruction. Absent (`None` on
-/// [`MeasurementsData::distance`]) when the reconstruction has no distance
-/// measurements; when present, there is at least one (`len() >= 1`).
+/// [`AnnotationsData::distance`](crate::AnnotationsData::distance)) when the
+/// reconstruction has no distances; when present, there is at least one
+/// (`len() >= 1`).
 ///
 /// The columns are flat arrays in the shapes the file stores, as every other
 /// column of the format is, and the Python binding hands them over as arrays.
@@ -190,20 +194,20 @@ pub struct DistanceMeasurementsMetadata {
 /// sub-pixel image coordinates up to tens of thousands of pixels need far fewer
 /// than seven digits.
 #[derive(Debug, Clone)]
-pub struct DistanceMeasurementsData {
+pub struct DistanceAnnotationsData {
     /// `(N,)` stated physical distance per measurement, strictly positive and
     /// finite, in the unit named by the matching row of [`Self::units`], or
     /// `NaN` for a measurement that states none.
     ///
-    /// On disk `measurements/distance/distances.{N}.float32.zst`.
+    /// On disk `annotations/distance/distances.{N}.float32.zst`.
     pub distances: Array1<f32>,
     /// `(N,)` physical length unit code per measurement in the canonical
     /// numbering of [`LengthUnit`] ([`LENGTH_UNIT_MM`] through
     /// [`LENGTH_UNIT_FT`]). A row that states no distance still carries a
     /// unit: the one its distance is given in once it is given.
     ///
-    /// On disk `measurements/distance/units.{N}.uint8.zst`, indexing the
-    /// `unit_names` legend in `measurements/distance/metadata.json.zst`. The reader resolves every
+    /// On disk `annotations/distance/units.{N}.uint8.zst`, indexing the
+    /// `unit_names` legend in `annotations/distance/metadata.json.zst`. The reader resolves every
     /// code through the file's legend and normalises onto the canonical
     /// numbering at the I/O boundary; the writer always states
     /// [`LengthUnit::NAMES`].
@@ -212,7 +216,7 @@ pub struct DistanceMeasurementsData {
     /// `image_count`, or [`ABSENT_ENDPOINT_IMAGE`] for an absent endpoint.
     /// Both endpoints may lie in the same image (`img_0 == img_1`).
     ///
-    /// On disk `measurements/distance/image_indexes.{N}.2.uint32.zst`.
+    /// On disk `annotations/distance/image_indexes.{N}.2.uint32.zst`.
     pub image_indexes: Array2<u32>,
     /// `(N, 2, 2)` sub-pixel endpoint coordinates where `[i, k, 0..2]` is
     /// `(x, y)` in pixel coordinates of `images[image_indexes[[i, k]]]` for
@@ -220,16 +224,16 @@ pub struct DistanceMeasurementsData {
     /// and within `[0, width) × [0, height)` of that image's camera), or
     /// `(NaN, NaN)` for an absent endpoint.
     ///
-    /// On disk `measurements/distance/endpoints_xy.{N}.2.2.float32.zst`.
+    /// On disk `annotations/distance/endpoints_xy.{N}.2.2.float32.zst`.
     pub endpoints_xy: Array3<f32>,
     /// `N` human-readable labels or descriptions, one per measurement, each
     /// valid by [`validate_stored_label`](crate::validate_stored_label).
     ///
-    /// On disk `measurements/distance/labels.json.zst`.
+    /// On disk `annotations/distance/labels.json.zst`.
     pub labels: Vec<String>,
 }
 
-impl PartialEq for DistanceMeasurementsData {
+impl PartialEq for DistanceAnnotationsData {
     fn eq(&self, other: &Self) -> bool {
         let same = |a: &f32, b: &f32| a == b || (a.is_nan() && b.is_nan());
         self.distances.shape() == other.distances.shape()
@@ -250,14 +254,14 @@ impl PartialEq for DistanceMeasurementsData {
     }
 }
 
-impl DistanceMeasurementsData {
-    /// Number of distance measurements.
+impl DistanceAnnotationsData {
+    /// Number of distances.
     pub fn len(&self) -> usize {
         self.distances.len()
     }
 
-    /// Whether this struct holds zero measurements (which is invalid on disk;
-    /// leave [`MeasurementsData::distance`] `None` instead).
+    /// Whether this struct holds zero distances (which is invalid on disk;
+    /// leave [`AnnotationsData::distance`](crate::AnnotationsData::distance) `None` instead).
     pub fn is_empty(&self) -> bool {
         self.distances.is_empty()
     }
@@ -275,7 +279,7 @@ impl DistanceMeasurementsData {
     /// length reads a missing image index as an absent endpoint and a missing
     /// coordinate as not a number, never as a panic. A load refuses such a
     /// value, so an endpoint read from a file is read exactly.
-    pub fn endpoint(&self, i: usize, k: usize) -> Option<DistanceMeasurementEndpoint> {
+    pub fn endpoint(&self, i: usize, k: usize) -> Option<DistanceEndpoint> {
         let image = self.image_indexes.get((i, k)).copied()?;
         if image == ABSENT_ENDPOINT_IMAGE {
             return None;
@@ -286,7 +290,7 @@ impl DistanceMeasurementsData {
                 .copied()
                 .unwrap_or(f32::NAN)
         });
-        Some(DistanceMeasurementEndpoint { image, xy })
+        Some(DistanceEndpoint { image, xy })
     }
 
     /// Row `i`, with its absent stated distance and endpoints read as `None`.
@@ -295,8 +299,8 @@ impl DistanceMeasurementsData {
     /// whose columns disagree in length, a missing distance reads as none, a
     /// missing unit code or one that names no unit as metres, and a missing
     /// label as empty.
-    pub fn row(&self, i: usize) -> DistanceMeasurementRow {
-        DistanceMeasurementRow {
+    pub fn row(&self, i: usize) -> DistanceAnnotationRow {
+        DistanceAnnotationRow {
             endpoints: [self.endpoint(i, 0), self.endpoint(i, 1)],
             distance: self.stated_distance(i),
             unit: self
@@ -309,16 +313,16 @@ impl DistanceMeasurementsData {
     }
 
     /// Every row, in stored order ([`Self::row`]).
-    pub fn rows(&self) -> Vec<DistanceMeasurementRow> {
+    pub fn rows(&self) -> Vec<DistanceAnnotationRow> {
         (0..self.len()).map(|i| self.row(i)).collect()
     }
 
     /// The columns that hold `rows`, each `None` written as its sentinel.
     ///
     /// A file holds at least one row, so for an empty `rows` this gives
-    /// columns [`validate_distance_measurements`] refuses; leave
-    /// [`MeasurementsData::distance`] `None` instead.
-    pub fn from_rows(rows: &[DistanceMeasurementRow]) -> Self {
+    /// columns [`validate_distance_annotations`] refuses; leave
+    /// [`AnnotationsData::distance`](crate::AnnotationsData::distance) `None` instead.
+    pub fn from_rows(rows: &[DistanceAnnotationRow]) -> Self {
         let n = rows.len();
         let endpoint = |i: usize, k: usize| rows[i].endpoints[k];
         Self {
@@ -335,43 +339,8 @@ impl DistanceMeasurementsData {
     }
 }
 
-/// The measurements a `.sfmr` file stores in its optional `measurements/`
-/// section, one field per kind of measurement, each stored in the
-/// subdirectory of that section named for the kind.
-///
-/// A kind is `None` when the reconstruction has none of it. The section is
-/// present in a file exactly when at least one kind is present; the default
-/// value, with every kind `None`, is a reconstruction with no measurements.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct MeasurementsData {
-    /// Physical distance measurements, under `measurements/distance/`.
-    pub distance: Option<DistanceMeasurementsData>,
-}
-
-impl MeasurementsData {
-    /// Whether no kind of measurement is present, so a file stores no
-    /// `measurements/` section.
-    pub fn is_empty(&self) -> bool {
-        self.distance.is_none()
-    }
-
-    /// Number of distance measurements, `0` when there are none.
-    pub fn distance_measurement_count(&self) -> usize {
-        self.distance
-            .as_ref()
-            .map_or(0, DistanceMeasurementsData::len)
-    }
-
-    /// Set each kind's top-level count in `metadata` to what this holds:
-    /// `distance_measurement_count` to the number of distance measurements, or
-    /// `None` when there are none.
-    pub fn set_metadata_counts(&self, metadata: &mut SfmrMetadata) {
-        metadata.distance_measurement_count = self.distance.as_ref().map(|d| d.len() as u32);
-    }
-}
-
 /// The unit each legend name denotes, in the order given — the legend a stored
-/// `measurements/distance/units` code indexes.
+/// `annotations/distance/units` code indexes.
 ///
 /// A legend must name at least one unit, name only units in
 /// [`LengthUnit::NAMES`], and name each at most once. Read and verify both
@@ -401,14 +370,15 @@ pub(crate) fn parse_unit_names<S: AsRef<str>>(names: &[S]) -> Result<Vec<LengthU
     Ok(legend)
 }
 
-/// Read and validate the `unit_names` legend from
-/// `measurements/distance/metadata.json`.
-pub(crate) fn read_measurement_unit_legend(
-    measurements_meta: &serde_json::Value,
+/// Read and validate the `unit_names` legend from the distance kind's
+/// `metadata.json`, which `names` names in a refusal.
+pub(crate) fn read_distance_unit_legend(
+    distance_meta: &serde_json::Value,
+    names: DistanceNames,
 ) -> Result<Vec<LengthUnit>, String> {
-    let value = measurements_meta.get("unit_names").ok_or_else(|| {
-        "measurements/distance/metadata.json carries no unit_names to read the unit codes through"
-            .to_string()
+    let prefix = names.prefix;
+    let value = distance_meta.get("unit_names").ok_or_else(|| {
+        format!("{prefix}metadata.json carries no unit_names to read the unit codes through")
     })?;
     let names: Vec<String> = value
         .as_array()
@@ -419,20 +389,19 @@ pub(crate) fn read_measurement_unit_legend(
                 .collect::<Option<Vec<String>>>()
         })
         .ok_or_else(|| {
-            format!(
-                "measurements/distance/metadata.json's unit_names is {value}, not a list of names"
-            )
+            format!("{prefix}metadata.json's unit_names is {value}, not a list of names")
         })?;
     parse_unit_names(&names)
 }
 
-/// Resolve each `measurements/distance/units` code through `legend`.
+/// Resolve each code of the distance kind's `units` entry through `legend`.
 ///
 /// A code past the legend's end is rejected rather than guessed at. Both the
 /// reader and the verifier pass the file's legend.
-pub(crate) fn resolve_measurement_units(
+pub(crate) fn resolve_distance_units(
     codes: &[u8],
     legend: &[LengthUnit],
+    names: DistanceNames,
 ) -> Result<Vec<LengthUnit>, String> {
     codes
         .iter()
@@ -440,7 +409,8 @@ pub(crate) fn resolve_measurement_units(
         .map(|(i, &code)| {
             legend.get(code as usize).copied().ok_or_else(|| {
                 format!(
-                    "measurements/distance/units row {i} is {code}, past the {} names its legend gives",
+                    "{}units row {i} is {code}, past the {} names its legend gives",
+                    names.prefix,
                     legend.len()
                 )
             })
@@ -448,24 +418,10 @@ pub(crate) fn resolve_measurement_units(
         .collect()
 }
 
-/// Validate a [`MeasurementsData`] against the reconstruction's images and
-/// cameras: each kind that is present, by its own rules
-/// ([`validate_distance_measurements`] for the distance kind).
-pub fn validate_measurements(
-    measurements: &MeasurementsData,
-    camera_indexes: &[u32],
-    cameras: &[SfmrCamera],
-) -> Result<(), String> {
-    if let Some(distance) = &measurements.distance {
-        validate_distance_measurements(distance, camera_indexes, cameras)?;
-    }
-    Ok(())
-}
-
-/// Validate a [`DistanceMeasurementsData`] against the reconstruction's images
+/// Validate a [`DistanceAnnotationsData`] against the reconstruction's images
 /// and cameras.
 ///
-/// Checks that `measurements` has at least one row (`>= 1` and fits in `u32`),
+/// Checks that `distances` has at least one row (`>= 1` and fits in `u32`),
 /// all five columns agree in shape, every distance is NaN (none stated) or
 /// finite and strictly positive, every unit code is a canonical
 /// [`LengthUnit`] code (`0..=4`), every label is valid
@@ -480,66 +436,79 @@ pub fn validate_measurements(
 ///
 /// Read, write and verify all route through this so the three enforce the same
 /// rules.
-pub fn validate_distance_measurements(
-    measurements: &DistanceMeasurementsData,
+pub fn validate_distance_annotations(
+    distances: &DistanceAnnotationsData,
     camera_indexes: &[u32],
     cameras: &[SfmrCamera],
 ) -> Result<(), String> {
+    validate_distances_of_file(distances, camera_indexes, cameras, DistanceNames::CURRENT)
+}
+
+/// [`validate_distance_annotations`] for the columns of a file that stores
+/// them under `names`, so that a refusal names the entries the file holds.
+pub(crate) fn validate_distances_of_file(
+    measurements: &DistanceAnnotationsData,
+    camera_indexes: &[u32],
+    cameras: &[SfmrCamera],
+    names: DistanceNames,
+) -> Result<(), String> {
+    let DistanceNames { prefix, count_key } = names;
     let n = measurements.distances.len();
     if n == 0 {
         return Err(
-            "the distance kind must have at least one measurement (leave it None when there are none)"
+            "the distance kind must have at least one distance (leave it None when there are none)"
                 .into(),
         );
     }
     if u32::try_from(n).is_err() {
         return Err(format!(
-            "distance measurement count {n} exceeds u32::MAX ({})",
+            "annotation distance count {n} exceeds u32::MAX ({})",
             u32::MAX
         ));
     }
     if measurements.units.len() != n {
         return Err(format!(
-            "measurements/distance/units len {} != distance_measurement_count {n}",
+            "{prefix}units len {} != {count_key} {n}",
             measurements.units.len()
         ));
     }
     if measurements.image_indexes.shape() != [n, 2] {
         return Err(format!(
-            "measurements/distance/image_indexes shape {:?} != [{n}, 2]",
+            "{prefix}image_indexes shape {:?} != [{n}, 2]",
             measurements.image_indexes.shape()
         ));
     }
     if measurements.endpoints_xy.shape() != [n, 2, 2] {
         return Err(format!(
-            "measurements/distance/endpoints_xy shape {:?} != [{n}, 2, 2]",
+            "{prefix}endpoints_xy shape {:?} != [{n}, 2, 2]",
             measurements.endpoints_xy.shape()
         ));
     }
     if measurements.labels.len() != n {
         return Err(format!(
-            "measurements/distance/labels len {} != distance_measurement_count {n}",
+            "{prefix}labels len {} != {count_key} {n}",
             measurements.labels.len()
         ));
     }
 
     let image_count = camera_indexes.len();
+    let labels_entry = format!("{prefix}labels");
     for i in 0..n {
         let d = measurements.distances[i];
         if !d.is_nan() && !(d.is_finite() && d > 0.0) {
             return Err(format!(
-                "measurements/distance/distances row {i} is {d}, which must be finite and \
+                "{prefix}distances row {i} is {d}, which must be finite and \
                  strictly positive, or NaN for no stated distance"
             ));
         }
         let code = measurements.units[i];
         if LengthUnit::from_code(code).is_none() {
             return Err(format!(
-                "measurements/distance/units row {i} is {code}, past the {} names its legend gives",
+                "{prefix}units row {i} is {code}, past the {} names its legend gives",
                 LengthUnit::ALL.len()
             ));
         }
-        validate_label_row("measurements/distance/labels", i, &measurements.labels[i])?;
+        validate_label_row(&labels_entry, i, &measurements.labels[i])?;
         for k in 0..2 {
             let x = measurements.endpoints_xy[[i, k, 0]];
             let y = measurements.endpoints_xy[[i, k, 1]];
@@ -548,7 +517,7 @@ pub fn validate_distance_measurements(
             if image == ABSENT_ENDPOINT_IMAGE {
                 if !absent_xy {
                     return Err(format!(
-                        "measurements/distance/endpoints_xy[{i}, {k}] is ({x}, {y}), but \
+                        "{prefix}endpoints_xy[{i}, {k}] is ({x}, {y}), but \
                          image_indexes[{i}, {k}] is {ABSENT_ENDPOINT_IMAGE}, an absent endpoint, \
                          whose coordinates must both be NaN"
                     ));
@@ -557,7 +526,7 @@ pub fn validate_distance_measurements(
             }
             if absent_xy {
                 return Err(format!(
-                    "measurements/distance/endpoints_xy[{i}, {k}] is ({x}, {y}), an absent \
+                    "{prefix}endpoints_xy[{i}, {k}] is ({x}, {y}), an absent \
                      endpoint, but image_indexes[{i}, {k}] is {image}, not \
                      {ABSENT_ENDPOINT_IMAGE}"
                 ));
@@ -565,23 +534,21 @@ pub fn validate_distance_measurements(
             let img = image as usize;
             let cam = *camera_indexes.get(img).ok_or_else(|| {
                 format!(
-                    "measurements/distance/image_indexes[{i}, {k}] = {img} is out of range for \
+                    "{prefix}image_indexes[{i}, {k}] = {img} is out of range for \
                      {image_count} images"
                 )
             })? as usize;
             let c = cameras.get(cam).ok_or_else(|| {
-                format!(
-                    "measurements/distance/image_indexes[{i}, {k}] = {img}: camera index {cam} out of range"
-                )
+                format!("{prefix}image_indexes[{i}, {k}] = {img}: camera index {cam} out of range")
             })?;
             if !x.is_finite() || !y.is_finite() {
                 return Err(format!(
-                    "measurements/distance/endpoints_xy[{i}, {k}] is not finite: ({x}, {y})"
+                    "{prefix}endpoints_xy[{i}, {k}] is not finite: ({x}, {y})"
                 ));
             }
             if !(x >= 0.0 && x < c.width as f32 && y >= 0.0 && y < c.height as f32) {
                 return Err(format!(
-                    "measurements/distance/endpoints_xy[{i}, {k}] = ({x}, {y}) is outside image bounds \
+                    "{prefix}endpoints_xy[{i}, {k}] = ({x}, {y}) is outside image bounds \
                      [0, {}) x [0, {})",
                     c.width, c.height
                 ));

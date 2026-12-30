@@ -11,36 +11,32 @@ use ndarray::{Array1, Array2, Array3};
 use super::super::*;
 use super::refused_labels;
 use crate::reconstruction::edited::EditedReconstruction;
-use crate::{
-    DistanceMeasurementsData, LengthUnit, MeasurementsData, SfmrReconstruction, StoredLabelError,
-};
+use crate::{DistanceAnnotationsData, LengthUnit, SfmrReconstruction, StoredLabelError};
 
 /// The demo reconstruction (eight images, one 1920 x 1080 camera) with three
 /// distance measurements: rows 0 and 1 in images 0 and 3, row 2 in images 5
 /// and 5.
 fn measured() -> EditedReconstruction {
     let mut recon = SfmrReconstruction::demo(10);
-    recon.image_set.measurements = MeasurementsData {
-        distance: Some(DistanceMeasurementsData {
-            distances: Array1::from(vec![12.0, 31.5, 4.25]),
-            units: Array1::from(vec![
-                LengthUnit::Centimetre.code(),
-                LengthUnit::Centimetre.code(),
-                LengthUnit::Inch.code(),
-            ]),
-            image_indexes: Array2::from_shape_vec((3, 2), vec![0, 3, 0, 3, 5, 5]).unwrap(),
-            endpoints_xy: Array3::from_shape_vec(
-                (3, 2, 2),
-                vec![
-                    100.5, 200.25, 300.0, 400.0, //
-                    10.0, 20.0, 30.0, 40.0, //
-                    500.0, 600.0, 700.0, 800.0,
-                ],
-            )
-            .unwrap(),
-            labels: vec!["ear to ear".into(), "nose to tail".into(), "paw".into()],
-        }),
-    };
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
+        distances: Array1::from(vec![12.0, 31.5, 4.25]),
+        units: Array1::from(vec![
+            LengthUnit::Centimetre.code(),
+            LengthUnit::Centimetre.code(),
+            LengthUnit::Inch.code(),
+        ]),
+        image_indexes: Array2::from_shape_vec((3, 2), vec![0, 3, 0, 3, 5, 5]).unwrap(),
+        endpoints_xy: Array3::from_shape_vec(
+            (3, 2, 2),
+            vec![
+                100.5, 200.25, 300.0, 400.0, //
+                10.0, 20.0, 30.0, 40.0, //
+                500.0, 600.0, 700.0, 800.0,
+            ],
+        )
+        .unwrap(),
+        labels: vec!["ear to ear".into(), "nose to tail".into(), "paw".into()],
+    });
     EditedReconstruction::new(Arc::new(recon))
 }
 
@@ -49,7 +45,7 @@ fn distance(item: &EditableMeasurement) -> &EditableDistance {
 }
 
 fn row(value: &EditedReconstruction, i: usize) -> (f32, u8, [u32; 2], [f32; 4], String) {
-    let m = value.measurements().distance.as_ref().unwrap();
+    let m = value.annotations().distance.as_ref().unwrap();
     (
         m.distances[i],
         m.units[i],
@@ -104,7 +100,7 @@ fn a_stored_measurement_goes_on_as_its_row_says() {
 fn a_stored_row_with_absent_parts_goes_on_with_them_absent() {
     let value = measured();
     let mut recon = (*value.base).clone();
-    let m = recon.image_set.measurements.distance.as_mut().unwrap();
+    let m = recon.image_set.annotations.distance.as_mut().unwrap();
     m.distances[1] = f32::NAN;
     m.image_indexes[[1, 0]] = u32::MAX;
     m.endpoints_xy[[1, 0, 0]] = f32::NAN;
@@ -298,7 +294,7 @@ fn a_commit_with_no_row_appends_one() {
     assert!(commit.wrote);
     assert!(!commit.replaced);
     assert_eq!(commit.index, 3);
-    assert_eq!(commit.value.measurements().distance_measurement_count(), 4);
+    assert_eq!(commit.value.annotations().annotation_distance_count(), 4);
     let (d, u, images, pixels, label) = row(&commit.value, 3);
     assert_eq!((d, u, images, pixels), {
         let (d, u, images, pixels, _) = row(&value, 0);
@@ -315,7 +311,7 @@ fn a_commit_onto_a_reconstruction_with_none_starts_the_kind() {
     item.origin = None;
     let commit = commit_measurement(&none, &item, None).unwrap();
     assert_eq!(commit.index, 0);
-    assert_eq!(commit.value.measurements().distance_measurement_count(), 1);
+    assert_eq!(commit.value.annotations().annotation_distance_count(), 1);
 }
 
 #[test]
@@ -424,10 +420,10 @@ fn a_measurement_with_no_endpoints_and_no_distance_is_committed() {
     });
     let commit = commit_measurement(&value, &bare, Some(0)).unwrap();
     assert!(commit.wrote);
-    let m = commit.value.measurements().distance.as_ref().unwrap();
+    let m = commit.value.annotations().distance.as_ref().unwrap();
     assert_eq!(
         m.row(0),
-        crate::DistanceMeasurementRow {
+        crate::DistanceAnnotationRow {
             endpoints: [None, None],
             distance: None,
             unit: LengthUnit::Foot,
@@ -467,7 +463,7 @@ fn deleting_a_measurement_renumbers_the_rows_after_it() {
     let value = measured();
     let (next, map) = delete_measurement(&value, MeasurementKind::Distance, 1).unwrap();
     assert_eq!(map, vec![Some(0), None, Some(1)]);
-    assert_eq!(next.measurements().distance_measurement_count(), 2);
+    assert_eq!(next.annotations().annotation_distance_count(), 2);
     assert_eq!(row(&next, 0), row(&value, 0));
     assert_eq!(row(&next, 1), row(&value, 2));
     assert!(Arc::ptr_eq(&next.base, &value.base));
@@ -480,7 +476,7 @@ fn deleting_the_last_measurement_leaves_the_kind_absent() {
     let (one, _) = delete_measurement(&one, MeasurementKind::Distance, 0).unwrap();
     let (none, map) = delete_measurement(&one, MeasurementKind::Distance, 0).unwrap();
     assert_eq!(map, vec![None]);
-    assert!(none.measurements().distance.is_none());
+    assert!(none.annotations().distance.is_none());
     assert_eq!(
         delete_measurement(&none, MeasurementKind::Distance, 0).unwrap_err(),
         NoSuchMeasurement {
@@ -502,20 +498,17 @@ fn a_value_with_its_own_measurements_materializes_them() {
     // The base still holds three; the value holds two, and so does what it
     // materializes to, with the metadata count to match.
     assert_eq!(
-        next.base
-            .image_set
-            .measurements
-            .distance_measurement_count(),
+        next.base.image_set.annotations.annotation_distance_count(),
         3
     );
     let (plain, _) = next.materialize();
-    assert_eq!(plain.image_set.measurements.distance_measurement_count(), 2);
-    assert_eq!(plain.metadata.distance_measurement_count, Some(2));
+    assert_eq!(plain.image_set.annotations.annotation_distance_count(), 2);
+    assert_eq!(plain.metadata.annotation_distance_count, Some(2));
     assert_ne!(next, value);
     // A point edit on top keeps the measurements.
     let mut edited = next.clone();
     edited.delete_point(0).unwrap();
-    assert_eq!(edited.measurements(), next.measurements());
+    assert_eq!(edited.annotations(), next.annotations());
 }
 
 /// A value built by hand whose columns disagree in length is read without a
@@ -524,15 +517,13 @@ fn a_value_with_its_own_measurements_materializes_them() {
 #[test]
 fn columns_of_different_lengths_are_read_without_a_panic() {
     let mut recon = SfmrReconstruction::demo(10);
-    recon.image_set.measurements = MeasurementsData {
-        distance: Some(DistanceMeasurementsData {
-            distances: Array1::from(vec![1.0, 2.0]),
-            units: Array1::from(vec![LengthUnit::Metre.code()]),
-            image_indexes: Array2::from_shape_vec((1, 2), vec![0, 1]).unwrap(),
-            endpoints_xy: Array3::from_shape_vec((1, 2, 2), vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
-            labels: vec!["only".into()],
-        }),
-    };
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
+        distances: Array1::from(vec![1.0, 2.0]),
+        units: Array1::from(vec![LengthUnit::Metre.code()]),
+        image_indexes: Array2::from_shape_vec((1, 2), vec![0, 1]).unwrap(),
+        endpoints_xy: Array3::from_shape_vec((1, 2, 2), vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
+        labels: vec!["only".into()],
+    });
     let value = EditedReconstruction::new(Arc::new(recon));
     let short = item_of(&value, 1);
     let d = distance(&short);
@@ -869,7 +860,7 @@ fn a_measurement_started_from_a_pixel_holds_endpoint_a_alone() {
     // absent, and appends a row, since it has no origin.
     assert_eq!(commit_measurement_preconditions(&value, item, None), Ok(()));
     let bare = commit_measurement(&value, item, None).unwrap();
-    let m = bare.value.measurements().distance.as_ref().unwrap();
+    let m = bare.value.annotations().distance.as_ref().unwrap();
     assert_eq!(m.row(3).endpoints[1], None);
     assert_eq!(m.row(3).distance, None);
     assert_eq!(m.row(3).label, "measurement 1");
@@ -900,7 +891,7 @@ fn a_new_measurement_takes_the_first_label_nothing_holds() {
     // leave `measurement 3` the first free one; `measurement 4` held further
     // on does not matter.
     let mut recon = (*value.base).clone();
-    let m = recon.image_set.measurements.distance.as_mut().unwrap();
+    let m = recon.image_set.annotations.distance.as_mut().unwrap();
     m.labels[0] = "measurement 1".into();
     m.labels[2] = "measurement 4".into();
     let value = EditedReconstruction::new(Arc::new(recon));

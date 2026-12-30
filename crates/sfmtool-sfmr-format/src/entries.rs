@@ -441,57 +441,82 @@ pub(crate) fn tracks_point_indexes(observation_count: impl std::fmt::Display) ->
     format!("tracks/point_indexes.{observation_count}.uint32.zst")
 }
 
-/// `measurements/` — the directory every measurement-section entry sits under,
-/// in the subdirectory of its kind.
+/// `measurements/` — the directory that holds the distance kind in a file of
+/// version 17 to 21, and no entry of a later one.
 ///
-/// The reader and verifier look for any entry with this prefix to refuse
-/// version 16 files carrying one.
+/// The trailing slash is part of it, as in [`annotations_section_prefix`].
 pub(crate) fn measurements_section_prefix() -> &'static str {
     "measurements/"
 }
 
-/// `measurements/distance/` — the directory of the distance kind's entries.
-///
-/// The reader and verifier look for any entry with this prefix to refuse a
-/// partial distance kind, one without its `metadata.json`.
-pub(crate) fn distance_measurements_prefix() -> &'static str {
-    "measurements/distance/"
+/// Where a file stores the distance kind and what it calls the number of
+/// distances, the one thing about the kind that differs between the versions
+/// that hold it. The reader, the verifier and the entry-name checks take the
+/// names of the file's version and are otherwise the same for all of them; the
+/// writer uses [`Self::CURRENT`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DistanceNames {
+    /// The directory of the kind's entries, with its trailing slash.
+    pub(crate) prefix: &'static str,
+    /// The key that holds the number of distances, in the top-level
+    /// `metadata.json` and in the kind's own.
+    pub(crate) count_key: &'static str,
 }
 
-/// `measurements/distance/metadata.json.zst` — the distance kind's metadata,
-/// whose presence makes the kind present.
-pub(crate) fn distance_measurements_metadata() -> &'static str {
-    "measurements/distance/metadata.json.zst"
-}
+impl DistanceNames {
+    /// The names from [`ANNOTATION_DISTANCE_FORMAT_VERSION`](crate::ANNOTATION_DISTANCE_FORMAT_VERSION) on.
+    pub(crate) const CURRENT: Self = Self {
+        prefix: "annotations/distance/",
+        count_key: "annotation_distance_count",
+    };
 
-/// `measurements/distance/distances` — measured physical distance per
-/// measurement.
-pub(crate) fn distance_measurements_distances(count: impl std::fmt::Display) -> String {
-    format!("measurements/distance/distances.{count}.float32.zst")
-}
+    /// The names from [`MEASUREMENTS_FORMAT_VERSION`](crate::MEASUREMENTS_FORMAT_VERSION)
+    /// up to the version before [`ANNOTATION_DISTANCE_FORMAT_VERSION`](crate::ANNOTATION_DISTANCE_FORMAT_VERSION).
+    pub(crate) const IN_MEASUREMENTS: Self = Self {
+        prefix: "measurements/distance/",
+        count_key: "distance_measurement_count",
+    };
 
-/// `measurements/distance/endpoints_xy` — sub-pixel `(x, y)` coordinates of the
-/// two endpoints of each measurement.
-pub(crate) fn distance_measurements_endpoints_xy(count: impl std::fmt::Display) -> String {
-    format!("measurements/distance/endpoints_xy.{count}.2.2.float32.zst")
-}
+    /// The names a file of `version` uses.
+    pub(crate) fn of_version(version: u32) -> Self {
+        if version < crate::ANNOTATION_DISTANCE_FORMAT_VERSION {
+            Self::IN_MEASUREMENTS
+        } else {
+            Self::CURRENT
+        }
+    }
 
-/// `measurements/distance/image_indexes` — observing image index pair per
-/// measurement.
-pub(crate) fn distance_measurements_image_indexes(count: impl std::fmt::Display) -> String {
-    format!("measurements/distance/image_indexes.{count}.2.uint32.zst")
-}
+    /// `metadata.json` — the kind's metadata, whose presence says the kind is
+    /// present.
+    pub(crate) fn metadata(self) -> String {
+        format!("{}metadata.json.zst", self.prefix)
+    }
 
-/// `measurements/distance/labels.json.zst` — per-measurement human-readable
-/// labels.
-pub(crate) fn distance_measurements_labels() -> &'static str {
-    "measurements/distance/labels.json.zst"
-}
+    /// `distances` — the stated physical distance of each row.
+    pub(crate) fn distances(self, count: impl std::fmt::Display) -> String {
+        format!("{}distances.{count}.float32.zst", self.prefix)
+    }
 
-/// `measurements/distance/units` — legend-indexed length unit code per
-/// measurement.
-pub(crate) fn distance_measurements_units(count: impl std::fmt::Display) -> String {
-    format!("measurements/distance/units.{count}.uint8.zst")
+    /// `endpoints_xy` — sub-pixel `(x, y)` coordinates of the two endpoints of
+    /// each distance.
+    pub(crate) fn endpoints_xy(self, count: impl std::fmt::Display) -> String {
+        format!("{}endpoints_xy.{count}.2.2.float32.zst", self.prefix)
+    }
+
+    /// `image_indexes` — the image index pair of each distance.
+    pub(crate) fn image_indexes(self, count: impl std::fmt::Display) -> String {
+        format!("{}image_indexes.{count}.2.uint32.zst", self.prefix)
+    }
+
+    /// `labels.json` — the human-readable label of each distance.
+    pub(crate) fn labels(self) -> String {
+        format!("{}labels.json.zst", self.prefix)
+    }
+
+    /// `units` — the legend-indexed length unit code of each distance.
+    pub(crate) fn units(self, count: impl std::fmt::Display) -> String {
+        format!("{}units.{count}.uint8.zst", self.prefix)
+    }
 }
 
 /// `annotations/` — the directory every annotation-section entry sits under,

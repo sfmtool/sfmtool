@@ -18,7 +18,7 @@ Each format crate has one constant for the version its writer writes:
 
 | Format | Constant | Current version | Oldest version read |
 |--------|----------|-----------------|---------------------|
-| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 21 | 16 |
+| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 22 | 16 |
 | `.matches` | [`MATCHES_FORMAT_VERSION`](../../crates/sfmtool-matches-format/src/types.rs) | 10 | 10 |
 | `.sift` | [`SIFT_FORMAT_VERSION`](../../crates/sfmtool-sift-format/src/types.rs) | 2 | 2 |
 | `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 3 | 2 |
@@ -107,7 +107,10 @@ reader which rules an older file follows. The cases met so far:
   supported, and the format spec says which files are refused.
 - **A changed meaning, unit, data type or entry name.** `.sfmr` version 16
   stores the sharpness and five observation-reading columns as `float16` and
-  the two bitmap scores as their ZNCC deficits `1 − z`; `.sfmr` version 5,
+  the two bitmap scores as their ZNCC deficits `1 − z`; `.sfmr` version 22
+  moves the distances from `measurements/distance/` to
+  `annotations/distance/` and renames their count, and refuses either layout
+  in a file of the other's versions; `.sfmr` version 5,
   `.matches` version 2 and `.camrig` version 2 changed the stored poses to the
   canonical camera convention with no change of layout. A changed meaning
   needs the change even when every entry keeps its name and layout: the
@@ -118,6 +121,8 @@ reader which rules an older file follows. The cases met so far:
 - **A change to what a hash covers.** `.sfmr` version 8 moved the write time
   out of `metadata.json` and so out of `content_xxh128`, and version 10 moved
   the depth statistics into a `derived/` section outside `content_xxh128`.
+  Version 22 has one hash over both kinds of annotation where versions 17 to
+  21 have a hash of the distances' own.
   A reader that verified a file under the other version's rules would refuse
   a sound file, or pass a broken one.
 
@@ -137,10 +142,13 @@ the changed version refuses are ones development builds wrote. Where a
 checked-in file holds it, the change takes a new version, as `.sfmr` version
 18 did rather than changing version 17
 ([sfmr-file-format.md § Version 17 → Version 18](sfmr-file-format.md#version-17--version-18)),
-and as version 19 did rather than changing version 18, since three
+as version 19 did rather than changing version 18, since three
 checked-in files are at version 18 and version 19 requires a section they
 do not hold
-([§ Version 18 → Version 19](sfmr-file-format.md#version-18--version-19)).
+([§ Version 18 → Version 19](sfmr-file-format.md#version-18--version-19)),
+and as version 22 did, since a checked-in file stores distances under the
+names version 22 changed
+([§ Version 21 → Version 22](sfmr-file-format.md#version-21--version-22)).
 
 ## What a version change consists of
 
