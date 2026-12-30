@@ -1035,6 +1035,24 @@ fn memory_running_out_in_a_decode_keeps_its_kind() {
     );
 }
 
+/// A truncated frame is a damaged one whatever the limit. The one-call decoder
+/// cannot size it, so it reserves the whole limit first. No allocation can be
+/// `usize::MAX` bytes, so that is refused on every platform without asking the
+/// system for memory.
+#[test]
+fn a_truncated_frame_is_damaged_under_a_limit_too_large_to_reserve() {
+    let frame = sfmtool_archive_io::zstd_compress(b"{}", 3).unwrap();
+    let decode = |stored| crate::read::decode_json_entry("a.zst", stored, usize::MAX);
+    assert_eq!(decode(&frame).unwrap(), b"{}");
+
+    let error = decode(&frame[..frame.len() - 1]).unwrap_err();
+    assert!(
+        matches!(&error, KdfError::Io(e) if e.kind() == std::io::ErrorKind::InvalidData
+            && e.to_string().starts_with("zstd decode failed for a.zst: ")),
+        "unexpected: {error:?}"
+    );
+}
+
 /// A frame that does not decode is a file the verifier cannot read, whether
 /// it is a single-frame `.zst` entry or one block of a `.frames` corpus: both
 /// are an `Io` error, which `verify_kdf` returns as an error rather than as a
