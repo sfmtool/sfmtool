@@ -1552,7 +1552,7 @@ that name is left.
 
 ### The struct's fields
 
-Built for the eleven constants whose tasks run a registered op: their facts are in the
+Built for the twelve constants whose tasks run a registered op: their facts are in the
 op's declaration, by the rules below, and the constants are gone. The rest of the
 constants stay until their tasks are ops ([Every constant as an
 op](#every-constant-as-an-op)). Either gives the `TaskDescription` that the queues,
@@ -1589,7 +1589,7 @@ the panel, the lock and the cancel work from
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that. No declaration of it is built, since the rule gives the kind
-    and the lock of each of the eleven ops, and an op with no output has no description
+    and the lock of each of the twelve ops, and an op with no output has no description
     until then.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
     new tracks on the bench and commit them into the reconstruction. Find
@@ -2331,8 +2331,8 @@ One op at a time, each step leaving every surface working:
    Calibrated.
 
    The sixth is Calibrate Images Not Calibrated, which shares its run and its error
-   type with the fifth, and asks the checks of that before its own. Its edit refused a reconstruction whose every
-   image is calibrated, and so does the op.
+   type with the fifth, and asks the checks of that before its own. Its edit refused a
+   reconstruction whose every image is calibrated, and so does the op.
 
    Clear Inconsistent Colour stays a constant, since its report needs what the op layer
    does not have. It has values per image (`images`), which are a `PerElement`, and
