@@ -355,9 +355,25 @@ rather than by the paper's direct rotation recovery. The alignment is exact
 for three points, so clean inputs reproduce the generating pose to
 floating-point accuracy.
 
+The unit of a scene is arbitrary, and the solver's constants compare numbers
+without a length: `p3p_solve` divides the three points by a unit of the
+triple's own size, solves, and multiplies the translations by that unit. This
+matters most for the cubic, whose leading coefficient scales as the sixth power
+of a length, and which is solved as a quadratic where that coefficient is below
+`CUBIC_LEADING_EPS`. The unit is the largest power of two at or below the
+largest coordinate difference between two of the points, so dividing by it
+rounds nothing, and points restated in a unit that is a power of two times
+another give the same rotations to the bit and the translations times that
+power. The points are not moved to an origin of their own: the side lengths and
+the alignment read only differences between points, so the error of a triple far
+from the world origin is that of its rounded coordinates, and moving the triple
+does not remove it.
+
 Degenerate inputs return an empty result rather than poses: collinear
-`X_i` (alignment is rank-deficient), coincident or antipodal bearings,
-and non-finite values. Collinearity is read off the **second** singular
+`X_i` (alignment is rank-deficient), two points closer than `1e-9` of the
+triple's unit, coincident or antipodal bearings, and non-finite values. A
+solution whose translation is too long for an `f64` is left out.
+Collinearity is read off the **second** singular
 value of the Kabsch cross-covariance rather than the third, because three
 points are always coplanar: the third singular value is ~0 for every
 triple — that free plane-normal direction is fixed by the determinant
@@ -389,7 +405,16 @@ refit: minimize `Σ sin²θ_i = Σ (1 − (b_i · d_i)²)` over the current
 inliers, the squared norm of the component of `d_i` perpendicular to `b_i`
 (close to `θ_i²` at small angles), by Gauss-Newton with a local `SO(3) × R³`
 parameterization (rotation updates composed from a rotation-vector
-increment), and rescore.
+increment), and rescore. The normal equations carry a small ridge, the
+[floor](bundle-adjustment.md#the-solve) of the bundle adjuster's damping: a
+fixed number on the rotation's entries and a fraction of their own trace on the
+translation's, whose entries are per squared scene unit. The iterations stop,
+after ten at the latest, when the rotation step is below `1e-12` rad and the
+translation step below `1e-12` of the distance to the nearest inlier. A point
+within `1e-15` of the translation's length of the camera centre has no
+direction, and is not an inlier. The estimator therefore gives the same
+consensus and rotation in every scene unit, to the bit between units a power of
+two apart.
 A refit replaces the pose when it does not shrink the consensus: when it
 has more inliers, or the same number and a lower value of the cost
 Gauss-Newton minimizes, evaluated over the inliers it was fitted to.
@@ -536,6 +561,12 @@ for each `ResectPoseError`.
   generating pose appears among `p3p_solve`'s solutions to
   floating-point accuracy, including near-planar point triples and
   wide/narrow bearing spreads.
+- **Scene unit**: exact triples whose lengths are a few units are recovered
+  when restated at scales from `1e-6` to `1e6`. Restated in units that are
+  powers of two from `2⁻⁶⁰` to `2⁴⁰`, a triple gives the same solutions, the
+  estimator the same consensus, trial count and pose, and the refit of a
+  consensus the same pose: the rotations to the bit, and the translations times
+  the unit.
 - **Multiplicity**: configurations with more than one valid solution
   return all of them; the estimator disambiguates with a fourth point.
 - **Degeneracy**: collinear points, repeated bearings, and non-finite

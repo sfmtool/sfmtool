@@ -239,6 +239,29 @@ fn degenerate_inputs_return_empty() {
     assert!(p3p_solve(&b, &inf_x).is_empty(), "non-finite point");
 }
 
+#[test]
+fn a_translation_too_long_for_f64_gives_no_pose() {
+    // A right triangle with legs of `unit`, seen from ten times as far away.
+    let b = [
+        Vector3::new(0.0, 0.0, -10.0),
+        Vector3::new(1.0, 0.0, -10.0),
+        Vector3::new(0.0, 1.0, -10.0),
+    ];
+    let solve_at = |unit: f64| {
+        let x = [
+            Point3::origin(),
+            Point3::new(unit, 0.0, 0.0),
+            Point3::new(0.0, unit, 0.0),
+        ];
+        p3p_solve(&b, &x)
+    };
+    let longest = |poses: &[Pose]| poses.iter().map(|(_, t)| t.amax()).fold(0.0, f64::max);
+    let representable = solve_at(1e300);
+    assert!(!representable.is_empty());
+    assert!(longest(&representable).is_finite());
+    assert_eq!(solve_at(1e308), []);
+}
+
 /// A contaminated correspondence set: the scene, per-correspondence bearings
 /// and points, and a per-correspondence inlier mask.
 type ContaminatedSet = (Scene, Vec<Vector3<f64>>, Vec<Point3<f64>>, Vec<bool>);
@@ -548,5 +571,125 @@ fn estimate_absolute_pose_recovers_a_wide_fov_pose() {
         );
         assert!(est.rotation.angle_to(&scene.rotation) < 1e-9);
         assert!((est.translation - scene.translation).norm() < 1e-9);
+    }
+}
+
+// ── The scene's unit ───────────────────────────────────────────────────────
+
+/// Powers of two a scene is restated in: the lengths of these tests, a few
+/// units, become 1e-18 to 1e13.
+const UNIT_POWERS: [i32; 6] = [-60, -20, -10, 10, 20, 40];
+
+/// `points` stated in a unit `1/unit` as long.
+fn restated(points: &[Point3<f64>], unit: f64) -> Vec<Point3<f64>> {
+    points.iter().map(|p| p * unit).collect()
+}
+
+#[test]
+fn a_triple_gives_the_same_poses_in_every_scene_unit() {
+    let mut solutions = 0;
+    for seed in 0..200 {
+        let scene = Scene::new(3, seed * 7 + 1);
+        let b = [scene.bearings[0], scene.bearings[1], scene.bearings[2]];
+        let solve_at = |unit: f64| {
+            let x = restated(&scene.points, unit);
+            let poses = p3p_solve(&b, &[x[0], x[1], x[2]]);
+            let restore = |(r, t): Pose| (r, t / unit);
+            poses.into_iter().map(restore).collect::<Vec<_>>()
+        };
+        let one = solve_at(1.0);
+        solutions += one.len();
+        for power in UNIT_POWERS {
+            assert_eq!(
+                solve_at(2f64.powi(power)),
+                one,
+                "seed {seed} at a unit of 2^{power}"
+            );
+        }
+    }
+    assert!(
+        solutions >= 200,
+        "only {solutions} solutions over 200 triples"
+    );
+}
+
+#[test]
+fn an_exact_triple_is_recovered_at_every_scale() {
+    for scale in [1e-6, 1e-3, 1.0, 1e3, 1e6] {
+        for seed in 0..200 {
+            let scene = Scene::new(3, seed * 7 + 1);
+            let b = [scene.bearings[0], scene.bearings[1], scene.bearings[2]];
+            let x = restated(&scene.points, scale);
+            let poses: Vec<Pose> = p3p_solve(&b, &[x[0], x[1], x[2]])
+                .into_iter()
+                .map(|(r, t)| (r, t / scale))
+                .collect();
+            assert!(
+                contains_truth(&poses, &scene),
+                "scale {scale:e}, seed {seed}: none of {} solutions is the generating pose",
+                poses.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn an_estimate_is_the_same_in_every_scene_unit() {
+    for seed in 0..4 {
+        let (_, bearings, points, _) = contaminated(120, 0.4, 0.002, 31 + seed);
+        let options = AbsolutePoseOptions {
+            seed,
+            ..Default::default()
+        };
+        let estimate_at = |unit: f64| {
+            let est = estimate_absolute_pose(&bearings, &restated(&points, unit), &options)
+                .unwrap_or_else(|| panic!("seed {seed}: no pose at a unit of {unit:e}"));
+            let translation = est.translation / unit;
+            (est.rotation, translation, est.inliers, est.iterations)
+        };
+        let one = estimate_at(1.0);
+        for power in UNIT_POWERS {
+            assert_eq!(
+                estimate_at(2f64.powi(power)),
+                one,
+                "seed {seed} at a unit of 2^{power}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_refit_is_the_same_in_every_scene_unit() {
+    let (scene, bearings, points, _) = contaminated(60, 1.0, 0.002, 5);
+    let inliers: Vec<usize> = (0..points.len()).collect();
+    let r0 = UnitQuaternion::from_scaled_axis(Vector3::new(0.03, -0.02, 0.01)) * scene.rotation;
+    let t0 = scene.translation + Vector3::new(0.1, -0.2, 0.15);
+    let refit_at = |unit: f64| {
+        let (r, t) = refine_pose(r0, t0 * unit, &bearings, &restated(&points, unit), &inliers);
+        (r, t / unit)
+    };
+    let one = refit_at(1.0);
+    let cost = |r, t| angular_cost(r, t, &bearings, &points, &inliers);
+    assert!(
+        cost(&one.0, &one.1) < cost(&scene.rotation, &scene.translation),
+        "the refit fits the noisy bearings no better than the generating pose"
+    );
+    for power in UNIT_POWERS {
+        assert_eq!(refit_at(2f64.powi(power)), one, "at a unit of 2^{power}");
+    }
+}
+
+#[test]
+fn a_point_on_the_camera_centre_has_no_direction_in_any_scene_unit() {
+    let r = UnitQuaternion::identity();
+    let t = Vector3::new(1.0, -2.0, 3.0);
+    // Two units in the last place off the centre, and a point 1e-6 off it.
+    let on_centre = Point3::new(-1.0, 2.0, -3.0 * (1.0 + f64::EPSILON));
+    let near = Point3::new(-1.0, 2.0, -3.0 - 1e-6);
+    for power in UNIT_POWERS {
+        let unit = 2f64.powi(power);
+        assert_eq!(predict_dir(&r, &(t * unit), &(on_centre * unit)), None);
+        let direction = predict_dir(&r, &(t * unit), &(near * unit));
+        assert_eq!(direction, Some(-Vector3::z()), "at a unit of 2^{power}");
     }
 }
