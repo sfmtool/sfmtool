@@ -613,7 +613,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           0 and 1, each also with endpoint (a or b), resolved, whether it has a \
                           position, and past_border_patch_widths, how far it was extrapolated past \
                           its patch's border as a fraction of the patch's width (0 where the patch \
-                          holds the pixel, null without a position); one not placed is null, and vertex_count is 2 all the same. A \
+                          holds the pixel, null without a position); one not placed is null, and \
+                          vertex_count is 2 all the same. A \
                           distance also has stated_distance, its unit and result, whose state is \
                           with_unit (reconstructed_distance and error in the distance's own unit, \
                           error_percent, implied_scale = stated over reconstructed) where the file \
@@ -696,8 +697,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "The other images that show the place one endpoint of a distance \
                           item names, as Annotation View's Switch image… popup lists them: \
                           for each observation in the endpoint's image whose square holds its \
-                          pixel, or reaches it extrapolated where none does (chosen or not), every other observation of that point, at \
-                          the pixel where that observation's square holds the same texel. \
+                          pixel, or reaches it extrapolated where none does (chosen or not), \
+                          every other observation of that point, at the pixel where that \
+                          observation's square holds the same texel. \
                           views lists each with point and point_id, observation, camera_image \
                           and camera_image_name, pixel, patch_coords (s, t), localization (the \
                           observation's stored self-similarity length on the patch, in scene \

@@ -435,8 +435,9 @@ impl std::fmt::Display for EndpointRefusal {
 impl std::error::Error for EndpointRefusal {}
 
 /// The settings of [`resolve_measurement_endpoint`]: how far a square is
-/// extended to a pixel none holds, how deep the front layer reaches, the weight of the offset factor, and the reference-view rule's
-/// settings that the cost reads the same readings with.
+/// extended to a pixel none holds, how deep the front layer reaches, the weight
+/// of the offset factor, and the reference-view rule's settings that the cost
+/// reads the same readings with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeasurementEndpointOptions {
     /// Where no square holds the pixel, how far past its border a flat square

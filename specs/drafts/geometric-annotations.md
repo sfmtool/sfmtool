@@ -1937,7 +1937,8 @@ resolution of 24, `1/8` of the width.
   among squares that hold the pixel.
 - *A pixel some square holds* resolves as it did, bit for bit, and the extended
   squares are neither considered nor returned for it. No reading that existed
-  changed.
+  changed. A scale can: a measurement left out before because no square held an
+  endpoint now counts in the median.
 - *Seen from behind, behind the camera or grazing.* An extended square is
   excluded where one that holds the pixel is. The limit bounds the place in
   space, so no limit on the angle is set.

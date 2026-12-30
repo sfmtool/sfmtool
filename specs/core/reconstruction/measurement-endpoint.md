@@ -342,6 +342,11 @@ the side the place lies past.
   exactly equally near, they are `Ranked` by the cost (§ "The cost") and picked
   as there, but without the front layer's limit on depth; a finite one goes
   before one at infinity.
+- **Depth is not compared.** A patch counts by its own width, so where a large
+  far patch and a small near one are both in reach, the far one answers if it
+  ends nearer in its own widths, and a square at infinity can answer beside a
+  finite one in the same way. The front layer (§ "Occlusion at an edge") decides
+  only among squares that hold the pixel.
 - **The position is the same expression**, `X_p + s·u + t·v`, now with `|s|` or
   `|t|` over `1`: the point's own patch plane continued. So the position does
   not step as a pixel crosses a square's border. A square of directions, at

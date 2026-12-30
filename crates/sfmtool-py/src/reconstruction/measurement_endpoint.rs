@@ -228,7 +228,8 @@ impl PySfmrReconstruction {
     /// square faces away from its camera, and on a measured surface where the
     /// observation does not show the texel. The chosen candidate's point comes
     /// first. A place past the border of its patch is offered at the same place
-    /// past the other observations' squares. See ``specs/core/reconstruction/measurement-endpoint.md``.
+    /// past the other observations' squares.
+    /// See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:
     ///     image: The image index.

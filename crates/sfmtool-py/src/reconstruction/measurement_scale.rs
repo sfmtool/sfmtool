@@ -50,8 +50,8 @@ impl PySfmrReconstruction {
     ///     ``scene_distance``, ``factor``, ``deviation_percent`` (signed,
     ///     of the median) and ``past_border_patch_widths``, how far endpoints A
     ///     and B were extrapolated past their patches' borders, as fractions of
-    ///     the patches' widths, ``0`` for one a square holds; ``excluded``, one dict per measurement that gives
-    ///     no factor with ``index``, ``label`` and ``reason``, a sentence; and
+    ///     the patches' widths, ``0`` for one a square holds; ``excluded``, one
+    ///     dict per measurement that gives no factor with ``index``, ``label`` and ``reason``, a sentence; and
     ///     ``statistics``, a dict with ``count``, ``median``, ``mean``,
     ///     ``sample_std`` and ``sample_std_percent``
     ///     (``None`` for one measurement), ``median_absolute_deviation``,
