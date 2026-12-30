@@ -127,9 +127,9 @@ fn a_focused_measurement_keeps_the_point_selection_and_leaves_with_another_row()
         .unwrap();
     state.select_point(PointRef::new(id, 2));
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
-    state.select_measurement(MeasurementRef::distance(id, 3));
+    state.select_annotation(MeasurementRef::distance(id, 3));
     assert_eq!(state.focused_item(), None);
     // Unfocusing a measurement leaves the point selection alone.
     state
@@ -160,14 +160,14 @@ fn each_panel_s_label_is_its_own_kind_s() {
     assert_eq!(state.focused_track_label(id), None);
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
     // A tick of Track View's box with no point selected goes back to the
-    // track, and Annotation View's with no measurement or annotation selected
+    // track, and Annotation View's with no annotation selected
     // to the measurement.
     assert_eq!(
         state.most_recent_item_of(ItemKind::Track),
         Some((id, track))
     );
     assert_eq!(
-        state.most_recent_measurement_or_annotation_item(),
+        state.most_recent_annotation_item(),
         Some((id, "distance #0".to_string()))
     );
 }
@@ -179,23 +179,17 @@ fn each_panel_s_label_is_its_own_kind_s() {
 fn the_edit_box_puts_focuses_and_unfocuses() {
     let (mut state, id) = measured_state(Some("m"));
     assert_eq!(
-        state.set_measurement_or_annotation_editing(id, true),
+        state.set_annotation_editing(id, true),
         Err(super::nothing_to_edit())
     );
-    state.select_measurement(MeasurementRef::distance(id, 2));
-    state
-        .set_measurement_or_annotation_editing(id, true)
-        .unwrap();
+    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.set_annotation_editing(id, true).unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
-    state
-        .set_measurement_or_annotation_editing(id, false)
-        .unwrap();
+    state.set_annotation_editing(id, false).unwrap();
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench(id).unwrap().len(), 1);
-    state.selected_measurement_or_annotation = None;
-    state
-        .set_measurement_or_annotation_editing(id, true)
-        .unwrap();
+    state.selected_annotation = None;
+    state.set_annotation_editing(id, true).unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
 }
 
@@ -315,7 +309,7 @@ fn a_commit_that_changes_nothing_pushes_no_version() {
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
-    state.selected_measurement_or_annotation = None;
+    state.selected_annotation = None;
     let before = version_count(&state, id);
     let committed = state.commit_bench_measurement(id, "distance #0").unwrap();
     assert!(!committed.changed);
@@ -416,9 +410,12 @@ fn an_item_endpoint_click_selects_its_image_and_the_endpoint() {
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 1))
         .unwrap();
-    state.select_item_endpoint(id, EndpointSide::B);
+    state.select_item_vertex(id, EndpointSide::B.index());
     assert_eq!(state.selected_image, Some(ImageRef::new(id, 1)));
-    assert_eq!(state.selected_endpoint, Some(EndpointSide::B));
+    assert_eq!(
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::B.index())
+    );
     assert_eq!(state.focused_measurement_label(id), Some("distance #1"));
 }
 
@@ -428,7 +425,7 @@ fn an_item_endpoint_click_selects_its_image_and_the_endpoint() {
 #[test]
 fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 2));
+    state.select_annotation(MeasurementRef::distance(id, 2));
     state
         .delete_measurement(MeasurementRef::distance(id, 1))
         .unwrap();
@@ -448,7 +445,7 @@ fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
     );
     // Undo the delete again, then delete image 1, which drops rows 1 and 4.
     state.undo(id).unwrap();
-    state.select_measurement(MeasurementRef::distance(id, 3));
+    state.select_annotation(MeasurementRef::distance(id, 3));
     state.delete_image(ImageRef::new(id, 1)).unwrap();
     assert_eq!(
         state.selected_measurement(),
@@ -466,7 +463,7 @@ fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
     );
     // A selected row the redone step drops is cleared.
     state.undo(id).unwrap();
-    state.select_measurement(MeasurementRef::distance(id, 4));
+    state.select_annotation(MeasurementRef::distance(id, 4));
     state.redo(id).unwrap();
     assert_eq!(state.selected_measurement(), None);
 }
@@ -1307,7 +1304,7 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
-    state.select_measurement(MeasurementRef::distance(id, 1));
+    state.select_annotation(MeasurementRef::distance(id, 1));
     state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.start_measurement_here(ImageRef::new(id, 1), [141.6, 198.4], Tab::ImageDetail);

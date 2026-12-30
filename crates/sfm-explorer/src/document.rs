@@ -173,8 +173,8 @@ impl Version {
 /// stored annotations ([`AnnotationMap`]).
 ///
 /// Few edits renumber rows: deleting an image drops the measurements with an
-/// endpoint in it and the edges left with too few vertices, and deleting a
-/// measurement or an annotation drops one row. Every other step leaves every
+/// endpoint in it and the edges left with too few vertices, and deleting an
+/// annotation drops one row. Every other step leaves every
 /// row where it was, which is the identity, the empty map. A commit that
 /// appends a row is the identity too: no row moves, and the appended row
 /// exists only in the commit's own descendants, which are the only versions
@@ -728,7 +728,7 @@ impl History {
     }
 
     /// Append the next version stating as many of the three halves as the step
-    /// changed. A commit of a bench item, and a step on a measurement or
+    /// changed. A commit of a bench item, and a step on an
     /// annotation item committed with it while Auto-Commit is ticked, state
     /// two, the value and the bench; a bake is the only one that states all three.
     ///

@@ -258,15 +258,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "focus_bench_item",
             description: "Focus one item on the bench: the item Track View (a track) or \
-                          Annotation View (a measurement or an annotation) shows with its Edit \
+                          Annotation View (an annotation, of either kind) shows with its Edit \
                           box ticked, and the item a bench tool acts on when it names none. \
                           There is one focused item for the whole viewer, so focusing an item \
                           unfocuses any other, on this bench or another. Not a step: it pushes \
                           no version and writes one Selection row in the Action Log, and a background task on the \
                           reconstruction does not refuse it. It selects the item's \
                           reconstruction and its origin point, or clears the point selection \
-                          when the item has none; a measurement or an annotation item \
-                          instead selects its origin, a stored measurement or annotation, or \
+                          when the item has none; an annotation item, a \
+                          measurement or an edge, instead selects its origin, the stored \
+                          annotation it came from, or \
                           clears that selection when it has none, and leaves the point \
                           selection alone. The reply \
                           names the item, with changed: false when it was focused already.",
@@ -291,8 +292,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Stop editing: every item stays on its bench and none is focused, which \
                           is Track View's or Annotation View's Edit box cleared. For a track it \
                           selects the item's origin point, or clears the point selection when \
-                          the item has none, so the panel shows that point's committed track; a \
-                          measurement or an annotation leaves the selection as it is. It names no \
+                          the item has none, so the panel shows that point's committed track; an \
+                          annotation leaves the selection as it is. It names no \
                           reconstruction, since there is one focused item for the viewer. Not a \
                           step: it pushes no version and writes one Selection row. The reply \
                           names the item it unfocused; with nothing focused, both are null and \
@@ -1739,7 +1740,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           set_bench_edge_vertex and the others) where the edge has two or \
                           more vertices; cleared, they leave the reconstruction alone until \
                           commit_bench_measurement or commit_bench_annotation. Ticking it \
-                          commits the focused measurement or annotation item at once \
+                          commits the focused annotation item, a measurement or an edge, at once \
                           where it holds what its row does not and its commit is \
                           not refused, as the checkbox does. The reply is the document \
                           get_measurement_auto_commit returns, with committed naming the row \

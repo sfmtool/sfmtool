@@ -20,13 +20,14 @@ use sfmtool_core::bench::{self, BenchItem, EditableMeasurement, ItemKind};
 use sfmtool_core::LengthUnit;
 
 use crate::action_log::{version_step_text, Kind};
+use crate::annotations::AnnotationRef;
 use crate::bench::annotation::AnnotationCommitted;
 use crate::bench::ViewOnlyStep;
 use crate::document::MeasurementMap;
 use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::version_before;
-use crate::state::{AppState, MeasurementOrAnnotationRef};
+use crate::state::AppState;
 
 #[cfg(test)]
 mod tests;
@@ -274,10 +275,15 @@ pub(crate) fn not_a_measurement(label: &str) -> String {
     format!("{label} is a track, not a measurement.")
 }
 
-/// The sentence a step asked for a track or a measurement (`wanted`) names an
-/// annotation item with.
-pub(crate) fn an_annotation_not(label: &str, wanted: &str) -> String {
-    format!("{label} is an annotation, not a {wanted}.")
+/// The sentence a step asked for a track names an edge item with.
+pub(crate) fn an_edge_not_a_track(label: &str) -> String {
+    format!("{label} is an edge, not a track.")
+}
+
+/// The sentence a step asked for a measurement names an edge item with: both
+/// are annotations, and the annotation tools are the ones that take an edge.
+pub(crate) fn an_edge_not_a_measurement(label: &str) -> String {
+    format!("{label} is an edge, not a measurement: the annotation tools take it.")
 }
 
 impl AppState {
@@ -401,57 +407,6 @@ impl AppState {
         ))
     }
 
-    /// Select endpoint `side` of the focused measurement item on `id`'s
-    /// bench, as a click on its block in Annotation View's edited mode does:
-    /// the endpoint's image, with its pixel for Image Detail to reveal, then
-    /// the endpoint, as [`Self::select_endpoint`] does for a stored row. An
-    /// endpoint whose image is past the image set selects the endpoint alone,
-    /// and one not placed selects nothing.
-    pub(crate) fn select_item_endpoint(
-        &mut self,
-        id: ReconId,
-        side: crate::measurements::EndpointSide,
-    ) {
-        let Some((image, [x, y])) = self.focused_item_endpoint(id, side) else {
-            return;
-        };
-        let in_set = self
-            .node(id)
-            .is_some_and(|node| image.index() < node.recon().image_set.images.len());
-        if in_set {
-            self.reveal_in_image(image, [x as f32, y as f32]);
-        }
-        if self.selected_endpoint != Some(side) {
-            self.selected_endpoint = Some(side);
-            let label = self.focused_item_label(id).unwrap_or_default().to_string();
-            self.action_log.record_run(
-                Kind::Selection,
-                "measurement endpoint",
-                format!("Selected endpoint {} of {label}", side.letter()),
-            );
-        }
-    }
-
-    /// A click on endpoint `side` of the focused measurement item on `id`'s
-    /// bench (G1): a click selects it ([`Self::select_item_endpoint`]). A
-    /// Ctrl-click on the endpoint already selected deselects the endpoint
-    /// alone, keeping the item focused ([`Self::deselect_endpoint`]).
-    pub(crate) fn click_item_endpoint(
-        &mut self,
-        id: ReconId,
-        side: crate::measurements::EndpointSide,
-        click: crate::click::Click,
-    ) {
-        if click.toggles()
-            && self.focused_measurement_label(id).is_some()
-            && self.selected_endpoint == Some(side)
-        {
-            self.deselect_endpoint();
-        } else {
-            self.select_item_endpoint(id, side);
-        }
-    }
-
     /// Put the stored measurement `measurement` on its node's bench and focus
     /// it: a double-click on its Measurements row, *Edit on Bench* in the
     /// row's menu, ticking Annotation View's *Edit* box, and the wire's
@@ -483,7 +438,7 @@ impl AppState {
                 measurement.lower_title()
             ));
         }
-        self.select_measurement(measurement);
+        self.select_annotation(measurement);
         if let Some(label) = self.bench_item_from_measurement(measurement) {
             self.focus_bench_item(measurement.recon, &label)?;
             return Ok(PutMeasurement { label, made: false });
@@ -632,7 +587,7 @@ impl AppState {
         let item = match bench.get(label) {
             Some(BenchItem::Measurement(item)) => Arc::clone(item),
             Some(BenchItem::Track(_)) => return Err(not_a_measurement(label)),
-            Some(BenchItem::Annotation(_)) => return Err(an_annotation_not(label, "measurement")),
+            Some(BenchItem::Annotation(_)) => return Err(an_edge_not_a_measurement(label)),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         Ok((index, bench, item))
@@ -655,7 +610,7 @@ impl AppState {
             .map_err(|e| format!("Cannot install that step: {e}"))?;
         let commit = self.push_measurement_version(index, next_bench, label, text)?;
         if let Some(done) = commit.committed() {
-            self.select_measurement(done.measurement);
+            self.select_annotation(done.measurement);
         }
         Ok(commit)
     }
@@ -764,7 +719,7 @@ impl AppState {
     ///
     /// A change writes one `Display` row (`Auto-Commit on`, `Auto-Commit
     /// off`), and the value it holds already writes none. Ticking it commits
-    /// the focused measurement or annotation item at once where it holds
+    /// the focused annotation item at once where it holds
     /// something its row does not and its commit is not refused, as *Commit*
     /// would
     /// ([`Self::commit_bench_measurement`], [`Self::commit_bench_annotation`]),
@@ -790,7 +745,7 @@ impl AppState {
         }
         let focused = *self.focused_item()?;
         let id = focused.node;
-        if let Some(label) = self.focused_annotation_label(id).map(str::to_string) {
+        if let Some(label) = self.focused_edge_label(id).map(str::to_string) {
             if !self.annotation_uncommitted(id, &label)
                 || self.annotation_commit_refusal(id, &label).is_some()
             {
@@ -1043,35 +998,29 @@ impl AppState {
 
     /// Tick (`true`) or clear Annotation View's *Edit* box on `id`.
     ///
-    /// Ticked, the selected measurement or annotation of `id` is put on the
-    /// bench and focused ([`Self::put_measurement_on_bench`],
-    /// [`Self::put_annotation_on_bench`]); with neither selected, the most
-    /// recently focused measurement or annotation item still on a bench is
-    /// focused, and with none of those the tick is refused naming the ways in.
+    /// Ticked, the selected annotation of `id` is put on the bench and focused
+    /// ([`Self::put_measurement_on_bench`],
+    /// [`Self::put_annotation_on_bench`]); with none selected, the most
+    /// recently focused annotation item still on a bench is focused, and with
+    /// none of those the tick is refused naming the ways in.
     /// Cleared, the item is unfocused and stays on the bench, as clearing
     /// Track View's box leaves a track.
-    pub(crate) fn set_measurement_or_annotation_editing(
-        &mut self,
-        id: ReconId,
-        on: bool,
-    ) -> Result<(), String> {
+    pub(crate) fn set_annotation_editing(&mut self, id: ReconId, on: bool) -> Result<(), String> {
         if !on {
             self.unfocus_bench_item();
             return Ok(());
         }
         let selected = self
-            .selected_measurement_or_annotation
+            .selected_annotation
             .filter(|selected| selected.recon() == id);
         match selected {
-            Some(MeasurementOrAnnotationRef::Measurement(measurement)) => {
+            Some(AnnotationRef::Measurement(measurement)) => {
                 self.put_measurement_on_bench(measurement).map(|_| ())
             }
-            Some(MeasurementOrAnnotationRef::Annotation(annotation)) => {
-                self.put_annotation_on_bench(annotation).map(|_| ())
-            }
+            Some(AnnotationRef::Edge(edge)) => self.put_annotation_on_bench(edge).map(|_| ()),
             None => {
                 let (node, label) = self
-                    .most_recent_measurement_or_annotation_item()
+                    .most_recent_annotation_item()
                     .ok_or_else(nothing_to_edit)?;
                 self.focus_bench_item(node, &label)
             }
@@ -1139,7 +1088,7 @@ impl AppState {
         let item = match bench.get(label) {
             Some(BenchItem::Measurement(item)) => Arc::clone(item),
             Some(BenchItem::Track(_)) => return Err(not_a_measurement(label)),
-            Some(BenchItem::Annotation(_)) => return Err(an_annotation_not(label, "measurement")),
+            Some(BenchItem::Annotation(_)) => return Err(an_edge_not_a_measurement(label)),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         let origin = self.resolved_measurement_origin(node, &item);
@@ -1154,7 +1103,7 @@ impl AppState {
         };
         if !commit.wrote {
             self.no_effect(commit.label(&node_label));
-            self.select_measurement(written);
+            self.select_annotation(written);
             return Ok(MeasurementCommitted {
                 measurement: written,
                 replaced: commit.replaced,
@@ -1179,7 +1128,7 @@ impl AppState {
         self.action_log
             .record(Kind::Edit, version_step_text(&text, parent, pushed));
         self.settle_focused_item(id);
-        self.select_measurement(written);
+        self.select_annotation(written);
         Ok(MeasurementCommitted {
             measurement: written,
             replaced: commit.replaced,
@@ -1217,20 +1166,20 @@ impl AppState {
             bench,
             None,
             crate::document::PointMap::Removed(Vec::new()),
-            MeasurementMap::of(measurement.kind, rows.clone()).into(),
+            MeasurementMap::of(measurement.kind, rows).into(),
             text.clone(),
             None,
         );
         let parent = version_before(node, serial);
-        self.follow_measurement_rows(measurement.recon, &rows);
+        self.follow_annotation_step(measurement.recon, serial, false);
         self.action_log
             .record(Kind::Edit, version_step_text(&text, parent, serial));
         Ok(())
     }
 }
 
-/// The label of Annotation View's checkbox that commits each step on a
-/// measurement or annotation item with it, and of its Action Log rows.
+/// The label of Annotation View's checkbox that commits each step on an
+/// annotation item with it, and of its Action Log rows.
 pub(crate) const AUTO_COMMIT_LABEL: &str = "Auto-Commit";
 
 /// `text` with its first letter in lower case: a commit's sentence
@@ -1248,10 +1197,10 @@ fn commit_refused(label: &str, refusal: &bench::MeasurementCommitRefusal) -> Str
     format!("Cannot commit {label}: {refusal}.")
 }
 
-/// Annotation View's ticked box refused with no measurement or annotation
+/// Annotation View's ticked box refused with no annotation
 /// selected and no item of either kind to go back to: the ways in.
 pub(crate) fn nothing_to_edit() -> String {
-    "Nothing to edit: select a measurement or an annotation, double-click a row in the \
+    "Nothing to edit: select an annotation, double-click a row in the \
      Scene tree's Measurements or Annotations group, or double-click an item in its \
      Bench Measurements or Bench Annotations group."
         .to_string()

@@ -511,7 +511,7 @@ fn marks_are_at_the_endpoint_pixels_in_the_image_shown() {
 fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
     let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
     let m = MeasurementRef::distance(id, 0);
-    state.select_measurement(m);
+    state.select_annotation(m);
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let a = at_pixel(&state, &detail, 0, EndpointSide::A);
@@ -568,7 +568,7 @@ fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
     );
     // The same click on the feature with no measurement drawn selects its
     // point.
-    state.selected_measurement_or_annotation = None;
+    state.selected_annotation = None;
     let responses = click(&mut detail, &ctx, &state, &photograph, a, 1);
     assert!(
         responses.iter().any(|r| r.select_point.is_some()),
@@ -723,7 +723,7 @@ fn a_view_only_bench_draws_no_handles() {
 #[test]
 fn the_indicator_points_to_an_endpoint_outside_the_view_and_centres_it() {
     let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     assert!(screen(&detail, &ctx, &state).indicator.is_none(), "in view");
@@ -926,7 +926,7 @@ fn a_measurement_with_mismatched_columns_and_a_nan_pixel_draws() {
         recon,
     ));
     state.feature_display.show_all_measurements = true;
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let shown = frame(&mut detail, &ctx, &state, &photograph, Vec::new());

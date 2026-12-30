@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::annotations::fixture::editable_edged_state;
-use crate::annotations::AnnotationRef;
+use crate::annotations::EdgeRef;
 use crate::click::Click;
 
 /// Run a frame of the controls with `events` and return the step asked for and
@@ -117,7 +117,7 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     assert_eq!(EdgeSidesControls::of(&state, id), None);
     // `ridge`: a surface on the left at its first two vertices, on both sides
     // at its third.
-    let edge = AnnotationRef::edge(id, 0);
+    let edge = EdgeRef::new(id, 0);
     state.select_annotation(edge);
     assert_eq!(EdgeSidesControls::of(&state, id), None, "a stored edge");
     state.put_annotation_on_bench(edge).unwrap();

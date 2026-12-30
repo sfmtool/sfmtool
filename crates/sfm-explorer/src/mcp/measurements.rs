@@ -26,7 +26,7 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
     EndpointResolution, MeasurementEndpointOptions, ResolvedDistanceMeasurement,
 };
 
-use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
+use super::{edit, resolve_reconstruction, JsonReply, ToolError};
 use crate::bench::measurement::{AutoCommit, FocusedCommitted, MeasurementCommitted};
 use crate::measurements::{
     self, DistanceResult, DistanceRow, EndpointSide, MeasurementKind, MeasurementRef,
@@ -243,22 +243,18 @@ pub(super) fn get_measurement(
 }
 
 /// `select_measurement`: select a measurement as a click on its Scene tree row
-/// does, or, naming an endpoint, that endpoint as a click on its block in
+/// does, or, naming a vertex, that endpoint as a click on its block in
 /// Annotation View does, including the reveal of its pixel in Image Detail.
 pub(super) fn select_measurement(
     state: &mut AppState,
     reconstruction_label: Option<&str>,
     kind: MeasurementKind,
     index: usize,
-    endpoint: Option<EndpointSide>,
+    vertex: Option<usize>,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, reconstruction_label)?;
     let measurement = resolve_measurement(state, id, kind, index)?;
-    match endpoint {
-        Some(side) => state.select_endpoint(measurement, side),
-        None => state.select_measurement(measurement),
-    }
-    render::selection_reply(state)
+    super::annotations::select(state, measurement.into(), vertex)
 }
 
 /// `get_measurement` naming an item: the measurement item called `item` on
@@ -282,7 +278,7 @@ fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
         }
         Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
             return Err(ToolError::new(
-                crate::bench::measurement::an_annotation_not(item, "measurement"),
+                crate::bench::measurement::an_edge_not_a_measurement(item),
             ))
         }
         None => {
@@ -575,7 +571,7 @@ pub(super) fn get_measurement_endpoint_views(
         }
         Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
             return Err(ToolError::new(
-                crate::bench::measurement::an_annotation_not(&item, "measurement"),
+                crate::bench::measurement::an_edge_not_a_measurement(&item),
             ))
         }
         None => {

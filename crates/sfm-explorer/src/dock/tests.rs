@@ -237,7 +237,7 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
 fn the_side_controls_wrap_as_one_group_unless_the_panel_is_narrower() {
     let (mut state, id) = crate::annotations::fixture::editable_edged_state();
     state
-        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 0))
+        .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .unwrap();
     let sides = crate::image_detail::EdgeSidesControls::of(&state, id);
     let drawn = |cell_width: f32| {
@@ -623,7 +623,7 @@ fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
         tabs.apply_annotation_view_response(
             ui,
             crate::annotation_view::AnnotationViewResponse {
-                select_endpoint: Some((measurement, EndpointSide::B)),
+                select_vertex: Some((measurement.into(), EndpointSide::B.index())),
                 look_through: Some((measurement, EndpointSide::B)),
                 ..Default::default()
             },
@@ -638,20 +638,25 @@ fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
     );
     assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
     assert!((end.0 - expected.0).norm() < 1e-9, "stands elsewhere");
-    assert_eq!(state.selected_endpoint, Some(EndpointSide::B));
+    assert_eq!(
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::B.index())
+    );
     assert_eq!(state.selected_image, Some(image));
 }
 
-/// A vertex row in Annotation View reaches the image selection and the camera
-/// view through the dock: a click selects the image and asks Image Detail for
-/// the pixel, a Ctrl-click there clears it, and a double-click ends where
+/// A stored edge's vertex row in Annotation View reaches the vertex and image
+/// selections and the camera view through the dock: a click selects the vertex
+/// and its image and asks Image Detail for the pixel, a Ctrl-click there clears
+/// the vertex alone, and a double-click ends where
 /// `Viewer3D::look_through_toward_feature` ends for that pixel.
 #[test]
 fn a_vertex_rows_gestures_select_and_look_through_its_image() {
     use crate::click::Click;
     let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let edge = crate::annotations::EdgeRef::new(id, 1);
     let image = ImageRef::new(id, 1);
-    let pixel = [111.0, 20.0];
+    let pixel = [13.0, 20.0];
     let mut expected = Viewer3D::new();
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
     let mut log = crate::action_log::ActionLog::default();
@@ -665,7 +670,7 @@ fn a_vertex_rows_gestures_select_and_look_through_its_image() {
             tabs.apply_annotation_view_response(
                 ui,
                 crate::annotation_view::AnnotationViewResponse {
-                    select_vertex: Some((image, pixel)),
+                    select_vertex: Some((edge.into(), 0)),
                     look_through_vertex: look,
                     click,
                     ..Default::default()
@@ -682,8 +687,12 @@ fn a_vertex_rows_gestures_select_and_look_through_its_image() {
         state.take_look(image),
         Some(crate::image_detail::Look::Reveal { pixel })
     );
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_annotation_vertex(), Some(0));
     assert!(apply(&mut state, Click::Toggle, None).is_none());
-    assert_eq!(state.selected_image, None);
+    assert_eq!(state.selected_annotation_vertex(), None);
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_image, Some(image));
     let end = apply(&mut state, Click::Select, Some((image, pixel))).expect("a transition");
     assert_eq!(end.3, Some(image), "not in camera view on the image");
     assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
@@ -701,15 +710,16 @@ fn vertex_at(image: ImageRef) -> crate::measurement_marks::VertexTarget {
 }
 
 /// What Image Detail asks for of a drawn stored edge reaches the shared paths:
-/// a click selects the edge and a Ctrl-click clears it (G1), and a
-/// double-click on a vertex's mark selects the edge and enters camera view on
+/// a click on its line selects the edge and a Ctrl-click clears it, a click on
+/// a vertex's mark selects the edge and the vertex and a Ctrl-click clears the
+/// vertex alone (G1), and a double-click on the mark also enters camera view on
 /// the vertex's image, turned toward its pixel (G2).
 #[test]
 fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     use crate::click::Click;
     use crate::measurement_marks::MeasurementGesture;
     let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
-    let edge = crate::annotations::AnnotationRef::edge(id, 1);
+    let edge = crate::annotations::EdgeRef::new(id, 1);
     let mut track_view = TrackView::new();
     let mut apply = |state: &mut AppState, gesture| {
         let mut end = None;
@@ -721,15 +731,21 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     };
     let select = MeasurementGesture::SelectEdge(edge, Click::Select);
     assert!(apply(&mut state, select).is_none());
-    assert_eq!(state.selected_annotation(), Some(edge));
+    assert_eq!(state.selected_edge(), Some(edge));
     let toggle = MeasurementGesture::SelectEdge(edge, Click::Toggle);
     apply(&mut state, toggle);
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
     let image = ImageRef::new(id, 1);
+    for (click, vertex) in [(Click::Select, Some(0)), (Click::Toggle, None)] {
+        let mark = MeasurementGesture::SelectVertex(Some(edge), vertex_at(image), click);
+        assert!(apply(&mut state, mark).is_none());
+        assert_eq!(state.selected_edge(), Some(edge), "{click:?}");
+        assert_eq!(state.selected_annotation_vertex(), vertex, "{click:?}");
+    }
     let look = MeasurementGesture::LookThroughVertex(Some(edge), vertex_at(image));
     let end = apply(&mut state, look).expect("a transition");
     assert_eq!(end.3, Some(image), "not in camera view on the image");
-    assert_eq!(state.selected_annotation(), Some(edge));
+    assert_eq!(state.selected_edge(), Some(edge));
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
     let mut expected = Viewer3D::new();
     let mut log = crate::action_log::ActionLog::default();
@@ -745,8 +761,8 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
 fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
     use crate::measurement_marks::MeasurementGesture;
     let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
-    let origin = crate::annotations::AnnotationRef::edge(id, 1);
-    let other = crate::annotations::AnnotationRef::edge(id, 0);
+    let origin = crate::annotations::EdgeRef::new(id, 1);
+    let other = crate::annotations::EdgeRef::new(id, 0);
     state.put_annotation_on_bench(origin).unwrap();
     let image = ImageRef::new(id, 1);
     let mut track_view = TrackView::new();
@@ -761,11 +777,11 @@ fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
     };
     let end = look(&mut state, None).expect("a transition");
     assert_eq!(end.3, Some(image), "not in camera view on the image");
-    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
-    assert_eq!(state.selected_annotation(), Some(origin));
-    assert_eq!(state.selected_edge_vertex(id), Some(0), "its vertex");
+    assert_eq!(state.focused_edge_label(id), Some("edge #1"));
+    assert_eq!(state.selected_edge(), Some(origin));
+    assert_eq!(state.selected_item_vertex(id), Some(0), "its vertex");
     look(&mut state, Some(other));
-    assert_eq!(state.focused_annotation_label(id), None);
+    assert_eq!(state.focused_edge_label(id), None);
 }
 
 /// The focused edge item's gestures reach the state through the dock: a click
@@ -780,7 +796,7 @@ fn an_edge_items_gestures_reach_their_steps() {
     use crate::measurement_marks::MeasurementGesture;
     let (mut state, id) = crate::annotations::fixture::editable_edged_state();
     state
-        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 0))
+        .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .unwrap();
     let mut track_view = TrackView::new();
     let mut apply = |state: &mut AppState, gesture| {
@@ -791,14 +807,14 @@ fn an_edge_items_gestures_reach_their_steps() {
     let mark = vertex_at(ImageRef::new(id, 0));
     apply(
         &mut state,
-        MeasurementGesture::SelectVertex(mark, Click::Select),
+        MeasurementGesture::SelectVertex(None, mark, Click::Select),
     );
-    assert_eq!(state.selected_edge_vertex(id), Some(0));
+    assert_eq!(state.selected_item_vertex(id), Some(0));
     apply(
         &mut state,
-        MeasurementGesture::SelectVertex(mark, Click::Toggle),
+        MeasurementGesture::SelectVertex(None, mark, Click::Toggle),
     );
-    assert_eq!(state.selected_edge_vertex(id), None);
+    assert_eq!(state.selected_item_vertex(id), None);
     let edit = |tangent| MeasurementGesture::EditEdge {
         node: id,
         item: "edge #0".into(),
@@ -825,7 +841,7 @@ fn an_edge_items_gestures_reach_their_steps() {
         };
         tabs.apply_annotation_view_response(ui, response);
     });
-    assert_eq!(state.selected_edge_vertex(id), Some(0));
+    assert_eq!(state.selected_item_vertex(id), Some(0));
     assert!(!first(&state).sides.right, "test setup");
 
     let mut panels = Panels::default();
@@ -875,7 +891,7 @@ fn an_edge_items_gestures_reach_their_steps() {
 #[test]
 fn an_edges_requests_reach_their_steps() {
     use crate::annotation_view::AnnotationViewResponse;
-    use crate::annotations::AnnotationRef;
+    use crate::annotations::EdgeRef;
     use crate::bench::annotation::AnnotationStep;
     let (mut state, id) = crate::annotations::fixture::editable_edged_state();
     let mut track_view = TrackView::new();
@@ -884,16 +900,16 @@ fn an_edges_requests_reach_their_steps() {
             tabs.apply_annotation_view_response(ui, response)
         });
     };
-    let edge = AnnotationRef::edge(id, 1);
-    assert_eq!(state.selected_annotation(), None);
+    let edge = EdgeRef::new(id, 1);
+    assert_eq!(state.selected_edge(), None);
     apply(
         &mut state,
         AnnotationViewResponse {
-            select_annotation: Some(edge),
+            select_annotation: Some(edge.into()),
             ..Default::default()
         },
     );
-    assert_eq!(state.selected_annotation(), Some(edge));
+    assert_eq!(state.selected_edge(), Some(edge));
     apply(
         &mut state,
         AnnotationViewResponse {
@@ -901,7 +917,7 @@ fn an_edges_requests_reach_their_steps() {
             ..Default::default()
         },
     );
-    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    assert_eq!(state.focused_edge_label(id), Some("edge #1"));
     let auto = |on| AnnotationViewResponse {
         set_auto_commit: Some(on),
         ..Default::default()

@@ -27,7 +27,7 @@ fn the_option_draws_the_selected_measurement_or_all_of_them() {
         "with the option on, every stored measurement"
     );
     let selected = MeasurementRef::distance(id, 2);
-    state.select_measurement(selected);
+    state.select_annotation(selected);
     assert_eq!(
         ids(&state.measurement_layer(false)),
         vec![(DrawnId::Stored(selected), Role::Selected)]
@@ -57,7 +57,7 @@ fn the_option_draws_the_selected_measurement_or_all_of_them() {
 fn selecting_an_edge_stops_drawing_the_measurement_that_was_selected() {
     let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
     let selected = MeasurementRef::distance(id, 2);
-    state.select_measurement(selected);
+    state.select_annotation(selected);
     assert_eq!(
         ids(&state.measurement_layer(false)),
         vec![(DrawnId::Stored(selected), Role::Selected)],
@@ -65,7 +65,7 @@ fn selecting_an_edge_stops_drawing_the_measurement_that_was_selected() {
     );
     let key = state.measurement_layer_key(false);
 
-    state.select_annotation(crate::annotations::AnnotationRef::edge(id, 0));
+    state.select_annotation(crate::annotations::EdgeRef::new(id, 0));
     assert!(state.measurement_layer(false).drawn.is_empty());
     assert!(state.measurement_layer_key(false) != key);
     let all = state.measurement_layer(true);
@@ -79,7 +79,7 @@ fn selecting_an_edge_stops_drawing_the_measurement_that_was_selected() {
 #[test]
 fn a_hidden_reconstruction_draws_no_stored_measurement() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     state.scene[0].visible = false;
     assert!(state.measurement_layer(false).drawn.is_empty());
     assert!(state.measurement_layer(true).drawn.is_empty());
@@ -164,7 +164,7 @@ fn the_focused_item_is_drawn_as_the_bench_layer() {
         .start_measurement(ImageRef::new(id, 0), [100.0, 50.0])
         .unwrap()
         .label;
-    state.selected_endpoint = Some(EndpointSide::A);
+    state.select_item_vertex(id, EndpointSide::A.index());
     let layer = state.measurement_layer(false);
     let item = layer.drawn.last().unwrap();
     assert_eq!(item.id, DrawnId::Item { node: id, label });
@@ -175,7 +175,7 @@ fn the_focused_item_is_drawn_as_the_bench_layer() {
         crate::bench::verdict_color(sfmtool_core::bench::Verdict::In)
     );
     assert!(item.handles);
-    assert_eq!(item.selected_endpoint, Some(EndpointSide::A));
+    assert_eq!(item.selected_vertex, Some(EndpointSide::A.index()));
     assert_eq!(
         mark_radius(item, EndpointSide::A),
         MARK_RADIUS * SELECTED_MARK_SCALE
@@ -192,7 +192,7 @@ fn the_focused_item_is_drawn_as_the_bench_layer() {
 #[test]
 fn a_tinted_node_s_measurements_take_its_tint() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     let plain = state.measurement_layer(false).drawn[0].color;
     assert_eq!(
         plain,
@@ -276,7 +276,7 @@ fn the_indicator_sits_on_the_border_pointing_the_way_asked() {
 #[test]
 fn the_hit_test_takes_marks_before_lines() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 1));
+    state.select_annotation(MeasurementRef::distance(id, 1));
     let layer = state.measurement_layer(true);
     let (a, b) = (Pos2::new(100.0, 100.0), Pos2::new(300.0, 100.0));
     let screen = Screen {
@@ -455,10 +455,10 @@ fn each_input_of_the_key_builds_the_layer_again() {
     let changes: [(&str, Change); 15] = [
         ("show all", |_, at| at.show_all = false),
         ("the selected measurement", |state, at| {
-            state.select_measurement(MeasurementRef::distance(at.id, 2))
+            state.select_annotation(MeasurementRef::distance(at.id, 2))
         }),
         ("the selected endpoint", |state, at| {
-            state.select_endpoint(MeasurementRef::distance(at.id, 2), EndpointSide::B)
+            state.select_vertex(MeasurementRef::distance(at.id, 2), EndpointSide::B.index())
         }),
         ("the focused item", |state, at| {
             state
@@ -542,7 +542,7 @@ fn each_input_of_the_key_builds_the_layer_again() {
 #[test]
 fn the_two_views_keep_a_layer_each() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 2));
+    state.select_annotation(MeasurementRef::distance(id, 2));
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     let mut detail = crate::image_detail::ImageDetail::new();
     for _ in 0..3 {

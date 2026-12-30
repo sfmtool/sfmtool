@@ -1146,16 +1146,16 @@ impl TabContext<'_> {
         }
     }
 
-    /// The Annotation View tab: the selected measurement or annotation, or the
-    /// focused item of either kind, and what its endpoint blocks, vertex rows
-    /// and links report.
+    /// The Annotation View tab: the selected annotation, or the focused
+    /// annotation item, and what its endpoint blocks, vertex rows and links
+    /// report.
     ///
-    /// An endpoint's click selects the endpoint and its image and reveals its
-    /// pixel in Image Detail (`AppState::select_endpoint`); its double-click
-    /// does that, then enters camera view through the image turned toward the
-    /// pixel, as a double-click on a Track View row does. An edge's vertex row
-    /// does the same with its image and pixel, and one of the focused item selects
-    /// that vertex too. The panel owns both hover fields while it has the
+    /// A click on an endpoint's block or an edge's vertex row selects the
+    /// vertex and its image and reveals its pixel in Image Detail
+    /// (`AppState::click_vertex`, `AppState::click_item_vertex`); its
+    /// double-click does that, then enters camera view through the image
+    /// turned toward the pixel, as a double-click on a Track View row does.
+    /// The panel owns both hover fields while it has the
     /// pointer, and produces no hovered point.
     fn show_annotation_view(&mut self, ui: &mut egui::Ui) {
         let response = self.annotation_view.show(ui, self.state);
@@ -1172,25 +1172,14 @@ impl TabContext<'_> {
         if response.has_pointer {
             self.state.own_hover(response.hovered_image, None);
         }
-        if let Some(measurement) = response.select_measurement {
-            self.state.click_measurement(measurement, response.click);
-        }
         if let Some(annotation) = response.select_annotation {
             self.state.click_annotation(annotation, response.click);
         }
-        if let Some((measurement, side)) = response.select_endpoint {
-            self.state.click_endpoint(measurement, side, response.click);
-        }
-        // A stored edge's vertex row names an image and a pixel of it, as a
-        // Track View row does; the focused item's names its vertex.
-        if let Some((image, pixel)) = response.select_vertex {
-            self.state.click_image(image, Some(pixel), response.click);
+        if let Some((annotation, vertex)) = response.select_vertex {
+            self.state.click_vertex(annotation, vertex, response.click);
         }
         if let Some((id, vertex)) = response.select_item_vertex {
             self.state.click_item_vertex(id, vertex, response.click);
-        }
-        if let Some((id, side)) = response.select_item_endpoint {
-            self.state.click_item_endpoint(id, side, response.click);
         }
         if let Some(id) = response.goto_point {
             self.state.goto_point.open(Some(id));
@@ -1198,7 +1187,7 @@ impl TabContext<'_> {
         // The box: a put is a bench step, refused in its own words; focusing
         // an item already on the bench and unfocusing are not.
         if let Some((id, on)) = response.set_edit {
-            if let Err(why) = self.state.set_measurement_or_annotation_editing(id, on) {
+            if let Err(why) = self.state.set_annotation_editing(id, on) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
@@ -1301,11 +1290,11 @@ impl TabContext<'_> {
     ) {
         let target = match id {
             crate::measurement_marks::DrawnId::Item { node, .. } => {
-                self.state.select_item_endpoint(node, side);
+                self.state.select_item_vertex(node, side.index());
                 self.state.focused_item_endpoint(node, side)
             }
             crate::measurement_marks::DrawnId::Stored(measurement) => {
-                self.state.select_endpoint(measurement, side);
+                self.state.select_vertex(measurement, side.index());
                 self.state
                     .distance_row(measurement)
                     .and_then(|row| row.endpoint(side))
@@ -1330,15 +1319,15 @@ impl TabContext<'_> {
     /// the focused item a mark's click selects that endpoint of the item, and
     /// its line's asks for nothing, the item being focused already. A
     /// Ctrl-click on the measurement or the endpoint already selected clears
-    /// it (G1, `AppState::click_measurement`, `AppState::click_endpoint`). A
+    /// it (G1, `AppState::click_annotation`, `AppState::click_vertex`). A
     /// double-click on a mark is [`Self::look_through_endpoint`]. A released
     /// handle drag is the *Set an endpoint's image and pixel* step, a refusal
     /// one failed row.
     ///
-    /// A click on a stored edge selects it (`AppState::click_annotation`), as
-    /// one on its Scene tree row does, and a double-click on its vertex's mark
-    /// selects it and enters camera view as one on the vertex's row in
-    /// Annotation View does (G2). On the focused edge item a click on a
+    /// A click on a stored edge's line selects it, as one on its Scene tree
+    /// row does, and one on a vertex's mark selects it and that vertex, as one
+    /// on the vertex's row in Annotation View does; a double-click on the mark
+    /// also enters camera view (G2). On the focused edge item a click on a
     /// vertex's mark or arrow tip selects the vertex, a Ctrl-click on the one
     /// selected clears it (`AppState::click_item_vertex`), a double-click
     /// selects it and enters camera view, leaving the item focused, and a
@@ -1351,27 +1340,29 @@ impl TabContext<'_> {
         use crate::measurement_marks::{DrawnId, MeasurementGesture};
         match gesture {
             MeasurementGesture::Select(DrawnId::Stored(measurement), click) => {
-                self.state.click_measurement(measurement, click);
+                self.state.click_annotation(measurement, click);
             }
             MeasurementGesture::Select(DrawnId::Item { .. }, _) => {}
             MeasurementGesture::SelectEndpoint(DrawnId::Stored(measurement), side, click) => {
-                self.state.click_endpoint(measurement, side, click);
+                self.state.click_vertex(measurement, side.index(), click);
             }
             MeasurementGesture::SelectEndpoint(DrawnId::Item { node, .. }, side, click) => {
-                self.state.click_item_endpoint(node, side, click);
+                self.state.click_item_vertex(node, side.index(), click);
             }
             MeasurementGesture::LookThrough(id, side) => self.look_through_endpoint(ui, id, side),
             MeasurementGesture::SetEndpoint(set) => self.state.set_endpoint(&set),
             MeasurementGesture::SelectEdge(edge, click) => {
                 self.state.click_annotation(edge, click);
             }
-            MeasurementGesture::SelectVertex(vertex, click) => {
-                self.state
-                    .click_item_vertex(vertex.image.recon, vertex.index, click);
-            }
+            MeasurementGesture::SelectVertex(edge, vertex, click) => match edge {
+                Some(edge) => self.state.click_vertex(edge, vertex.index, click),
+                None => self
+                    .state
+                    .click_item_vertex(vertex.image.recon, vertex.index, click),
+            },
             MeasurementGesture::LookThroughVertex(edge, vertex) => {
                 match edge {
-                    Some(edge) => self.state.select_annotation(edge),
+                    Some(edge) => self.state.select_vertex(edge, vertex.index),
                     None => self
                         .state
                         .select_item_vertex(vertex.image.recon, vertex.index),
@@ -1627,9 +1618,6 @@ impl TabContext<'_> {
         }
         // A double-click's raise and framing are `app.rs`'s, once the dock is
         // back in the state; its click selects here like any other.
-        if let Some(measurement) = response.select_measurement {
-            self.state.click_measurement(measurement, response.click);
-        }
         if let Some(annotation) = response.select_annotation {
             self.state.click_annotation(annotation, response.click);
         }

@@ -41,6 +41,7 @@ use sfmtool_core::{EditedReconstruction, RowMap, SfmrReconstruction};
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation, Retriangulated};
+use crate::bench::annotation::VertexMove;
 use crate::document::{PointMap, VersionSerial};
 use crate::progress::Collector;
 use crate::scene::{ImageRef, PointRef, ReconId};
@@ -1341,7 +1342,12 @@ impl AppState {
         // can be found again in it. Deleting the selected image itself leaves
         // no such photograph, and the selection clears.
         let carried = self.selected_image_name(image.recon);
-        let vertex = self.selected_vertex_after_deleting_image(image.recon, removed);
+        let vertex = self.held_vertex();
+        let vertex_change = if vertex.as_ref().is_some_and(|v| v.recon() == image.recon) {
+            VertexMove::ImageDeleted(removed)
+        } else {
+            VertexMove::Other
+        };
         let node = &mut self.scene[index];
         let serial = {
             let _phase = collector.phase("push version");
@@ -1366,15 +1372,14 @@ impl AppState {
         };
         let parent = version_before(node, serial);
         self.follow_selection_forward(image.recon);
-        self.follow_measurement_rows(image.recon, &measurement_rows);
-        self.follow_annotation_rows(image.recon, &edge_rows);
+        self.follow_annotation_step(image.recon, serial, false);
         // The selected observations are indexes into the focused track's list,
         // which the delete may have shortened, so they follow it, as the
-        // selected vertex of a focused edge does; a focused item the delete
+        // selected vertex of an annotation does; a focused item the delete
         // discarded is unfocused.
-        self.selected_vertex = vertex;
         self.follow_bench_rows(image.recon, &deletion);
         self.settle_focused_item(image.recon);
+        self.follow_selected_vertex(vertex, vertex_change);
         // Every image index at or past the deleted one moved, so a cached
         // texture named by one of them is now a statement about a different
         // image. The node keeps its identity; what it held about images does
@@ -1970,18 +1975,16 @@ impl AppState {
         // cursor is leaving, and what it is for is finding that photograph
         // again in the one it lands on.
         let carried = self.selected_image_name(id);
-        // Whether the selected measurement or annotation is a focused
-        // measurement or annotation item's origin before the move (both
-        // `None` where its row is gone counts): only then does the move keep
-        // it so. A selection the person cleared while the item stayed focused
-        // stays cleared.
+        // Whether the selected annotation is a focused annotation item's
+        // origin before the move (both `None` where its row is gone counts):
+        // only then does the move keep it so. A selection the person cleared
+        // while the item stayed focused stays cleared.
         let tracks_origin = self.focused_item().is_some_and(|f| f.node == id)
-            && self.focused_measurement_or_annotation_item()
-            && self.selected_measurement_or_annotation
-                == self.focused_measurement_or_annotation_origin();
-        // The selected vertex, with the edge it is of as the version left
-        // holds it.
-        let vertex = self.selected_vertex_item();
+            && self.focused_annotation_item()
+            && self.selected_annotation == self.focused_annotation_origin();
+        // The selected vertex, with the vertices of the annotation it is of as
+        // the version left holds it.
+        let vertex = self.held_vertex();
         let mut steps = 0;
         let step = collector.phase(kind.phase());
         while self.scene[index].history.cursor() != target {
@@ -1998,12 +2001,10 @@ impl AppState {
             let _phase = step.phase("selection follow");
             if stepping_back {
                 self.follow_selection_backward(id, left);
-                self.follow_measurement_step(id, left, true);
                 self.follow_annotation_step(id, left, true);
             } else {
                 self.follow_selection_forward(id);
                 let landed = self.scene[index].history.current_version().serial;
-                self.follow_measurement_step(id, landed, false);
                 self.follow_annotation_step(id, landed, false);
             }
             // Per step rather than once at the end, so the stage's row counts
@@ -2016,31 +2017,32 @@ impl AppState {
         // left held it, and the version landed on may hold another list for
         // the same item.
         self.clear_bench_rows(id);
-        // So is the selected vertex into an edge, which one step says enough
-        // about to follow.
-        self.follow_selected_vertex(id, vertex, steps == 1);
         // The focused item stays focused while the version landed on holds
         // it, and is unfocused otherwise; the move's own row says what
         // happened.
         self.settle_focused_item(id);
-        // While a measurement or annotation item is focused and its origin
-        // was the selection, the one selection is its origin at the cursor,
-        // or none where that row is gone: an undo that brings the row back
+        // While an annotation item is focused and its origin was the
+        // selection, the selection is its origin at the cursor, or none where
+        // that row is gone: an undo that brings the row back
         // selects it again. Assigned directly, so no row is written beside
         // the move's own.
         let focused_here = self.focused_item().is_some_and(|f| f.node == id);
-        if tracks_origin && focused_here && self.focused_measurement_or_annotation_item() {
-            let origin = self.focused_measurement_or_annotation_origin();
-            if self.selected_measurement_or_annotation != origin {
-                self.selected_measurement_or_annotation = origin;
-                self.selected_endpoint = None;
-            }
+        if tracks_origin && focused_here && self.focused_annotation_item() {
+            self.selected_annotation = self.focused_annotation_origin();
         }
         // A selection on a row the version landed on does not hold (one an
         // undone commit had appended) is cleared now, so a reply to the move
         // never names it.
-        self.prune_measurement_selection();
-        self.prune_annotation_selection();
+        self.prune_selected_annotation();
+        // The selected vertex is an index into an annotation too, which one
+        // step says enough about to follow. Last, once what it is of is
+        // settled: the focused item, or the selected annotation.
+        let change = if steps == 1 {
+            VertexMove::OneVersion
+        } else {
+            VertexMove::Other
+        };
+        self.follow_selected_vertex(vertex, change);
         let landed = self.scene[index].history.current_version();
         let (to, text) = (landed.serial, kind.text(&left_label, &landed.label));
         {

@@ -5460,7 +5460,7 @@ fn a_measurement_rows_click_selects_it_and_its_double_click_opens_it() {
     let row = row_id(id, "measurement_distance_1");
     let response = click(&mut panel, &ctx, &mut state, row);
     let measurement = crate::measurements::MeasurementRef::distance(id, 1);
-    assert_eq!(response.select_measurement, Some(measurement));
+    assert_eq!(response.select_annotation, Some(measurement.into()));
     assert_eq!(response.open_measurement, None);
     assert_eq!(response.select_image, None);
     assert_eq!(response.select_point, None);
@@ -5500,7 +5500,7 @@ fn a_right_click_on_a_measurement_row_selects_nothing() {
     }
     responses.push(run_frame(&mut panel, &ctx, &mut state, Vec::new()));
     for response in &responses {
-        assert_eq!(response.select_measurement, None);
+        assert_eq!(response.select_annotation, None);
         assert_eq!(response.open_measurement, None);
         assert_eq!(response.select_recon, None);
         assert_eq!(response.select_image, None);
@@ -5763,7 +5763,7 @@ fn a_ctrl_click_on_a_measurement_row_reports_the_ctrl_click() {
     let row = row_id(id, "measurement_distance_1");
     let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
     let measurement = crate::measurements::MeasurementRef::distance(id, 1);
-    assert_eq!(response.select_measurement, Some(measurement));
+    assert_eq!(response.select_annotation, Some(measurement.into()));
     assert_eq!(response.click, Click::Toggle);
 
     let response = ctrl_click(&mut panel, &ctx, &mut state, row, 2);
@@ -5915,7 +5915,7 @@ fn an_annotation_rows_click_selects_it_and_nothing_else() {
     let (mut state, id) = crate::annotations::fixture::edged_state();
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "annotation_edge_1");
-    let edge = crate::annotations::AnnotationRef::edge(id, 1);
+    let edge = crate::annotations::EdgeRef::new(id, 1);
     let pos = panel.hit_rect(row).expect("the row was drawn").center();
     let first = click(&mut panel, &ctx, &mut state, row);
     assert_eq!(panel.take_annotation_open(), None);
@@ -5928,12 +5928,11 @@ fn an_annotation_rows_click_selects_it_and_nothing_else() {
     assert_eq!(panel.take_annotation_open(), Some(edge));
     assert_eq!(panel.take_annotation_open(), None);
     for response in [first, second] {
-        assert_eq!(response.select_annotation, Some(edge));
+        assert_eq!(response.select_annotation, Some(edge.into()));
         assert_eq!(response.click, Click::Select);
         assert_eq!(response.select_recon, None);
         assert_eq!(response.select_image, None);
         assert_eq!(response.select_point, None);
-        assert_eq!(response.select_measurement, None);
         assert_eq!(response.open_measurement, None);
         assert_eq!(response.delete_annotation, None);
         assert_eq!(response.zoom_to_node, None);
@@ -6012,18 +6011,18 @@ fn one_measurements_or_annotations_row_is_drawn_selected() {
     let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
     let (mut panel, ctx) = settled(&mut state);
     let distance = crate::measurements::MeasurementRef::distance(id, 1);
-    let edge = crate::annotations::AnnotationRef::edge(id, 2);
+    let edge = crate::annotations::EdgeRef::new(id, 2);
     let mut drawn = |state: &mut AppState| {
         (
             rows_drawn_selected(&mut panel, &ctx, state, id, "measurement_distance", 5),
             rows_drawn_selected(&mut panel, &ctx, state, id, "annotation_edge", 3),
         )
     };
-    state.click_measurement(distance, Click::Select);
+    state.click_annotation(distance, Click::Select);
     assert_eq!(drawn(&mut state), (vec![1], vec![]));
     state.click_annotation(edge, Click::Select);
     assert_eq!(drawn(&mut state), (vec![], vec![2]));
-    state.click_measurement(distance, Click::Select);
+    state.click_annotation(distance, Click::Select);
     assert_eq!(drawn(&mut state), (vec![1], vec![]));
 }
 
@@ -6033,7 +6032,7 @@ fn one_measurements_or_annotations_row_is_drawn_selected() {
 #[test]
 fn a_right_click_on_an_annotation_row_selects_nothing_and_opens_its_menu() {
     let (mut state, id) = crate::annotations::fixture::edged_state();
-    let edge = crate::annotations::AnnotationRef::edge(id, 1);
+    let edge = crate::annotations::EdgeRef::new(id, 1);
     let (mut panel, ctx) = settled(&mut state);
     let pos = panel
         .hit_rect(row_id(id, "annotation_edge_1"))
@@ -6132,7 +6131,7 @@ fn an_annotation_rows_delete_is_greyed_while_the_node_is_busy() {
     );
     assert_eq!(
         response.open_annotation,
-        Some(crate::annotations::AnnotationRef::edge(id, 0))
+        Some(crate::annotations::EdgeRef::new(id, 0))
     );
 }
 
@@ -6147,7 +6146,7 @@ fn a_ctrl_double_click_on_an_annotation_row_opens_nothing() {
     let second = ctrl_click_at(&mut panel, &ctx, &mut state, pos, 2);
     assert_eq!(
         second.select_annotation,
-        Some(crate::annotations::AnnotationRef::edge(id, 1))
+        Some(crate::annotations::EdgeRef::new(id, 1).into())
     );
     assert_eq!(second.click, Click::Toggle);
     assert_eq!(second.open_annotation, None);
@@ -6166,7 +6165,7 @@ fn an_annotation_item_is_listed_under_bench_annotations() {
         "no bench group on an empty bench"
     );
     state
-        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 2))
+        .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 2))
         .expect("the put runs");
     let (mut panel, ctx) = settled(&mut state);
     assert!(drawn(&ctx, row_id(id, "bench_annotations")));
@@ -6196,7 +6195,7 @@ fn a_ctrl_click_on_an_annotation_row_reports_the_ctrl_click() {
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "annotation_edge_1");
     let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
-    let edge = crate::annotations::AnnotationRef::edge(id, 1);
-    assert_eq!(response.select_annotation, Some(edge));
+    let edge = crate::annotations::EdgeRef::new(id, 1);
+    assert_eq!(response.select_annotation, Some(edge.into()));
     assert_eq!(response.click, Click::Toggle);
 }

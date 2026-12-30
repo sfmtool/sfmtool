@@ -19,9 +19,7 @@ use crate::image_detail::{BenchMenu, ImageDetail};
 fn state_with_the_sill() -> (AppState, ReconId) {
     let (mut state, id) = state_with_edges();
     state.set_measurement_auto_commit(false);
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     (state, id)
 }
 
@@ -35,15 +33,13 @@ fn state_with_an_item(vertices: &[([f32; 2], [f32; 2])]) -> (AppState, ReconId) 
             .collect(),
         label: "item".into(),
     }]);
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     (state, id)
 }
 
 /// The item's vertex `index`.
 fn held(state: &AppState, id: ReconId, index: usize) -> sfmtool_core::bench::EditableEdgeVertex {
-    let label = state.focused_annotation_label(id).unwrap();
+    let label = state.focused_edge_label(id).unwrap();
     state
         .bench_annotation(id, label)
         .unwrap()
@@ -213,7 +209,8 @@ fn a_mark_is_taken_before_a_tip_and_a_tip_before_a_line() {
         let tip = first + egui::vec2(26.0, 0.0);
         let hits = [tip, second].map(|pos| {
             let asked = gestures(click(&mut detail, &ctx, &state, &photograph, pos, 1));
-            let [MeasurementGesture::SelectVertex(vertex, Click::Select)] = asked.as_slice() else {
+            let [MeasurementGesture::SelectVertex(None, vertex, Click::Select)] = asked.as_slice()
+            else {
                 panic!("a vertex clicked: {asked:?}");
             };
             (vertex.index, vertex.tip)
@@ -266,7 +263,7 @@ fn a_view_only_bench_has_no_edge_handles() {
         recon,
     ));
     view_only
-        .put_annotation_on_bench(AnnotationRef::edge(other, 0))
+        .put_annotation_on_bench(EdgeRef::new(other, 0))
         .unwrap();
     let photograph = pyramid();
     for (state, id, cursor) in [
@@ -285,7 +282,7 @@ fn a_view_only_bench_has_no_edge_handles() {
                 pixel: [100.0, 100.0],
                 tip: is_tip,
             };
-            let want = MeasurementGesture::SelectVertex(target, Click::Select);
+            let want = MeasurementGesture::SelectVertex(None, target, Click::Select);
             assert_eq!(asked, vec![want]);
             let hovered = frame(&mut detail, &ctx, state, &photograph, Vec::new());
             assert_eq!(hovered.cursor, cursor);
@@ -298,7 +295,7 @@ fn a_view_only_bench_has_no_edge_handles() {
         }
     }
     let (mut stored, id) = state_with_edges();
-    stored.select_annotation(AnnotationRef::edge(id, 0));
+    stored.select_annotation(EdgeRef::new(id, 0));
     let (layer, at) = built(&stored, false);
     let tip = at.to_panel([100.0, 100.0]) + egui::vec2(26.0, 0.0);
     assert_eq!(layer.tip_target(&at, tip), None);
@@ -352,9 +349,7 @@ fn a_frame_without_the_photograph_abandons_a_press_on_a_vertex() {
             vertices: vec![at_100(0), at_100(1)],
             label: "item".into(),
         }]);
-        state
-            .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-            .unwrap();
+        state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
         state
     };
     let mark = placement(&new_state(), &ImageDetail::new()).to_panel([100.0, 100.0]);

@@ -179,8 +179,8 @@ spelling").
 | `select_camera_image` | write | Select a camera image — and with it the intrinsics it was shot through |
 | `select_camera_intrinsics` | write | Select an intrinsics record |
 | `select_point` | write | Select a 3D point |
-| `select_measurement` | write | Select a measurement, or one of its endpoints as a click on its block in Annotation View does |
-| `select_annotation` | write | Select a stored annotation, as a click on its Annotations row does |
+| `select_measurement` | write | Select a stored distance, or one of its endpoints as a click on its block in Annotation View does |
+| `select_annotation` | write | Select a stored edge, as a click on its Annotations row does, or one of its vertices as a click on its row in Annotation View does |
 | `clear_selection` | write | Drop the selection, wholly or one kind of it |
 | `set_reconstruction_display` | write | One reconstruction's eyes, point style, tint, interactivity |
 | `set_reconstruction_transform` | write | Set one reconstruction's display transform outright, the identity included |
@@ -228,8 +228,8 @@ spelling").
 | `delete_measurement` | write | Delete one stored measurement, the rows after it renumbered |
 | `put_measurement_on_bench` | write | Put a stored measurement on the bench and focus it, or focus the item already there |
 | `create_bench_measurement` | write | Start a new measurement item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
-| `get_measurement_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on a measurement or annotation item with it |
-| `set_measurement_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused measurement or annotation item holds uncommitted |
+| `get_measurement_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on an annotation item, a measurement or an edge, with it |
+| `set_measurement_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused annotation item holds uncommitted |
 | `commit_bench_measurement` | write | Write a measurement item into the reconstruction, replacing its row or appending one |
 | `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
 | `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
@@ -300,7 +300,7 @@ spelling").
 | `create_bench_tracks` | write | Put many 3D points of one reconstruction on the bench as track-stage tracks, as one version, focusing none |
 | `create_track_at_pixel` | write | Build a track at a pixel of one camera image, put it on the bench and commit it as a new point, on a worker thread: Image Detail's *Create Track Here* |
 | `find_nearby_tracks` | write | Find the tracks near a pixel of one camera image, put every usable one on the bench and commit the new ones as points, as one version, on a worker thread: Image Detail's *Find Nearby Tracks* |
-| `focus_bench_item` | write | Focus one item, the item Track View (a track) or Annotation View (a measurement or an annotation) shows for editing; no version |
+| `focus_bench_item` | write | Focus one item, the item Track View (a track) or Annotation View (an annotation) shows for editing; no version |
 | `unfocus_bench_item` | write | Leave no item focused, every item staying on its bench: Track View's or Annotation View's Edit box cleared; no version |
 | `rename_bench_item` | write | Give one item a label of your own |
 | `discard_bench_item` | write | Take one item off the bench |
@@ -736,10 +736,8 @@ addressable. No arguments.
     "camera_intrinsics": { "reconstruction_label": "seoul_bull",
                            "camera_intrinsics_index": 0 },
     "point": null,
-    "measurement": null,                  // see § "The seven selection tools"
-    "measurement_endpoint": null,
-    "annotation": null,                   // at most one of measurement and annotation is not null
-    "edge_vertex": null                   // the focused edge item's selected vertex, by index
+    "annotation": null,                   // of either kind; see § "The seven selection tools"
+    "vertex": null                        // the selected vertex, by index
   },
   "solo": null,                           // a reconstruction label, or null
   "view": {                               // see § "The view block"
@@ -1772,9 +1770,10 @@ long on purpose for the same reason. It defaults to `false`.
 //                             "camera_intrinsics_index": 0 }
 // select_point              { "point": "pt3d_a1b2c3d4_1207" }  // or bare index
 // select_measurement        { "reconstruction_label": "dino",
-//                             "measurement_index": 2, "endpoint": "a" }
+//                             "measurement_index": 2, "vertex": 0 }
 // select_annotation         { "reconstruction_label": "dino",
-//                             "annotation_kind": "edge", "annotation_index": 0 }
+//                             "annotation_kind": "edge", "annotation_index": 0,
+//                             "vertex": 1 }
 // clear_selection           { "scope": "all" }
 //   scope: "all" | "camera_image" | "camera_intrinsics" | "point"
 ```
@@ -1786,18 +1785,23 @@ request rather than assuming it got what it asked for:
 ```jsonc
 { "selection": { "reconstruction_label": "seoul_bull", "camera_image": {...},
                  "camera_intrinsics": {...}, "point": null,
-                 "measurement": { "reconstruction_label": "dino",
-                                  "measurement_kind": "distance",
-                                  "measurement_index": 2 },
-                 "measurement_endpoint": "a",
-                 "annotation": null,
-                 "edge_vertex": null } }
+                 "annotation": { "reconstruction_label": "dino",
+                                 "annotation_kind": "distance",
+                                 "annotation_index": 2 },
+                 "vertex": 0 } }
 ```
 
-`edge_vertex` is the index of the vertex selected on the edge item focused on
-the bench ([bench.md](bench.md#the-selected-vertex)), null where none is. A
-click in the viewer selects it, and no tool does; a tool that steps a vertex
-names it by its own `vertex` argument.
+`annotation` is the one selected stored annotation, of either kind, or null.
+`annotation_kind` is `distance` or `edge`, and `annotation_index` is the row
+within that kind: a distance's is what the measurement tools take as
+`measurement_index`.
+
+`vertex` is the index of the selected vertex
+([bench.md](bench.md#the-selected-vertex)), null where none is. It is a vertex of
+the annotation item focused on the bench, or, where none is focused, of
+`annotation`. So it can be set while `annotation` is null: a focused item that
+came from no stored row has vertices too. A distance's vertex 0 is
+endpoint `a` and 1 is `b`.
 
 A call carries one target, because `AppState`'s setters are coupled and each
 coupling is what keeps two panels from ever showing two different files'
@@ -1807,34 +1811,33 @@ selections:
   and the reconstruction that owns it.
 - `select_camera_intrinsics` clears the camera image, unless that image uses
   those intrinsics.
-- `select_measurement` selects the measurement and its reconstruction and
-  nothing else: no image and no point, and the views do not move. It clears
-  the selected endpoint, and it deselects a selected annotation, since a
-  stored measurement and a stored annotation share one selection (below).
-  Naming an `endpoint` (`a` or `b`) does what a click on
-  its block in Annotation View does: the measurement, then the endpoint's
-  camera image with its pixel for Image Detail to reveal, then the endpoint;
+- `select_measurement` and `select_annotation` select the one annotation, a
+  distance and an edge, and each replaces what the other selected. Naming a
+  `vertex` does what a click on the vertex in Annotation View does, on the
+  endpoint's block or the edge's row: the annotation, then the vertex's
+  camera image with its pixel for Image Detail to reveal, then the vertex;
   the selected point stays ([annotation-view.md](annotation-view.md)
-  § "The selection"). Every other selection tool but `select_annotation`
-  keeps the measurement only inside the reconstruction it leaves selected, and
-  a camera image other than the endpoint's clears the endpoint.
-- `select_annotation` selects a stored annotation and its reconstruction and
+  § "The selection"). While the item that came from that row is focused, the
+  vertex selected is the item's at that index. A vertex the annotation, or
+  that item, does not have is refused with the count, `edge #0 has 3 vertices,
+  so there is no vertex 3`, and selects nothing. A camera image other than the vertex's clears
+  the vertex.
+- `select_measurement` selects the measurement and its reconstruction and
+  nothing else: no image and no point, and the views do not move.
+- `select_annotation` selects a stored edge and its reconstruction and
   nothing else, as a click on its Annotations row does
   (`AppState::select_annotation`): no image of a vertex and no point, and the
   views do not move. It takes `annotation_index`, the row within its kind as
   `list_annotations` reports it, `annotation_kind`, which defaults to `edge`,
   and `reconstruction_label`, which defaults to the selected reconstruction.
-  It deselects a selected measurement and its endpoint. An index past the
+  An index past the
   rows is refused with the count, `dino stores 2 edge annotations, so there
   is no annotation_index 2`, as `select_measurement` refuses one, and a
   refused call changes nothing. It pushes no version, so it is taken while a
-  background task holds the node, as every selection tool is. Every other
-  selection tool but `select_measurement` keeps the annotation only inside
-  the reconstruction it leaves selected.
-- At most one stored measurement or stored annotation is selected: of the
-  block's `measurement` and `annotation`, at most one is not null, and
-  `measurement_endpoint` is null whenever `measurement` is. `clear_selection`
-  with scope `all` clears whichever is selected.
+  background task holds the node, as every selection tool is.
+- Every other selection tool keeps the selected annotation only inside
+  the reconstruction it leaves selected, and `clear_selection`
+  with scope `all` clears it and the vertex.
 - `select_reconstruction` drops finer selections belonging to other
   reconstructions.
 - While a bench item is focused, `select_point` of any point but that item's
@@ -1843,7 +1846,7 @@ selections:
   unfocuses it, each with a `Stopped editing` row and no version. An image or
   intrinsics of the item's own reconstruction, the origin, and
   `clear_selection` keep it focused ([track-view.md](track-view.md)
-  § "Transitions"). While a measurement item or an annotation item is
+  § "Transitions"). While an annotation item is
   focused, `select_measurement` or `select_annotation` of any stored row but
   the item's origin unfocuses it in the same way, a row of the other kind
   included ([bench.md](bench.md) § "The focused item"). An agent that selects
@@ -2019,7 +2022,7 @@ Its first seven fields are the item's entry in `get_bench`. A vertex has the
 fields a stored edge's has; its `pixel` is the item's own `float64`, which a
 commit narrows to the file's `float32`. A label that names no item on the
 bench, a track or a measurement is refused saying which (*"distance #3 is a
-measurement, not an annotation."*).
+measurement, not an edge: the measurement tools take it."*).
 
 **The offered tangent.** Each vertex of an item also carries
 `offered_tangent`, what core's `offer_edge_vertex_tangent` answers for it
@@ -2037,12 +2040,10 @@ caller takes it by passing it to `set_bench_edge_vertex_tangent`. A stored
 annotation's vertices carry no `offered_tangent`. The read is not refused on
 a view-only bench or while a task holds the node.
 
-The selected annotation, which a click on an Annotations row and
-`select_annotation` set, is the `selection` block's `annotation`: its
-`reconstruction_label`, `annotation_kind` and `annotation_index`, or null. It
-is null whenever a measurement is selected, since the two share one selection
-(§ "The seven selection tools"). `clear_selection` with scope `all` clears
-it.
+A selected edge, which a click on an Annotations row and
+`select_annotation` set, is the `selection` block's `annotation`, whose
+`annotation_kind` is then `edge`
+(§ "The seven selection tools").
 
 ### `put_annotation_on_bench` / `create_bench_edge` / `commit_bench_annotation` / `delete_annotation`
 
@@ -2275,7 +2276,7 @@ is refused.
 the node and on a view-only bench (in the sentence that ends *then edit the
 annotation again.*), for a label that names no item (*Nothing on the bench is
 called nope.*) and for a track or a measurement item (*"distance #3 is a
-measurement, not an annotation."*). A camera model proposal does not refuse a
+measurement, not an edge: the measurement tools take it."*). A camera model proposal does not refuse a
 step; it refuses the commit, which leaves the step on the bench. A
 `camera_image` that names no image is refused as every tool that takes one
 refuses it, and an argument that is missing or of the wrong type by the
@@ -7021,7 +7022,7 @@ op. The run's values are kept with the version it made
 ### The bench family
 
 Fifty-one tools that read and work the **bench** beside a node
-([bench.md](bench.md)): the place where a track, a measurement or an annotation is held and
+([bench.md](bench.md)): the place where a track or an annotation is held and
 judged before it is written into the reconstruction. Every one of them is one `AppState` call from
 `crate::bench` -- the same call a Track View gesture or the Image
 Detail menu entry makes -- so an agent's verdict, split or commit is a version
@@ -7158,7 +7159,7 @@ Both answer `{ "measurement_auto_commit": { "enabled": true } }`, and the set
 adds `committed`. Setting it is the checkbox's call
 (`AppState::set_measurement_auto_commit`): one `Display` row, `Auto-Commit on`
 or `Auto-Commit off`, only when the value changes; and a tick commits the
-focused measurement or annotation item at once where it holds what its row does
+focused annotation item at once where it holds what its row does
 not and its commit is not refused, writing that commit's own `Edit` row.
 `committed` names the row written, in the shape of the item's kind
 (`measurement_kind` and `measurement_index`, or `annotation_kind` and
@@ -7178,7 +7179,7 @@ item with the point's frame, under its own label, as one version.
 
 **There is one focused item for the viewer, and a bench can hold items with
 none of them focused.** `focus_bench_item` focuses one item, a track, which
-Track View edits, or a measurement or an annotation, which Annotation View
+Track View edits, or an annotation, which Annotation View
 shows, unfocusing whatever was focused on any node. `unfocus_bench_item`,
 which takes no argument, is that panel's *Edit* box cleared: every item stays
 on its bench and none is focused. Neither is a step: each pushes no version,
@@ -7188,11 +7189,11 @@ selection tools do, with what it left rather than a version -- the
 unfocus with nothing focused) and `changed`. **Both move the selection** as
 the panels' gestures do: `focus_bench_item` selects the item's reconstruction
 and its origin followed to the cursor. A track with no origin clears the point
-selection. A measurement or an annotation item leaves the point selection
-alone and selects its stored measurement or annotation, or clears the one
-selection of the two when it has none. `unfocus_bench_item` leaves the
+selection. An annotation item leaves the point selection
+alone and selects its stored annotation, or clears that
+selection when it has none. `unfocus_bench_item` leaves the
 reconstruction selected, and for a track selects the origin or clears the point
-selection; for a measurement or an annotation it leaves the selection as it is.
+selection; for an annotation it leaves the selection as it is.
 A discard of the focused item unfocuses it too, and selects as
 `unfocus_bench_item` does. So `get_bench`'s `focused_item` is `null` over a
 bench that has items, and also over every bench but the focused item's, and a

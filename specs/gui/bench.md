@@ -290,10 +290,9 @@ impl AppState {
     /// The first entry of `AppState::recent_items` of `kind` on its node's
     /// bench at the cursor, as its node and label.
     pub(crate) fn most_recent_item_of(&self, kind: ItemKind) -> Option<(ReconId, String)>;
-    /// The first that is a measurement or an annotation: what Annotation
-    /// View's Edit box focuses with neither selected.
-    pub(crate) fn most_recent_measurement_or_annotation_item(&self)
-        -> Option<(ReconId, String)>;
+    /// The first that is an annotation, of either kind: what Annotation
+    /// View's Edit box focuses with none selected.
+    pub(crate) fn most_recent_annotation_item(&self) -> Option<(ReconId, String)>;
     /// The kind of the focused item at its node's cursor.
     pub(crate) fn focused_item_kind(&self) -> Option<ItemKind>;
     /// The focused item's label on `id`'s bench when it is a track: what
@@ -324,7 +323,7 @@ impl AppState {
     pub(crate) fn start_measurement(&mut self, image: ImageRef, pixel: [f64; 2])
         -> Result<MeasurementStarted, String>;
     /// Annotation View's Edit box.
-    pub(crate) fn set_measurement_or_annotation_editing(&mut self, id: ReconId, on: bool)
+    pub(crate) fn set_annotation_editing(&mut self, id: ReconId, on: bool)
         -> Result<(), String>;
     /// What greys Annotation View's Commit.
     /// Bench steps on one measurement item: its own label, and its stated
@@ -343,7 +342,7 @@ impl AppState {
                                                  side: EndpointSide, image: u32,
                                                  pixel: [f64; 2], how: EndpointMove)
         -> Result<MeasurementStep, String>;
-    /// Annotation View's Auto-Commit box, for measurement and annotation items:
+    /// Annotation View's Auto-Commit box, for annotation items of either kind:
     /// a tick commits what the focused item holds uncommitted, and that commit
     /// comes back.
     pub(crate) fn set_measurement_auto_commit(&mut self, on: bool)
@@ -361,9 +360,9 @@ impl AppState {
 // [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
 // (§ "Annotation items").
 impl AppState {
-    /// The focused item's label on `id`'s bench when it is an annotation: what
+    /// The focused item's label on `id`'s bench when it is an edge: what
     /// Annotation View shows with its toolbar.
-    pub(crate) fn focused_annotation_label(&self, id: ReconId) -> Option<&str>;
+    pub(crate) fn focused_edge_label(&self, id: ReconId) -> Option<&str>;
     /// The row an annotation item's origin names at the cursor.
     pub(crate) fn resolved_annotation_origin(&self, node: &SceneNode,
                                              item: &EditableAnnotation) -> Option<u32>;
@@ -423,17 +422,21 @@ impl AppState {
     pub(crate) fn clear_bench_rows(&mut self, id: ReconId);
 }
 
-// The selected vertex of the focused edge item, held in
+// The selected vertex of an annotation of either kind, held in
 // `AppState::selected_vertex` (§ "The selected vertex"), in
 // [selected_vertex.rs](../../crates/sfm-explorer/src/bench/annotation/selected_vertex.rs).
+pub(crate) enum VertexOwner { Stored(AnnotationRef), Item(FocusedItem) }
 pub(crate) struct SelectedVertex {
-    pub(crate) item: FocusedItem,
-    pub(crate) vertex: usize,
+    pub(crate) of: VertexOwner,
+    pub(crate) vertex: usize, // a distance's: 0 for endpoint A, 1 for B
 }
 
 impl AppState {
-    /// `None` where none is selected or no edge is focused on `id`'s bench.
-    pub(crate) fn selected_edge_vertex(&self, id: ReconId) -> Option<usize>;
+    /// The selected vertex, of the focused annotation item or, with none
+    /// focused, of the selected annotation.
+    pub(crate) fn selected_annotation_vertex(&self) -> Option<usize>;
+    /// The same, or `None` where no annotation item is focused on `id`'s bench.
+    pub(crate) fn selected_item_vertex(&self, id: ReconId) -> Option<usize>;
     /// A click (G1): the vertex, its image and a reveal of its pixel, or on
     /// the one selected a Ctrl-click deselects it alone.
     pub(crate) fn click_item_vertex(&mut self, id: ReconId, vertex: usize, click: Click);
@@ -889,12 +892,12 @@ and the item a bench panel's gesture or a wire call means when it names none,
 is the **focused item**: `AppState::focused_item`, a `FocusedItem` naming a node
 and an item on that node's bench by its `ItemId`. There is **at most one for
 the whole viewer**, not one per bench and not one per kind: focusing a
-measurement unfocuses a track, and the reverse. A track, a cluster, a
-measurement and an annotation are focused alike, and an item with no point in the reconstruction
+annotation unfocuses a track, and the reverse. A track, a cluster and
+an annotation are focused alike, and an item with no point in the reconstruction
 is focused like any other, since a `FocusedItem` names an item and never a
 point. Track View's *Edit* box is ticked only for a track
 (`focused_track_label`), and Annotation View's only for a measurement
-(`focused_measurement_label`) or an annotation (`focused_annotation_label`).
+(`focused_measurement_label`) or an edge (`focused_edge_label`).
 
 **It is not part of any version.** It is held beside the selection, and
 focusing and unfocusing are not bench steps: they push no version and write one
@@ -914,24 +917,17 @@ rename leaves the item focused under its new label.
 
 **It keeps the selection with it.** While an item is focused, the selected node
 is its node. While a track is focused, the selected point is its origin followed
-to the cursor (`AppState::focused_origin`), or no point. A stored measurement
-and a stored annotation share one selection
-([`annotation-view.md`](annotation-view.md) § "The selection"), and a
-focused measurement or annotation keeps it: while a measurement is focused,
-that selection is the item's origin followed to the cursor, a stored
-measurement (`AppState::focused_measurement_origin`), or none; while an
-annotation is focused, it is the item's origin, a stored annotation
-(`AppState::focused_annotation_origin`), or none
-(`AppState::focused_measurement_or_annotation_origin` reads either). No
-annotation is selected while a measurement is focused, and no measurement
-while an annotation is. The selected point is left alone by both, and a
-focused track leaves the selected measurement or annotation alone. Focusing
+to the cursor (`AppState::focused_origin`), or no point. While an annotation of
+either kind is focused, the selected annotation
+([`annotation-view.md`](annotation-view.md) § "The selection") is the item's
+origin followed to the cursor (`AppState::focused_annotation_origin`), or none.
+The selected point is then left alone, and a
+focused track leaves the selected annotation alone. Focusing
 and unfocusing move the selection to keep that true, and a
 selection that would break it unfocuses the item
-([`track-view.md`](track-view.md) § "Transitions"): for a measurement or an
-annotation, a selection on another node, or `select_measurement` or
-`select_annotation` of any stored row but the item's origin, which every
-stored row of the other kind is.
+([`track-view.md`](track-view.md) § "Transitions"): for an
+annotation, a selection on another node, or `AppState::select_annotation` of
+any stored row but the item's origin.
 
 What changes it:
 
@@ -942,29 +938,24 @@ What changes it:
   item on one node unfocuses whatever was focused on another. **Focusing
   selects**: the item's node, and its origin when that resolves at the cursor,
   or else the point selection is cleared; a selected image stays when it belongs
-  to that node. For a measurement or an annotation the origin is a stored
-  measurement or annotation, and where it does not resolve the one selection
-  of the two is cleared, whichever kind was selected: focusing an annotation
-  deselects a selected measurement and its endpoint, and focusing a
-  measurement deselects a selected annotation
-  (`AppState::select_focused_item`). The item is focused before its origin is selected, so the
+  to that node. For an annotation item the origin is a stored annotation, and
+  where it does not resolve no annotation is selected, whatever kind was
+  selected before (`AppState::select_focused_item`). The item is focused before its origin is selected, so the
   selection rule below sees the origin as the focused item's. These selection
   changes write no rows of their own;
 - **unfocusing**: clearing *Edit*, a Ctrl-click on the focused item's Scene
   tree Bench row, and the wire's `unfocus_bench_item`.
   **Unfocusing selects**: a track's origin when it resolves at the cursor, or
-  else the point selection is cleared; the node stays selected. Unfocusing a
-  measurement or an annotation leaves the selection as it is: its origin, or
+  else the point selection is cleared; the node stays selected. Unfocusing an
+  annotation leaves the selection as it is: its origin, or
   none where the origin's row is gone or the person cleared the selection. No rows beyond the
   `Stopped editing` one;
 - **a selection that leaves the item**: `AppState::select_point` of any point
   but the focused item's origin, and `select_point`, `select_image`,
   `select_camera` or `select_recon` naming another node, unfocus it with its
   `Stopped editing` row before the selection's own, and push no version. So
-  do `AppState::select_measurement` and `AppState::select_annotation` of any
-  stored row but a focused measurement's or annotation's origin: a stored
-  annotation always unfocuses a measurement, and a stored measurement an
-  annotation. The selection is what that gesture made it. Clearing the point selection, and an
+  does `AppState::select_annotation` of any
+  stored row but a focused annotation item's origin. The selection is what that gesture made it. Clearing the point selection, and an
   image or a camera of the item's node, keep it focused. The selection that
   follows the point maps after an edit assigns the point directly and does not
   unfocus;
@@ -983,10 +974,10 @@ What changes it:
 - **undo, redo and a jump** leave it focused while the version landed on holds
   it, and unfocus it when that version does not (an undo past its put, a redo
   past its discard), with no row beyond the move's own and the selection left
-  as the move's map left it. Where a measurement or an annotation stays
-  focused and its origin was the selected measurement or annotation before
+  as the move's map left it. Where an annotation item stays
+  focused and its origin was the selected annotation before
   the move (or both were none), the selection after the move is its origin at
-  the version landed on, by one rule for the two kinds (`move_cursor` in
+  the version landed on (`move_cursor` in
   [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)). They never
   focus an item: an undo of a discard puts the item back unfocused;
 - **closing its node** unfocuses it.
@@ -997,11 +988,11 @@ one place the focused item changes, moves a newly focused item to the front.
 An entry is dropped when its node is closed and the list emptied by *Close
 All*; an entry whose item is not on its node's bench at the cursor is skipped
 by `most_recent_item_of` rather than dropped, so an undo of a discard brings it
-back. It is session state, outside every version, and it holds measurement
-and annotation items beside tracks. Ticking Track View's *Edit* with no point selected focuses
+back. It is session state, outside every version, and it holds annotation
+items beside tracks. Ticking Track View's *Edit* with no point selected focuses
 its first resolving track ([`track-view.md`](track-view.md) § "Transitions"),
-and ticking Annotation View's with no measurement or annotation selected its
-first resolving item of either of those kinds ([`annotation-view.md`](annotation-view.md) § "The Edit box").
+and ticking Annotation View's with no annotation selected its
+first resolving annotation item, of either kind ([`annotation-view.md`](annotation-view.md) § "The Edit box").
 Track View's recent items strip draws the first eight resolving entries other
 than the focused item, of every kind ([`track-view.md`](track-view.md) § "The
 recent items strip").
@@ -1065,42 +1056,66 @@ item clears its selection with the focus.
 
 ## The selected vertex
 
-One vertex of the focused edge item can be selected: Image Detail draws its mark
-larger, Annotation View marks its row, and Image Detail's side controls show and
-set its flags ([`annotation-view.md`](annotation-view.md) § "The side
+One vertex of an annotation can be selected, for both kinds by the same rules.
+It is a vertex of the focused annotation item, or, where none is focused, of the
+selected stored annotation. A distance's vertices are its two endpoints, A at
+index 0 and B at 1. Its mark is drawn larger in the views, Annotation View
+marks its row or block, and for a focused edge item Image Detail's side
+controls show and set its flags ([`annotation-view.md`](annotation-view.md) § "The side
 controls"). It is held in `AppState::selected_vertex` as a `SelectedVertex`,
-which names the item by node and `ItemId` beside the vertex's index.
+which names the stored annotation, or the item by node and `ItemId`, beside the
+vertex's index.
 
-A click on the vertex's mark or on the tip of its arrow in Image Detail, or on
-its row in Annotation View, selects it with its image and reveals its pixel, and
-a Ctrl-click on the selected one deselects it alone (G1, G8;
-`AppState::click_item_vertex`). A drag of a handle selects nothing, as a drag of
-a measurement's handle does not.
+A click on the vertex's mark, or on the tip of its arrow for the focused edge
+item, or on its row or block in Annotation View, selects it with its image and
+reveals its pixel, and a Ctrl-click on the selected one deselects it alone (G1, G8;
+`AppState::click_vertex` for a stored annotation, which it also selects, and
+`AppState::click_item_vertex` for the item). An endpoint with no place is selected
+without an image. A drag of a handle selects nothing.
 
 **Selecting is not a step.** It pushes no version, and a change writes one
-Action Log row of kind `Selection`, `Selected vertex 1 of edge #2`, folded into
-the row before it when that was also a selected vertex.
+Action Log row of kind `Selection`, `Selected vertex 1 of edge #2` or `Selected
+endpoint A of distance #2 in dino`, folded into the row before it when that was also a selected vertex of the same kind.
 
-**It stays on its vertex.** The index follows the vertex through whatever
-changes the edge, or the selection is cleared:
+**It goes between a stored annotation and its item.** Putting the selected
+annotation on the bench, focusing or unfocusing its item and discarding it keep
+a distance's endpoint always, and an edge's vertex where the row and the item
+hold the same vertices, clearing it where they do not. Selecting a vertex of the
+stored annotation the focused item came from selects the item's vertex at that
+index.
+
+**It stays on its vertex.** A distance's endpoint keeps its index through
+whatever changes the distance, a commit and its undo included. An edge's index
+follows the vertex, of a stored edge as of an item, or the selection is cleared:
 
 - **a step on the item**: a vertex added before it and one removed before it
   move the index, a reversal maps it to the other end's count, and the removal
   of the vertex itself clears it. A move, a tangent, flags, a label and a commit
   keep it;
 - **an undo or a redo of one version**: the edges before and after are compared
-  (`selected_vertex::after_move`). An edge with as many vertices keeps the index,
-  or takes the mirrored one where one edge is the other reversed. Where the
-  counts differ, the vertices the two share at the start and at the end keep
-  their places, and a selected vertex between them is deselected. An undo that
-  puts a removed vertex back therefore does not select it;
+  (`selected_vertex::after_move`). Where the version is one step on the edge, an
+  edge with as many vertices keeps the index, or takes the mirrored one where one
+  edge is the other reversed. Where the counts differ, the index goes to the
+  vertex that equals the selected one, and the selection is cleared where none
+  does or where either edge has two that do. An undo that puts a removed vertex
+  back therefore does not select it. A version is one step on an item, and on a
+  stored edge unless it committed an item that held other vertices than the row:
+  that may be several steps, so only a vertex that equals the selected one, as it
+  is or turned by a reversal, keeps the selection. Where the move also changes
+  whether the vertex is the item's or the stored edge's, it is kept only where
+  the two hold the same vertices, as above. A vertex in another photograph is
+  never taken for the selected one, whatever its image index. Vertices are
+  compared by image index, so an undo that puts a deleted image and its vertices
+  back clears the selection from a vertex whose image it renumbers;
 - **a move of the cursor over several versions**: it is kept only where the edge
   has the same vertices at both ends of the move, and cleared otherwise;
 - **deleting an image**: the index leaves out the removed vertices before it, and
   a vertex in the deleted image is deselected. An image sort keeps it, since the
   vertices keep their order;
-- **another image selected**, a change of the focused item, `clear_selection` and
-  closing the node clear it. The image rule is the selected endpoint's.
+- **another image selected**, another annotation selected or focused,
+  `clear_selection` and closing the node clear it, for both kinds. A Ctrl-click
+  that deselects the stored annotation clears its vertex, and leaves the vertex of a
+  focused item.
 
 ---
 
@@ -1916,8 +1931,8 @@ side flags, through core's `start_edge`, and focuses it, in one version (`Put
 edge from IMG_0042@142,198 on the bench`). Its label is minted from where it
 starts, the image stem and the rounded pixel after `edge from `, with the
 collision suffix ([`../core/bench/bench.md`](../core/bench/bench.md) §
-"Labels"). It has no origin, so focusing it clears the selected annotation, or
-the selected measurement where one was selected, and its commit appends a
+"Labels"). It has no origin, so focusing it clears the selected annotation, and
+its commit appends a
 row. An edge of one vertex cannot be committed, so with Auto-Commit ticked the
 start stands on the bench alone and the step that adds the second vertex
 appends the row. The wire's `create_bench_edge` makes it. It is
@@ -2058,7 +2073,7 @@ pass of clicks down the tree pushes no versions. A Ctrl-click on the focused ite
 row unfocuses it, as clearing *Edit* does, and on any other row is a click
 (`AppState::click_bench_item`). A **double-click** focuses the item, selects the node and
 raises the panel that edits it on it, Track View for a track and Annotation
-View for a measurement or an annotation
+View for an annotation
 (`AppState::edit_bench_item_at`), with no version and
 the one `Selection` row a focus writes; on the item that is focused already it
 writes no row, since the gesture asked for the panel. On a track-stage item the
@@ -2805,7 +2820,14 @@ none of one vertex.
 `bench/annotation/selected_vertex/tests.rs` covers the selected vertex: its
 click and Ctrl-click, its index through each step with that step's undo and
 redo, with Auto-Commit ticked and clear, a jump over several versions, an image
-delete and its undo, and what clears it. The test of an image sort in
+delete and its undo, and what clears it; and for both kinds a stored annotation's
+vertex selected with no item, the vertex going to the item and back, a stored
+edge's vertex through an undo and an image delete, and a distance item's endpoint
+kept through its commit and the undo of it; and that no move of the cursor
+selects another vertex: the undo and redo of a commit of several steps, of a step
+auto-committed over earlier ones and of a commit that carries a reversal, the redo
+of a discard, and an undo that leaves two equal vertices or one in another
+photograph. The test of an image sort in
 `bench/annotation/tests.rs` covers the sort keeping it.
 `mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
 vertices in two images built from nothing, committed, read back, put on the
@@ -2826,7 +2848,7 @@ annotation item, `discard_bench_item` on one, the tools' refusals of an
 argument that is missing, mistyped or out of range, and a track tool and a
 measurement tool refusing an annotation item.
 
-The one selection of a stored measurement or annotation is covered on a
+The one selection of a stored annotation is covered on a
 reconstruction that stores five measurements and three edges
 (`annotations::fixture::measured_and_edged_state`).
 `annotations/tests/one_selection.rs`: selecting an edge deselecting the
@@ -2842,9 +2864,9 @@ the other on its row; a commit selecting its row over a selection of the
 other kind, and unfocusing a focused item of the other kind; a focused track
 staying focused while the selection changes kind; and a selection keeping
 its kind across an undo and a redo of a commit of the other kind.
-`mcp/tests/annotations.rs`: `select_annotation` answering the
-selection block with `measurement` and `measurement_endpoint` null, and
-`select_measurement` answering `annotation` null; the item it unfocuses and
+`mcp/tests/annotations.rs`: `select_annotation` and `select_measurement` each
+answering the selection block with `annotation` naming its kind; `vertex` selecting
+a vertex, and one the annotation lacks refused; the item it unfocuses and
 the one it keeps; its refusal, with the selection unchanged, of an index that
 is negative, fractional, too large, past the rows, null or of another type,
 of an unknown kind or reconstruction and of an argument it does not have,

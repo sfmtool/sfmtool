@@ -306,7 +306,7 @@ fn edited_label_schema() -> Value {
     })
 }
 
-/// The label of a measurement or an annotation, the text the `.sfmr` file
+/// The label of an annotation of either kind, the text the `.sfmr` file
 /// stores for it. `what` names whose label it is. The step refuses a label the
 /// format's `validate_stored_label` refuses, and the lengths here are its.
 fn stored_label_schema(what: &str) -> Value {

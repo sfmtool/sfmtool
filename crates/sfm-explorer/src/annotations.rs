@@ -5,18 +5,24 @@
 //! selection that names one, and the text the Scene tree's rows, Annotation
 //! View and the wire print.
 //!
-//! An annotation is named by an [`AnnotationRef`]: its node, its kind and its
-//! row within that kind's subdirectory of the file's `annotations/` section.
-//! The one kind is the edge ([`AnnotationKind::Edge`]), a polyline of
-//! vertices, each a pixel of one image with the edge's unit tangent there and
-//! two side flags. An annotation states no quantity, so a row has no reading:
-//! what the viewer shows of an edge is what the file stores.
+//! An annotation is something a person marks in the photographs, and it has a
+//! kind, a distance or an edge. An [`AnnotationRef`] names a stored one of
+//! either kind. A distance is a measurement, an annotation whose kind states a
+//! quantity, and [`crate::measurements`] holds what is about it alone.
+//!
+//! The rest of this module is about the edge: a polyline of vertices, each a
+//! pixel of one image with the edge's unit tangent there and two side flags.
+//! An [`EdgeRef`] names one by its node and its row within the `edge`
+//! subdirectory of the file's `annotations/` section. An edge states no
+//! quantity, so a row has no reading: what the viewer shows of an edge is what
+//! the file stores.
 //!
 //! See `specs/gui/scene-graph.md` ("Annotations group row") and
 //! `specs/gui/annotation-view.md`.
 
 use sfmtool_core::{AnnotationsData, EdgeAnnotationRow, SfmrReconstruction, EDGE_MIN_VERTEX_COUNT};
 
+use crate::measurements::MeasurementRef;
 use crate::scene::ReconId;
 
 #[cfg(test)]
@@ -24,32 +30,105 @@ pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;
 
-/// The kind of a stored annotation: core's, which names the subdirectory of
-/// the file's `annotations/` section its rows are in (`title()` for a row and
+/// The kind of a row of the file's `annotations/` section: core's, which names
+/// the subdirectory its rows are in, so it has the edge and not the distance,
+/// whose rows are in the `measurements/` section (`title()` for a row and
 /// the Action Log; `name()` in a sentence and on the wire).
 pub(crate) use sfmtool_core::bench::AnnotationKind;
 
-/// One annotation of one loaded reconstruction: its node, its kind, and its
-/// row within that kind's rows.
+/// A stored annotation of one loaded reconstruction, of either kind: what a
+/// person marked in the photographs, a distance or an edge. What the one
+/// selection holds (`AppState::selected_annotation`).
 ///
-/// The kind is part of the reference because each kind's rows are numbered
-/// within their own subdirectory of the file, and a later kind would
-/// otherwise reuse the same indexes.
+/// A measurement is an annotation whose kind states a quantity. The two kinds
+/// are stored in two sections of the file, each with its own rows, so each
+/// keeps the reference its section's code takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct AnnotationRef {
-    pub(crate) recon: ReconId,
-    pub(crate) kind: AnnotationKind,
-    pub(crate) index: u32,
+pub(crate) enum AnnotationRef {
+    /// A stored measurement: a distance.
+    Measurement(MeasurementRef),
+    /// A stored edge.
+    Edge(EdgeRef),
 }
 
 impl AnnotationRef {
+    /// The node that stores it.
+    pub(crate) fn recon(self) -> ReconId {
+        match self {
+            Self::Measurement(measurement) => measurement.recon,
+            Self::Edge(edge) => edge.recon,
+        }
+    }
+
+    /// The row within its kind's rows.
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Measurement(measurement) => measurement.index(),
+            Self::Edge(edge) => edge.index(),
+        }
+    }
+
+    /// The same kind of annotation of the same node, at row `index`.
+    pub(crate) fn at_row(self, index: u32) -> Self {
+        match self {
+            Self::Measurement(measurement) => Self::Measurement(MeasurementRef {
+                index,
+                ..measurement
+            }),
+            Self::Edge(edge) => Self::Edge(EdgeRef { index, ..edge }),
+        }
+    }
+
+    /// `distance` or `edge`: its kind on the wire.
+    #[cfg(feature = "mcp")]
+    pub(crate) fn kind_name(self) -> &'static str {
+        match self {
+            Self::Measurement(measurement) => measurement.kind.name(),
+            Self::Edge(edge) => edge.kind().name(),
+        }
+    }
+
+    /// `distance #2` or `edge #2`, in the middle of a sentence.
+    pub(crate) fn lower_title(self) -> String {
+        match self {
+            Self::Measurement(measurement) => measurement.lower_title(),
+            Self::Edge(edge) => edge.lower_title(),
+        }
+    }
+}
+
+impl From<MeasurementRef> for AnnotationRef {
+    fn from(measurement: MeasurementRef) -> Self {
+        Self::Measurement(measurement)
+    }
+}
+
+impl From<EdgeRef> for AnnotationRef {
+    fn from(edge: EdgeRef) -> Self {
+        Self::Edge(edge)
+    }
+}
+
+/// One edge of one loaded reconstruction: its node, and its row within the
+/// edge kind's rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct EdgeRef {
+    pub(crate) recon: ReconId,
+    pub(crate) index: u32,
+}
+
+impl EdgeRef {
     /// The edge at row `index` of `recon`.
-    pub(crate) fn edge(recon: ReconId, index: usize) -> Self {
+    pub(crate) fn new(recon: ReconId, index: usize) -> Self {
         Self {
             recon,
-            kind: AnnotationKind::Edge,
             index: index as u32,
         }
+    }
+
+    /// Its kind in the file's `annotations/` section.
+    pub(crate) fn kind(self) -> AnnotationKind {
+        AnnotationKind::Edge
     }
 
     /// The row within its kind's rows.
@@ -59,12 +138,12 @@ impl AnnotationRef {
 
     /// `Edge #2`: the kind and the row, as the Scene tree's row names it.
     pub(crate) fn title(self) -> String {
-        format!("{} #{}", self.kind.title(), self.index)
+        format!("{} #{}", self.kind().title(), self.index)
     }
 
     /// `edge #2`, the same in the middle of a sentence.
     pub(crate) fn lower_title(self) -> String {
-        sfmtool_core::bench::annotation_title(self.kind, self.index)
+        sfmtool_core::bench::annotation_title(self.kind(), self.index)
     }
 }
 
@@ -123,7 +202,7 @@ pub(crate) fn sides_words(left: bool, right: bool) -> &'static str {
 /// A Scene tree row's whole text, and that of a link in Annotation View's
 /// empty state: `Edge #0  ridge  3 vertices in 2 images`,
 /// the label left out where it is empty.
-pub(crate) fn row_text(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> String {
+pub(crate) fn row_text(annotation: EdgeRef, row: &EdgeAnnotationRow) -> String {
     let mut text = annotation.title();
     if !row.label.is_empty() {
         text.push_str("  ");

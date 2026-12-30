@@ -15,7 +15,7 @@ use sfmtool_core::EdgeAnnotationRow;
 use crate::annotations::fixture::{
     edged_reconstruction, edges, editable_edged_state as edged_state, with_edges, SLANTED,
 };
-use crate::annotations::{edge_rows, AnnotationRef};
+use crate::annotations::{edge_rows, EdgeRef};
 use crate::bench::annotation::{AnnotationCommitted, AnnotationStep};
 use crate::bench::measurement::{AutoCommit, FocusedCommitted};
 use crate::bench::ViewOnlyStep;
@@ -100,9 +100,7 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
     let (mut state, id) = edged_state();
     state.select_point(PointRef::new(id, 1));
     let before = version_count(&state, id);
-    let put = state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    let put = state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     assert_eq!(put.label, "edge #1");
     assert!(put.made);
     assert_eq!(version_count(&state, id), before + 1);
@@ -115,10 +113,7 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
     assert!(vertices.iter().all(|v| !v.sides.left && v.sides.right));
     assert_eq!(origin_row(&state, id, "edge #1"), Some(1));
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert_eq!(state.selected_point, Some(PointRef::new(id, 1)));
     let texts = log_texts(&state);
     let row = texts.last().unwrap();
@@ -132,26 +127,17 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
 #[test]
 fn a_second_put_focuses_the_item_already_there() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert_eq!(state.focused_item_label(id), Some("edge #0"));
     let before = version_count(&state, id);
-    let again = state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    let again = state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     assert_eq!(again.label, "edge #1");
     assert!(!again.made);
     assert_eq!(version_count(&state, id), before);
     assert_eq!(state.bench(id).unwrap().len(), 2);
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
 }
 
 /// A put of a row the reconstruction does not store is refused with the
@@ -161,14 +147,14 @@ fn a_put_of_a_row_past_the_rows_is_refused() {
     let (mut state, id) = edged_state();
     let before = version_count(&state, id);
     let refused = state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 7))
+        .put_annotation_on_bench(EdgeRef::new(id, 7))
         .unwrap_err();
     assert_eq!(
         refused,
         "edged stores 3 edge annotations, so there is no edge #7."
     );
     assert_eq!(version_count(&state, id), before);
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
 }
 
 /// A new edge holds the one vertex given, its tangent normalised, with
@@ -177,7 +163,7 @@ fn a_put_of_a_row_past_the_rows_is_refused() {
 #[test]
 fn a_new_edge_holds_one_vertex_as_given_and_is_focused() {
     let (mut state, id) = edged_state();
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     let before = version_count(&state, id);
     let started = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [3.0, 4.0], LEFT)
@@ -195,7 +181,7 @@ fn a_new_edge_holds_one_vertex_as_given_and_is_focused() {
     assert_eq!(vertices[0].tangent, [0.6, 0.8]);
     assert_eq!(vertices[0].sides, LEFT);
     assert_eq!(state.focused_item_label(id), Some(label.as_str()));
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
     let texts = log_texts(&state);
     let row = texts.last().unwrap();
     assert!(
@@ -295,14 +281,12 @@ fn a_new_edge_is_refused_in_cores_sentence() {
 #[test]
 fn a_commit_replaces_the_origin_row() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     add_vertex(&mut state, id, "edge #1", 4, 15.0);
-    state.selected_measurement_or_annotation = None;
+    state.selected_annotation = None;
     let before = version_count(&state, id);
     let done = state.commit_bench_annotation(id, "edge #1").unwrap();
-    assert_eq!(done.annotation, AnnotationRef::edge(id, 1));
+    assert_eq!(done.annotation, EdgeRef::new(id, 1));
     assert!(done.replaced);
     assert!(done.changed);
     assert_eq!(version_count(&state, id), before + 1);
@@ -313,10 +297,7 @@ fn a_commit_replaces_the_origin_row() {
     assert_eq!(images, [1, 2, 4]);
     assert_eq!(rows[0], edges()[0]);
     assert_eq!(rows[2], edges()[2]);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
     assert_eq!(origin_row(&state, id, "edge #1"), Some(1));
     // The commit's row is an `Edit` row; the selection's row follows it.
@@ -329,15 +310,12 @@ fn a_commit_replaces_the_origin_row() {
     assert_eq!(kinds, [crate::action_log::Kind::Edit]);
 
     // The row holds the item now, so a second commit pushes no version.
-    state.selected_measurement_or_annotation = None;
+    state.selected_annotation = None;
     let again = state.commit_bench_annotation(id, "edge #1").unwrap();
     assert!(!again.changed);
-    assert_eq!(again.annotation, AnnotationRef::edge(id, 1));
+    assert_eq!(again.annotation, EdgeRef::new(id, 1));
     assert_eq!(version_count(&state, id), before + 1);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
 
     // One undo takes the commit back: the row holds two vertices again.
     state.undo(id).expect("an undo");
@@ -356,7 +334,7 @@ fn a_commit_of_a_new_edge_appends_a_row() {
         .label;
     add_vertex(&mut state, id, &label, 3, 30.0);
     let done = state.commit_bench_annotation(id, &label).unwrap();
-    assert_eq!(done.annotation, AnnotationRef::edge(id, 3));
+    assert_eq!(done.annotation, EdgeRef::new(id, 3));
     assert!(!done.replaced);
     assert!(done.changed);
     assert_eq!(
@@ -366,10 +344,7 @@ fn a_commit_of_a_new_edge_appends_a_row() {
     let appended = &stored(&state, id)[3];
     assert_eq!(appended.vertices[0].xy, [14.6, 20.2]);
     assert!(appended.vertices[0].surface_left && !appended.vertices[0].surface_right);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 3))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 3)));
     assert_eq!(origin_row(&state, id, &label), Some(3));
     let texts = log_texts(&state);
     assert!(
@@ -381,7 +356,7 @@ fn a_commit_of_a_new_edge_appends_a_row() {
 
     add_vertex(&mut state, id, &label, 4, 40.0);
     let second = state.commit_bench_annotation(id, &label).unwrap();
-    assert_eq!(second.annotation, AnnotationRef::edge(id, 3));
+    assert_eq!(second.annotation, EdgeRef::new(id, 3));
     assert!(second.replaced);
     assert_eq!(stored(&state, id).len(), 4);
     assert_eq!(stored(&state, id)[3].vertices.len(), 3);
@@ -413,13 +388,15 @@ fn a_commit_is_refused_for_one_vertex_no_item_and_another_kind() {
     assert_eq!(
         state.commit_bench_annotation(id, &measurement),
         Err(format!(
-            "{measurement} is a measurement, not an annotation."
+            "{measurement} is a measurement, not an edge: the measurement tools take it."
         ))
     );
     // And a measurement step names the edge as what it is.
     assert_eq!(
         state.commit_bench_measurement(id, &edge),
-        Err(format!("{edge} is an annotation, not a measurement."))
+        Err(format!(
+            "{edge} is an edge, not a measurement: the annotation tools take it."
+        ))
     );
     assert_eq!(version_count(&state, id), before);
     assert_eq!(stored_labels(&state, id), ["ridge", "sill", "eave"]);
@@ -432,17 +409,12 @@ fn a_commit_is_refused_for_one_vertex_no_item_and_another_kind() {
 #[test]
 fn a_delete_renumbers_the_rows_and_the_selection_and_origins_follow() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 2))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 2)).unwrap();
     let before = version_count(&state, id);
-    state.delete_annotation(AnnotationRef::edge(id, 0)).unwrap();
+    state.delete_annotation(EdgeRef::new(id, 0)).unwrap();
     assert_eq!(version_count(&state, id), before + 1);
     assert_eq!(stored_labels(&state, id), ["sill", "eave"]);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert_eq!(origin_row(&state, id, "edge #2"), Some(1));
     assert_eq!(state.focused_item_label(id), Some("edge #2"));
     assert!(state.node(id).unwrap().history.is_dirty());
@@ -456,33 +428,27 @@ fn a_delete_renumbers_the_rows_and_the_selection_and_origins_follow() {
 
     state.undo(id).expect("an undo");
     assert_eq!(stored_labels(&state, id), ["ridge", "sill", "eave"]);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 2))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
     assert_eq!(origin_row(&state, id, "edge #2"), Some(2));
     state.redo(id).expect("a redo");
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert_eq!(origin_row(&state, id, "edge #2"), Some(1));
 
     // The item's own row: the selection is cleared and the origin names no
     // row, and the item stays on the bench, focused.
-    state.delete_annotation(AnnotationRef::edge(id, 1)).unwrap();
+    state.delete_annotation(EdgeRef::new(id, 1)).unwrap();
     assert_eq!(stored_labels(&state, id), ["sill"]);
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
     assert_eq!(origin_row(&state, id, "edge #2"), None);
     assert_eq!(state.focused_item_label(id), Some("edge #2"));
     let done = state.commit_bench_annotation(id, "edge #2").unwrap();
-    assert_eq!(done.annotation, AnnotationRef::edge(id, 1));
+    assert_eq!(done.annotation, EdgeRef::new(id, 1));
     assert!(!done.replaced);
     assert_eq!(stored_labels(&state, id), ["sill", "eave"]);
 
     // A row past the rows is refused in core's sentence.
     assert_eq!(
-        state.delete_annotation(AnnotationRef::edge(id, 5)),
+        state.delete_annotation(EdgeRef::new(id, 5)),
         Err(
             "Cannot delete that annotation: there is no edge #5: the reconstruction has 2 edge \
              annotations, edge #0 to #1"
@@ -497,19 +463,16 @@ fn a_delete_renumbers_the_rows_and_the_selection_and_origins_follow() {
 #[test]
 fn an_undo_and_a_redo_carry_the_selected_edge_by_the_row_map() {
     let (mut state, id) = edged_state();
-    state.delete_annotation(AnnotationRef::edge(id, 0)).unwrap();
+    state.delete_annotation(EdgeRef::new(id, 0)).unwrap();
     // `eave` is row 1 after the delete and row 2 before it.
-    state.select_annotation(AnnotationRef::edge(id, 1));
+    state.select_annotation(EdgeRef::new(id, 1));
     assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
     state.undo(id).expect("an undo");
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 2))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
     // `ridge`, selected before the redo, is the row the redo deletes.
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     state.redo(id).expect("a redo");
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
 }
 
 /// Deleting an image acts on the items as it acts on the stored edges: a
@@ -520,16 +483,9 @@ fn an_undo_and_a_redo_carry_the_selected_edge_by_the_row_map() {
 #[test]
 fn an_image_delete_moves_the_items_with_the_stored_rows() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 2))
-        .unwrap();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    state.put_annotation_on_bench(EdgeRef::new(id, 2)).unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
 
     state
         .delete_image(ImageRef::new(id, 1))
@@ -542,7 +498,7 @@ fn an_image_delete_moves_the_items_with_the_stored_rows() {
     assert_eq!(item_images(&state, id, "edge #1"), [1]);
     assert_eq!(origin_row(&state, id, "edge #1"), None);
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
     let texts = log_texts(&state);
     let row = texts.last().unwrap();
     assert!(row.contains("; removed 1 bench edge vertex in it"), "{row}");
@@ -554,10 +510,7 @@ fn an_image_delete_moves_the_items_with_the_stored_rows() {
     assert_eq!(origin_row(&state, id, "edge #1"), Some(1));
     // The focused item's origin was the selection (none) before the undo,
     // so it is again after it.
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
 }
 
 /// An item whose every vertex is in the deleted image is discarded and
@@ -594,21 +547,16 @@ fn an_image_sort_renumbers_an_items_vertices_and_keeps_its_origin() {
     let reversed = demo.subset_by_image_indices(&order, false).unwrap();
     let mut state = AppState::new();
     let id = state.append_node(SceneNode::demo(with_edges(reversed)));
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert_eq!(item_images(&state, id, "edge #0"), [0, 1, 3], "test setup");
     state.click_item_vertex(id, 1, crate::click::Click::Select);
 
     state.sort_images_by_name(id).expect("the sort runs");
     assert_eq!(item_images(&state, id, "edge #0"), [7, 6, 4]);
-    assert_eq!(state.selected_edge_vertex(id), Some(1));
+    assert_eq!(state.selected_item_vertex(id), Some(1));
     assert_eq!(origin_row(&state, id, "edge #0"), Some(0));
     assert_eq!(state.focused_item_label(id), Some("edge #0"));
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 0))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 0)));
     // The item and its row still hold the same vertices, so a commit writes
     // nothing.
     let done = state.commit_bench_annotation(id, "edge #0").unwrap();
@@ -621,19 +569,14 @@ fn an_image_sort_renumbers_an_items_vertices_and_keeps_its_origin() {
 #[test]
 fn selecting_another_edge_unfocuses_a_focused_annotation_item() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
-    state.select_annotation(AnnotationRef::edge(id, 1));
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
+    state.select_annotation(EdgeRef::new(id, 1));
     state.select_point(PointRef::new(id, 0));
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
 
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     assert_eq!(state.focused_item_label(id), None);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 0))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 0)));
     let texts = log_texts(&state);
     let tail = &texts[texts.len() - 2..];
     assert_eq!(
@@ -644,10 +587,7 @@ fn selecting_another_edge_unfocuses_a_focused_annotation_item() {
     // Focusing the item again selects its origin, with no row of its own
     // beside `Editing`.
     state.focus_bench_item(id, "edge #1").unwrap();
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert_eq!(log_texts(&state).last().unwrap(), "Editing edge #1");
 }
 
@@ -680,11 +620,9 @@ fn a_view_only_bench_takes_a_put_and_refuses_a_new_edge_and_a_commit() {
         state.start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT),
         Err(new_edge)
     );
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert_eq!(state.commit_bench_annotation(id, "edge #0"), Err(commit));
-    state.delete_annotation(AnnotationRef::edge(id, 2)).unwrap();
+    state.delete_annotation(EdgeRef::new(id, 2)).unwrap();
     assert_eq!(stored_labels(&state, id), ["ridge", "sill"]);
 }
 
@@ -695,9 +633,7 @@ fn a_view_only_bench_takes_a_put_and_refuses_a_new_edge_and_a_commit() {
 fn the_steps_are_refused_while_a_task_holds_the_node() {
     use crate::background::{Finished, Operation};
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     state.unfocus_bench_item();
     state
         .start_background_task(
@@ -710,7 +646,7 @@ fn the_steps_are_refused_while_a_task_holds_the_node() {
     let before = version_count(&state, id);
     assert_eq!(
         state
-            .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+            .put_annotation_on_bench(EdgeRef::new(id, 1))
             .map(|_| ()),
         Err(busy.clone())
     );
@@ -722,14 +658,9 @@ fn the_steps_are_refused_while_a_task_holds_the_node() {
         state.commit_bench_annotation(id, "edge #0").map(|_| ()),
         Err(busy.clone())
     );
-    assert_eq!(
-        state.delete_annotation(AnnotationRef::edge(id, 1)),
-        Err(busy)
-    );
+    assert_eq!(state.delete_annotation(EdgeRef::new(id, 1)), Err(busy));
     assert_eq!(version_count(&state, id), before);
-    let put = state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    let put = state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert!(!put.made);
     assert_eq!(state.focused_item_label(id), Some("edge #0"));
 }
@@ -741,12 +672,10 @@ fn the_steps_are_refused_while_a_task_holds_the_node() {
 fn a_bench_annotation_rows_double_click_focuses_it_and_raises_annotation_view() {
     use crate::dock::Tab;
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     state.unfocus_bench_item();
     // Another edge is selected, so the focus is what selects the item's row.
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     assert_eq!(state.focused_item_label(id), None, "test setup");
     state.show_panel(Tab::AnnotationView);
     state.show_panel(Tab::TrackView);
@@ -755,10 +684,7 @@ fn a_bench_annotation_rows_double_click_focuses_it_and_raises_annotation_view() 
 
     state.edit_bench_item_at(id, 0);
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert!(state.panel_is_in_front(Tab::AnnotationView));
     assert!(state.panel_is_in_front(Tab::SceneGraph));
 
@@ -781,43 +707,34 @@ fn the_edit_box_puts_focuses_and_unfocuses_an_edge() {
     use crate::measurements::MeasurementRef;
     let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
     assert_eq!(
-        state.set_measurement_or_annotation_editing(id, true),
+        state.set_annotation_editing(id, true),
         Err(crate::bench::measurement::nothing_to_edit())
     );
     let other = state.append_node(crate::scene::SceneNode::from_path(
         std::path::Path::new("other.sfmr"),
         crate::annotations::fixture::editable_edged_reconstruction(),
     ));
-    state.select_annotation(AnnotationRef::edge(id, 1));
+    state.select_annotation(EdgeRef::new(id, 1));
     assert_eq!(
-        state.set_measurement_or_annotation_editing(other, true),
+        state.set_annotation_editing(other, true),
         Err(crate::bench::measurement::nothing_to_edit())
     );
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench_annotation(id, "edge #1"), None);
-    state
-        .set_measurement_or_annotation_editing(id, true)
-        .unwrap();
-    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    state.set_annotation_editing(id, true).unwrap();
+    assert_eq!(state.focused_edge_label(id), Some("edge #1"));
     assert_eq!(state.focused_measurement_label(id), None);
-    state
-        .set_measurement_or_annotation_editing(id, false)
-        .unwrap();
+    state.set_annotation_editing(id, false).unwrap();
     assert_eq!(state.focused_item(), None);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
 
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
     let tick_with_nothing_selected = |state: &mut AppState| {
         state.unfocus_bench_item();
-        state.selected_measurement_or_annotation = None;
-        state
-            .set_measurement_or_annotation_editing(id, true)
-            .unwrap();
+        state.selected_annotation = None;
+        state.set_annotation_editing(id, true).unwrap();
         state.focused_item_label(id).map(str::to_string)
     };
     assert_eq!(
@@ -828,7 +745,7 @@ fn the_edit_box_puts_focuses_and_unfocuses_an_edge() {
     state
         .put_point_on_bench(PointRef::new(id, 0), None)
         .unwrap();
-    assert_eq!(state.focused_annotation_label(id), None);
+    assert_eq!(state.focused_edge_label(id), None);
     assert_eq!(
         tick_with_nothing_selected(&mut state).as_deref(),
         Some("edge #1")
@@ -850,9 +767,7 @@ fn the_commit_buttons_refusal_is_the_commits() {
         shown
     }
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     assert_eq!(state.annotation_commit_refusal(id, "edge #1"), None);
     let none = refusal(&mut state, id, "edge #7");
     assert_eq!(none, "Nothing on the bench is called edge #7.");
@@ -871,9 +786,7 @@ fn the_commit_buttons_refusal_is_the_commits() {
     );
 
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     state
         .start_background_task(
             Operation::BENCH_FIT,
@@ -885,9 +798,7 @@ fn the_commit_buttons_refusal_is_the_commits() {
     assert_eq!(refusal(&mut state, id, "edge #1"), busy);
 
     let (mut state, id) = crate::annotations::fixture::edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     assert!(refusal(&mut state, id, "edge #1").contains("view-only"));
 }
 
@@ -899,9 +810,7 @@ fn a_commit_and_a_delete_are_refused_while_a_proposal_is_open() {
     use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
     use crate::scene::CameraRef;
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     add_vertex(&mut state, id, "edge #1", 4, 15.0);
     state
         .open_camera_model_proposal(CameraRef::new(id, 0), None)
@@ -916,14 +825,12 @@ fn a_commit_and_a_delete_are_refused_while_a_proposal_is_open() {
         Err(PROPOSAL_OPEN_HINT.to_string())
     );
     assert_eq!(
-        state.delete_annotation(AnnotationRef::edge(id, 0)),
+        state.delete_annotation(EdgeRef::new(id, 0)),
         Err(PROPOSAL_OPEN_HINT.to_string())
     );
     assert_eq!(version_count(&state, id), before);
     assert_eq!(stored(&state, id), edges());
-    let put = state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    let put = state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert!(put.made);
 }
 
@@ -972,9 +879,7 @@ fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_no
         std::path::Path::new("edged.sfmr"),
         edged_reconstruction(),
     ));
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     let view_only = state
         .bench_view_only_refusal(id, ViewOnlyStep::AnnotationEdit)
         .expect("view-only");
@@ -993,9 +898,7 @@ fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_no
     assert_eq!(version_count(&state, id), before);
 
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     state
         .start_background_task(
             Operation::BENCH_FIT,
@@ -1018,9 +921,7 @@ fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_no
     // alone with Auto-Commit clear.
     let (mut state, id) = edged_state();
     state.measurement_auto_commit = false;
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     for step in every_step() {
         let before = version_count(&state, id);
         let done = state
@@ -1046,9 +947,7 @@ fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_no
 #[test]
 fn a_pixel_or_a_tangent_that_is_not_finite_is_refused() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     let before = version_count(&state, id);
     let held = item(&state, id, "edge #0");
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
@@ -1130,9 +1029,7 @@ fn a_refused_commit_leaves_the_edit_step_on_the_bench() {
     use crate::camera_model_proposal::{Dropped, PROPOSAL_OPEN_HINT};
     use crate::scene::CameraRef;
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     state
         .open_camera_model_proposal(CameraRef::new(id, 0), None)
         .expect("opens");
@@ -1205,7 +1102,7 @@ fn committed(
     changed: bool,
 ) -> AutoCommit<AnnotationCommitted> {
     AutoCommit::Committed(AnnotationCommitted {
-        annotation: AnnotationRef::edge(id, index),
+        annotation: EdgeRef::new(id, index),
         replaced,
         changed,
     })
@@ -1246,9 +1143,7 @@ fn with_auto_commit_each_annotation_step_and_its_commit_are_one_version() {
     use crate::action_log::Kind;
     let (mut state, id) = edged_state();
     assert!(state.measurement_auto_commit, "ticked at launch");
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert!(!state.node(id).unwrap().history.is_dirty());
     // The item and the stored rows at each version, from the put on.
     let shown = |state: &AppState| (as_row(&item(state, id, "edge #0")), stored(state, id));
@@ -1260,7 +1155,7 @@ fn with_auto_commit_each_annotation_step_and_its_commit_are_one_version() {
             entries.filter(|e| e.kind == Kind::Edit).count()
         };
         let edits_before = edits(&state);
-        state.selected_measurement_or_annotation = None;
+        state.selected_annotation = None;
         let done = state.step_bench_annotation(id, "edge #0", &step).unwrap();
         assert_eq!(done.commit, committed(id, 0, true, true), "{step:?}");
         assert_eq!(version_count(&state, id), before + 1, "{step:?}");
@@ -1274,10 +1169,7 @@ fn with_auto_commit_each_annotation_step_and_its_commit_are_one_version() {
         assert_ne!(rows[0], passed.last().unwrap().1[0], "{step:?}");
         assert_eq!(rows[1..], edges()[1..], "{step:?}");
         assert!(state.node(id).unwrap().history.is_dirty());
-        assert_eq!(
-            state.selected_annotation(),
-            Some(AnnotationRef::edge(id, 0))
-        );
+        assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 0)));
         assert_eq!(state.focused_item_label(id), Some("edge #0"));
         assert!(!state.annotation_uncommitted(id, "edge #0"));
         passed.push((held, rows));
@@ -1347,10 +1239,7 @@ fn with_auto_commit_a_new_edges_second_vertex_appends_its_row() {
     );
     assert_eq!(stored(&state, id)[3], as_row(&item(&state, id, &label)));
     assert_eq!(origin_row(&state, id, &label), Some(3));
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 3))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 3)));
     let third = state
         .step_bench_annotation(id, &label, &add_at_end(3, 50.0))
         .unwrap();
@@ -1370,9 +1259,7 @@ fn with_auto_commit_a_new_edges_second_vertex_appends_its_row() {
 #[test]
 fn with_auto_commit_an_edge_cut_to_one_vertex_keeps_its_row() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     let cut = AnnotationStep::RemoveVertex { vertex: 0 };
     let done = state.step_bench_annotation(id, "edge #1", &cut).unwrap();
     assert_eq!(done.commit, AutoCommit::Refused(one_vertex("edge #1")));
@@ -1393,10 +1280,8 @@ fn with_auto_commit_an_edge_cut_to_one_vertex_keeps_its_row() {
 #[test]
 fn with_auto_commit_a_step_follows_its_row_and_adds_a_deleted_one_back() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
-    state.delete_annotation(AnnotationRef::edge(id, 0)).unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
+    state.delete_annotation(EdgeRef::new(id, 0)).unwrap();
     let label = |to: &str| AnnotationStep::SetLabel(to.into());
     let done = state
         .step_bench_annotation(id, "edge #1", &label("lintel"))
@@ -1404,19 +1289,16 @@ fn with_auto_commit_a_step_follows_its_row_and_adds_a_deleted_one_back() {
     assert_eq!(done.commit, committed(id, 0, true, true));
     assert_eq!(stored_labels(&state, id), ["lintel", "eave"]);
 
-    state.delete_annotation(AnnotationRef::edge(id, 0)).unwrap();
+    state.delete_annotation(EdgeRef::new(id, 0)).unwrap();
     assert_eq!(stored_labels(&state, id), ["eave"]);
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
     assert!(state.annotation_uncommitted(id, "edge #1"));
     let done = state
         .step_bench_annotation(id, "edge #1", &label("rim"))
         .unwrap();
     assert_eq!(done.commit, committed(id, 1, false, true));
     assert_eq!(stored_labels(&state, id), ["eave", "rim"]);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     state.discard_bench_item(id, "edge #1").unwrap();
     assert!(state.bench(id).unwrap().is_empty());
     assert_eq!(stored_labels(&state, id), ["eave", "rim"]);
@@ -1429,14 +1311,10 @@ fn with_auto_commit_a_step_follows_its_row_and_adds_a_deleted_one_back() {
 #[test]
 fn ticking_auto_commit_commits_the_focused_edge() {
     let (mut state, id) = edged_state();
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     assert_eq!(state.set_measurement_auto_commit(false), None);
     // Another item that holds what its row does not, which is not focused.
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     let other = AnnotationStep::SetLabel("hip".into());
     state.step_bench_annotation(id, "edge #0", &other).unwrap();
     state.focus_bench_item(id, "edge #1").unwrap();
@@ -1447,7 +1325,7 @@ fn ticking_auto_commit_commits_the_focused_edge() {
     assert_eq!(
         state.set_measurement_auto_commit(true),
         Some(Ok(FocusedCommitted::Annotation(AnnotationCommitted {
-            annotation: AnnotationRef::edge(id, 1),
+            annotation: EdgeRef::new(id, 1),
             replaced: true,
             changed: true,
         })))

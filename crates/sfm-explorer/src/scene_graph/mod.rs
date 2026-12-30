@@ -72,7 +72,7 @@ use crate::action_log::{
     interactive_text, point_style_text, visibility_text, ActionLog, Kind, Layer,
 };
 use crate::align::AlignOptions;
-use crate::annotations::AnnotationRef;
+use crate::annotations::{AnnotationRef, EdgeRef};
 use crate::click::Click;
 use crate::index_files::IndexFileState;
 use crate::measurements::MeasurementRef;
@@ -317,9 +317,6 @@ pub(crate) struct SceneGraphResponse {
     /// entry. The dock carries it out after the frame, through the same path
     /// as the Image Browser strip's menu (`crate::image_menu`).
     pub(crate) image_menu: Option<(ImageRef, crate::image_menu::ImageMenuAction)>,
-    /// A Measurements row was clicked: select that measurement and nothing
-    /// else.
-    pub(crate) select_measurement: Option<MeasurementRef>,
     /// A Measurements row was double-clicked, or *Edit on Bench* chosen in its
     /// menu: put the measurement on the bench and focus it, raise Annotation
     /// View and frame the measurement in the 3D view
@@ -330,16 +327,16 @@ pub(crate) struct SceneGraphResponse {
     pub(crate) open_measurement: Option<MeasurementRef>,
     /// *Delete* chosen in a Measurements row's menu.
     pub(crate) delete_measurement: Option<MeasurementRef>,
-    /// An Annotations row was clicked: select that annotation and nothing
-    /// else.
+    /// A Measurements row or an Annotations row was clicked: select that
+    /// annotation and nothing else.
     pub(crate) select_annotation: Option<AnnotationRef>,
     /// An Annotations row was double-clicked, or *Edit on Bench* chosen in its
     /// menu: put the annotation on the bench, focus it and raise Annotation
     /// View on it. Taken by `app.rs` through
     /// [`SceneGraphPanel::take_annotation_open`].
-    pub(crate) open_annotation: Option<AnnotationRef>,
+    pub(crate) open_annotation: Option<EdgeRef>,
     /// *Delete* chosen in an Annotations row's menu.
-    pub(crate) delete_annotation: Option<AnnotationRef>,
+    pub(crate) delete_annotation: Option<EdgeRef>,
 }
 
 /// Scene Graph panel state.
@@ -375,7 +372,7 @@ pub(crate) struct SceneGraphPanel {
     /// An Annotations row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See
     /// [`SceneGraphPanel::take_annotation_open`].
-    annotation_open: Option<AnnotationRef>,
+    annotation_open: Option<EdgeRef>,
     /// The `selected:` row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See [`SceneGraphPanel::take_point_open`].
     point_open: Option<PointRef>,
@@ -426,7 +423,7 @@ impl SceneGraphPanel {
     ///
     /// Drained by `app.rs` once the dock is back in the state, for the reason
     /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
-    pub(crate) fn take_annotation_open(&mut self) -> Option<AnnotationRef> {
+    pub(crate) fn take_annotation_open(&mut self) -> Option<EdgeRef> {
         self.annotation_open.take()
     }
 
@@ -529,7 +526,7 @@ impl SceneGraphPanel {
         let selected_camera = state.selected_camera;
         let selected_point = state.selected_point;
         let selected_measurement = state.selected_measurement();
-        let selected_annotation = state.selected_annotation();
+        let selected_edge = state.selected_edge();
         let hovered_image = state.hovered_image;
         let focused_item = state.focused_item().copied();
         // Auto-scroll fires on a selection change from *another* panel; a click
@@ -572,7 +569,7 @@ impl SceneGraphPanel {
                         selected_camera,
                         selected_point,
                         selected_measurement,
-                        selected_annotation,
+                        selected_edge,
                         hovered_image,
                         selection_moved,
                     };
@@ -752,7 +749,7 @@ struct NodeContext {
     selected_camera: Option<CameraRef>,
     selected_point: Option<PointRef>,
     selected_measurement: Option<MeasurementRef>,
-    selected_annotation: Option<AnnotationRef>,
+    selected_edge: Option<EdgeRef>,
     hovered_image: Option<ImageRef>,
     selection_moved: bool,
 }
@@ -1340,7 +1337,7 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
 /// A click on a row selects the node it is under and does nothing to the
 /// bench, the way a click on the node's own row selects it; a double-click
 /// focuses the item and raises the panel that edits it on it, Track View for a
-/// track and Annotation View for a measurement or an annotation, and a
+/// track and Annotation View for an annotation, and a
 /// secondary click offers *Discard*. A secondary click on the group's own header offers *Clear the
 /// Bench*, which takes off every item of every group, since they are one
 /// bench. An item is named by its **position on the bench**, which is the

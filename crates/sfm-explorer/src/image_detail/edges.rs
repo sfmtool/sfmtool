@@ -20,8 +20,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use sfmtool_core::bench::EditableAnnotation;
 
-use crate::annotations::{self, AnnotationRef};
-use crate::bench::annotation::AnnotationStep;
+use crate::annotations::{self, AnnotationRef, EdgeRef};
+use crate::bench::annotation::{AnnotationStep, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
     self, MeasurementGesture, Press, Role, Target, VertexTarget, EMPHASISED_LINE_WIDTH, HALO,
@@ -54,7 +54,7 @@ const TICK_LENGTH: f32 = 10.0;
 #[derive(Debug, Clone, PartialEq)]
 struct DrawnEdge {
     /// The stored row, or `None` for the focused item.
-    stored: Option<AnnotationRef>,
+    stored: Option<EdgeRef>,
     role: Role,
     /// What hovering a mark or a line shows.
     hover: String,
@@ -128,8 +128,9 @@ pub(crate) struct EdgeLayer {
     /// The focused item's label on the bench, where its marks and the tips of
     /// its arrows are handles: on a bench that takes steps.
     handles: Option<String>,
-    /// The focused item's selected vertex, whose mark is drawn larger.
-    selected_vertex: Option<usize>,
+    /// The selected vertex, whose mark is drawn larger, and the edge it is of
+    /// as [`DrawnEdge::stored`] names it: `None` for the focused item.
+    selected_vertex: Option<(Option<EdgeRef>, usize)>,
 }
 
 /// The one of `vertices` nearest to a pointer within [`MARK_REACH`], each
@@ -182,13 +183,13 @@ impl EdgeLayer {
         let Some(node) = state.node(id) else {
             return layer;
         };
-        let selected = state.selected_annotation().filter(|a| a.recon == id);
+        let selected = state.selected_edge().filter(|a| a.recon == id);
         if crate::scene::is_visible(node, state.solo) && (show_all || selected.is_some()) {
             let [r, g, b] = node.tint.rgb().unwrap_or(STORED_RGB);
             let color = Color32::from_rgb(r, g, b);
             let rows = annotations::edge_rows(node.edited().annotations());
             let mut add = |index: usize, role: Role, color: Color32, width: f32| {
-                let edge = AnnotationRef::edge(id, index);
+                let edge = EdgeRef::new(id, index);
                 let row = &rows[index];
                 layer.push(
                     DrawnEdge {
@@ -210,7 +211,7 @@ impl EdgeLayer {
                     }),
                 );
             };
-            let selected = selected.map(AnnotationRef::index);
+            let selected = selected.map(EdgeRef::index);
             if show_all {
                 let dimmed = color.gamma_multiply(OTHER_OPACITY);
                 for index in (0..rows.len()).filter(|&index| selected != Some(index)) {
@@ -252,22 +253,38 @@ impl EdgeLayer {
                 }),
             );
         }
-        layer.read_item(state, id);
+        layer.read_selection(state, id);
         layer
     }
 
-    /// Read which vertex of the focused item is selected and whether it has
-    /// handles.
-    fn read_item(&mut self, state: &AppState, id: ReconId) {
-        self.selected_vertex = state.selected_edge_vertex(id);
+    /// Read which vertex is selected and whether the focused item has handles.
+    fn read_selection(&mut self, state: &AppState, id: ReconId) {
+        self.selected_vertex =
+            state
+                .selected_vertex_and_owner()
+                .and_then(|selected| match selected.of {
+                    VertexOwner::Stored(AnnotationRef::Edge(edge)) if edge.recon == id => {
+                        Some((Some(edge), selected.vertex))
+                    }
+                    VertexOwner::Item(item) if item.node == id => Some((None, selected.vertex)),
+                    _ => None,
+                });
         self.handles = state
-            .focused_annotation_label(id)
+            .focused_edge_label(id)
             .filter(|_| {
                 state
                     .bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
                     .is_none()
             })
             .map(str::to_string);
+    }
+
+    /// The selected vertex of the drawn edge `stored`, the focused item for
+    /// `None`, where it is one of that edge's.
+    fn selected_in(&self, stored: Option<EdgeRef>) -> Option<usize> {
+        self.selected_vertex
+            .filter(|(of, _)| *of == stored)
+            .map(|(_, vertex)| vertex)
     }
 
     /// The edges with a vertex in the image at `at`, in draw order.
@@ -288,8 +305,7 @@ impl EdgeLayer {
                 .vertices
                 .iter()
                 .map(|v| (v, at.to_panel(v.pixel).distance(pos)));
-            let selected = self.selected_vertex.filter(|_| stored.is_none());
-            nearest(marks, selected).map(|vertex| Target::Edge {
+            nearest(marks, self.selected_in(stored)).map(|vertex| Target::Edge {
                 edge: stored,
                 vertex: Some(vertex.target(at.image, false)),
             })
@@ -303,7 +319,7 @@ impl EdgeLayer {
             let tip = at.to_panel(v.pixel) + v.along()? * TANGENT_LENGTH;
             Some((v, tip.distance(pos)))
         });
-        nearest(tips, self.selected_vertex).map(|vertex| Target::Edge {
+        nearest(tips, self.selected_in(None)).map(|vertex| Target::Edge {
             edge: None,
             vertex: Some(vertex.target(at.image, true)),
         })
@@ -346,10 +362,10 @@ impl EdgeLayer {
         of_a_vertex && self.handles.is_some()
     }
 
-    /// The radius the mark of the focused item's vertex `index` is drawn at,
-    /// the selected one's larger.
-    fn item_mark_radius(&self, index: usize) -> f32 {
-        if self.selected_vertex == Some(index) {
+    /// The radius the mark of vertex `index` of the drawn edge `stored`, the
+    /// focused item for `None`, is drawn at, the selected one's larger.
+    fn mark_radius(&self, stored: Option<EdgeRef>, index: usize) -> f32 {
+        if self.selected_in(stored) == Some(index) {
             MARK_RADIUS * SELECTED_MARK_SCALE
         } else {
             MARK_RADIUS
@@ -384,7 +400,7 @@ impl EdgeLayer {
             });
         }
         let toward = press.to - at.to_panel(held.pixel);
-        (toward.length() > self.item_mark_radius(target.index)).then_some(DrawnVertex {
+        (toward.length() > self.mark_radius(None, target.index)).then_some(DrawnVertex {
             tangent: [toward.x, toward.y],
             ..held
         })
@@ -432,7 +448,7 @@ impl EdgeLayer {
 
     /// The hover text of stored edge `edge`, or of the focused item for
     /// `None`.
-    pub(super) fn hover_text(&self, edge: Option<AnnotationRef>) -> Option<&str> {
+    pub(super) fn hover_text(&self, edge: Option<EdgeRef>) -> Option<&str> {
         self.drawn
             .iter()
             .find(|d| d.stored == edge)
@@ -468,13 +484,7 @@ impl EdgeLayer {
                     measurement_marks::paint_line(painter, [a, b], drawn.width, drawn.color);
                 }
             }
-            let radius = |v: &DrawnVertex| {
-                if item {
-                    self.item_mark_radius(v.index)
-                } else {
-                    MARK_RADIUS
-                }
-            };
+            let radius = |v: &DrawnVertex| self.mark_radius(drawn.stored, v.index);
             let in_view = || {
                 edge.vertices
                     .iter()
@@ -559,7 +569,7 @@ impl VertexShapes {
 
 /// The edge item focused on node `id`'s bench, with its label there.
 fn focused_item(state: &AppState, id: ReconId) -> Option<(&str, &Arc<EditableAnnotation>)> {
-    let label = state.focused_annotation_label(id)?;
+    let label = state.focused_edge_label(id)?;
     Some((label, state.bench_annotation(id, label)?))
 }
 
@@ -573,7 +583,7 @@ struct EdgeLayerKey {
     /// The version's document serial, which the stored edges follow.
     document: Option<crate::document::VersionSerial>,
     tint: Option<crate::scene::NodeTint>,
-    selected: Option<AnnotationRef>,
+    selected: Option<EdgeRef>,
     /// The focused item by its label, which a rename changes without
     /// replacing the `Arc`, and its `Arc`, which a step on it replaces.
     item: Option<(String, Arc<EditableAnnotation>)>,
@@ -588,7 +598,7 @@ impl EdgeLayerKey {
             visible: node.is_some_and(|node| crate::scene::is_visible(node, state.solo)),
             document: node.map(|node| node.history.current_version().document_serial),
             tint: node.map(|node| node.tint),
-            selected: state.selected_annotation().filter(|a| a.recon == id),
+            selected: state.selected_edge().filter(|a| a.recon == id),
             item: focused_item(state, id).map(|(label, item)| (label.to_string(), item.clone())),
         }
     }
@@ -642,7 +652,7 @@ impl EdgeLayerCache {
             }
             return;
         }
-        self.layer.read_item(state, id);
+        self.layer.read_selection(state, id);
     }
 
     /// The layer as last built.

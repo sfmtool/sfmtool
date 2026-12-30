@@ -174,7 +174,7 @@ fn eye() -> Point3<f64> {
 
 fn select(state: &mut AppState, id: ReconId, index: usize) -> MeasurementRef {
     let m = MeasurementRef::distance(id, index);
-    state.select_measurement(m);
+    state.select_annotation(m);
     m
 }
 
@@ -650,7 +650,7 @@ fn a_measurement_draws_its_line_and_marks_as_instances() {
     };
     let (mut state, id) = measured_state(Some("m"));
     let m = select(&mut state, id, 0);
-    state.select_endpoint(m, EndpointSide::B);
+    state.select_vertex(m, EndpointSide::B.index());
     let (mut viewer, ctx) = looking_from(&mut state, eye(), egui::pos2(5.0, 5.0));
     frame(
         &mut viewer,
@@ -798,7 +798,7 @@ fn halos_come_before_strokes_across_measurements() {
 fn a_line_stops_at_the_outer_edge_of_each_end_s_ring() {
     let (mut state, id) = measured_state(Some("m"));
     let m = select(&mut state, id, 0);
-    state.select_endpoint(m, EndpointSide::A);
+    state.select_vertex(m, EndpointSide::A.index());
     state.show_all_measurements = true;
     let (viewer, _ctx) = looking_from(&mut state, eye(), egui::pos2(5.0, 5.0));
     let halo = pack_rgba8(super::encoded_rgba(crate::measurement_marks::HALO));
@@ -1072,7 +1072,7 @@ fn the_instances_are_built_when_their_key_changes_and_not_for_the_camera() {
     changed(&mut viewer, &mut state, "an undo");
     select(&mut state, id, 1);
     changed(&mut viewer, &mut state, "another measurement selected");
-    state.select_endpoint(MeasurementRef::distance(id, 1), EndpointSide::A);
+    state.select_vertex(MeasurementRef::distance(id, 1), EndpointSide::A.index());
     changed(&mut viewer, &mut state, "an endpoint selected");
     state.show_all_measurements = true;
     changed(&mut viewer, &mut state, "show all toggled");

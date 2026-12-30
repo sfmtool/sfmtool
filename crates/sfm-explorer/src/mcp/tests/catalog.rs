@@ -140,11 +140,11 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         ),
         (
             "select_measurement",
-            json!({ "measurement_index": 0, "endpoint": "a" }),
+            json!({ "measurement_index": 0, "vertex": 1 }),
         ),
         (
             "select_annotation",
-            json!({ "annotation_kind": "edge", "annotation_index": 0 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 0, "vertex": 1 }),
         ),
         (
             "get_measurement_endpoint_views",

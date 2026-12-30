@@ -48,8 +48,8 @@ impl EdgeSidesControls {
     /// The controls for the edge item focused on `id`'s bench, or `None`
     /// where none is, which leaves them out of the toolbar.
     pub(crate) fn of(state: &AppState, id: ReconId) -> Option<Self> {
-        let item = state.focused_annotation_label(id)?.to_string();
-        let vertex = state.selected_edge_vertex(id).and_then(|index| {
+        let item = state.focused_edge_label(id)?.to_string();
+        let vertex = state.selected_item_vertex(id).and_then(|index| {
             let held = state.bench_annotation(id, &item)?.as_edge()?;
             Some((index, held.vertices.get(index)?.sides))
         });

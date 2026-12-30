@@ -166,9 +166,9 @@ fn a_measurement_past_the_rows_is_refused_with_the_count() {
         &mut state,
         &mut viewer,
         "select_measurement",
-        json!({ "measurement_index": 0, "endpoint": "c" }),
+        json!({ "measurement_index": 0, "vertex": 2 }),
     );
-    assert!(error.0.contains("expected a or b"), "{error}");
+    assert!(error.0.contains("there is no vertex 2"), "{error}");
 }
 
 /// `select_measurement` selects as a row click does, and with an endpoint as
@@ -183,29 +183,32 @@ fn select_measurement_selects_the_measurement_and_its_endpoint() {
         json!({ "measurement_index": 4 }),
     );
     assert_eq!(
-        reply["selection"]["measurement"],
+        reply["selection"]["annotation"],
         json!({
             "reconstruction_label": "measured",
-            "measurement_kind": "distance",
-            "measurement_index": 4,
+            "annotation_kind": "distance",
+            "annotation_index": 4,
         })
     );
-    assert_eq!(reply["selection"]["measurement_endpoint"], Value::Null);
+    assert_eq!(reply["selection"]["vertex"], Value::Null);
     assert_eq!(reply["selection"]["camera_image"], Value::Null);
 
     let reply = call(
         &mut state,
         &mut viewer,
         "select_measurement",
-        json!({ "measurement_index": 4, "endpoint": "a" }),
+        json!({ "measurement_index": 4, "vertex": 0 }),
     );
-    assert_eq!(reply["selection"]["measurement_endpoint"], "a");
+    assert_eq!(reply["selection"]["vertex"], 0);
     assert_eq!(reply["selection"]["camera_image"]["index"], 1);
     assert_eq!(
         state.selected_measurement(),
         Some(MeasurementRef::distance(id, 4))
     );
-    assert_eq!(state.selected_endpoint, Some(EndpointSide::A));
+    assert_eq!(
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::A.index())
+    );
 }
 
 // ── The bench ────────────────────────────────────────────────────────────

@@ -176,13 +176,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "select_measurement",
             description: "Select a measurement, and with it the reconstruction that holds it, as \
                           a click on its Scene tree row does: nothing else is selected and the \
-                          views do not move, and the selected endpoint is cleared. A selected \
-                          annotation is deselected, since at most one stored measurement or \
-                          annotation is selected at a time. Naming an \
-                          endpoint does what a click on its block in Annotation View does: \
-                          it selects the measurement, then the endpoint's camera image, and \
-                          Image Detail pans (never zooms) to show the endpoint's pixel when \
-                          its view does not; the selected point is left alone.",
+                          views do not move. A measurement is an annotation of the kind \
+                          distance, and one annotation is selected at a time, so it replaces \
+                          a selected annotation of either kind, and the vertex selected in \
+                          that. A focused annotation item that did not come from this \
+                          measurement is unfocused. Naming a vertex, one of the \
+                          distance's two endpoints, does what a click on its block in \
+                          Annotation View does: it selects the measurement, then the \
+                          endpoint's camera image, and Image Detail pans (never zooms) to \
+                          show the endpoint's pixel when its view does not; the selected \
+                          point is left alone. While the item that came from this measurement \
+                          is focused, the vertex selected is the item's. Answers the \
+                          selection block of get_scene, in which annotation names the \
+                          measurement, its annotation_index the measurement_index passed \
+                          here, and vertex the endpoint. select_annotation selects an edge.",
             kind: Write,
             category: ToolCategory::SceneAndSelection,
             schema: object(
@@ -190,12 +197,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("reconstruction_label", reconstruction_label_schema()),
                     ("measurement_kind", measurement_kind_schema()),
                     (
-                        "endpoint",
+                        "vertex",
                         json!({
-                            "type": "string",
-                            "enum": ["a", "b"],
-                            "description": "Also select this endpoint: a is the format's \
-                                            endpoint 0, b its endpoint 1.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "Also select this endpoint: 0 is endpoint a, 1 \
+                                            endpoint b.",
                         }),
                     ),
                 ],
@@ -208,20 +216,26 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
                 example(
                     "Select endpoint A of distance measurement 0, which also selects the camera image it is in",
-                    json!({ "reconstruction_label": DINO, "measurement_index": 0, "endpoint": "a" }),
+                    json!({ "reconstruction_label": DINO, "measurement_index": 0, "vertex": 0 }),
                 ),
             ],
         },
         ToolSpec {
             name: "select_annotation",
-            description: "Select a stored annotation, and with it the reconstruction that holds \
+            description: "Select a stored annotation of the kind edge, and with it the \
+                          reconstruction that holds \
                           it, as a click on its Scene tree row does: nothing else is selected \
-                          and the views do not move. A selected measurement is deselected, and \
-                          its endpoint with it, since at most one stored measurement or \
-                          annotation is selected at a time. A focused measurement item, or an \
-                          annotation item that did not come from this annotation, is \
-                          unfocused. Answers the selection block of get_scene, in which \
-                          annotation is set and measurement is null. This selects one of the \
+                          and the views do not move. One annotation is selected at a time, so \
+                          it replaces a selected annotation of either kind, and the vertex \
+                          selected in that. A focused annotation item that did not come from \
+                          this annotation is unfocused. Naming a vertex does what a click on \
+                          its row in Annotation View does: it selects the annotation, then the \
+                          vertex's camera image, and Image Detail pans (never zooms) to show \
+                          the vertex's pixel when its view does not. While the item that came \
+                          from this annotation is focused, the vertex selected is the item's \
+                          at that index. Answers the selection block of get_scene, in which \
+                          annotation and vertex name what is selected. select_measurement \
+                          selects a distance, the annotation that states a length. This selects one of the \
                           reconstruction's stored annotations, not an annotation of a tool in \
                           tools/list.",
             kind: Write,
@@ -230,13 +244,28 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
                     ("annotation_kind", annotation_kind_schema()),
+                    (
+                        "vertex",
+                        json!({
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Also select this vertex of the edge, by its index \
+                                            from 0, as get_annotation lists the vertices.",
+                        }),
+                    ),
                 ],
                 &[("annotation_index", annotation_index_schema())],
             ),
-            examples: vec![example(
-                "Select stored edge 0",
-                json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
-            )],
+            examples: vec![
+                example(
+                    "Select stored edge 0",
+                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                ),
+                example(
+                    "Select vertex 1 of stored edge 0, which also selects the camera image it is in",
+                    json!({ "reconstruction_label": DINO, "annotation_index": 0, "vertex": 1 }),
+                ),
+            ],
         },
         ToolSpec {
             name: "clear_selection",

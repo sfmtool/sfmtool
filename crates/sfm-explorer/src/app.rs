@@ -1198,10 +1198,9 @@ impl App {
                 // Track View asks for the viewed track again when it draws, so
                 // a frame in which it is hidden leaves none current and the
                 // live evaluation drops it (`crate::bench::viewed`).
-                // A selected measurement the version on screen no longer holds
+                // A selected annotation the version on screen no longer holds
                 // is cleared before any panel reads it.
-                app_state.prune_measurement_selection();
-                app_state.prune_annotation_selection();
+                app_state.prune_selected_annotation();
                 app_state.hide_viewed_track();
                 // The Track Table says which node it shows when it draws, for
                 // the same reason: a frame in which it is hidden asks its table
@@ -1731,7 +1730,7 @@ pub(crate) fn apply_measurement_open(
 /// a layout operation.
 pub(crate) fn apply_annotation_open(
     state: &mut crate::state::AppState,
-    annotation: crate::annotations::AnnotationRef,
+    annotation: crate::annotations::EdgeRef,
 ) {
     if let Err(why) = state.put_annotation_on_bench(annotation) {
         state.action_log.fail(crate::action_log::Kind::Bench, why);

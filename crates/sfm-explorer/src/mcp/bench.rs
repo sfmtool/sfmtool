@@ -172,7 +172,7 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
         Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
             return Err(ToolError::new(format!(
                 "{} Read it with get_annotation and item.",
-                crate::bench::measurement::an_annotation_not(&item, "track")
+                crate::bench::measurement::an_edge_not_a_track(&item)
             )))
         }
         None => return Err(no_such_item(bench, &item)),
@@ -683,8 +683,8 @@ pub(super) fn found_nearby_reply(
     Ok(super::ToolOutput::Json(reply))
 }
 
-/// `focus_bench_item`: the item Track View (a track) or Annotation View (a
-/// measurement or an annotation) shows for editing, and the item a bench tool
+/// `focus_bench_item`: the item Track View (a track) or Annotation View (an
+/// annotation) shows for editing, and the item a bench tool
 /// acts on when it names none.
 ///
 /// Not a step: it pushes no version, so the reply is the item now focused and

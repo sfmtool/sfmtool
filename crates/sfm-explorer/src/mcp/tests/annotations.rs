@@ -8,7 +8,8 @@
 
 use super::*;
 use crate::annotations::fixture::{ALONG_X, SLANTED};
-use crate::annotations::AnnotationRef;
+use crate::annotations::EdgeRef;
+use crate::bench::annotation::AnnotationStep;
 
 /// Why no tangent is offered for a vertex with no neighbour in its image.
 const NO_NEIGHBOUR: &str = "no neighbouring vertex is in this vertex's image at another pixel, so \
@@ -272,7 +273,7 @@ fn the_selection_block_names_the_selected_edge() {
     let (mut state, id, mut viewer) = edged();
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(scene["selection"]["annotation"], Value::Null);
-    state.select_annotation(AnnotationRef::edge(id, 2));
+    state.select_annotation(EdgeRef::new(id, 2));
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(
         scene["selection"]["annotation"],
@@ -292,7 +293,7 @@ fn the_selection_block_names_the_selected_edge() {
 #[test]
 fn the_listing_follows_an_image_delete_and_its_undo() {
     let (mut state, id, mut viewer) = edged();
-    state.select_annotation(AnnotationRef::edge(id, 2));
+    state.select_annotation(EdgeRef::new(id, 2));
     call(
         &mut state,
         &mut viewer,
@@ -798,7 +799,7 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
         (
             "commit_bench_annotation",
             json!({ "reconstruction_label": "edged", "item": measurement }),
-            format!("{measurement} is a measurement, not an annotation."),
+            format!("{measurement} is a measurement, not an edge: the measurement tools take it."),
         ),
         (
             "commit_bench_annotation",
@@ -808,7 +809,7 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
         (
             "get_annotation",
             json!({ "item": measurement }),
-            format!("{measurement} is a measurement, not an annotation."),
+            format!("{measurement} is a measurement, not an edge: the measurement tools take it."),
         ),
         (
             "get_annotation",
@@ -840,7 +841,7 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
     );
     assert_eq!(
         error.0,
-        "edge #0 is an annotation, not a track. Read it with get_annotation and item."
+        "edge #0 is an edge, not a track. Read it with get_annotation and item."
     );
     let error = refused_call(
         &mut state,
@@ -851,7 +852,7 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
     assert!(
         error
             .0
-            .contains("edge #0 is an annotation, not a measurement."),
+            .contains("edge #0 is an edge, not a measurement: the annotation tools take it."),
         "{error}"
     );
 }
@@ -865,14 +866,14 @@ fn measured_and_edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
 }
 
 /// The selection block names the focused edge item's selected vertex as
-/// `edge_vertex`, null with none selected.
+/// `vertex`, null with none selected.
 #[test]
 fn the_selection_block_names_the_selected_vertex() {
     let (mut state, id, mut viewer) = measured_and_edged();
-    let edge = AnnotationRef::edge(id, 1);
+    let edge = EdgeRef::new(id, 1);
     state.put_annotation_on_bench(edge).unwrap();
     let mut selected = |state: &mut AppState| {
-        call(state, &mut viewer, "get_scene", json!({}))["selection"]["edge_vertex"].clone()
+        call(state, &mut viewer, "get_scene", json!({}))["selection"]["vertex"].clone()
     };
     assert_eq!(selected(&mut state), Value::Null);
     state.click_item_vertex(id, 1, crate::click::Click::Select);
@@ -881,8 +882,8 @@ fn the_selection_block_names_the_selected_vertex() {
 
 /// `select_annotation` selects the edge as a row click does and answers the
 /// selection block. It replaces a selected measurement and its endpoint, and
-/// `select_measurement` replaces the selected edge, so the block never has
-/// both; `clear_selection` clears whichever is there.
+/// `select_measurement` replaces the selected edge: the block names the one
+/// selected annotation with its kind. `clear_selection` clears either.
 #[test]
 fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
     let (mut state, id, mut viewer) = measured_and_edged();
@@ -890,16 +891,18 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
         &mut state,
         &mut viewer,
         "select_measurement",
-        json!({ "measurement_index": 4, "endpoint": "a" }),
+        json!({ "measurement_index": 4, "vertex": 0 }),
     );
     assert_eq!(
-        reply["selection"]["measurement"]["measurement_index"], 4,
+        reply["selection"]["annotation"],
+        json!({
+            "reconstruction_label": "measured",
+            "annotation_kind": "distance",
+            "annotation_index": 4,
+        }),
         "test setup"
     );
-    assert_eq!(
-        reply["selection"]["measurement_endpoint"], "a",
-        "test setup"
-    );
+    assert_eq!(reply["selection"]["vertex"], 0, "test setup");
     let image = reply["selection"]["camera_image"].clone();
     assert_eq!(image["index"], 1, "test setup");
     let rows_before = state.action_log.entries().count();
@@ -918,16 +921,12 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
             "annotation_index": 1,
         })
     );
-    assert_eq!(reply["selection"]["measurement"], Value::Null);
-    assert_eq!(reply["selection"]["measurement_endpoint"], Value::Null);
+    assert_eq!(reply["selection"]["vertex"], Value::Null);
     assert_eq!(
         reply["selection"]["camera_image"], image,
         "selecting an edge moved the image"
     );
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     let rows: Vec<String> = state
         .action_log
         .entries()
@@ -957,8 +956,14 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
         "select_measurement",
         json!({ "measurement_index": 0 }),
     );
-    assert_eq!(reply["selection"]["measurement"]["measurement_index"], 0);
-    assert_eq!(reply["selection"]["annotation"], Value::Null);
+    assert_eq!(
+        reply["selection"]["annotation"],
+        json!({
+            "reconstruction_label": "measured",
+            "annotation_kind": "distance",
+            "annotation_index": 0,
+        })
+    );
 
     call(
         &mut state,
@@ -966,10 +971,82 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
         "select_annotation",
         json!({ "annotation_index": 0 }),
     );
-    assert!(state.selected_annotation().is_some(), "test setup");
+    assert!(state.selected_edge().is_some(), "test setup");
     let reply = call(&mut state, &mut viewer, "clear_selection", json!({}));
     assert_eq!(reply["selection"]["annotation"], Value::Null);
-    assert_eq!(reply["selection"]["measurement"], Value::Null);
+    for gone in ["measurement", "measurement_endpoint", "edge_vertex"] {
+        assert_eq!(reply["selection"].get(gone), None, "{gone}");
+    }
+}
+
+/// `select_annotation` naming a vertex selects the edge, the vertex and the
+/// image it is in, as a click on the vertex's row in Annotation View does. One
+/// the edge does not have is refused with the count, in the same words as a
+/// distance's, and selects nothing.
+#[test]
+fn a_selection_tool_selects_a_vertex_the_annotation_has() {
+    let (mut state, id, mut viewer) = measured_and_edged();
+    let vertices =
+        crate::annotations::edge_rows(&state.node(id).unwrap().recon().image_set.annotations)
+            .remove(1)
+            .vertices;
+    let last = vertices.len() - 1;
+    let reply = call(
+        &mut state,
+        &mut viewer,
+        "select_annotation",
+        json!({ "annotation_index": 1, "vertex": last }),
+    );
+    assert_eq!(reply["selection"]["annotation"]["annotation_kind"], "edge");
+    assert_eq!(reply["selection"]["annotation"]["annotation_index"], 1);
+    assert_eq!(reply["selection"]["vertex"], last);
+    assert_eq!(
+        reply["selection"]["camera_image"]["index"],
+        vertices[last].image
+    );
+
+    for (tool, arguments, expected) in [
+        (
+            "select_annotation",
+            json!({ "annotation_index": 0, "vertex": 60 }),
+            "edge #0 has 3 vertices, so there is no vertex 60".to_string(),
+        ),
+        (
+            "select_measurement",
+            json!({ "measurement_index": 0, "vertex": 2 }),
+            "distance #0 has 2 vertices, so there is no vertex 2".to_string(),
+        ),
+        (
+            "select_measurement",
+            json!({ "measurement_index": 0, "vertex": "a" }),
+            "select_measurement wants vertex to be a whole number, zero or more".to_string(),
+        ),
+        (
+            "select_measurement",
+            json!({ "measurement_index": 0, "endpoint": "a" }),
+            "has no argument \"endpoint\"".to_string(),
+        ),
+    ] {
+        let error = refused_call(&mut state, &mut viewer, tool, arguments.clone());
+        assert!(error.0.contains(&expected), "{tool} {arguments}: {error}");
+        assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
+        assert_eq!(state.selected_annotation_vertex(), Some(last));
+    }
+
+    // With the edge's item focused the vertices are the item's.
+    state.set_measurement_auto_commit(false);
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
+    let remove = AnnotationStep::RemoveVertex { vertex: 0 };
+    for held in ["edge #0 has 2 vertices,", "edge #0 has 1 vertex,"] {
+        state.step_bench_annotation(id, "edge #0", &remove).unwrap();
+        let error = refused_call(
+            &mut state,
+            &mut viewer,
+            "select_annotation",
+            json!({ "annotation_index": 0, "vertex": 2 }),
+        );
+        assert!(error.0.contains(held), "{error}");
+    }
 }
 
 /// `select_annotation` unfocuses a focused measurement item, and an
@@ -1028,7 +1105,7 @@ fn select_annotation_unfocuses_an_item_it_is_not_the_origin_of() {
 #[test]
 fn select_annotation_refuses_what_it_cannot_select_and_changes_nothing() {
     let (mut state, id, mut viewer) = measured_and_edged();
-    let selected = AnnotationRef::edge(id, 0);
+    let selected = EdgeRef::new(id, 0);
     state.select_annotation(selected);
     for (arguments, expected) in [
         (
@@ -1094,7 +1171,7 @@ fn select_annotation_refuses_what_it_cannot_select_and_changes_nothing() {
         );
         assert!(error.0.contains(expected), "{arguments}: {error}");
         assert_eq!(
-            state.selected_annotation(),
+            state.selected_edge(),
             Some(selected),
             "{arguments} changed the selection"
         );
@@ -1151,7 +1228,7 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
         state.selected_recon, before,
         "a refusal moved the selection"
     );
-    assert_eq!(state.selected_annotation(), None);
+    assert_eq!(state.selected_edge(), None);
 
     let mut recon = crate::annotations::fixture::edged_reconstruction();
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
@@ -1168,10 +1245,7 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
         json!({ "reconstruction_label": "odd", "annotation_index": 2 }),
     );
     assert_eq!(reply["selection"]["annotation"]["annotation_index"], 2);
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(odd, 2))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(odd, 2)));
     let error = refused_call(
         &mut state,
         &mut viewer,
@@ -1202,15 +1276,19 @@ fn select_annotation_is_taken_while_a_task_holds_the_node() {
         "select_measurement",
         json!({ "measurement_index": 1 }),
     );
-    assert_eq!(reply["selection"]["measurement"]["measurement_index"], 1);
+    assert_eq!(
+        reply["selection"]["annotation"]["annotation_kind"],
+        "distance"
+    );
+    assert_eq!(reply["selection"]["annotation"]["annotation_index"], 1);
     let reply = call(
         &mut state,
         &mut viewer,
         "select_annotation",
         json!({ "annotation_index": 2 }),
     );
+    assert_eq!(reply["selection"]["annotation"]["annotation_kind"], "edge");
     assert_eq!(reply["selection"]["annotation"]["annotation_index"], 2);
-    assert_eq!(reply["selection"]["measurement"], Value::Null);
     let error = refused_call(
         &mut state,
         &mut viewer,
@@ -1221,8 +1299,5 @@ fn select_annotation_is_taken_while_a_task_holds_the_node() {
         error.0,
         "measured stores 3 edge annotations, so there is no annotation_index 3"
     );
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 2))
-    );
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
 }

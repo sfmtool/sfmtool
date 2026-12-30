@@ -1,12 +1,12 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Annotation View panel: one measurement or one annotation of the
-//! selected reconstruction, in the way Track View shows one track. With the
-//! **Edit** box clear it shows the selected stored measurement or edge,
-//! read-only; with it ticked, the focused measurement or annotation item on
-//! the bench, a measurement's with its live readings and the controls that
-//! edit it. This file holds the measurement's body and [`edge`] the edge's.
+//! The Annotation View panel: one annotation of the selected reconstruction,
+//! a distance or an edge, in the way Track View shows one track. With the
+//! **Edit** box clear it shows the selected stored annotation, read-only; with
+//! it ticked, the focused annotation item on the bench, a measurement's with
+//! its live readings and the controls that edit it. This file holds the
+//! measurement's body and [`edge`] the edge's.
 //! The layout, the endpoint blocks, the vertex rows and their gestures are
 //! specified in `specs/gui/annotation-view.md`.
 //!
@@ -40,7 +40,7 @@ use crate::patch_pictures::crop::{self, DrawnCrop, Outline, CELL_TEXTURE_OPTIONS
 use crate::patch_pictures::marks::CONTEXT_HOVER_SIDE;
 use crate::patch_pictures::PanelRegionPool;
 use crate::scene::{ImageRef, ReconId, SceneNode};
-use crate::state::{AppState, MeasurementOrAnnotationRef, PeekedRead, PhotographSource};
+use crate::state::{AppState, PeekedRead, PhotographSource};
 
 mod edge;
 #[cfg(test)]
@@ -56,9 +56,8 @@ const CROP_SIDE: f32 = 128.0;
 /// The side of an endpoint's patch picture in the panel, in points.
 const PATCH_SIDE: f32 = 64.0;
 
-/// The empty state's first line, with neither a measurement nor an annotation
-/// selected.
-pub(crate) const NOTHING_SELECTED: &str = "No measurement or annotation selected";
+/// The empty state's first line, with no annotation selected.
+pub(crate) const NOTHING_SELECTED: &str = "No annotation selected";
 
 /// The *Edit* box's label, Track View's word.
 pub(crate) const EDIT_LABEL: &str = "Edit";
@@ -74,30 +73,24 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) has_pointer: bool,
     /// The image of the endpoint block or the vertex row under the pointer.
     pub(crate) hovered_image: Option<ImageRef>,
-    /// A measurement link of the empty state was clicked.
-    pub(crate) select_measurement: Option<MeasurementRef>,
-    /// An annotation link of the empty state was clicked.
+    /// A link of the empty state was clicked.
     pub(crate) select_annotation: Option<AnnotationRef>,
-    /// Which of G1's clicks made `select_measurement`, `select_annotation`,
-    /// `select_endpoint`, `select_item_endpoint`, `select_vertex` or
+    /// Which of G1's clicks made `select_annotation`, `select_vertex` or
     /// `select_item_vertex`.
     pub(crate) click: Click,
-    /// An endpoint block of a stored measurement was clicked: select the
-    /// endpoint and its image, and reveal its pixel in Image Detail.
-    pub(crate) select_endpoint: Option<(MeasurementRef, EndpointSide)>,
+    /// An endpoint block of a stored measurement or a vertex row of a stored
+    /// edge was clicked: select that vertex, by its index, and its image, and
+    /// reveal its pixel in Image Detail.
+    pub(crate) select_vertex: Option<(AnnotationRef, usize)>,
+    /// An endpoint block or a vertex row of the annotation item focused on
+    /// this node was clicked: select that vertex, by its index, as a click on
+    /// its mark in Image Detail does.
+    pub(crate) select_item_vertex: Option<(ReconId, usize)>,
     /// An endpoint block of a stored measurement was double-clicked: enter
     /// camera view through its image, turned toward its pixel.
     pub(crate) look_through: Option<(MeasurementRef, EndpointSide)>,
-    /// An endpoint block of the focused item on this node was clicked.
-    pub(crate) select_item_endpoint: Option<(ReconId, EndpointSide)>,
     /// An endpoint block of the focused item on this node was double-clicked.
     pub(crate) look_through_item: Option<(ReconId, EndpointSide)>,
-    /// A vertex row of a stored edge was clicked: select the vertex's image and
-    /// reveal its pixel in Image Detail.
-    pub(crate) select_vertex: Option<(ImageRef, [f32; 2])>,
-    /// A vertex row of the edge item focused on this node was clicked: select
-    /// that vertex, by its index, as a click on its mark in Image Detail does.
-    pub(crate) select_item_vertex: Option<(ReconId, usize)>,
     /// A vertex row was double-clicked: enter camera view through the
     /// vertex's image, turned toward its pixel.
     pub(crate) look_through_vertex: Option<(ImageRef, [f32; 2])>,
@@ -784,11 +777,11 @@ impl AnnotationView {
         let selected = state
             .selected_measurement()
             .filter(|m| m.recon == node.id && m.index() < rows.len());
-        let selected_annotation = state
-            .selected_annotation()
+        let selected_edge = state
+            .selected_edge()
             .filter(|a| a.recon == node.id && state.holds_annotation(*a));
         let editing = state.focused_measurement_label(node.id).map(str::to_string);
-        let editing_annotation = state.focused_annotation_label(node.id).map(str::to_string);
+        let editing_annotation = state.focused_edge_label(node.id).map(str::to_string);
         let shown_item = editing.as_ref().or(editing_annotation.as_ref());
         self.annotation_label_draft = self
             .annotation_label_draft
@@ -808,8 +801,8 @@ impl AnnotationView {
                 editing_annotation.as_ref().map(|_| edge::EDGE_NOUN)
             },
             selected
-                .map(MeasurementOrAnnotationRef::Measurement)
-                .or(selected_annotation.map(MeasurementOrAnnotationRef::Annotation)),
+                .map(AnnotationRef::Measurement)
+                .or(selected_edge.map(AnnotationRef::Edge)),
             &mut response,
         );
         ui.separator();
@@ -836,8 +829,8 @@ impl AnnotationView {
             self.picture_needs.clear();
             if let Some(label) = editing_annotation {
                 self.show_annotation_item(ui, state, node, &label, &mut response);
-            } else if let Some(annotation) = selected_annotation {
-                self.show_annotation(ui, node, annotation, &mut response);
+            } else if let Some(edge) = selected_edge {
+                self.show_annotation(ui, state, node, edge, &mut response);
             } else {
                 self.show_empty_state(ui, node, &rows, &readings.distance, &mut response);
             }
@@ -1243,7 +1236,7 @@ impl AnnotationView {
                 pixel: endpoint.pixel,
                 side,
                 resolution: &endpoint.resolution,
-                selected: state.selected_endpoint == Some(side),
+                selected: state.selected_annotation_vertex() == Some(side.index()),
                 unit,
                 switch,
             };
@@ -1529,11 +1522,11 @@ impl AnnotationView {
         targets.iter().any(egui::Response::clicked)
     }
 
-    /// Neither a measurement nor an annotation selected: one line saying so,
-    /// then the reconstruction's measurements and its annotations, each as a
-    /// link that selects it, so the panel is usable without the Scene tree.
-    /// The lists scroll, so a long list of measurements does not put the
-    /// annotations out of reach.
+    /// No annotation selected: one line saying so, then the reconstruction's
+    /// annotations, its measurements and then its edges, each as a link that
+    /// selects it, so the panel is usable without the Scene tree. The lists
+    /// scroll, so a long list of measurements does not put the edges out of
+    /// reach.
     fn show_empty_state(
         &mut self,
         ui: &mut egui::Ui,
@@ -1549,10 +1542,7 @@ impl AnnotationView {
             .show(ui, |ui| {
                 ui.label(NOTHING_SELECTED);
                 if rows.is_empty() && edges.is_empty() {
-                    ui.weak(format!(
-                        "{} stores no measurements and no annotations.",
-                        node.label
-                    ));
+                    ui.weak(format!("{} stores no annotations.", node.label));
                     return;
                 }
                 if !rows.is_empty() {
@@ -1568,7 +1558,7 @@ impl AnnotationView {
                     let link = ui.link(measurements::row_text(measurement, row, reading, unit));
                     self.links.push(link.rect);
                     if link.clicked() {
-                        response.select_measurement = Some(measurement);
+                        response.select_annotation = Some(measurement.into());
                         response.click = Click::now(ui);
                     }
                 }
@@ -1677,24 +1667,24 @@ struct Endpoint {
 const MEASUREMENT_NOUN: &str = "measurement";
 
 /// The *Edit* box, Track View's, with the same meaning: ticked exactly when
-/// the focused item is a measurement or an annotation on `id`'s bench, which
-/// `editing` gives the noun of.
+/// the focused item is an annotation on `id`'s bench, which `editing` gives
+/// the noun of.
 ///
-/// A tick puts the selected measurement or annotation on the bench and
-/// focuses it, or focuses its item where it is on the bench already; with
-/// neither selected it focuses the most recent item of either kind, and with
-/// none of those it is greyed naming the ways in. Only a tick that would put
-/// something on is greyed by a task holding the node, since focusing and
-/// unfocusing push no version.
+/// A tick puts the selected annotation on the bench and focuses it, or focuses
+/// its item where it is on the bench already; with none selected it focuses
+/// the most recent annotation item, of either kind, and with none of those it
+/// is greyed naming the ways in. Only a tick that would put something on is
+/// greyed by a task holding the node, since focusing and unfocusing push no
+/// version.
 fn show_edit_box(
     ui: &mut egui::Ui,
     state: &AppState,
     id: ReconId,
     editing: Option<&str>,
-    selected: Option<MeasurementOrAnnotationRef>,
+    selected: Option<AnnotationRef>,
     response: &mut AnnotationViewResponse,
 ) {
-    let recent = state.most_recent_measurement_or_annotation_item();
+    let recent = state.most_recent_annotation_item();
     let refusal = if editing.is_some() {
         None
     } else {
@@ -1704,12 +1694,10 @@ fn show_edit_box(
                 .then(crate::bench::measurement::nothing_to_edit),
             Some(selected) => {
                 let on_bench = match selected {
-                    MeasurementOrAnnotationRef::Measurement(measurement) => {
+                    AnnotationRef::Measurement(measurement) => {
                         state.bench_item_from_measurement(measurement)
                     }
-                    MeasurementOrAnnotationRef::Annotation(annotation) => {
-                        state.bench_item_from_annotation(annotation)
-                    }
+                    AnnotationRef::Edge(edge) => state.bench_item_from_annotation(edge),
                 };
                 if on_bench.is_some() {
                     None
@@ -1727,8 +1715,8 @@ fn show_edit_box(
         (None, None, Some((_, label))) => format!("Edit {label} again"),
         (None, selected, _) => {
             let noun = match selected {
-                Some(MeasurementOrAnnotationRef::Annotation(annotation)) => annotation.kind.name(),
-                Some(MeasurementOrAnnotationRef::Measurement(_)) | None => MEASUREMENT_NOUN,
+                Some(AnnotationRef::Edge(_)) => edge::EDGE_NOUN,
+                Some(AnnotationRef::Measurement(_)) | None => MEASUREMENT_NOUN,
             };
             format!("Put the selected {noun} on the bench and edit it")
         }
@@ -2332,9 +2320,9 @@ impl EndpointBlock<'_> {
             response.click = Click::now(ui);
             match self.target {
                 Target::Stored(measurement) => {
-                    response.select_endpoint = Some((measurement, self.side))
+                    response.select_vertex = Some((measurement.into(), self.side.index()))
                 }
-                Target::Item(id) => response.select_item_endpoint = Some((id, self.side)),
+                Target::Item(id) => response.select_item_vertex = Some((id, self.side.index())),
             }
         }
         // A Ctrl double-click is two Ctrl-clicks, and looks through nothing
