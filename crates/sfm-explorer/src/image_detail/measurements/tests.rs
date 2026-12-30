@@ -17,7 +17,7 @@ use sfmtool_core::camera::image::ImageU8;
 use crate::click::Click;
 use crate::measurement_marks::{DrawnId, MeasurementGesture};
 use crate::measurements::{EndpointSide, MeasurementRef};
-use crate::state::{AppState, FeatureDisplaySettings, IntrinsicsDisplaySettings};
+use crate::state::{AppState, IntrinsicsDisplaySettings};
 
 use super::super::{BenchMenu, ImageDetail, ImageDetailResponse};
 use super::Placement;
@@ -26,20 +26,21 @@ const PANEL: egui::Vec2 = egui::vec2(900.0, 700.0);
 const IMAGE: egui::Vec2 = egui::vec2(640.0, 480.0);
 
 /// What one frame left behind.
-struct Frame {
-    response: ImageDetailResponse,
-    texts: Vec<String>,
-    cursor: egui::CursorIcon,
+pub(in crate::image_detail) struct Frame {
+    pub(in crate::image_detail) response: ImageDetailResponse,
+    pub(in crate::image_detail) texts: Vec<String>,
+    pub(in crate::image_detail) cursor: egui::CursorIcon,
+    pub(in crate::image_detail) shapes: Vec<egui::Shape>,
 }
 
-fn pyramid() -> HeldPhotograph {
+pub(in crate::image_detail) fn pyramid() -> HeldPhotograph {
     let pixels = ImageU8::new(640, 480, 3, vec![90u8; 640 * 480 * 3]).unwrap();
     HeldPhotograph::new(&pixels)
 }
 
-/// One frame of the panel on image 0 of the fixture's node, its layer built
-/// as the dock builds it.
-fn frame(
+/// One frame of the panel on image 0 of the state's first node, its
+/// measurements and edges built as the dock builds them.
+pub(in crate::image_detail) fn frame(
     detail: &mut ImageDetail,
     ctx: &egui::Context,
     state: &AppState,
@@ -50,8 +51,10 @@ fn frame(
         .measurements
         .update(state, state.feature_display.show_all_measurements);
     let node = &state.scene[0];
+    detail
+        .edges
+        .update(state, node.id, state.feature_display.show_all_edges);
     let mut intrinsics = IntrinsicsDisplaySettings::default();
-    let features = FeatureDisplaySettings::default();
     let view_only = state
         .bench_is_view_only(node.id)
         .then(|| node.label.clone());
@@ -82,7 +85,7 @@ fn frame(
             &crate::platform::ScrollInput::default(),
             None,
             Some(photograph.source()),
-            &features,
+            &state.feature_display,
             &mut intrinsics,
             None,
         ));
@@ -92,12 +95,13 @@ fn frame(
         response: response.expect("the panel ran"),
         texts: crate::test_support::output_texts(&output),
         cursor: output.platform_output.cursor_icon,
+        shapes: output.shapes.into_iter().map(|s| s.shape).collect(),
     }
 }
 
 /// The placement of image 0 at `detail`'s view: fitted at zoom 1, and moved
 /// by the pan and the zoom.
-fn placement(state: &AppState, detail: &ImageDetail) -> Placement {
+pub(in crate::image_detail) fn placement(state: &AppState, detail: &ImageDetail) -> Placement {
     let panel_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL);
     let fit = (PANEL.x / IMAGE.x).min(PANEL.y / IMAGE.y);
     let scale = fit * detail.zoom;
@@ -134,7 +138,7 @@ fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
 
 /// Click `times` times at `pos`, all in one frame as a double-click arrives,
 /// returning both frames' responses.
-fn click(
+pub(in crate::image_detail) fn click(
     detail: &mut ImageDetail,
     ctx: &egui::Context,
     state: &AppState,
@@ -159,7 +163,10 @@ fn click(
 }
 
 /// A panel and context that have laid out twice.
-fn settled(state: &AppState, photograph: &HeldPhotograph) -> (ImageDetail, egui::Context) {
+pub(in crate::image_detail) fn settled(
+    state: &AppState,
+    photograph: &HeldPhotograph,
+) -> (ImageDetail, egui::Context) {
     let mut detail = ImageDetail::new();
     let ctx = egui::Context::default();
     for _ in 0..2 {
@@ -168,7 +175,9 @@ fn settled(state: &AppState, photograph: &HeldPhotograph) -> (ImageDetail, egui:
     (detail, ctx)
 }
 
-fn gestures(responses: Vec<ImageDetailResponse>) -> Vec<MeasurementGesture> {
+pub(in crate::image_detail) fn gestures(
+    responses: Vec<ImageDetailResponse>,
+) -> Vec<MeasurementGesture> {
     responses
         .into_iter()
         .filter_map(|r| r.measurement_gesture)
@@ -307,7 +316,7 @@ fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
 
 /// Drag `from` by `by` in `steps` frames and release, returning every
 /// frame's response.
-fn drag(
+pub(in crate::image_detail) fn drag(
     detail: &mut ImageDetail,
     ctx: &egui::Context,
     state: &AppState,

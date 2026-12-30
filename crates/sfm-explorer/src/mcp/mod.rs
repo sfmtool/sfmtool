@@ -1118,6 +1118,8 @@ pub(crate) struct ImageDetailDisplayChange {
     pub(crate) feature_size_px: Option<display::FeatureSize>,
     pub(crate) tracked_only: Option<bool>,
     pub(crate) show_all_measurements: Option<bool>,
+    pub(crate) show_all_edges: Option<bool>,
+    pub(crate) show_edge_vertex_annotations: Option<bool>,
     pub(crate) intrinsics: IntrinsicsChange,
 }
 

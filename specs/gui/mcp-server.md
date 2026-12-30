@@ -2592,6 +2592,8 @@ whichever mode the human last picked; these two tools let the agent pick.
     "feature_size_px": null,          // { "min": 0.0, "max": 50.0 }, or null for no size filter
     "tracked_only": true,             // only features with a 3D point behind them
     "show_all_measurements": false,   // every measurement with an endpoint in the image
+    "show_all_edges": false,          // every stored edge with a vertex in the image
+    "show_edge_vertex_annotations": true, // the arrows and ticks at a drawn edge's vertices
     "intrinsics": {
       "enabled": true,                // the layer at all; on by default
       "axes": true,                   // angular axes through the principal point
@@ -2692,6 +2694,8 @@ dragging the size filter — folds into one line. The texts:
 | `feature_size_px` | `Feature size {min:.1}–{max:.1} px` / `Feature size filter off` |
 | `tracked_only` | `Tracked only {on|off}` |
 | `show_all_measurements` | `Show all measurements in Image Detail {on|off}`, a run of its own, apart from the 3D view's checkbox of the same name |
+| `show_all_edges` | `Show all edges in Image Detail {on|off}` |
+| `show_edge_vertex_annotations` | `Edge vertex annotations in Image Detail {on|off}` |
 | `intrinsics.enabled` | `Intrinsics {on|off}` |
 | `intrinsics.axes` / `rings` / `distortion` | `Intrinsics axes {on|off}` / `Intrinsics rings {on|off}` / `Intrinsics distortion {on|off}` |
 | `intrinsics.distortion_scale` | `Distortion scale ×{n}` / `Distortion scale auto` |

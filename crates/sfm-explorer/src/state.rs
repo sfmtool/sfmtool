@@ -272,6 +272,15 @@ pub(crate) struct FeatureDisplaySettings {
     /// and the focused measurement item: the toolbar's **Show all
     /// measurements** checkbox. Off at launch.
     pub(crate) show_all_measurements: bool,
+    /// Whether the panel draws every stored edge of the reconstruction with a
+    /// vertex in the image shown, rather than only the selected one and the
+    /// focused edge item: the toolbar's **Show all edges** checkbox. Off at
+    /// launch.
+    pub(crate) show_all_edges: bool,
+    /// Whether each vertex of a drawn edge has its tangent's arrow and a tick
+    /// toward each flagged side: the toolbar's **Edge vertex annotations**
+    /// checkbox. On at launch.
+    pub(crate) show_edge_vertex_annotations: bool,
 }
 
 impl Default for FeatureDisplaySettings {
@@ -285,6 +294,8 @@ impl Default for FeatureDisplaySettings {
             max_feature_size_value: 50.0,
             tracked_only: true,
             show_all_measurements: false,
+            show_all_edges: false,
+            show_edge_vertex_annotations: true,
         }
     }
 }
@@ -297,7 +308,7 @@ impl Default for FeatureDisplaySettings {
 /// the toolbar because an `egui` widget owns the value it draws, the tool
 /// because the fields are plain data — so the only way to say what a frame or
 /// a call changed is to have kept a copy of what it started from. Taking that
-/// copy is cheap: seven scalars and an enum.
+/// copy is cheap: two small structs of plain values.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ImageDetailDisplay {
     pub(crate) feature: FeatureDisplaySettings,
@@ -382,6 +393,23 @@ pub(crate) fn record_image_detail_changes(
             ),
         );
     }
+    if was.show_all_edges != now.show_all_edges {
+        log.record_run(
+            Kind::Display,
+            IMAGE_DETAIL_SHOW_ALL_EDGES,
+            on_off(IMAGE_DETAIL_SHOW_ALL_EDGES, now.show_all_edges),
+        );
+    }
+    if was.show_edge_vertex_annotations != now.show_edge_vertex_annotations {
+        log.record_run(
+            Kind::Display,
+            IMAGE_DETAIL_EDGE_VERTEX_ANNOTATIONS,
+            on_off(
+                IMAGE_DETAIL_EDGE_VERTEX_ANNOTATIONS,
+                now.show_edge_vertex_annotations,
+            ),
+        );
+    }
 
     let (was, now) = (&before.intrinsics, &after.intrinsics);
     if was.enabled != now.enabled {
@@ -445,6 +473,14 @@ pub(crate) fn record_image_detail_changes(
 /// What Image Detail's *Show all measurements* records as, and the run it
 /// folds under: the 3D view's checkbox of the same name records as its label.
 pub(crate) const IMAGE_DETAIL_SHOW_ALL_MEASUREMENTS: &str = "Show all measurements in Image Detail";
+
+/// What Image Detail's *Show all edges* records as, and the run it folds
+/// under, in the form of [`IMAGE_DETAIL_SHOW_ALL_MEASUREMENTS`].
+const IMAGE_DETAIL_SHOW_ALL_EDGES: &str = "Show all edges in Image Detail";
+
+/// What Image Detail's *Edge vertex annotations* records as, and the run it
+/// folds under.
+const IMAGE_DETAIL_EDGE_VERTEX_ANNOTATIONS: &str = "Edge vertex annotations in Image Detail";
 
 /// `Tracked only on`, `Intrinsics rings off` — the shape every HUD checkbox
 /// records under [`Kind::Display`].

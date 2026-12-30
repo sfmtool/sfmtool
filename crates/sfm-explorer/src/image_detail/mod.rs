@@ -14,11 +14,14 @@
 //!   and observation layer.
 //! - [`mod@bench_track`]: the bench layer, the focused editable track drawn
 //!   over everything else in the bench's own colours.
+//! - [`mod@measurements`] and [`mod@edges`]: the measurements and the edges,
+//!   drawn over the bench layer.
 //! - [`mod@view`] -- what the pan and the zoom mean, as a pure function over the
 //!   frame's geometry, so the row-click reveal and the wire's
 //!   `set_image_detail_view` are one computation.
 
 mod bench_track;
+mod edges;
 mod input;
 mod intrinsics;
 mod measurements;
@@ -305,11 +308,16 @@ pub(crate) struct ImageDetail {
     /// frame with the toolbar's *Show all measurements* and built again only
     /// when what they are built from changes ([`crate::measurement_marks`]).
     pub(crate) measurements: crate::measurement_marks::MeasurementLayerCache,
-    /// A press a measurement's mark, line or the off-screen indicator holds,
-    /// from the press until the button comes up, for the reason
-    /// [`ImageDetail::bench_drag`] is held.
+    /// The edges this panel draws, brought up to date by the dock each frame
+    /// with the toolbar's *Show all edges* and built again only when what they
+    /// are built from changes ([`mod@edges`]).
+    pub(crate) edges: edges::EdgeLayerCache,
+    /// A press a measurement's mark or line, an edge's or the off-screen
+    /// indicator holds, from the press until the button comes up, for the
+    /// reason [`ImageDetail::bench_drag`] is held.
     measurement_press: Option<crate::measurement_marks::Press>,
-    /// What the pointer is over among the measurements, for the hover text.
+    /// What the pointer is over among the measurements and the edges, for
+    /// the hover text.
     measurement_hover: Option<crate::measurement_marks::Target>,
 }
 
@@ -435,8 +443,9 @@ pub(crate) struct ImageDetailResponse {
     /// tools make: one version, one Action Log row, one undo.
     pub(crate) bench_edit: Option<crate::bench::PatchEdit>,
     /// What a click, a double-click or a handle drag on a drawn measurement
-    /// asked for, applied by the dock. The marks are on top, so a press they
-    /// take selects no feature's point and pans nothing.
+    /// or a click or a double-click on a drawn edge asked for, applied
+    /// by the dock. The marks are on top, so a press they take selects no
+    /// feature's point and pans nothing.
     pub(crate) measurement_gesture: Option<crate::measurement_marks::MeasurementGesture>,
     /// What the panel ended this frame looking at, or `None` on a frame that
     /// drew no image.
@@ -490,6 +499,7 @@ impl ImageDetail {
             cluster_start: None,
             measurement_start: None,
             measurements: Default::default(),
+            edges: Default::default(),
             measurement_press: None,
             measurement_hover: None,
         }
@@ -1279,11 +1289,12 @@ impl ImageDetail {
             &mut handle_released,
         );
 
-        // --- The measurements' marks, lines and indicator, under the handles ---
+        // --- The measurements' and the edges' marks and lines, under the handles ---
         //
         // A press on a mark or a line is theirs (G7): it pans nothing and
         // selects no feature under it. The focused measurement item's marks
-        // are handles, whose drag sets the endpoint's pixel on release.
+        // are handles, whose drag sets the endpoint's pixel on release; the
+        // focused edge item's are not, so a drag of one does nothing.
         let measured = self.update_measurement_press(
             ui,
             &interact_response,
@@ -1472,8 +1483,9 @@ impl ImageDetail {
             && !Click::now(ui).toggles()
             && response.select_point.is_none()
             && response.select_bench_row.is_none();
-        // The measurements, over everything, for the reason the bench layer
-        // is: the focused measurement item is the bench's layer here.
+        // The edges and the measurements, over everything, for the reason the
+        // bench layer is: a focused item of either kind is the bench's layer
+        // here.
         self.draw_measurements(
             ui,
             &painter,
@@ -1485,6 +1497,7 @@ impl ImageDetail {
                 scale: effective_scale,
                 panel_rect,
             },
+            feature_display.show_edge_vertex_annotations,
         );
 
         // Over everything: the picture is the coarsest level until the

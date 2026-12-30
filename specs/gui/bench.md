@@ -1829,7 +1829,10 @@ kind and row, and focuses it. Putting an annotation on the bench twice focuses
 the item it already made, with no version: the test is the item's origin
 followed to the cursor (`bench_item_from_annotation`). The two gestures also
 raise Annotation View beside the Scene tree (`app::apply_annotation_open`), as
-a measurement's do; the tool does not. No view moves, since none draws an edge.
+a measurement's do; the tool does not. No view moves: a double-click on a
+measurement's row frames its endpoints in the 3D view, and a vertex has no 3D
+position to frame. Image Detail draws the item where it has a vertex in the
+image shown ([`annotation-view.md`](annotation-view.md) § "Drawing edges").
 
 **Annotation View shows the focused annotation item**
 ([`annotation-view.md`](annotation-view.md) § "The edge"): its toolbar with

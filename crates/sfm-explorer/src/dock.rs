@@ -806,6 +806,12 @@ impl TabContext<'_> {
             self.image_detail
                 .measurements
                 .update(self.state, self.state.feature_display.show_all_measurements);
+            // And the edges, with Show all edges, likewise.
+            self.image_detail.edges.update(
+                self.state,
+                id,
+                self.state.feature_display.show_all_edges,
+            );
             // Why *Create Track Here* and *Find Nearby Tracks* are greyed on the
             // image shown, if they are.
             let create_track_refusal = selected_image
@@ -1036,7 +1042,8 @@ impl TabContext<'_> {
                     );
                 }
             }
-            // A click, a double-click or a handle drag on a drawn measurement.
+            // A click, a double-click or a handle drag on a drawn measurement,
+            // or a click or a double-click on a drawn edge.
             if let Some(gesture) = detail_response.measurement_gesture {
                 self.apply_measurement_gesture(ui, gesture);
             }
@@ -1310,6 +1317,12 @@ impl TabContext<'_> {
     /// double-click on a mark is [`Self::look_through_endpoint`]. A released
     /// handle drag is the *Set an endpoint's image and pixel* step, a refusal
     /// one failed row.
+    ///
+    /// A click on a stored edge selects it (`AppState::click_annotation`), as
+    /// one on its Scene tree row does, and a double-click on its vertex's mark
+    /// selects it and enters camera view as one on the vertex's row in
+    /// Annotation View does (G2). A double-click on the focused edge item's
+    /// mark enters camera view and leaves the item focused.
     pub(crate) fn apply_measurement_gesture(
         &mut self,
         ui: &egui::Ui,
@@ -1329,6 +1342,15 @@ impl TabContext<'_> {
             }
             MeasurementGesture::LookThrough(id, side) => self.look_through_endpoint(ui, id, side),
             MeasurementGesture::SetEndpoint(set) => self.state.set_endpoint(&set),
+            MeasurementGesture::SelectEdge(edge, click) => {
+                self.state.click_annotation(edge, click);
+            }
+            MeasurementGesture::LookThroughVertex(edge, image, pixel) => {
+                if let Some(edge) = edge {
+                    self.state.select_annotation(edge);
+                }
+                self.look_through_toward(ui, image, Some(pixel.map(|v| v as f32)));
+            }
         }
     }
 
@@ -1909,6 +1931,12 @@ pub(crate) fn show_overlay_toolbar(
     ));
 }
 
+/// The toolbar's checkbox that draws every stored edge in the image shown.
+const SHOW_ALL_EDGES_LABEL: &str = "Show all edges";
+
+/// The toolbar's checkbox that draws the arrows and ticks of the drawn edges.
+const EDGE_VERTEX_ANNOTATIONS_LABEL: &str = "Edge vertex annotations";
+
 /// The toolbar's own contents, so that the containment in
 /// [`show_overlay_toolbar`] wraps a single call.
 fn show_overlay_toolbar_row(
@@ -2003,8 +2031,8 @@ fn show_overlay_toolbar_row(
             }
         }
 
-        // Shown in every mode: the measurements are a layer of their own, as
-        // the intrinsics layer is, and compose with each.
+        // Shown in every mode: the measurements and the edges are layers of
+        // their own, as the intrinsics layer is, and compose with each.
         ui.separator();
         ui.checkbox(
             &mut settings.show_all_measurements,
@@ -2013,6 +2041,19 @@ fn show_overlay_toolbar_row(
         .on_hover_text(
             "Draw every measurement with an endpoint in this image. Off, only the selected \
              measurement and the one being edited are drawn.",
+        );
+        ui.checkbox(&mut settings.show_all_edges, SHOW_ALL_EDGES_LABEL)
+            .on_hover_text(
+                "Draw every stored edge with a vertex in this image. Off, only the selected \
+                 edge and the one being edited are drawn.",
+            );
+        ui.checkbox(
+            &mut settings.show_edge_vertex_annotations,
+            EDGE_VERTEX_ANNOTATIONS_LABEL,
+        )
+        .on_hover_text(
+            "Draw, at each vertex of a drawn edge, an arrow along the edge's tangent and a \
+             tick toward each side that has a surface.",
         );
 
         // The layer's own report, built here so that the popup's footer and the

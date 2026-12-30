@@ -955,8 +955,10 @@ Each row names its kind and index, its label, and how many vertices the edge
 has in how many different images (`annotations::row_text`). An annotation
 states no quantity, so a row has no reading. Its hover text lists each
 vertex with its image, pixel, tangent and flagged sides, as the file stores
-them, and then the row's gestures. No view draws an annotation, so the group
-has no eye.
+them, and then the row's gestures. The group has no eye, as the Measurements
+group has none: Image Detail draws an edge while it is selected, or while its
+*Show all edges* is on, and the node's own eye hides them all
+([annotation-view.md](annotation-view.md) § "Drawing edges").
 
 A stored annotation and a stored measurement share one selection: at most
 one of them is selected in the whole viewer. It is
@@ -983,7 +985,8 @@ stored annotation) puts the annotation on the bench and focuses it, or
 focuses its item where it is on the bench already, which selects it
 (`AppState::put_annotation_on_bench`, [bench.md](bench.md) § "Annotation
 items"), and raises Annotation View on it beside the tree, through
-`show_panel_beside` (G9). It moves no view, since none draws an edge. The raise
+`show_panel_beside` (G9). It moves no view, since a vertex has no 3D position
+to frame. The raise
 is a layout operation, so the panel keeps the double-click for
 `SceneGraphPanel::take_annotation_open` and `app.rs` applies it once the dock
 is back in the state (`app::apply_annotation_open`); a put refused while a

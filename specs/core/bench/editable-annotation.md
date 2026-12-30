@@ -27,8 +27,9 @@ SfM Explorer lists the stored annotations and reads them over MCP
 an edge on its bench, starts one, commits one and deletes a stored one, and
 makes every other step here on an item, with the offered tangent read, over
 MCP ([`../../gui/bench.md`](../../gui/bench.md#annotation-items)); it has no
-gesture for those steps and draws no annotation. The gestures, the drawing,
-and the reading of a
+gesture for those steps. Its Image Detail panel draws an edge on the photograph
+([`../../gui/annotation-view.md`](../../gui/annotation-view.md#drawing-edges)).
+The gestures, the drawing in the 3D view, and the reading of a
 vertex as a 3D position are proposed in
 [`../../drafts/geometric-annotations.md`](../../drafts/geometric-annotations.md),
 whose step plan this spec is step 3 of.

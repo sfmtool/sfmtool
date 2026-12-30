@@ -198,6 +198,8 @@ fn get_image_detail_display_returns_the_defaults() {
             "feature_size_px": Value::Null,
             "tracked_only": true,
             "show_all_measurements": false,
+            "show_all_edges": false,
+            "show_edge_vertex_annotations": true,
             "intrinsics": {
                 "enabled": true,
                 "axes": true,
@@ -393,6 +395,8 @@ fn set_image_detail_display_refuses_a_value_it_cannot_show() {
             "feature_size_px": Value::Null,
             "tracked_only": true,
             "show_all_measurements": false,
+            "show_all_edges": false,
+            "show_edge_vertex_annotations": true,
             "intrinsics": {
                 "enabled": true,
                 "axes": true,
@@ -1189,4 +1193,36 @@ fn show_all_measurements_is_an_option_of_each_view() {
             "{expected:?} not in {texts:?}"
         );
     }
+}
+
+/// Image Detail's *Show all edges* and *Edge vertex annotations* go over its
+/// display tool and back, each change with the checkbox's own row.
+#[test]
+fn the_edge_options_are_fields_of_image_details_display() {
+    let (mut state, mut viewer) = two_reconstructions();
+    let reply = set_display(&mut state, &mut viewer, json!({ "show_all_edges": true }));
+    assert_eq!(reply["show_all_edges"], true);
+    assert_eq!(reply["show_edge_vertex_annotations"], true);
+    assert!(state.feature_display.show_all_edges);
+    let reply = set_display(
+        &mut state,
+        &mut viewer,
+        json!({ "show_edge_vertex_annotations": false }),
+    );
+    assert_eq!(reply["show_all_edges"], true);
+    assert_eq!(reply["show_edge_vertex_annotations"], false);
+    assert!(!state.feature_display.show_edge_vertex_annotations);
+    let texts: Vec<&str> = state
+        .action_log
+        .entries()
+        .filter(|entry| entry.kind == Kind::Display)
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Show all edges in Image Detail on",
+            "Edge vertex annotations in Image Detail off",
+        ]
+    );
 }
