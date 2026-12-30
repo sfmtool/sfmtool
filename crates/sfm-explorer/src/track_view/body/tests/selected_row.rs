@@ -447,3 +447,33 @@ fn either_of_two_sightings_in_the_image_is_enough() {
     assert_eq!(on_screen, [false, true], "{drawn:?}");
     assert_eq!(fixture.down(), pitch);
 }
+
+/// A commit re-seats the track on another point, and neither it nor its undo
+/// is another track.
+#[test]
+fn a_commit_and_its_undo_do_not_scroll() {
+    let mut fixture = Fixture::scrolled_away();
+    let id = fixture.id;
+    let label = fixture.edit();
+    fixture
+        .state
+        .set_bench_verdict(id, &label, 0, sfmtool_core::bench::Verdict::Out)
+        .expect("a row to turn out");
+    fixture.settle();
+    let origin = |fixture: &Fixture| {
+        let node = fixture.state.node(id).expect("loaded");
+        let track = fixture.state.bench_track(id, &label).expect("there");
+        fixture.state.resolved_origin(node, track)
+    };
+    let before = origin(&fixture);
+    let written = fixture.state.commit_bench_track(id, &label);
+    assert!(written.expect("a track stage").changed);
+    fixture.panel.forget_recon(id);
+    assert_ne!(origin(&fixture), before);
+    fixture.settle();
+    assert!(fixture.frame().is_some());
+    assert_eq!(fixture.down(), 0.0, "the commit scrolled");
+    fixture.state.undo(id).expect("an edit to undo");
+    fixture.settle();
+    assert_eq!(fixture.down(), 0.0, "the undo scrolled");
+}

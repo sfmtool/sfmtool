@@ -4,8 +4,8 @@
 //! The selected image's row of the observation table: its mark, and the one
 //! scroll that brings it on screen after a selection made in another panel.
 //!
-//! See `specs/gui/track-view.md` § "The table scrolls to the selected image's
-//! row".
+//! See `specs/gui/track-view.md` § "The selected image's row is outlined"
+//! and § "A selection made in another panel scrolls to that row once".
 
 use sfmtool_core::bench::{EditableTrack, ItemId};
 

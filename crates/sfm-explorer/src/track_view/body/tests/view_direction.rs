@@ -1012,3 +1012,44 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
     assert!(of_row.colour.text.starts_with("+0.90"));
     assert_eq!(discs(&mut panel, &state), before);
 }
+
+/// A click on a mark whose row is below the panel selects the image and leaves
+/// the table where it is.
+#[test]
+fn a_click_on_a_mark_does_not_scroll_the_table() {
+    let (mut state, id) = viewing(termed(), point());
+    let recon = state.node(id).unwrap().recon();
+    let images = recon.point_set.track_image_indices(point()).unwrap();
+    let image = *images.iter().max().unwrap();
+    let mut driven = Driven {
+        panel: TrackBody::new(),
+        driver: FormDriver::new(egui::vec2(1400.0, 480.0)),
+        response: TrackBodyResponse::default(),
+    };
+    driven.panel.term_open = true;
+    driven.frame(&state, Vec::new());
+    driven.frame(&state, Vec::new());
+    let at = driven.mark(image);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    driven.frame(&state, vec![egui::Event::PointerMoved(at)]);
+    driven.frame(&state, vec![button(true), button(false)]);
+    // Selected before the next frame, as the dock does.
+    let response = driven.response.clone();
+    assert_eq!(response.select_image, Some(image));
+    state.select_image(Some(ImageRef::new(id, image)));
+    for _ in 0..3 {
+        driven.frame(&state, Vec::new());
+    }
+    assert_eq!(driven.panel.scroll_offset.y, 0.0);
+    // Selected in another panel, the same image scrolls to its row.
+    state.select_image(None);
+    driven.frame(&state, Vec::new());
+    state.select_image(Some(ImageRef::new(id, image)));
+    driven.frame(&state, Vec::new());
+    assert!(driven.panel.scroll_offset.y > 0.0);
+}
