@@ -2280,10 +2280,11 @@ plane with a square around the point the views disagree over is measured as the
 piece around it with the four centre texels as an island, in a file the
 format's verifier accepts; a roof the views agree on only to one side of the
 point is not measured, says why, and is turned to the masked fit's answer, on
-the bench and in a run alike, and so are two points of the `seoul_bull` ground
-truth, one of which would else be turned 12.9° away to the normal of the cells
-([test_refine_all_normals_rust_bindings.py](../../../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py));
-and a roof of 15° faces through the point, with each of its four observations
+the bench and in a run alike; a 15° ramp half a half-extent long on either side
+of the point, with flat ground beyond, is measured and turned more than 1° away
+from the masked fit's answer to the slope of its cells, and with one of the four
+views showing something else over a strip that holds the point it is not
+measured and faces the answer; and a roof of 15° faces through the point, with each of its four observations
 as the stored bitmap's reference, is turned to within 7.5° of the ridge's
 bisector, its heights falling away from the ridge at 0.8 to 1.2 of the true
 slope, and its reference sees every included texel. On the bench, the
@@ -2298,6 +2299,16 @@ before its first step (a per-cell state that selects no cell) and after a step
 (one that selects every cell, with a bar on a height's σ that
 no later round's cell clears)
 ([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
+From Python, on the `seoul_bull` photographs with noise painted over a part of
+a point's patch, its own in each view, a patch with all but its left or its
+right side painted is not measured and keeps the normal a run without patch
+surfaces gives it, and one with a square about the point painted is measured
+with the centre texels as an island
+([test_refine_all_normals_rust_bindings.py](../../../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)).
+The parts are painted because which texels the views of a real point agree at,
+where they agree on only part of its patch, changes with the few grey levels by
+which a decoded JPEG differs from one processor architecture to another
+([../camera/reading-and-writing-images.md](../camera/reading-and-writing-images.md#which-decoder-reads-a-jpeg)).
 On the bench, in the same file as the run's: the step on the roof's track,
 committed, stores exactly the status, height codes, visibility bits and patch
 frame the run stores for the point; over a value with no patch surface it
