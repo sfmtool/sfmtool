@@ -777,7 +777,7 @@ fn a_save_writes_the_value_s_own_measurements() {
 
     let written = sfmtool_sfmr_format::read_sfmr(&path).expect("a written file");
     let m = written
-        .measurements
+        .annotations
         .distance
         .as_ref()
         .expect("distance rows");
@@ -792,14 +792,14 @@ fn a_save_writes_the_value_s_own_measurements() {
             "ear to ear"
         ]
     );
-    assert_eq!(written.metadata.distance_measurement_count, Some(5));
+    assert_eq!(written.metadata.annotation_distance_count, Some(5));
     let node = &state.scene[0];
     assert!(!node.edited().has_edits());
     assert_eq!(
         node.recon()
             .image_set
-            .measurements
-            .distance_measurement_count(),
+            .annotations
+            .annotation_distance_count(),
         5
     );
 }

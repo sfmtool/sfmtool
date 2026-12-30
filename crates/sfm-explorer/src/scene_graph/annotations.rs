@@ -59,7 +59,7 @@ pub(super) fn show_annotations_group(
     header.body(|ui| {
         let readings = distance::readings(node);
         let unit = recon.metadata.world_space_unit.as_deref();
-        let distances = distance::distance_rows(node.edited().measurements());
+        let distances = distance::distance_rows(node.edited().annotations());
         for (index, (row, resolved)) in distances.iter().zip(&readings.distance).enumerate() {
             let annotation = DistanceRef::new(id, index);
             let text = distance::row_text(annotation, row, resolved, unit);

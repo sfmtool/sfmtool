@@ -132,7 +132,7 @@ fn an_endpoint_is_placed_finite_at_infinity_or_refused() {
 #[test]
 fn a_stored_endpoint_not_placed_draws_nothing() {
     let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
-    let m = recon.image_set.measurements.distance.as_mut().unwrap();
+    let m = recon.image_set.annotations.distance.as_mut().unwrap();
     m.image_indexes[[1, 0]] = u32::MAX;
     m.endpoints_xy[[1, 0, 0]] = f32::NAN;
     m.endpoints_xy[[1, 0, 1]] = f32::NAN;

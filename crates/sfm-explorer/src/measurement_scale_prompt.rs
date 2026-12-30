@@ -59,7 +59,7 @@ pub(crate) fn node_scale(
     unit: LengthUnit,
 ) -> Result<DistanceMeasurementScale, DistanceMeasurementScaleError> {
     let readings = node.measurement_readings();
-    distance_measurement_scale(node.edited().measurements(), &readings.distance, unit)
+    distance_measurement_scale(node.edited().annotations(), &readings.distance, unit)
 }
 
 /// `text` as a sentence: its first letter capitalised and a full stop at the
@@ -122,7 +122,7 @@ pub(crate) fn default_unit(node: &SceneNode) -> LengthUnit {
         .find_map(|unit| node_scale(node, unit).ok())
         .map(|scale| scale.factors.iter().map(|f| f.index).collect())
         .unwrap_or_default();
-    let rows = distance::distance_rows(node.edited().measurements());
+    let rows = distance::distance_rows(node.edited().annotations());
     let count = |unit: LengthUnit| {
         usable
             .iter()
@@ -221,7 +221,7 @@ impl ScaleView {
             label: node.label.clone(),
             file_unit: node.recon().metadata.world_space_unit.clone(),
             unit,
-            rows: distance::distance_rows(node.edited().measurements()),
+            rows: distance::distance_rows(node.edited().annotations()),
             scale: node_scale(node, unit),
         }
     }

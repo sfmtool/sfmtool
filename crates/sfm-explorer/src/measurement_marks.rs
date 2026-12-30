@@ -344,7 +344,7 @@ impl AppState {
             if !crate::scene::is_visible(node, self.solo) || !(show_all || selected_here) {
                 continue;
             }
-            let rows = distance::distance_rows(node.edited().measurements());
+            let rows = distance::distance_rows(node.edited().annotations());
             if rows.is_empty() {
                 continue;
             }

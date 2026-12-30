@@ -36,7 +36,7 @@ fn log_texts(state: &AppState) -> Vec<String> {
 /// How many measurements node `id` stores at the version it shows.
 fn measurements_stored(state: &AppState, id: ReconId) -> usize {
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
-    node.edited().measurements().distance_measurement_count()
+    node.edited().annotations().annotation_distance_count()
 }
 
 /// Selecting an edge deselects the selected measurement and its endpoint,
