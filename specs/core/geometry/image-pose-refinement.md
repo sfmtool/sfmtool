@@ -231,13 +231,14 @@ compare the work with another method's.
 
 ## Implementation notes
 
-The projection and its Jacobian are the adjuster's, not a second camera
-model: the pixel and `∂(u, v)/∂p_cam` come from `project_with_jac`, which is
-the camera's `ray_to_pixel_with_jacobian` (with the rolling shutter, when the
+The projection and its derivative by the camera-frame point are the adjuster's,
+not a second camera model: the pixel and `∂(u, v)/∂p_cam` come from
+`project_with_jac`, which is the camera's `ray_to_pixel_with_jacobian` (with the rolling shutter, when the
 image has rates) or a central difference for a model without an analytic
-Jacobian, and the pose block from `compose_pose_jacobian`, `Jπ · [−[x_cam]ₓ | I]`,
-with the translation columns zero for a direction. The loss and its scaling
-are the adjuster's `rho` and `robust_scales`. Whether the camera sees a point
+Jacobian. The pose block is that of the pose refinements' step,
+`Jπ · [−[x_cam]ₓ | I]` from `compose_pose_jacobian`, where the adjuster's step
+holds `t` and has `−[R·X]ₓ`; the translation columns are zero for a direction.
+The loss and its scaling are the adjuster's `rho` and `robust_scales`. Whether the camera sees a point
 is the rule of `pose_residual`, the one the stuck resection's keep test and
 `refine_absolute_pose` read: never for a pixel with no ray, and otherwise
 `z < 0` for the perspective family and positive range along the observed ray

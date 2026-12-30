@@ -8,11 +8,12 @@
 //! run in parallel with the others. The design is
 //! `specs/core/geometry/image-pose-refinement.md`.
 //!
-//! The projection, its Jacobian and the loss are the bundle adjuster's: the
-//! camera's `ray_to_pixel_with_jacobian` (a central difference for models
-//! without one, through `project_with_jac`), the pose block
-//! `compose_pose_jacobian`, and the per-component soft-L1 `rho` with its
-//! second-order scaling `robust_scales`.
+//! The projection, its derivative by the camera-frame point and the loss are
+//! the bundle adjuster's: the camera's `ray_to_pixel_with_jacobian` (a central
+//! difference for models without one, through `project_with_jac`) and the
+//! per-component soft-L1 `rho` with its second-order scaling `robust_scales`.
+//! The step and its pose block are the pose refinements', `step_pose` and
+//! `compose_pose_jacobian`, which turn the camera about its own centre.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -346,10 +347,11 @@ impl From<BaInputError> for ImagePoseRefinementError {
 /// not read: nothing but the poses moves.
 ///
 /// **The solves.** Each image's six pose parameters are solved by
-/// Levenberg–Marquardt over a local `SO(3) × ℝ³` step, with the bundle
-/// adjuster's projection and Jacobian and its per-component soft-L1 loss,
-/// first at each scale of `options.loss_scale_sigmas` times `sigma_px` in
-/// turn, each from where the one before ended. Then, up to
+/// Levenberg–Marquardt over a local `SO(3) × ℝ³` step that turns the camera
+/// about its own centre, with the bundle adjuster's projection and its
+/// per-component soft-L1 loss, first at each scale of
+/// `options.loss_scale_sigmas` times `sigma_px` in turn, each from where the
+/// one before ended. Then, up to
 /// `options.max_set_aside_rounds` times, an observation in the solve whose
 /// residual norm is over `options.set_aside_sigmas · σ` is set aside, one set
 /// aside under `options.readmit_sigmas · σ` is taken back, and the last
