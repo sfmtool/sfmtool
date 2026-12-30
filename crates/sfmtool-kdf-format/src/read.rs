@@ -82,10 +82,15 @@ fn decode_frame(frame: &[u8], limit: usize) -> Result<Vec<u8>, std::io::Error> {
 /// Both are a [`KdfError::Io`] error of kind `InvalidData`, so a verifier
 /// treats every undecodable frame alike: as a file it cannot read, as the
 /// other formats' verifiers treat an entry that does not decode, rather than
-/// as one whose decoded bytes break a rule of the format.
+/// as one whose decoded bytes break a rule of the format. Memory running out
+/// says nothing about the frame, and keeps its kind, `OutOfMemory`.
 pub(crate) fn frame_decode_error(what: &str, e: std::io::Error) -> KdfError {
+    let kind = match e.kind() {
+        std::io::ErrorKind::OutOfMemory => std::io::ErrorKind::OutOfMemory,
+        _ => std::io::ErrorKind::InvalidData,
+    };
     KdfError::Io(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
+        kind,
         format!("zstd decode failed for {what}: {e}"),
     ))
 }
@@ -99,6 +104,13 @@ pub(crate) fn frame_decode_error(what: &str, e: std::io::Error) -> KdfError {
 /// tell the two apart. The stream decoder refuses a frame that needs a window
 /// over 128 MiB, so one of those that is too long keeps the one-call decoder's
 /// error.
+///
+/// The one-call decoder also reserves all of `limit` for a frame it cannot
+/// size, such as a truncated one, before it reads the data. When it runs out of
+/// memory and the stream fails too, the error is therefore the stream's, which
+/// says whether the frame is damaged. An intact frame that needs a window over
+/// 128 MiB is then reported as damaged too; no level [`crate::write_kdf`] takes
+/// makes one.
 fn decode_at_most(what: &str, frame: &[u8], limit: usize) -> Result<Option<Vec<u8>>, KdfError> {
     match decode_frame(frame, limit) {
         Ok(raw) => Ok(Some(raw).filter(|raw| raw.len() <= limit)),
@@ -109,10 +121,12 @@ fn decode_at_most(what: &str, frame: &[u8], limit: usize) -> Result<Option<Vec<u
                     &mut std::io::sink(),
                 )
             });
-            if decoded.is_ok_and(|n| n > limit as u64) {
-                Ok(None)
-            } else {
-                Err(frame_decode_error(what, e))
+            match decoded {
+                Ok(n) if n > limit as u64 => Ok(None),
+                Err(streamed) if e.kind() == std::io::ErrorKind::OutOfMemory => {
+                    Err(frame_decode_error(what, streamed))
+                }
+                _ => Err(frame_decode_error(what, e)),
             }
         }
     }
