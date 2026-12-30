@@ -376,16 +376,19 @@ fn other_presses_keep_their_meaning() {
         d.detail.zoom = 1.5;
         d.frame(Vec::new());
         if beside {
-            // The photograph is short of the panel's top edge.
-            d.detail.zoom = 1.0;
+            // Short of the panel's top edge, and wider than the panel, so that
+            // there is somewhere to pan to.
+            d.detail.zoom = 1.01;
             d.frame(Vec::new());
         }
         let at = d.at();
         let from = if beside {
+            assert!(at.image_rect.top() > at.panel_rect.top() + 7.0);
             Pos2::new(450.0, at.image_rect.top() - 6.0)
         } else {
             at.to_panel([300.0, 200.0])
         };
+        let before = (d.detail.pan, d.detail.zoom);
         let event = |pos, pressed| egui::Event::PointerButton {
             pos,
             button,
@@ -401,8 +404,8 @@ fn other_presses_keep_their_meaning() {
         d.move_to(from + Vec2::new(15.0, 20.0));
         d.move_to(to);
         d.frame(vec![event(to, false)]);
-        let moved = (d.detail.pan, d.detail.zoom) != (Vec2::ZERO, if beside { 1.0 } else { 1.5 });
-        assert!(moved || beside, "{button:?} {modifiers:?}: the view stayed");
+        let after = (d.detail.pan, d.detail.zoom);
+        assert_ne!(after, before, "{button:?} {modifiers:?}: the view stayed");
         assert_eq!(d.vertices().len(), 1, "{button:?} {modifiers:?}");
     }
 
@@ -481,8 +484,9 @@ fn a_press_that_closes_a_menu_and_a_second_click_add_nothing() {
     assert_eq!(d.detail.zoom, 1.0);
 }
 
-/// A held press adds nothing once *Add vertices* goes off, as at Escape, and
-/// the photograph stays put until the button is up.
+/// A held press adds nothing once *Add vertices* goes off, as at Escape, also
+/// where it is on again by the release, and the photograph stays put until the
+/// button is up.
 #[test]
 fn a_held_press_is_given_up_when_adding_goes_off() {
     let mut d = Drawing::with_a_vertex();
@@ -493,6 +497,7 @@ fn a_held_press_is_given_up_when_adding_goes_off() {
     d.state.set_adding_vertices(d.id, false);
     let after = d.move_to(pos + Vec2::new(60.0, 0.0));
     assert!(!new_vertex(&after, pos, 1.0).mark);
+    d.state.set_adding_vertices(d.id, true);
     d.frame(vec![press(pos + Vec2::new(60.0, 0.0), false)]);
     assert_eq!(d.vertices().len(), 1);
     assert_eq!(d.detail.pan, Vec2::ZERO);
