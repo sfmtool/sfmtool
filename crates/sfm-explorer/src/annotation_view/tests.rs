@@ -143,7 +143,7 @@ fn a_selected_measurement_draws_its_header_endpoints_and_result() {
         "Median over 3: 1 su = 102 cm; this one +0.0%",
         "A  image_000.jpg",
         "B  image_000.jpg",
-        "One square holds the pixel.",
+        "One patch holds the pixel.",
         "Reconstructed: 150.0 cm",
         "Error: \u{2212}3.00 cm (\u{2212}1.96%)",
         "Implied scale: 1.0200\u{00d7}",
@@ -168,7 +168,7 @@ fn an_extrapolated_endpoint_says_how_far_past_the_border_it_is() {
     for expected in [
         "Position: (0.2200, 0, 0) m",
         "Extrapolated: 0.050 patch widths past the patch's border",
-        "No square holds the pixel; one is near enough.",
+        "No patch holds the pixel; one is near enough.",
         "Reconstructed: 1.720 m",
     ] {
         assert!(
@@ -177,7 +177,7 @@ fn an_extrapolated_endpoint_says_how_far_past_the_border_it_is() {
         );
     }
     // `t` is a rounding error of either sign.
-    let place = "Patch plane (s, t): (1.100, ";
+    let place = "Place (s, t): (1.100, ";
     assert!(texts.iter().any(|t| t.starts_with(place)), "{texts:?}");
 
     let readings = distance::readings(state.node(id).unwrap());
@@ -211,6 +211,50 @@ fn an_extrapolated_endpoint_says_how_far_past_the_border_it_is() {
     let room = plain.size[0] as f64 / 16.0;
     assert!(right(plain) - x < room, "{x} has room on {plain:?}");
     assert!(right(region) - x >= room, "{x} has no room on {region:?}");
+}
+
+/// An endpoint over a hole of a measured surface says how far past the
+/// surface's edge it is, not past the border it is inside of, and has a cross
+/// on the patch; and the *Switch image…* popup's introduction says what each
+/// kind of place is.
+#[test]
+fn an_endpoint_over_a_hole_is_past_the_surfaces_edge() {
+    let (mut state, id) = crate::annotations::distance::fixture::over_a_hole_state(Some("m"));
+    state.select_annotation(DistanceRef::new(id, 2));
+    let (mut panel, ctx) = settled(&state);
+    let texts = painted(&mut panel, &ctx, &state);
+    for expected in [
+        "Extrapolated: 0.050 patch widths past the edge of the patch's measured surface",
+        "No patch holds the pixel; one is near enough.",
+    ] {
+        assert!(
+            texts.iter().any(|t| t == expected),
+            "{expected:?} not in {texts:?}"
+        );
+    }
+    let chosen = |state: &AppState, id, side: usize| {
+        let readings = distance::readings(state.node(id).unwrap());
+        let resolution = readings.distance[2].endpoints[side].as_ref();
+        resolution.unwrap().chosen().clone()
+    };
+    let over_hole = chosen(&state, id, 1);
+    assert_eq!(cross_texel(&over_hole), Some(over_hole.patch_coords));
+
+    let (flat, flat_id) = crate::annotations::distance::fixture::extrapolated_state(Some("m"));
+    for (candidate, place) in [
+        (chosen(&state, id, 0), "the same place on the surface, seen"),
+        (
+            chosen(&flat, flat_id, 1),
+            "the same place, past the patch's border, seen",
+        ),
+        (
+            over_hole,
+            "the same place, past the edge of the patch's measured surface, seen",
+        ),
+    ] {
+        let said = switch_introduction(Some(&candidate));
+        assert!(said.contains(place), "{said}");
+    }
 }
 
 /// The result block's other three cases.
@@ -310,7 +354,7 @@ fn a_refused_endpoint_says_why_in_its_block() {
     let texts = painted(&mut panel, &ctx, &state);
     assert!(
         texts.iter().any(|t| t
-            .starts_with("No position: no observation's square in image 0 holds pixel")
+            .starts_with("No position: no patch reaches the pixel (the nearest ends")
             && t.contains("Create Track Here")),
         "{texts:?}"
     );
@@ -959,8 +1003,8 @@ fn switch_image_is_greyed_where_there_is_nothing_to_offer() {
         .unwrap();
     assert!(
         refused.starts_with(
-            "Endpoint B has no position, so no other image can be offered: no observation's \
-             square in image 0 holds pixel"
+            "Endpoint B has no position, so no other image can be offered: no patch \
+             reaches the pixel"
         ),
         "{refused}"
     );

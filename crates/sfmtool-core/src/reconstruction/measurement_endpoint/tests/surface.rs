@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Endpoints on measured patch surfaces: the fixture of the parent module
-//! with a patch surface whose heights are set by hand.
+//! with a patch surface whose heights are set by hand. Where the surface is
+//! continued past its included texels, see `continued.rs`.
 
 use std::sync::Arc;
 
@@ -16,14 +17,14 @@ use super::*;
 use crate::progress::Progress;
 
 /// The surface's resolution.
-const SR: usize = 6;
+pub(super) const SR: usize = 6;
 
 /// The texel of the top-left corner, which [`ramp`] excludes.
 const CORNER: usize = 0;
 
 /// A height field that rises along `s` and falls along `t`, by up to about
 /// `0.4` half-extents, with [`CORNER`] excluded.
-fn ramp() -> Vec<i8> {
+pub(super) fn ramp() -> Vec<i8> {
     (0..SR * SR)
         .map(|i| {
             if i == CORNER {
@@ -39,7 +40,7 @@ fn ramp() -> Vec<i8> {
 /// `rows` is `Some` measured with those codes, the rest unmeasured with the
 /// default rows; every observation sees every included texel except those
 /// `unseen` lists as `(observation row, texel)`.
-fn with_surface(
+pub(super) fn with_surface(
     mut recon: SfmrReconstruction,
     rows: &[Option<Vec<i8>>],
     unseen: &[(usize, usize)],
@@ -81,7 +82,13 @@ fn with_surface(
 }
 
 /// The place of texel `(s, t)` on point `p`'s own patch at height `h`.
-fn surface_place(recon: &SfmrReconstruction, p: u32, s: f64, t: f64, h: f64) -> Point3<f64> {
+pub(super) fn surface_place(
+    recon: &SfmrReconstruction,
+    p: u32,
+    s: f64,
+    t: f64,
+    h: f64,
+) -> Point3<f64> {
     let value = edited(recon.clone());
     let patch = value.point(p).unwrap().patch_frame().unwrap();
     patch.surface_point(s, t, h).unwrap()
@@ -101,7 +108,7 @@ fn pixel_of_surface_texel(
 }
 
 /// [`pixel_of_surface_texel`] for the field of `codes`.
-fn pixel_on_field(
+pub(super) fn pixel_on_field(
     recon: &SfmrReconstruction,
     p: u32,
     i: usize,
@@ -168,71 +175,26 @@ fn a_pixel_on_a_measured_point_resolves_onto_its_surface() {
 }
 
 /// A ray through an excluded texel, or through a texel its observation does
-/// not see, meets no part of the patch there: the endpoint is refused as one
-/// no square holds, where the flat square holds it.
+/// not see, meets no part of the patch there: with nothing extended the
+/// endpoint is refused as one no square holds, where the flat square holds it.
 #[test]
 fn a_ray_through_a_hole_or_an_unseen_texel_misses() {
     let recon = scene(&[pt(0.1, -0.2, 0.0, 0.5)]);
     let measured = with_surface(recon.clone(), &[Some(ramp())], &[]);
     // Inside the corner texel's square, s and t near -1 and 1.
     let corner = pixel_of_texel(&recon, 0, 0, -0.93, 0.93);
-    assert!(resolve(&edited(recon.clone()), 0, corner).is_ok());
-    assert_eq!(
-        resolve(&edited(measured), 0, corner),
-        Err(EndpointRefusal::NoSquareInReach {
-            image: 0,
-            pixel: corner,
-            nearest: None,
-        })
-    );
+    let missed = |found| matches!(found, Err(EndpointRefusal::NoSquareInReach { .. }));
+    assert!(resolve_within(&edited(recon.clone()), 0, corner, 0.0).is_ok());
+    assert!(missed(resolve_within(&edited(measured), 0, corner, 0.0)));
 
     // Texel (row 1, column 4) is not seen by observation 0 (image 0).
     let (s, t) = (0.5, 0.5);
     let texel = SR + 4;
     let hidden = with_surface(recon.clone(), &[Some(ramp())], &[(0, texel)]);
     let pixel = pixel_of_surface_texel(&hidden, 0, 0, s, t);
-    assert!(matches!(
-        resolve(&edited(hidden.clone()), 0, pixel),
-        Err(EndpointRefusal::NoSquareInReach { .. })
-    ));
+    assert!(missed(resolve(&edited(hidden.clone()), 0, pixel)));
     let seen = with_surface(recon, &[Some(ramp())], &[]);
     assert!(resolve(&edited(seen), 0, pixel).is_ok());
-}
-
-/// A measured point is not extended: past its border, and in its hole, the
-/// pixel is refused where the same patch without a surface answers, and is
-/// answered by a flat neighbour in reach.
-#[test]
-fn a_measured_surface_is_not_extended() {
-    let recon = scene(&[pt(0.0, 0.0, 0.0, 0.2)]);
-    let past = pixel_of_texel(&recon, 0, 0, -1.05, 0.93);
-    let hole = pixel_of_texel(&recon, 0, 0, -0.95, 0.93);
-    let nothing = |found| {
-        matches!(
-            found,
-            Err(EndpointRefusal::NoSquareInReach { nearest: None, .. })
-        )
-    };
-    let measured = edited(with_surface(recon.clone(), &[Some(ramp())], &[]));
-    assert!(resolve(&edited(recon), 0, past)
-        .unwrap()
-        .chosen()
-        .is_extrapolated());
-    assert!(nothing(resolve(&measured, 0, past)));
-    assert!(nothing(resolve(&measured, 0, hole)));
-    // Far from the patch, where the resolver does not read the surface, neither.
-    let far = pixel_of_texel(&scene(&[pt(0.0, 0.0, 0.0, 0.2)]), 0, 0, 6.0, 0.0);
-    assert!(nothing(resolve_within(&measured, 0, far, 10.0)));
-
-    // Its border is 0.03 left of the measured one's.
-    let beside = scene(&[pt(0.0, 0.0, 0.0, 0.2), pt(-0.43, 0.1, 0.0, 0.2)]);
-    let beside = edited(with_surface(beside, &[Some(ramp()), None], &[]));
-    for pixel in [past, hole] {
-        let found = resolve(&beside, 0, pixel).unwrap();
-        assert_eq!(found.candidates.len(), 1);
-        assert_eq!(found.chosen().point, 1);
-        assert_eq!(found.chosen().standing, CandidateStanding::Nearest);
-    }
 }
 
 /// The views of an endpoint on a measured point land where the other

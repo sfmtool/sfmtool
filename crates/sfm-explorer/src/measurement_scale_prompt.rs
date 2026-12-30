@@ -276,13 +276,13 @@ impl ScaleView {
         }
         for factor in &scale.factors {
             for side in EndpointSide::BOTH {
-                let past = factor.past_border_patch_widths[side.index()];
-                if past > 0.0 {
+                if let Some(from) = factor.extrapolated_from[side.index()] {
+                    let past = factor.past_border_patch_widths[side.index()];
                     lines.push(format!(
                         "{}: endpoint {} extrapolated {}",
                         self.title(recon, factor.index),
                         side.letter(),
-                        distance::past_border_text(past)
+                        distance::past_border_text(past, from)
                     ));
                 }
             }

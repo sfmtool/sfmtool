@@ -15,11 +15,12 @@
 //! candidate's own stored readings, in the manner of the reference-view rule
 //! ([`crate::patch::reference_view`]).
 //!
-//! Where no square holds the pixel, the observation whose flat square ends
-//! nearest it answers, its patch's plane continued past the square's border by
-//! up to [`MeasurementEndpointOptions::max_past_border_patch_widths`]. Such an
-//! answer is **extrapolated**, and says by how much
-//! ([`EndpointCandidate::past_border_patch_widths`]).
+//! Where no square holds the pixel, the observation whose patch ends nearest
+//! it answers, its flat square's plane or its measured surface continued by up
+//! to [`MeasurementEndpointOptions::max_past_border_patch_widths`]. Such an
+//! answer is **extrapolated**, and says from what and by how much
+//! ([`EndpointCandidate::extrapolated_from`],
+//! [`EndpointCandidate::past_border_patch_widths`]).
 //!
 //! Where the reconstruction holds a measured patch surface for a finite
 //! point, the observation's square carries that surface, the square displaced
@@ -27,8 +28,9 @@
 //! the surface by the march every render of it uses
 //! ([`OrientedPatch::meet_surface`]): the texel is where the ray meets it, at
 //! its height there, and an excluded texel, or one the observation does not
-//! see, is a hole. A measured surface is not continued past its border or into
-//! a hole. Every other point resolves on its flat square.
+//! see, is a hole. The surface is continued past its included texels, outside
+//! the square and over its holes alike, at the height of the texel nearest the
+//! pixel in the image. Every other point resolves on its flat square.
 //!
 //! [`endpoint_views`] runs the mapping backwards: for each candidate, the
 //! pixels in the point's other observations that hold the same texel, where
@@ -49,6 +51,10 @@ use crate::patch::stored_bitmap::BitmapSurface;
 use crate::reconstruction::{EditedReconstruction, PointView};
 use crate::PatchSurfaceStatus;
 use crate::RotQuaternion;
+
+mod continued_surface;
+
+use continued_surface::{continue_surface, least_past_border, Photograph};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -80,8 +86,41 @@ impl EndpointPosition {
     }
 }
 
+/// What an extrapolated endpoint's position was continued from
+/// ([`EndpointCandidate::extrapolated_from`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExtrapolatedFrom {
+    /// The plane of a flat square, past the square's border.
+    PatchPlane,
+    /// A measured patch surface, past its included texels, outside the square
+    /// or over a hole inside it.
+    MeasuredSurface {
+        /// The texel it was continued from, at whose height the position
+        /// lies: `y · R + x` in the surface's `R × R` grid.
+        texel: usize,
+    },
+}
+
+impl ExtrapolatedFrom {
+    /// Its name as the bindings and the MCP tools spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ExtrapolatedFrom::PatchPlane => "patch_plane",
+            ExtrapolatedFrom::MeasuredSurface { .. } => "measured_surface",
+        }
+    }
+
+    /// The texel a measured surface was continued from.
+    pub fn texel(self) -> Option<usize> {
+        match self {
+            ExtrapolatedFrom::PatchPlane => None,
+            ExtrapolatedFrom::MeasuredSurface { texel } => Some(texel),
+        }
+    }
+}
+
 /// One observation in the endpoint's image whose square holds the pixel, or,
-/// where no square does, one whose square extended within
+/// where no square does, one whose square or measured surface extended within
 /// [`MeasurementEndpointOptions::max_past_border_patch_widths`] reaches it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EndpointCandidate {
@@ -91,13 +130,20 @@ pub struct EndpointCandidate {
     pub observation: usize,
     /// `(s, t)` on the point's patch: the texel of the observation's render
     /// that shows the pixel, each in `[-1, 1]`; or, for an extrapolated
-    /// candidate, the place on the patch's plane past the square, with `|s|`
-    /// or `|t|` over `1`.
+    /// candidate, the place it was continued to, with `|s|` or `|t|` over `1`
+    /// unless that is over a hole of a measured surface.
     pub patch_coords: [f64; 2],
-    /// How far past the square's border [`Self::patch_coords`] lies, as a
-    /// fraction of the patch's full width, the whole square's from side to
-    /// side: `(max(|s|, |t|) − 1) / 2`. `0` where the square holds the pixel.
+    /// How far past the border [`Self::patch_coords`] lies, as a fraction of
+    /// the patch's full width, the whole square's from side to side: past the
+    /// square's, `(max(|s|, |t|) − 1) / 2`, or, continued from a texel of a
+    /// measured surface, past that texel's drawn edge, measured the same way
+    /// along `s` or `t`. `0` where the square holds the pixel, and also where a
+    /// surface's place lies over the very texel it is continued from, which
+    /// its relief allows; [`Self::is_extrapolated`] tells the two apart.
     pub past_border_patch_widths: f64,
+    /// What the position was continued from, or `None` where the square holds
+    /// the pixel.
+    pub extrapolated_from: Option<ExtrapolatedFrom>,
     /// The 3D point that texel stands for.
     pub position: EndpointPosition,
     /// The distance along the pixel's unit ray from the camera centre to the
@@ -110,10 +156,10 @@ pub struct EndpointCandidate {
 
 impl EndpointCandidate {
     /// Whether the square does not hold the pixel and
-    /// [`Self::position`] lies on the patch's plane continued past the
-    /// square's border.
+    /// [`Self::position`] lies on the patch's plane, or its measured surface,
+    /// continued.
     pub fn is_extrapolated(&self) -> bool {
-        self.past_border_patch_widths > 0.0
+        self.extrapolated_from.is_some()
     }
 }
 
@@ -281,7 +327,8 @@ pub struct NearestSquare {
     pub point: u32,
     /// The observation's index within the point's own track.
     pub observation: usize,
-    /// How far past the square's border the pixel lies, as
+    /// How far past the square's border, or past its measured surface, the
+    /// pixel lies, as
     /// [`EndpointCandidate::past_border_patch_widths`] measures it.
     pub past_border_patch_widths: f64,
 }
@@ -327,15 +374,16 @@ pub enum EndpointRefusal {
     /// it extended within
     /// [`MeasurementEndpointOptions::max_past_border_patch_widths`]. A square
     /// that carries a measured surface holds the pixel only where its ray
-    /// meets that surface at a texel the observation sees, and is not extended.
+    /// meets that surface at a texel the observation sees, and is not extended
+    /// where the ray meets it at a texel the observation does not.
     NoSquareInReach {
         /// The image.
         image: u32,
         /// The pixel.
         pixel: [f64; 2],
-        /// The observation whose square ends nearest the pixel, of those the
-        /// rule extends; `None` where the image has none whose plane the
-        /// pixel's ray meets from the front.
+        /// The observation whose square, or measured surface, ends nearest the
+        /// pixel; `None` where the image has none whose plane the pixel's ray
+        /// meets from the front.
         nearest: Option<NearestSquare>,
     },
     /// Squares hold the pixel, or reach it extended within the limit, but none
@@ -385,40 +433,31 @@ impl std::fmt::Display for EndpointRefusal {
                 "no point is observed in image {image}; add tracks to the image, for example \
                  with Create Track Here at the endpoint's pixel"
             ),
-            EndpointRefusal::NoSquareInReach {
-                image,
-                pixel,
-                nearest,
-            } => {
-                write!(
-                    f,
-                    "no observation's square in image {image} holds pixel ({}, {}) or can be \
-                     extended to it",
-                    pixel[0], pixel[1]
-                )?;
+            // The pixel, the image and the nearest point are in the variant, for
+            // a caller to name as its reader knows them.
+            EndpointRefusal::NoSquareInReach { nearest, .. } => {
+                write!(f, "no patch reaches the pixel")?;
                 if let Some(nearest) = nearest {
                     write!(
                         f,
-                        " (the nearest, of point {}, ends {:.3} patch widths short of it)",
-                        nearest.point, nearest.past_border_patch_widths
+                        " (the nearest ends {:.3} patch widths from it)",
+                        nearest.past_border_patch_widths
                     )?;
                 }
                 write!(
                     f,
-                    "; use Create Track Here at the endpoint's pixel to build a track observed \
-                     there"
+                    "; use Create Track Here at the pixel to build a track observed there"
                 )
             }
             EndpointRefusal::AllExcluded { candidates } => write!(
                 f,
-                "the {} square(s) that {} the endpoint's pixel are all seen from behind; \
-                 fix the normals of their points or use Create Track Here at the pixel",
-                candidates.len(),
+                "every patch that {} the pixel is seen from behind; fix the normals of their \
+                 points or use Create Track Here at the pixel",
                 // Extended squares are candidates only where none holds it.
                 if candidates.iter().any(EndpointCandidate::is_extrapolated) {
-                    "can be extended to"
+                    "reaches"
                 } else {
-                    "hold"
+                    "holds"
                 }
             ),
             EndpointRefusal::InvalidPastBorderLimit {
@@ -441,10 +480,11 @@ impl std::error::Error for EndpointRefusal {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeasurementEndpointOptions {
     /// Where no square holds the pixel, how far past its border a flat square
-    /// is extended along its patch's plane to reach it, as a fraction of the
-    /// patch's **full width**, the whole square's from side to side and not
-    /// its half-size. The limit itself is in reach. Finite and not negative;
-    /// `0` extends no square. A square is `2` wide in `(s, t)`, so the default,
+    /// is extended along its patch's plane, or a measured surface past the
+    /// drawn edge of the texel it is continued from, to reach it, as a
+    /// fraction of the patch's **full width**, the whole square's from side to
+    /// side and not its half-size. The limit itself is in reach. Finite and
+    /// not negative; `0` extends nothing. A square is `2` wide in `(s, t)`, so the default,
     /// `1/8`, is `0.25` past the border there, and 3 texels at the patch
     /// resolution 24. In `(s, t)` the width is that of the axis the place lies
     /// past.
@@ -518,18 +558,41 @@ struct Hit {
     back_facing: bool,
 }
 
-/// A flat square whose plane the pixel's ray meets in front of the camera,
-/// outside the square.
+/// An observation whose square does not hold the pixel and may be extended to
+/// it.
 struct Miss {
     point: u32,
     /// The observation's index within the point's own track.
     observation: usize,
     /// The observation's square: the patch slid onto its keypoint.
     square: OrientedPatch,
+    back_facing: bool,
+    /// Where the ray meets a flat square's plane, `(λ, [s, t])`, or `None` for
+    /// a square that carries a measured surface, whose place is looked for
+    /// only where it can be in reach.
+    plane: Option<(f64, [f64; 2])>,
+}
+
+/// The place a [`Miss`] is extended to.
+struct Reached {
+    miss: Miss,
     depth: f64,
     patch_coords: [f64; 2],
     past_border_patch_widths: f64,
-    back_facing: bool,
+    /// The height of the place, on a measured surface.
+    height: Option<f64>,
+    from: ExtrapolatedFrom,
+}
+
+/// How a ray passes an observation's measured surface.
+enum SurfaceRay {
+    /// It meets the surface at a texel the observation sees, or its underside.
+    Met(SurfaceMeeting),
+    /// It meets the surface at a texel the observation does not see: the
+    /// photograph shows something else there.
+    Unseen,
+    /// It meets no included texel.
+    Missed,
 }
 
 /// Where the pixel's ray `origin + λ·dir` meets the plane of `square`, as
@@ -605,31 +668,32 @@ fn ray_reaches_box(square: &OrientedPatch, origin: &Point3<f64>, dir: &Vector3<f
 /// seen from behind (`back_facing`), so that a surface seen from behind is
 /// still a candidate the resolver excludes. A meeting from above counts only
 /// where the observation sees that texel (its visibility bit is `1`), since
-/// the photograph shows something else there.
+/// the photograph shows something else where it does not.
 fn meet_observed_surface(
     square: &OrientedPatch,
     surface: &BitmapSurface,
     origin: &Point3<f64>,
     dir: &Vector3<f64>,
     back_facing: bool,
-) -> Option<SurfaceMeeting> {
+) -> SurfaceRay {
     let side = if back_facing {
         SurfaceSide::Below
     } else {
         SurfaceSide::Above
     };
-    let met = square.meet_surface(&surface.heights, origin, dir, side)?;
-    if back_facing {
-        return Some(met);
-    }
+    let Some(met) = square.meet_surface(&surface.heights, origin, dir, side) else {
+        return SurfaceRay::Missed;
+    };
     let [s, t] = met.patch_coords;
-    let texel = surface.heights.nearest(s, t)?;
-    surface
-        .visible
-        .get(texel)
-        .copied()
-        .unwrap_or(false)
-        .then_some(met)
+    let seen = || {
+        let texel = surface.heights.nearest(s, t)?;
+        surface.visible.get(texel).copied()
+    };
+    if back_facing || seen() == Some(true) {
+        SurfaceRay::Met(met)
+    } else {
+        SurfaceRay::Unseen
+    }
 }
 
 /// Resolve one endpoint: the pixel `pixel` of image `image` to a texel of a
@@ -657,17 +721,24 @@ fn meet_observed_surface(
 /// has no height, and every point of a reconstruction without a patch surface
 /// resolve on the flat square.
 ///
-/// Where no square holds the pixel, the squares that are flat are extended
-/// along their patches' planes, by up to
-/// [`MeasurementEndpointOptions::max_past_border_patch_widths`], and the one the
-/// pixel lies least far past the border of answers
+/// Where no square holds the pixel, the flat squares are extended along their
+/// patches' planes, and the measured surfaces past their included texels, by up
+/// to [`MeasurementEndpointOptions::max_past_border_patch_widths`], and the one
+/// the pixel lies least far past the border of answers
 /// ([`CandidateStanding::Nearest`]), a tie going to the lower cost, as among
 /// squares that hold the pixel but without the front layer's depth, and then
 /// as there. The candidates are then every square in reach, each with how far
 /// it was extended, and the position is the same expression with `|s|` or
 /// `|t|` over `1`. An extended square seen from behind is excluded as one that
-/// holds the pixel is. A square that carries a measured surface is not
-/// extended.
+/// holds the pixel is.
+///
+/// A measured surface is continued from the included texel the observation
+/// sees that lies nearest the pixel as the surface projects into the image, on
+/// the plane at that texel's height parallel to the patch's own, outside the
+/// square and over the holes inside it alike. How far is measured on the patch,
+/// from that texel's drawn edge. An observation whose surface the ray meets at
+/// a texel it does not see is not extended, since its photograph shows
+/// something else at the pixel.
 ///
 /// One call visits every observation of the image once, and reads stored
 /// readings only where two or more squares hold the pixel, or lie equally near
@@ -846,36 +917,54 @@ fn resolve_among(
                 .keypoint_xy(k)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]);
             let square = patch.seen_at_keypoint(&intrinsics, &cam_from_world, keypoint);
+            let back_facing = faces_away(&square, &dir);
             // A point at infinity has no surface, and its centre is a
             // direction, which the reach test would read as a position.
-            let surface = if patch.w != 0.0 && ray_reaches_box(&square, &origin, &dir) {
+            let measured =
+                patch.w != 0.0 && view.patch_surface_status() == Some(PatchSurfaceStatus::Measured);
+            let in_box = measured && ray_reaches_box(&square, &origin, &dir);
+            let surface = if in_box {
                 observation_surface(view, patch, k)
             } else {
                 None
             };
+            let mut miss = |square: OrientedPatch, plane| {
+                misses.push(Miss {
+                    point: index,
+                    observation: k,
+                    square,
+                    back_facing,
+                    plane,
+                });
+            };
             let met = match &surface {
+                None if measured => {
+                    if hits.is_empty() {
+                        miss(square, None);
+                    }
+                    continue;
+                }
                 None => match meet_plane(&square, &origin, &dir) {
                     Some((lambda, st)) if holds(st) => Some((lambda, st, None)),
-                    Some((lambda, st)) => {
+                    Some(plane) => {
                         if hits.is_empty() {
-                            misses.push(Miss {
-                                point: index,
-                                observation: k,
-                                back_facing: faces_away(&square, &dir),
-                                square,
-                                depth: lambda,
-                                patch_coords: st,
-                                past_border_patch_widths: past_border_patch_widths(st),
-                            });
+                            miss(square, Some(plane));
                         }
                         continue;
                     }
                     None => None,
                 },
                 Some(surface) => {
-                    let back_facing = square.normal().dot(&dir) >= 0.0;
-                    meet_observed_surface(&square, surface, &origin, &dir, back_facing)
-                        .map(|m| (m.distance, m.patch_coords, Some(m.height)))
+                    match meet_observed_surface(&square, surface, &origin, &dir, back_facing) {
+                        SurfaceRay::Met(m) => Some((m.distance, m.patch_coords, Some(m.height))),
+                        SurfaceRay::Unseen => None,
+                        SurfaceRay::Missed => {
+                            if hits.is_empty() {
+                                miss(square, None);
+                            }
+                            continue;
+                        }
+                    }
                 }
             };
             let Some((lambda, patch_coords, height)) = met else {
@@ -897,7 +986,15 @@ fn resolve_among(
         return Err(EndpointRefusal::NoObservations { image });
     }
     match hits.len() {
-        0 => extrapolate(edited, image, pixel, misses, &dir, &cam_from_world, options),
+        0 => {
+            let photograph = Photograph {
+                intrinsics: &intrinsics,
+                cam_from_world: &cam_from_world,
+            };
+            extrapolate(
+                edited, image, pixel, misses, &origin, &dir, photograph, options,
+            )
+        }
         1 => {
             let hit = hits.pop().expect("one hit");
             let mut candidate = hit.candidate;
@@ -963,7 +1060,8 @@ fn hit(
             point: index,
             observation: k,
             patch_coords,
-            past_border_patch_widths: past_border_patch_widths(patch_coords),
+            past_border_patch_widths: 0.0,
+            extrapolated_from: None,
             position,
             depth,
             standing: CandidateStanding::Alone,
@@ -974,63 +1072,145 @@ fn hit(
     })
 }
 
-/// Resolve a pixel no square holds: of the flat squares the pixel lies past the
-/// border of (`misses`), the nearest within the limit, or the refusal.
+/// The places the squares in `misses` are extended to: every one within the
+/// limit, and, where none that faces the camera is, the nearest that does, for
+/// a refusal to name. In ascending order of point and then observation.
 ///
-/// The met place is `(s, t)` on the square's own plane, so the limit bounds it
-/// in space as well as in the frame: it lies within `(1 + 2·limit)·(|u| + |v|)`
+/// A flat square's place is met already. A measured surface's needs every
+/// texel projected, so its observations are visited in order of the least
+/// distance any continuation of them can have ([`least_past_border`]), and the
+/// visit ends where that is past both the limit and the nearest place found.
+fn extended_places(
+    edited: &EditedReconstruction,
+    pixel: [f64; 2],
+    misses: Vec<Miss>,
+    origin: &Point3<f64>,
+    dir: &Vector3<f64>,
+    photograph: Photograph<'_>,
+    limit: f64,
+) -> Vec<Reached> {
+    let mut reached = Vec::new();
+    let mut surfaces = Vec::new();
+    let mut nearest = f64::INFINITY;
+    for miss in misses {
+        let Some((depth, patch_coords)) = miss.plane else {
+            if let Some(least) = least_past_border(&miss.square, origin, dir) {
+                surfaces.push((least, miss));
+            }
+            continue;
+        };
+        if !patch_coords.iter().all(|c| c.is_finite()) {
+            continue;
+        }
+        let past = past_border_patch_widths(patch_coords);
+        if !miss.back_facing {
+            nearest = nearest.min(past);
+        }
+        reached.push(Reached {
+            miss,
+            depth,
+            patch_coords,
+            past_border_patch_widths: past,
+            height: None,
+            from: ExtrapolatedFrom::PatchPlane,
+        });
+    }
+    surfaces.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    for (least, miss) in surfaces {
+        if least > limit {
+            if least > nearest {
+                break;
+            }
+            if miss.back_facing {
+                continue;
+            }
+        }
+        let place = edited.point(miss.point).and_then(|view| {
+            let surface = observation_surface(&view, &miss.square, miss.observation)?;
+            continue_surface(
+                &miss.square,
+                &surface,
+                origin,
+                dir,
+                pixel,
+                photograph,
+                miss.back_facing,
+            )
+        });
+        let Some(place) = place else {
+            continue;
+        };
+        if !miss.back_facing {
+            nearest = nearest.min(place.past_border_patch_widths);
+        }
+        reached.push(Reached {
+            miss,
+            depth: place.depth,
+            patch_coords: place.patch_coords,
+            past_border_patch_widths: place.past_border_patch_widths,
+            height: Some(place.height),
+            from: ExtrapolatedFrom::MeasuredSurface { texel: place.texel },
+        });
+    }
+    reached.sort_by_key(|r| (r.miss.point, r.miss.observation));
+    reached
+}
+
+/// Resolve a pixel no square holds: of the squares it lies past the border of
+/// (`misses`), the nearest within the limit, or the refusal.
+///
+/// The met place is `(s, t)` on the square's own plane, or on the plane at a
+/// texel's height above it, so the limit bounds it in space as well as in the
+/// frame: it lies within `(1 + 2·limit)·(|u| + |v|)`, and that texel's height,
 /// of the square's centre, and its depth within that of the centre's. A plane
 /// seen nearly edge-on recedes many patch widths for one pixel of the image,
 /// and such a place is past the limit however near the square it is drawn.
+#[allow(clippy::too_many_arguments)]
 fn extrapolate(
     edited: &EditedReconstruction,
     image: u32,
     pixel: [f64; 2],
     misses: Vec<Miss>,
+    origin: &Point3<f64>,
     dir: &Vector3<f64>,
-    cam_from_world: &RigidTransform,
+    photograph: Photograph<'_>,
     options: &MeasurementEndpointOptions,
 ) -> Result<EndpointResolution, EndpointRefusal> {
-    // A measured point's square carries a surface, which is not extended; at
-    // infinity there is none.
-    let flat = |miss: &Miss| {
-        miss.square.w == 0.0
-            || edited
-                .point(miss.point)
-                .is_some_and(|v| v.patch_surface_status() != Some(PatchSurfaceStatus::Measured))
-    };
-    let misses: Vec<Miss> = misses
-        .into_iter()
-        .filter(|miss| miss.patch_coords.iter().all(|c| c.is_finite()) && flat(miss))
-        .collect();
-    let nearest = misses
+    let limit = options.max_past_border_patch_widths;
+    let reached = extended_places(edited, pixel, misses, origin, dir, photograph, limit);
+    let nearest = reached
         .iter()
-        .filter(|miss| !miss.back_facing)
+        .filter(|r| !r.miss.back_facing)
         .min_by(|a, b| {
             a.past_border_patch_widths
                 .total_cmp(&b.past_border_patch_widths)
         })
-        .map(|miss| NearestSquare {
-            point: miss.point,
-            observation: miss.observation,
-            past_border_patch_widths: miss.past_border_patch_widths,
+        .map(|r| NearestSquare {
+            point: r.miss.point,
+            observation: r.miss.observation,
+            past_border_patch_widths: r.past_border_patch_widths,
         });
 
-    let in_reach: Vec<Hit> = misses
+    let in_reach: Vec<Hit> = reached
         .into_iter()
-        .filter(|miss| miss.past_border_patch_widths <= options.max_past_border_patch_widths)
-        .filter_map(|miss| {
-            let patch = edited.point(miss.point)?.patch_frame()?;
-            hit(
-                miss.point,
-                miss.observation,
+        // A place on a surface can be at no distance past its texel, and a
+        // limit of 0 extends nothing.
+        .filter(|r| limit > 0.0 && r.past_border_patch_widths <= limit)
+        .filter_map(|r| {
+            let patch = edited.point(r.miss.point)?.patch_frame()?;
+            let mut hit = hit(
+                r.miss.point,
+                r.miss.observation,
                 &patch,
-                miss.square,
+                r.miss.square,
                 dir,
-                miss.depth,
-                miss.patch_coords,
-                None,
-            )
+                r.depth,
+                r.patch_coords,
+                r.height,
+            )?;
+            hit.candidate.past_border_patch_widths = r.past_border_patch_widths;
+            hit.candidate.extrapolated_from = Some(r.from);
+            Some(hit)
         })
         .collect();
     if in_reach.is_empty() {
@@ -1070,7 +1250,7 @@ fn extrapolate(
                 layer_depth_factor: f64::INFINITY,
                 ..*options
             };
-            let ranked = rank(edited, tied, cam_from_world, &by_cost)?;
+            let ranked = rank(edited, tied, photograph.cam_from_world, &by_cost)?;
             let chosen = tied_at[ranked.chosen];
             for (at, candidate) in tied_at.into_iter().zip(ranked.candidates) {
                 candidates[at] = candidate;
@@ -1291,8 +1471,10 @@ impl EndpointView {
 /// through its image's own intrinsics, holds the candidate's texel `(s, t)`,
 /// at its height `h(s, t)` where the square carries a measured surface. An
 /// extrapolated candidate's `(s, t)` is as far past that square's border as past
-/// the endpoint's own, so that square reaches it within the same limit; one that
-/// carries a measured surface is not extended and gives no view.
+/// the endpoint's own, so that square reaches it within the same limit. One
+/// continued from a texel of a measured surface has a view where the other
+/// observation's surface, continued to the pixel that shows the place, gives the
+/// same place there.
 /// This is the resolver's mapping from a pixel to a texel run backwards, so
 /// the resolver at a view's pixel finds that observation's square holding the
 /// same texel. A view is dropped where its image has no pose, where the
@@ -1420,8 +1602,16 @@ pub fn texel_pixel(
     let view = edited.point(point)?;
     let patch = view.patch_frame()?;
     let image = view.observations().get(observation)?.image_index;
-    texel_sighting(edited, &view, &patch, observation, image, patch_coords)
-        .map(|sighting| sighting.pixel)
+    texel_sighting(
+        edited,
+        &view,
+        &patch,
+        observation,
+        image,
+        patch_coords,
+        None,
+    )
+    .map(|sighting| sighting.pixel)
 }
 
 /// Where observation `k` of a point shows a texel of its patch: the pixel, the
@@ -1436,6 +1626,12 @@ struct TexelSighting {
 /// of `patch` in its square, or `None` where [`texel_pixel`] answers `None`;
 /// but a texel past the border is taken on the plane of a flat square, for a
 /// caller that has checked how far past it is.
+///
+/// `continued_from` is the texel of a measured surface the place was continued
+/// from, at whose height it lies. The observation then holds the place where the
+/// resolver at the pixel would continue its surface to it: the ray to the place
+/// meets no included texel, and the surface continued to the pixel lands within
+/// [`SIGHTING_TOLERANCE`] of it.
 fn texel_sighting(
     edited: &EditedReconstruction,
     view: &PointView<'_>,
@@ -1443,6 +1639,7 @@ fn texel_sighting(
     k: usize,
     image: u32,
     patch_coords: [f64; 2],
+    continued_from: Option<usize>,
 ) -> Option<TexelSighting> {
     let image_set = &edited.base.image_set;
     let i = image as usize;
@@ -1462,9 +1659,14 @@ fn texel_sighting(
     let square = patch.seen_at_keypoint(&intrinsics, &cam_from_world, keypoint);
     let [s, t] = patch_coords;
     let surface = observation_surface(view, patch, k);
-    let (xyz, w) = match &surface {
-        None => square.corner_homogeneous(s, t),
-        Some(surface) => {
+    let mut height = 0.0;
+    let (xyz, w) = match (&surface, continued_from) {
+        (None, _) => square.corner_homogeneous(s, t),
+        (Some(surface), Some(texel)) => {
+            height = surface.heights.texel_height(texel)?;
+            (square.surface_point(s, t, height)?.coords, 1.0)
+        }
+        (Some(surface), None) => {
             // The texel's place on the surface, where the observation sees
             // it: an excluded texel is not on the surface, and one whose
             // visibility bit is 0 is not in its photograph.
@@ -1472,40 +1674,55 @@ fn texel_sighting(
             if !surface.visible.get(texel).copied().unwrap_or(false) {
                 return None;
             }
+            height = h;
             (square.surface_point(s, t, h)?.coords, 1.0)
         }
     };
-    if w != 0.0 {
+    let origin = posed.camera_center();
+    let sight = if w != 0.0 {
         // The resolver's back-facing test, along this camera's ray to the
         // texel's place.
-        let sight = (Point3::from(xyz) - posed.camera_center()).try_normalize(0.0)?;
+        let sight = (Point3::from(xyz) - origin).try_normalize(0.0)?;
         if square.normal().dot(&sight) >= 0.0 {
             return None;
         }
-        // Another part of the surface in front of the place hides it: the
-        // resolver at the pixel would meet the surface there first.
-        if let Some(surface) = &surface {
-            let met = square.meet_surface(
-                &surface.heights,
-                &posed.camera_center(),
-                &sight,
-                SurfaceSide::Above,
-            )?;
-            let h = surface.heights.height_at(s, t)?.0;
-            let off = (met.patch_coords[0] - s)
-                .abs()
-                .max((met.patch_coords[1] - t).abs())
-                .max((met.height - h).abs());
-            if off > SIGHTING_TOLERANCE {
-                return None;
-            }
-        }
-    }
+        sight
+    } else {
+        xyz
+    };
     let local = cam_from_world.transform_point_homogeneous(xyz, w);
     let (x, y) = intrinsics.ray_to_pixel([local.x, local.y, local.z])?;
     let inside = |v: f64, size: u32| v.is_finite() && v >= 0.0 && v < f64::from(size);
     if !(inside(x, camera.width) && inside(y, camera.height)) {
         return None;
+    }
+    if let Some(surface) = &surface {
+        // What the resolver finds of the surface at the pixel. Another part of
+        // the surface in front of the place hides it: the resolver would meet
+        // the surface there first.
+        let (found, h) = match (
+            square.meet_surface(&surface.heights, &origin, &sight, SurfaceSide::Above),
+            continued_from,
+        ) {
+            (Some(met), None) => (met.patch_coords, met.height),
+            (None, Some(_)) => {
+                let photograph = Photograph {
+                    intrinsics: &intrinsics,
+                    cam_from_world: &cam_from_world,
+                };
+                let place =
+                    continue_surface(&square, surface, &origin, &sight, [x, y], photograph, false)?;
+                (place.patch_coords, place.height)
+            }
+            _ => return None,
+        };
+        let off = (found[0] - s)
+            .abs()
+            .max((found[1] - t).abs())
+            .max((h - height).abs());
+        if off > SIGHTING_TOLERANCE {
+            return None;
+        }
     }
     Some(TexelSighting {
         pixel: [x, y],
@@ -1526,7 +1743,17 @@ fn view_at(
     candidate: &EndpointCandidate,
     grid: usize,
 ) -> Option<EndpointView> {
-    let sighting = texel_sighting(edited, view, patch, k, image, candidate.patch_coords)?;
+    let sighting = texel_sighting(
+        edited,
+        view,
+        patch,
+        k,
+        image,
+        candidate.patch_coords,
+        candidate
+            .extrapolated_from
+            .and_then(ExtrapolatedFrom::texel),
+    )?;
     let localization = view
         .observation_readings()
         .and_then(|rows| rows.get(k))

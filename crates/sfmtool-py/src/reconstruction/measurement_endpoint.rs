@@ -78,6 +78,12 @@ fn candidate_to_py<'py>(py: Python<'py>, c: &EndpointCandidate) -> PyResult<Boun
     d.set_item("observation", c.observation)?;
     d.set_item("patch_coords", (c.patch_coords[0], c.patch_coords[1]))?;
     d.set_item("past_border_patch_widths", c.past_border_patch_widths)?;
+    let from = c.extrapolated_from;
+    d.set_item("extrapolated_from", from.map(|from| from.name()))?;
+    d.set_item(
+        "extrapolated_from_texel",
+        from.and_then(|from| from.texel()),
+    )?;
     match c.position {
         EndpointPosition::Finite { position } => {
             d.set_item("position", (position[0], position[1], position[2]))?;
@@ -146,17 +152,20 @@ impl PySfmrReconstruction {
     /// point, its square carries the surface: the pixel is the place where
     /// its ray meets the surface, at a texel the observation sees, and the
     /// position is that texel at that height on the point's own surface.
-    /// Where no square holds the pixel, the flat square that ends nearest it
-    /// answers, its patch's plane continued past its border by up to
-    /// ``max_past_border_patch_widths``.
+    /// Where no square holds the pixel, the patch that ends nearest it
+    /// answers, continued by up to ``max_past_border_patch_widths``: a flat
+    /// square's plane past its border, or a measured surface past its included
+    /// texels, over a hole as well as outside the square, at the height of the
+    /// texel that lies nearest the pixel in the image.
     /// See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:
     ///     image: The image index.
     ///     xy: The pixel ``(x, y)``, top-left origin, half-pixel centres.
     ///     max_past_border_patch_widths: How far past its border a flat
-    ///         square is extended to a pixel no square holds, as a fraction of
-    ///         the patch's full width; ``0`` extends none, ``None`` takes the
+    ///         square, or past its included texels a measured surface, is
+    ///         extended to a pixel no square holds, as a fraction of the
+    ///         patch's full width; ``0`` extends none, ``None`` takes the
     ///         default, ``0.125``.
     ///     layer_depth_factor, offset_weight, placeholder_normal_factor,
     ///         angle_weight, capped_radius_factor, unread_radius,
@@ -167,8 +176,13 @@ impl PySfmrReconstruction {
     ///     A dict with ``chosen`` (an index into ``candidates``) and
     ///     ``candidates``, each a dict with ``point``, ``observation``,
     ///     ``patch_coords`` ``(s, t)``, ``past_border_patch_widths`` (how far
-    ///     past the square's border the pixel lies, as a fraction of the
-    ///     patch's full width, ``0`` where the square holds it), ``position``
+    ///     past the square's border, or past the texel a measured surface is
+    ///     continued from, the place lies, as a fraction of the patch's full
+    ///     width, ``0`` where the square holds the pixel),
+    ///     ``extrapolated_from`` (``"patch_plane"``, ``"measured_surface"``, or
+    ///     ``None`` where the square holds the pixel),
+    ///     ``extrapolated_from_texel`` (the texel a measured surface is
+    ///     continued from, ``row * R + column``, else ``None``), ``position``
     ///     (``None`` at infinity), ``direction`` (``None`` for a finite point),
     ///     ``depth``, ``standing`` (``"alone"``, ``"ranked"``, ``"nearest"`` or
     ///     ``"excluded"``), ``exclusion`` and ``cost`` (a dict of the cost's
@@ -228,7 +242,9 @@ impl PySfmrReconstruction {
     /// square faces away from its camera, and on a measured surface where the
     /// observation does not show the texel. The chosen candidate's point comes
     /// first. A place past the border of its patch is offered at the same place
-    /// past the other observations' squares.
+    /// past the other observations' squares, and one a measured surface is
+    /// continued to where the other observation's surface, continued to that
+    /// pixel, gives the same place.
     /// See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:

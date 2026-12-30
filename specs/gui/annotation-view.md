@@ -527,7 +527,8 @@ distance's row says and does:
   side and the refusal's short form there; an endpoint at infinity shows `∞`.
   The row's hover text gives each endpoint's image and pixel, or that it is
   not placed, how far an extrapolated one is past its patch
-  (`Extrapolated 0.052 patch widths past the patch's border`), the whole refusal
+  (`Extrapolated 0.052 patch widths past the patch's border`, or `… past the
+  edge of the patch's measured surface`), the whole refusal
   sentence for an endpoint that has no
   position, and what `su` means where the file has no unit.
 
@@ -653,8 +654,8 @@ panel, then scrolls it sideways. Each block shows:
   the endpoint resolves, the crop is cut around the chosen candidate's square
   in that image, as Track View's crop is cut around a row's square
   (`patch_pictures::crop::patch_outline` and `region`), with the square's
-  outline over it and a cross at the endpoint's pixel. The endpoint's pixel is
-  past that outline where it was extrapolated, and the crop is then widened to
+  outline over it and a cross at the endpoint's pixel. The endpoint's pixel can
+  be past that outline where it was extrapolated, and the crop is then widened to
   hold it (`Outline::reaches`). Where the endpoint does not resolve, the
   crop is a square of the photograph `UNRESOLVED_CROP_PX` (64) photograph
   pixels across, centred on the pixel, with the cross alone. The crop and
@@ -679,13 +680,15 @@ panel, then scrolls it sideways. Each block shows:
   context, three times its width and height at 288 points
   (`marks::CONTEXT_FACTOR`, `CONTEXT_HOVER_SIDE`), with the outline and the
   cross, then bullets giving the pixel, the crop's size in photograph pixels and
-  the square's two axes in photograph pixels.
+  the patch's two axes in photograph pixels (`Patch: 41.2 px across, 39.8 px up`).
 - **The patch.** The chosen point's patch bitmap (`PointView::patch_bitmap`),
   64 points square, with a cross at the endpoint's texel `(s, t)` (`s`
   across, `t` up, since a bitmap's rows step along `−v`), so the person sees
-  which place on the surface the endpoint names. An extrapolated endpoint is off
-  the bitmap, so the patch is drawn without a cross and its hover text says how
-  far past the border the endpoint is. For a file that stores
+  which place on the surface the endpoint names. An endpoint extrapolated past
+  the patch's border is off the bitmap, so the patch is drawn without a cross;
+  one over a hole of a measured surface is on it and has its cross. The hover
+  text of either says how far past the border or the surface's edge the endpoint
+  is. For a file that stores
   bitmaps it is the point's stored one; for a file that stores none it is the
   display bitmap the open rendered into the same column
   (`PointSet::patch_bitmaps_for_display`). Absent where the endpoint does not
@@ -697,18 +700,23 @@ panel, then scrolls it sideways. Each block shows:
   opens the Go to Point dialog holding that ID; the texel `(s, t)`, or for an
   endpoint no square holds and the resolver extrapolated
   ([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md#past-a-squares-border))
-  `Patch plane (s, t): (1.104, −0.300)` and `Extrapolated: 0.052 patch widths
-  past the patch's border`; and the 3D
+  `Place (s, t): (1.104, −0.300)` and `Extrapolated: 0.052 patch widths
+  past the patch's border`, or `… past the edge of the patch's measured surface`
+  where it is that surface which is continued; and the 3D
   position in the file's unit or in scene units, or, for a point at infinity,
   its direction and "This endpoint lies on a point at infinity, so no distance
-  can be measured to it." Then "One square holds the pixel." for a candidate
-  that stood alone, or "Chosen from N squares", a disclosure listing every
+  can be measured to it." Then "One patch holds the pixel." for a candidate
+  that stood alone, or "Chosen from N patches", a disclosure listing every
   candidate in the resolver's order with its point, its cost and costliest
   term or why it was excluded, the chosen one marked. For an extrapolated
-  endpoint it is "No square holds the pixel; one is near enough." or "Nearest of
-  N squares", a disclosure that also gives each candidate's distance past its
-  border. Where the endpoint is
+  endpoint it is "No patch holds the pixel; one is near enough." or "Nearest of
+  N patches", a disclosure that also gives each candidate's distance past its
+  border or its surface's edge. The texel a surface is continued from is not
+  shown, since its number names nothing a person sees; `get_annotation` and the
+  Python binding give it. Where the endpoint is
   refused: "No position:" and the refusal's sentence, which names the remedy.
+  The panel says *patch* for what the resolver's specs call an observation's
+  square, so that it uses one word for one thing.
 
 The selected endpoint's block is filled with the visuals' selection colour and
 outlined in the selection stroke.
@@ -994,7 +1002,9 @@ endpoint's image and pixel, chosen or not, every other observation of its
 point, at the pixel where that observation's square holds the candidate's
 texel, dropped where that pixel is outside its image or the square faces away
 from that camera, and, on a measured surface, where the observation does not
-show the texel, or another part of the surface hides it.
+show the texel, or another part of the surface hides it. A place a measured
+surface is continued to is offered where the other observation's surface
+continues to the same place.
 
 **The button and the menu.** Each endpoint block of the edited mode has
 *Switch image…*, and a right-click on the block (G3)
@@ -1008,11 +1018,16 @@ the resolver refuses it (*Endpoint B has no position, so no other image can be
 offered:* and the resolver's sentence), since then no square names a place for
 another photograph to show.
 
-**The popup** lists the offers, read when it opens and again after a step on
+**The popup** opens with a sentence that says what its rows are
+(`annotation_view::switch_introduction`): *Each row is the same place on the
+surface, seen in another photograph. Click one to move the endpoint there.*,
+with *the same place, past the patch's border,* or *the same place, past the
+edge of the patch's measured surface,* for an extrapolated endpoint. It lists
+the offers, read when it opens and again after a step on
 the item or an edit of the reconstruction. They are grouped by point, the
 chosen candidate's point first (`Point pt3d_9f2c41d0_812: the point the
 endpoint resolves to`), then the others' in the resolver's order (`another
-square holding the pixel`, or for an extrapolated endpoint `another square near
+patch holding the pixel`, or for an extrapolated endpoint `another patch near
 the pixel`). An extrapolated endpoint's rows are the same place past the borders
 of the other observations' squares. Each row is drawn as an endpoint block draws its
 pictures:
@@ -2062,7 +2077,9 @@ at-infinity case is covered by the Rust tests.
   `scene_graph/tests.rs`, `measurement_scale_prompt/tests.rs`,
   `mcp/tests/annotations/distance.rs`): its block, its row's hover text, the
   scale dialog and the wire each say how far past the border it is, and its crop
-  shows the photograph past its pixel.
+  shows the photograph past its pixel. Over a hole of a measured surface they
+  name the surface's edge instead, and the patch has a cross; the *Switch
+  image…* popup's sentence says which place its rows are.
 - **The Scene tree** (`scene_graph/tests.rs`): the group absent on a node
   with no measurements and present with one row per measurement; a row's click
   selects it and asks for nothing else; a double-click asks for it to be

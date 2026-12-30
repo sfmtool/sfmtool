@@ -83,6 +83,8 @@ def test_a_pixel_past_a_square_resolves_on_its_plane_within_the_limit(recon):
     assert 0 < past <= 0.125
     assert past == pytest.approx((max(abs(s), abs(t)) - 1) / 2, abs=1e-12)
     assert found["standing"] == "nearest"
+    assert found["extrapolated_from"] == "patch_plane"
+    assert found["extrapolated_from_texel"] is None
     point = found["point"]
     patches = recon.patches
     patch = patches[list(patches.point_indexes).index(point)]
@@ -103,10 +105,44 @@ def test_a_pixel_past_a_square_resolves_on_its_plane_within_the_limit(recon):
         if v["point"] == point
     )
     for limit in (0.99 * past, 0.0):
-        with pytest.raises(ValueError, match="holds pixel .* patch widths short of it"):
+        with pytest.raises(
+            ValueError, match="no patch reaches the pixel .* patch widths from it"
+        ):
             recon.resolve_measurement_endpoint(
                 0, xy, max_past_border_patch_widths=limit
             )
+
+
+def test_a_measured_surface_is_continued_to_the_same_place_as_its_flat_square(recon):
+    """With every finite patch measured flat and no texel excluded, a pixel past
+    a square gives the flat square's answer, said to come from the surface."""
+    surfaces = recon.to_patch_surfaces()
+    surfaces = surfaces.clone_with_changes(
+        patch_height_codes_y_x=surfaces.patch_height_codes_y_x,
+        patch_visibility_y_x_bits=surfaces.patch_visibility_y_x_bits,
+        patch_surface_status=(recon.positions_xyzw[:, 3] != 0).astype(np.uint8),
+    )
+    side = surfaces.patch_surface_resolution
+    continued = 0
+    for x in range(0, 270, 5):
+        xy = (x + 0.5, 240.5)
+        try:
+            flat = recon.resolve_measurement_endpoint(0, xy)
+        except ValueError:
+            with pytest.raises(ValueError, match="patch widths from it"):
+                surfaces.resolve_measurement_endpoint(0, xy)
+            continue
+        flat = flat["candidates"][flat["chosen"]]
+        if flat["standing"] != "nearest" or flat["position"] is None:
+            continue
+        found = surfaces.resolve_measurement_endpoint(0, xy)
+        found = found["candidates"][found["chosen"]]
+        assert found["extrapolated_from"] == "measured_surface"
+        assert 0 <= found["extrapolated_from_texel"] < side * side
+        same = ("point", "patch_coords", "past_border_patch_widths", "position")
+        assert [found[k] for k in same] == [flat[k] for k in same]
+        continued += 1
+    assert continued > 0
 
 
 @pytest.mark.parametrize("limit", [-0.1, float("inf"), float("nan")])

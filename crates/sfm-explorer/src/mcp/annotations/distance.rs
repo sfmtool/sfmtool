@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 use sfmtool_core::bench::{BenchItem, EditableMeasurement};
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition, EndpointRefusal,
-    EndpointResolution, MeasurementEndpointOptions,
+    EndpointResolution, ExtrapolatedFrom, MeasurementEndpointOptions,
 };
 
 use super::super::{
@@ -158,6 +158,13 @@ fn fields(
                         .ok()
                         .map(|r| r.chosen().past_border_patch_widths)),
                 );
+                let from = read.resolution.as_ref().ok();
+                out.insert(
+                    "extrapolated_from".into(),
+                    json!(from
+                        .and_then(|r| r.chosen().extrapolated_from)
+                        .map(ExtrapolatedFrom::name)),
+                );
             }
             Detail::Whole => insert_resolution(&mut out, node, read.resolution),
         }
@@ -272,6 +279,9 @@ pub(in crate::mcp) fn get_measurement_scale(
                         "factor": f.factor,
                         "deviation_percent": f.deviation_percent,
                         "past_border_patch_widths": f.past_border_patch_widths,
+                        "extrapolated_from": f
+                            .extrapolated_from
+                            .map(|from| from.map(ExtrapolatedFrom::name)),
                     })
                 }).collect::<Vec<Value>>(),
                 "excluded": excluded(&scale.excluded),
@@ -596,6 +606,8 @@ fn candidate_json(node: &SceneNode, candidate: &EndpointCandidate) -> Value {
         "observation": candidate.observation,
         "patch_coords": candidate.patch_coords,
         "past_border_patch_widths": candidate.past_border_patch_widths,
+        "extrapolated_from": candidate.extrapolated_from.map(ExtrapolatedFrom::name),
+        "extrapolated_from_texel": candidate.extrapolated_from.and_then(ExtrapolatedFrom::texel),
         "position": position,
         "direction": direction,
         // `null` for a square at infinity, which JSON has no number for.

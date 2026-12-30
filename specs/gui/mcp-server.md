@@ -1919,16 +1919,22 @@ common fields a distance has its own:
   "vertices": [ { "vertex": 0, "endpoint": "a", "camera_image": 3,
                   "camera_image_name": "IMG_0004.jpg",
                   "pixel": [412.3, 230.5], "resolved": true,
-                  "past_border_patch_widths": 0.0 }, ... ] }
+                  "past_border_patch_widths": 0.0,
+                  "extrapolated_from": null }, ... ] }
 ```
 
 A distance always has two entries in `vertices`, and `vertex_count` 2: entry 0
 is endpoint `a` and entry 1 endpoint `b`, and one that is not placed is null.
 `camera_image_count` counts the images of the placed ones.
 `past_border_patch_widths` is how far the endpoint was extrapolated past the
-nearest patch's border, as a fraction of the patch's full width, `0` where a
+nearest patch's border, or past the texel its measured surface is continued
+from, as a fraction of the patch's full width, `0` where a
 square holds the pixel and null where the endpoint has no position
 ([measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)).
+`extrapolated_from` says which of the two was continued, `patch_plane` or
+`measured_surface`, and is null where the endpoint was not extrapolated or has
+no position. It is what says that an endpoint was extrapolated: a surface's
+place can be `0` past its texel.
 
 `result.state` is one of `with_unit` (the file declares a `world_space_unit`:
 the reconstructed distance and the error in the distance's own unit, the
@@ -1949,8 +1955,10 @@ file's own coordinates: a display transform never scales one.
 file's `world_space_unit`, null where it declares none), its `resolution`
 (`chosen`, an index into
 `candidates`, and each candidate's `point`, `point_id`, `observation`,
-`patch_coords`, `past_border_patch_widths`, over `0` where no square holds the
-pixel and the position is extrapolated, `position` or `direction`, `depth`,
+`patch_coords`, `past_border_patch_widths`, `extrapolated_from`, not null where
+no square holds the pixel and the position is extrapolated,
+`extrapolated_from_texel`, the texel of the surface continued, `row · R +
+column`, null for the other two, `position` or `direction`, `depth`,
 `standing`, `exclusion` and a ranked candidate's `cost` factors, as
 [measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
 names them) and its `refusal` (`sentence`, which names the remedy,
@@ -2507,8 +2515,8 @@ and `total`, `median`, `mean`, `sample_std` and `sample_std_percent`,
 against; `factors`, one per usable measurement with its `annotation_kind`,
 `annotation_index`, `label`, `stated_distance` and `stated_unit`, the stated
 distance in the unit (`stated_in_unit`), `scene_distance`, `factor`, the
-signed `deviation_percent` and `past_border_patch_widths`, endpoint A's and
-B's; and `excluded`, each measurement that gives no
+signed `deviation_percent`, and `past_border_patch_widths` and
+`extrapolated_from`, endpoint A's and B's; and `excluded`, each measurement that gives no
 factor with its `reason` sentence. Where the measurements give no scale in the
 unit, `refusal` is the sentence the dialog shows, `factor`, `statistics` and
 the texts are null, and `excluded` lists every measurement when none was
@@ -3989,7 +3997,7 @@ items left is not listed until the next frame.
   still be clicked, but nothing in the tree says what it is. The Scene tree's
   row rectangles are an example. A scroll bar is a `scroll_bar`, a panel's or
   the dock's resize handle a `splitter`, an egui collapsing header (the
-  Annotation View's "Chosen from N squares") a `disclosure_triangle`, and the
+  Annotation View's "Chosen from N patches") a `disclosure_triangle`, and the
   dock's tab buttons are
   `button`s named `Close tab`, `Close all tabs` and `Collapse leaf`.
 - **`name`**: the name a screen reader is given for the widget, or `null`,

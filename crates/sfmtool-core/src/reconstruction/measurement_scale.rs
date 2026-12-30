@@ -10,7 +10,9 @@
 //! `specs/core/reconstruction/measurement-scale.md` is the design.
 
 use crate::numeric;
-use crate::reconstruction::measurement_endpoint::{EndpointRefusal, ResolvedDistanceMeasurement};
+use crate::reconstruction::measurement_endpoint::{
+    EndpointRefusal, ExtrapolatedFrom, ResolvedDistanceMeasurement,
+};
 use crate::{AnnotationsData, LengthUnit};
 
 #[cfg(test)]
@@ -37,10 +39,13 @@ pub struct MeasurementScaleFactor {
     /// of all of them, signed, as a percentage of the median.
     pub deviation_percent: f64,
     /// How far each endpoint, `A` then `B`, was extrapolated past its patch's
-    /// border, as a fraction of the patch's full width; `0` for one a square
-    /// holds
+    /// border or its measured surface, as a fraction of the patch's full
+    /// width; `0` for one a square holds
     /// ([`EndpointCandidate::past_border_patch_widths`](crate::reconstruction::measurement_endpoint::EndpointCandidate::past_border_patch_widths)).
     pub past_border_patch_widths: [f64; 2],
+    /// What each endpoint, `A` then `B`, was extrapolated from, `None` for one
+    /// a square holds.
+    pub extrapolated_from: [Option<ExtrapolatedFrom>; 2],
 }
 
 /// Why a stored distance measurement gives no scale factor.
@@ -262,7 +267,8 @@ impl std::error::Error for DistanceMeasurementScaleError {}
 /// factor that overflows to infinity or underflows to zero, is excluded, with
 /// its reason. A measurement with an extrapolated endpoint is usable, and its
 /// factor says how far each endpoint was extrapolated
-/// ([`MeasurementScaleFactor::past_border_patch_widths`]).
+/// ([`MeasurementScaleFactor::past_border_patch_widths`]) and from what
+/// ([`MeasurementScaleFactor::extrapolated_from`]).
 ///
 /// # Errors
 ///
@@ -323,6 +329,10 @@ pub fn distance_measurement_scale(
                     e.as_ref()
                         .map_or(0.0, |r| r.chosen().past_border_patch_widths)
                 }),
+                extrapolated_from: reading
+                    .endpoints
+                    .each_ref()
+                    .map(|e| e.as_ref().ok().and_then(|r| r.chosen().extrapolated_from)),
             }),
             Err(reason) => excluded.push(ExcludedMeasurement { index, reason }),
         }
