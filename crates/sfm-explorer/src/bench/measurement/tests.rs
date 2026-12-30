@@ -160,14 +160,14 @@ fn each_panel_s_label_is_its_own_kind_s() {
     assert_eq!(state.focused_track_label(id), None);
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
     // A tick of Track View's box with no point selected goes back to the
-    // track, and Annotation View's with no measurement selected to the
-    // measurement.
+    // track, and Annotation View's with no measurement or annotation selected
+    // to the measurement.
     assert_eq!(
         state.most_recent_item_of(ItemKind::Track),
         Some((id, track))
     );
     assert_eq!(
-        state.most_recent_item_of(ItemKind::Measurement),
+        state.most_recent_measurement_or_annotation_item(),
         Some((id, "distance #0".to_string()))
     );
 }
@@ -179,17 +179,23 @@ fn each_panel_s_label_is_its_own_kind_s() {
 fn the_edit_box_puts_focuses_and_unfocuses() {
     let (mut state, id) = measured_state(Some("m"));
     assert_eq!(
-        state.set_measurement_editing(id, true),
+        state.set_measurement_or_annotation_editing(id, true),
         Err(super::nothing_to_edit())
     );
     state.select_measurement(MeasurementRef::distance(id, 2));
-    state.set_measurement_editing(id, true).unwrap();
+    state
+        .set_measurement_or_annotation_editing(id, true)
+        .unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
-    state.set_measurement_editing(id, false).unwrap();
+    state
+        .set_measurement_or_annotation_editing(id, false)
+        .unwrap();
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench(id).unwrap().len(), 1);
     state.selected_measurement_or_annotation = None;
-    state.set_measurement_editing(id, true).unwrap();
+    state
+        .set_measurement_or_annotation_editing(id, true)
+        .unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
 }
 
@@ -465,22 +471,6 @@ fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
     assert_eq!(state.selected_measurement(), None);
 }
 
-/// `tab` moved into the Scene tree's node, behind it, and the Scene tree
-/// brought to the front there: an arrangement a person makes by dragging.
-fn docked_behind_the_scene_tree(state: &mut AppState, tab: crate::dock::Tab) {
-    use crate::dock::Tab;
-    state.hide_panel(tab);
-    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
-    state
-        .dock
-        .leaf_mut(at.node_path())
-        .expect("a tab sits in a leaf")
-        .append_tab(tab);
-    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
-    let _ = state.dock.set_active_tab(at);
-    assert!(state.panel_is_in_front(Tab::SceneGraph));
-}
-
 /// A double-click on a Bench row raises the item's panel beside the Scene
 /// tree, never over it (G2, G9): with the panel docked behind the tree,
 /// the tree stays in front, for a measurement and for a track.
@@ -496,7 +486,7 @@ fn a_bench_row_s_double_click_never_covers_the_scene_tree() {
         .unwrap();
     state.unfocus_bench_item();
     for (position, tab) in [(0, Tab::AnnotationView), (1, Tab::TrackView)] {
-        docked_behind_the_scene_tree(&mut state, tab);
+        crate::test_support::dock_behind_the_scene_tree(&mut state, tab);
         state.edit_bench_item_at(id, position);
         assert!(state.panel_is_in_front(Tab::SceneGraph), "{tab:?}");
         assert!(!state.panel_is_in_front(tab), "{tab:?}");

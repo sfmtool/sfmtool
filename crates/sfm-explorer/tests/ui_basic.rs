@@ -2972,7 +2972,7 @@ fn annotation_view_opens_from_the_panels_menu() {
         json!({ "panel_name": "annotation_view" }),
         "Annotation View never drew its empty state",
         |listing| {
-            (find_widget(listing, "label", "No measurement selected").is_some()
+            (find_widget(listing, "label", "No measurement or annotation selected").is_some()
                 && entries(listing).iter().any(|widget| {
                     widget["name"]
                         .as_str()
@@ -3209,7 +3209,8 @@ fn the_scene_tree_lists_the_stored_edges_and_a_click_selects_one() {
 
 /// A double-click on a stored edge's row puts the edge on the bench, where
 /// the Scene tree lists its item under Bench Annotations, focused, with the
-/// edge selected and no panel raised. The row's menu holds *Edit on Bench*
+/// edge selected, and raises Annotation View on it, which draws the item's
+/// toolbar and vertex rows. The row's menu holds *Edit on Bench*
 /// and *Delete*; *Delete* deletes the stored edge, the item stays with no
 /// row behind it, and `commit_bench_annotation` adds the edge back as a new
 /// row, which one undo takes away again.
@@ -3276,11 +3277,25 @@ fn a_double_click_puts_an_edge_on_the_bench_and_its_menu_deletes_it() {
             find_widget(listing, "button", "edge #1").cloned()
         },
     );
-    // No panel edits an annotation item, so none was raised.
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["annotation_view"]["active"], false,
+        layout["panels"]["annotation_view"]["active"], true,
         "{layout}"
+    );
+    viewer.wait_for(
+        json!({ "panel_name": "annotation_view" }),
+        "Annotation View never drew the item",
+        |listing| {
+            find_widget(listing, "button", "Commit")?;
+            entries(listing)
+                .iter()
+                .any(|widget| {
+                    widget["name"]
+                        .as_str()
+                        .is_some_and(|name| name.starts_with("Vertex 1  "))
+                })
+                .then_some(())
+        },
     );
     let log = viewer.ok("get_action_log", json!({}));
     assert!(

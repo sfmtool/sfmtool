@@ -300,8 +300,8 @@ spelling").
 | `create_bench_tracks` | write | Put many 3D points of one reconstruction on the bench as track-stage tracks, as one version, focusing none |
 | `create_track_at_pixel` | write | Build a track at a pixel of one camera image, put it on the bench and commit it as a new point, on a worker thread: Image Detail's *Create Track Here* |
 | `find_nearby_tracks` | write | Find the tracks near a pixel of one camera image, put every usable one on the bench and commit the new ones as points, as one version, on a worker thread: Image Detail's *Find Nearby Tracks* |
-| `focus_bench_item` | write | Focus one item, the item Track View edits; no version |
-| `unfocus_bench_item` | write | Leave no item focused, every item staying on its bench: Track View's Edit box cleared; no version |
+| `focus_bench_item` | write | Focus one item, the item Track View (a track) or Annotation View (a measurement or an annotation) shows for editing; no version |
+| `unfocus_bench_item` | write | Leave no item focused, every item staying on its bench: Track View's or Annotation View's Edit box cleared; no version |
 | `rename_bench_item` | write | Give one item a label of your own |
 | `discard_bench_item` | write | Take one item off the bench |
 | `duplicate_bench_item` | write | Put a copy of one item on the bench beside it |
@@ -2065,9 +2065,9 @@ An item's vertices and its label are changed by the eight step tools of
 one vertex, which a commit refuses, since a stored edge has at least two;
 `add_bench_edge_vertex` adds the second.
 
-`put_annotation_on_bench` is an Annotations row's double-click
-(`AppState::put_annotation_on_bench`): the annotation selected, put on the
-bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
+`put_annotation_on_bench` is an Annotations row's double-click without the
+raise of Annotation View (`AppState::put_annotation_on_bench`): the annotation
+selected, put on the bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
 or its item focused with no version where it is on the bench already. The
 reply adds `item`, the item's label, and where the item was there already
 (`changed: false`) its `report` says so: *Put edge #0 on the bench: no effect,
@@ -2130,8 +2130,9 @@ that ends *then commit the annotation again.*), for a label that names no
 item or an item of another kind, and in core's sentence after *Cannot commit
 edge #0:* for an edge with fewer than two vertices, a label the file does not
 store, and a vertex whose image is past the image set or whose pixel is outside
-its image. An annotation item is committed only by this tool: Annotation
-View's Auto-Commit does not apply to it.
+its image. This tool and *Commit* in Annotation View are the only two ways an
+annotation item is committed, both through that one step: Annotation View's
+Auto-Commit does not apply to it.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
 (`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in
@@ -7100,21 +7101,26 @@ track and *then start the cluster again.* for `create_bench_cluster`
 item with the point's frame, under its own label, as one version.
 
 **There is one focused item for the viewer, and a bench can hold items with
-none of them focused.** `focus_bench_item` focuses one item, unfocusing
-whatever was focused on any node, and `unfocus_bench_item`, which takes no
-argument, is Track View's *Edit* box cleared: every item stays on its bench and
-none is focused. Neither is a step: each pushes no version, writes one
-`Selection` row, is not refused while a task holds the node, and answers as the
+none of them focused.** `focus_bench_item` focuses one item, a track, which
+Track View edits, or a measurement or an annotation, which Annotation View
+shows, unfocusing whatever was focused on any node. `unfocus_bench_item`,
+which takes no argument, is that panel's *Edit* box cleared: every item stays
+on its bench and none is focused. Neither is a step: each pushes no version,
+writes one `Selection` row, is not refused while a task holds the node, and answers as the
 selection tools do, with what it left rather than a version -- the
 `reconstruction_label` and `item` it focused or unfocused (both `null` from an
 unfocus with nothing focused) and `changed`. **Both move the selection** as
-the panel's gestures do: `focus_bench_item` selects the item's reconstruction
-and its origin followed to the cursor, or clears the point selection when it
-has none, and `unfocus_bench_item` selects the origin, or clears the point
-selection, leaving the reconstruction selected. A discard of the focused item
-unfocuses it too, and selects as `unfocus_bench_item` does. So `get_bench`'s `focused_item` is `null` over a bench that
-has items, and also over every bench but the focused item's, and a reader that
-took "non-empty" to mean "something is being edited" reads the wrong thing. A
+the panels' gestures do: `focus_bench_item` selects the item's reconstruction
+and its origin followed to the cursor. A track with no origin clears the point
+selection. A measurement or an annotation item leaves the point selection
+alone and selects its stored measurement or annotation, or clears the one
+selection of the two when it has none. `unfocus_bench_item` leaves the
+reconstruction selected, and for a track selects the origin or clears the point
+selection; for a measurement or an annotation it leaves the selection as it is.
+A discard of the focused item unfocuses it too, and selects as
+`unfocus_bench_item` does. So `get_bench`'s `focused_item` is `null` over a
+bench that has items, and also over every bench but the focused item's, and a
+reader that took "non-empty" to mean "something is being edited" reads the wrong thing. A
 track tool that names no `track` while no item on that bench is focused is
 refused with the remedies: *"No item on bull's bench is focused. Name one with
 track, focus one with focus_bench_item, or put one on with create_bench_track

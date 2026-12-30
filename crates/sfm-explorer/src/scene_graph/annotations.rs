@@ -30,10 +30,10 @@ use crate::scene::SceneNode;
 ///
 /// A click on a row selects the edge and nothing else (G1), and the selected
 /// edge's row is drawn selected. A double-click puts the edge on the bench and
-/// focuses it, or focuses its item where it is on the bench already (G2); no
-/// panel shows an annotation, so nothing is raised. A right-click selects
-/// nothing and opens the row's menu (G3): *Edit on Bench*, which is the
-/// double-click, and *Delete*, greyed while the node is busy.
+/// focuses it, or focuses its item where it is on the bench already, and raises
+/// Annotation View on it (G2). A right-click selects nothing and opens the
+/// row's menu (G3): *Edit on Bench*, which is the double-click, and *Delete*,
+/// greyed while the node is busy.
 pub(super) fn show_annotations_group(
     ui: &mut egui::Ui,
     node: &SceneNode,
@@ -85,7 +85,7 @@ pub(super) fn show_annotations_group(
             crate::context_menu::on_secondary_click(&response).show(|ui| {
                 let edit = ui
                     .button(EDIT_ON_BENCH_LABEL)
-                    .on_hover_text("Put this edge on the bench and focus it");
+                    .on_hover_text("Put this edge on the bench and edit it in Annotation View");
                 let key = format!("annotation_edge_{index}_edit");
                 if out.hit(row_id(id, &key), edit).clicked() {
                     out.response.open_annotation = Some(annotation);
@@ -123,18 +123,13 @@ fn row_hover(
         .map(|(index, vertex)| {
             let [x, y] = vertex.xy;
             let [tx, ty] = vertex.tangent_xy;
-            let sides = match (vertex.surface_left, vertex.surface_right) {
-                (true, true) => "surface on the left and right",
-                (true, false) => "surface on the left",
-                (false, true) => "surface on the right",
-                (false, false) => "no surface on either side",
-            };
+            let sides = annotations::sides_words(vertex.surface_left, vertex.surface_right);
             format!(
                 "Vertex {index}: {} at ({x:.1}, {y:.1}), tangent ({tx:.2}, {ty:.2}), {sides}",
                 crate::measurements::image_name(recon, vertex.image)
             )
         })
         .collect();
-    lines.push("Click to select, double-click to put on the bench".to_string());
+    lines.push("Click to select, double-click to edit on the bench in Annotation View".to_string());
     lines.join("\n")
 }

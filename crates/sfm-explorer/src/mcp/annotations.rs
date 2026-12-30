@@ -187,13 +187,12 @@ pub(super) fn bench_entry(
 
 /// How many different images the vertices of an annotation item are in.
 fn item_image_count(annotation: &EditableAnnotation) -> usize {
-    let mut images: Vec<u32> = annotation
-        .as_edge()
-        .map(|edge| edge.vertices.iter().map(|v| v.image).collect())
-        .unwrap_or_default();
-    images.sort_unstable();
-    images.dedup();
-    images.len()
+    annotations::distinct_images(
+        annotation
+            .as_edge()
+            .into_iter()
+            .flat_map(|edge| edge.vertices.iter().map(|v| v.image)),
+    )
 }
 
 /// `get_annotation` naming an item: the annotation item called `item` on node
@@ -216,8 +215,8 @@ fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
     Ok(out)
 }
 
-/// `put_annotation_on_bench`: the Annotations row's double-click
-/// ([`AppState::put_annotation_on_bench`]).
+/// `put_annotation_on_bench`: the Annotations row's double-click without the
+/// raise of Annotation View ([`AppState::put_annotation_on_bench`]).
 pub(super) fn put_annotation_on_bench(
     state: &mut AppState,
     reconstruction_label: &str,
@@ -508,7 +507,9 @@ fn summary(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> Value {
         "label": row.label,
         "row_text": annotations::row_text(annotation, row),
         "vertex_count": row.vertices.len(),
-        "camera_image_count": annotations::image_count(row),
+        "camera_image_count": annotations::distinct_images(
+            row.vertices.iter().map(|vertex| vertex.image),
+        ),
     })
 }
 

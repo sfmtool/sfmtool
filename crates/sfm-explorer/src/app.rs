@@ -1319,6 +1319,9 @@ impl App {
                     let current_time = ui.input(|i| i.time);
                     apply_measurement_open(app_state, viewer_3d, measurement, current_time);
                 }
+                if let Some(annotation) = scene_graph.take_annotation_open() {
+                    apply_annotation_open(app_state, annotation);
+                }
                 // A double-click on the Colour Model row, whose click has
                 // selected the reconstruction the panel follows.
                 if scene_graph.take_colour_model_open().is_some() {
@@ -1714,6 +1717,30 @@ pub(crate) fn apply_measurement_open(
     );
     let points = crate::measurements::world_endpoints(&state.scene, measurement);
     viewer_3d.frame_keeping_orientation(&points, current_time);
+}
+
+/// A Scene tree double-click on an Annotations row, or *Edit on Bench* in its
+/// menu: put the annotation on the bench and focus it, or focus its item where
+/// it is on the bench already
+/// ([`crate::state::AppState::put_annotation_on_bench`], which selects it),
+/// and raise Annotation View beside the tree. No view moves, since the vertices
+/// have no 3D position to frame. A refused put (a busy node) is one failed
+/// row, and nothing is raised.
+///
+/// Applied by the frame once the dock is back in the state, since the raise is
+/// a layout operation.
+pub(crate) fn apply_annotation_open(
+    state: &mut crate::state::AppState,
+    annotation: crate::annotations::AnnotationRef,
+) {
+    if let Err(why) = state.put_annotation_on_bench(annotation) {
+        state.action_log.fail(crate::action_log::Kind::Bench, why);
+        return;
+    }
+    state.show_panel_beside(
+        crate::dock::Tab::AnnotationView,
+        crate::dock::Tab::SceneGraph,
+    );
 }
 
 /// The Colour Model panel's *List in Track Table*: the Track Table's query is

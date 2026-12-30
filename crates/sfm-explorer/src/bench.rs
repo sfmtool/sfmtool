@@ -118,7 +118,6 @@ pub(crate) enum ViewOnlyStep {
     AnnotationEdit,
     /// Committing an annotation item, which the conversion leaves on the
     /// bench as it is.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     AnnotationCommit,
 }
 
@@ -406,8 +405,9 @@ fn clamp_note(clamped_from: Option<[f64; 2]>, landed: [f64; 2]) -> String {
     }
 }
 
-/// What Track View edits while its *Edit* box is ticked: one item on one
-/// node's bench, held in [`AppState::focused_item`].
+/// What Track View (a track) or Annotation View (a measurement or an
+/// annotation) shows while its *Edit* box is ticked: one item on one node's
+/// bench, held in [`AppState::focused_item`].
 ///
 /// At most one in the viewer, and not part of any version: focusing and
 /// unfocusing push none, and an undo neither restores one nor is spent on one
@@ -680,8 +680,7 @@ impl AppState {
 
     /// The most recently focused item of `kind` that is on its node's bench
     /// at the cursor, as its node and its label there: what ticking Track
-    /// View's *Edit* box with no point selected focuses (a track), and
-    /// Annotation View's with no measurement selected (a measurement).
+    /// View's *Edit* box with no point selected focuses (a track).
     ///
     /// The first entry of [`AppState::recent_items`] of that kind that
     /// resolves, so an item discarded since it was focused is passed over for
@@ -690,10 +689,27 @@ impl AppState {
         &self,
         kind: sfmtool_core::bench::ItemKind,
     ) -> Option<(ReconId, String)> {
+        self.most_recent_item(|held| held == kind)
+    }
+
+    /// The most recently focused item that is a measurement or an annotation,
+    /// found as [`Self::most_recent_item_of`] finds one of a kind: what
+    /// ticking Annotation View's *Edit* box with neither selected focuses.
+    pub(crate) fn most_recent_measurement_or_annotation_item(&self) -> Option<(ReconId, String)> {
+        use sfmtool_core::bench::ItemKind;
+        self.most_recent_item(|held| matches!(held, ItemKind::Measurement | ItemKind::Annotation))
+    }
+
+    /// The first entry of [`AppState::recent_items`] on its node's bench at
+    /// the cursor whose kind is `wanted`, as its node and its label there.
+    fn most_recent_item(
+        &self,
+        wanted: impl Fn(sfmtool_core::bench::ItemKind) -> bool,
+    ) -> Option<(ReconId, String)> {
         self.recent_items.iter().find_map(|recent| {
             let bench = self.bench(recent.node)?;
             let label = bench.label_of(recent.item)?;
-            (bench.get(label)?.kind() == kind).then(|| (recent.node, label.to_string()))
+            wanted(bench.get(label)?.kind()).then(|| (recent.node, label.to_string()))
         })
     }
 
@@ -2138,9 +2154,8 @@ impl AppState {
 
     /// Focus the item at `position` on `id`'s bench, which selects the node it
     /// is on, and raise the panel that edits it on it, Track View for a track
-    /// and Annotation View for a measurement: a Scene tree double-click on a
-    /// Bench row. No panel edits an annotation, so an annotation item is
-    /// focused and nothing is raised.
+    /// and Annotation View for a measurement or an annotation: a Scene tree
+    /// double-click on a Bench row.
     ///
     /// An item already focused writes no row: the gesture asked for the panel,
     /// and the panel is what it gets. Applied by `app.rs` once the dock is
@@ -2157,8 +2172,10 @@ impl AppState {
         }
         // Beside the Scene tree, never over it (G2, G9).
         let tab = match self.focused_item_kind() {
-            Some(sfmtool_core::bench::ItemKind::Measurement) => crate::dock::Tab::AnnotationView,
-            Some(sfmtool_core::bench::ItemKind::Annotation) => return,
+            Some(
+                sfmtool_core::bench::ItemKind::Measurement
+                | sfmtool_core::bench::ItemKind::Annotation,
+            ) => crate::dock::Tab::AnnotationView,
             Some(sfmtool_core::bench::ItemKind::Track) | None => crate::dock::Tab::TrackView,
         };
         self.show_panel_beside(tab, crate::dock::Tab::SceneGraph);

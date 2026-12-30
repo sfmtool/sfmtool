@@ -25,7 +25,7 @@ use crate::document::MeasurementMap;
 use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::version_before;
-use crate::state::AppState;
+use crate::state::{AppState, MeasurementOrAnnotationRef};
 
 #[cfg(test)]
 mod tests;
@@ -1019,22 +1019,35 @@ impl AppState {
 
     /// Tick (`true`) or clear Annotation View's *Edit* box on `id`.
     ///
-    /// Ticked, the selected measurement of `id` is put on the bench and
-    /// focused ([`Self::put_measurement_on_bench`]); with none selected, the
-    /// most recently focused measurement item still on a bench is focused,
-    /// and with none of those the tick is refused naming the ways in.
+    /// Ticked, the selected measurement or annotation of `id` is put on the
+    /// bench and focused ([`Self::put_measurement_on_bench`],
+    /// [`Self::put_annotation_on_bench`]); with neither selected, the most
+    /// recently focused measurement or annotation item still on a bench is
+    /// focused, and with none of those the tick is refused naming the ways in.
     /// Cleared, the item is unfocused and stays on the bench, as clearing
     /// Track View's box leaves a track.
-    pub(crate) fn set_measurement_editing(&mut self, id: ReconId, on: bool) -> Result<(), String> {
+    pub(crate) fn set_measurement_or_annotation_editing(
+        &mut self,
+        id: ReconId,
+        on: bool,
+    ) -> Result<(), String> {
         if !on {
             self.unfocus_bench_item();
             return Ok(());
         }
-        match self.selected_measurement().filter(|m| m.recon == id) {
-            Some(measurement) => self.put_measurement_on_bench(measurement).map(|_| ()),
+        let selected = self
+            .selected_measurement_or_annotation
+            .filter(|selected| selected.recon() == id);
+        match selected {
+            Some(MeasurementOrAnnotationRef::Measurement(measurement)) => {
+                self.put_measurement_on_bench(measurement).map(|_| ())
+            }
+            Some(MeasurementOrAnnotationRef::Annotation(annotation)) => {
+                self.put_annotation_on_bench(annotation).map(|_| ())
+            }
             None => {
                 let (node, label) = self
-                    .most_recent_item_of(ItemKind::Measurement)
+                    .most_recent_measurement_or_annotation_item()
                     .ok_or_else(nothing_to_edit)?;
                 self.focus_bench_item(node, &label)
             }
@@ -1211,10 +1224,11 @@ fn commit_refused(label: &str, refusal: &bench::MeasurementCommitRefusal) -> Str
     format!("Cannot commit {label}: {refusal}.")
 }
 
-/// Annotation View's ticked box refused with no measurement selected and no
-/// measurement item to go back to: the ways in.
+/// Annotation View's ticked box refused with no measurement or annotation
+/// selected and no item of either kind to go back to: the ways in.
 pub(crate) fn nothing_to_edit() -> String {
-    "Nothing to edit: select a measurement, double-click a row in the Scene tree's \
-     Measurements group, or double-click an item in its Bench Measurements group."
+    "Nothing to edit: select a measurement or an annotation, double-click a row in the \
+     Scene tree's Measurements or Annotations group, or double-click an item in its \
+     Bench Measurements or Bench Annotations group."
         .to_string()
 }

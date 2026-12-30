@@ -1,0 +1,317 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What Annotation View shows of an edge: a stored one's header, count line
+//! and vertex rows, read-only, an annotation item's toolbar, header and
+//! vertex rows, and the empty state's list of the stored edges. Specified in
+//! `specs/gui/annotation-view.md` § "The edge".
+
+use egui::{Rect, Sense};
+use sfmtool_core::{EdgeAnnotationRow, SfmrReconstruction};
+
+use super::{entry, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse};
+use crate::annotations::{self, AnnotationKind, AnnotationRef};
+use crate::click::Click;
+use crate::scene::{ImageRef, ReconId, SceneNode};
+use crate::state::AppState;
+
+/// What the panel calls an edge in a hover text.
+pub(super) const EDGE_NOUN: &str = "edge";
+
+/// The name of the field *Rename* opens for an annotation item.
+pub(crate) const ANNOTATION_RENAME_NAME: &str = "annotation item name";
+
+/// The height of a vertex row, in lines of body text: its index and image,
+/// its pixel and tangent, and its flagged sides.
+const ROW_LINES: usize = 3;
+
+/// The space between a vertex row's text and its edges, in points.
+const ROW_MARGIN: f32 = 4.0;
+
+/// One vertex as a row draws it, of a stored edge or of an item.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct VertexShown {
+    image: u32,
+    pixel: [f64; 2],
+    tangent: [f32; 2],
+    left: bool,
+    right: bool,
+}
+
+impl VertexShown {
+    /// The row's three lines.
+    fn lines(&self, recon: &SfmrReconstruction, index: usize) -> [String; ROW_LINES] {
+        let [x, y] = self.pixel;
+        let [tx, ty] = self.tangent;
+        [
+            format!(
+                "Vertex {index}  {}",
+                one_line(&crate::measurements::image_name(recon, self.image))
+            ),
+            format!("({x:.1}, {y:.1})  tangent ({tx:.3}, {ty:.3})"),
+            annotations::sides_words(self.left, self.right).to_string(),
+        ]
+    }
+
+    /// The row's hover text: what the row shortens or rounds, in full, and
+    /// what its gestures do where it has any.
+    fn hover(&self, recon: &SfmrReconstruction, index: usize, held: bool) -> String {
+        let [x, y] = self.pixel.map(super::pixel_text);
+        let [tx, ty] = self.tangent;
+        let gestures = if held {
+            "Click to select the image and show the pixel in Image Detail, double-click to \
+             look through the image toward it"
+        } else {
+            "The reconstruction has no such image"
+        };
+        format!(
+            "Vertex {index}: {}\npixel ({x}, {y})\ntangent ({tx}, {ty}), pointing the way the \
+             vertex index increases\n{}\n{gestures}",
+            crate::measurements::image_name(recon, self.image),
+            annotations::sides_words(self.left, self.right),
+        )
+    }
+}
+
+/// `text` with each line break and other control character a space, so a name
+/// or a label takes one line however it was written.
+fn one_line(text: &str) -> String {
+    text.replace(char::is_control, " ")
+}
+
+/// An annotation's own label on one line, shortened to the panel's width with
+/// the whole of it on hover, or that it has none.
+fn show_own_label(ui: &mut egui::Ui, label: &str) {
+    if label.trim().is_empty() {
+        ui.weak("No label");
+    } else {
+        // A shortened label shows all of its text on hover by itself.
+        ui.add(egui::Label::new(format!("Label: {}", one_line(label))).truncate());
+    }
+}
+
+impl AnnotationView {
+    /// The selected stored annotation, read-only: its title, reconstruction
+    /// and label, how many vertices it has in how many images, and a row per
+    /// vertex.
+    pub(super) fn show_annotation(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: &SceneNode,
+        annotation: AnnotationRef,
+        response: &mut AnnotationViewResponse,
+    ) {
+        let AnnotationKind::Edge = annotation.kind;
+        let rows = annotations::edge_rows(node.edited().annotations());
+        let Some(row) = rows.get(annotation.index()) else {
+            return;
+        };
+        let vertices: Vec<VertexShown> = row
+            .vertices
+            .iter()
+            .map(|vertex| VertexShown {
+                image: vertex.image,
+                pixel: vertex.xy.map(f64::from),
+                tangent: vertex.tangent_xy,
+                left: vertex.surface_left,
+                right: vertex.surface_right,
+            })
+            .collect();
+        egui::ScrollArea::vertical()
+            .id_salt(("annotation_view_edge", annotation))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                show_title(ui, &annotation.title(), node);
+                show_own_label(ui, &row.label);
+                self.show_vertices(ui, node, &vertices, response);
+            });
+    }
+
+    /// The focused annotation item `label` on `node`'s bench: the toolbar,
+    /// where it came from, its own label, and the same count line and vertex
+    /// rows as a stored edge's, read from the item.
+    pub(super) fn show_annotation_item(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: &AppState,
+        node: &SceneNode,
+        label: &str,
+        response: &mut AnnotationViewResponse,
+    ) {
+        let Some(item) = state.bench_annotation(node.id, label) else {
+            return;
+        };
+        let from = state
+            .resolved_annotation_origin(node, item)
+            .map(|index| AnnotationRef {
+                recon: node.id,
+                kind: item.kind(),
+                index,
+            });
+        let vertices: Vec<VertexShown> = item
+            .as_edge()
+            .into_iter()
+            .flat_map(|edge| &edge.vertices)
+            .map(|vertex| VertexShown {
+                image: vertex.image,
+                pixel: vertex.pixel,
+                tangent: vertex.tangent,
+                left: vertex.sides.left,
+                right: vertex.sides.right,
+            })
+            .collect();
+        egui::ScrollArea::vertical()
+            .id_salt("annotation_view_edge_item")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                self.show_annotation_toolbar(ui, state, node.id, label, response);
+                ui.separator();
+                show_bench_origin(ui, node, label, from.map(AnnotationRef::title));
+                show_own_label(ui, &item.label);
+                self.show_vertices(ui, node, &vertices, response);
+            });
+    }
+
+    /// The toolbar of an annotation item: *Commit*, greyed with the refusal
+    /// the step would give, and *Discard* and *Rename* as a measurement item
+    /// has them. *Commit* is always shown, since nothing else in the panel
+    /// writes the item into the reconstruction.
+    fn show_annotation_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: &AppState,
+        id: ReconId,
+        label: &str,
+        response: &mut AnnotationViewResponse,
+    ) {
+        let refusal = state.annotation_commit_refusal(id, label);
+        ui.horizontal_wrapped(|ui| {
+            self.toolbar.push(("Commit".to_string(), refusal.clone()));
+            if entry(
+                ui,
+                "Commit",
+                refusal,
+                "Write this edge into the reconstruction",
+            ) {
+                response.commit_annotation = Some((id, label.to_string()));
+            }
+            self.show_discard_and_rename(
+                ui,
+                id,
+                label,
+                state.busy_refusal(id),
+                EDGE_NOUN,
+                ANNOTATION_RENAME_NAME,
+                response,
+            );
+        });
+    }
+
+    /// The count line and a row per vertex, in the edge's order.
+    ///
+    /// The rows are all one height, and only those the panel shows are laid
+    /// out, whatever the number of vertices. What a frame does for every
+    /// vertex is read it and count its image for the count line. A row is one
+    /// place to click: a click selects the vertex's image and
+    /// reveals its pixel, a double-click also looks through it (G1, G2, G5),
+    /// and the pointer over it is a hover of the image. A row whose image the
+    /// reconstruction does not have takes no gesture.
+    fn show_vertices(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: &SceneNode,
+        vertices: &[VertexShown],
+        response: &mut AnnotationViewResponse,
+    ) {
+        ui.label(annotations::count_text(vertices.iter().map(|v| v.image)));
+        ui.separator();
+        let recon = node.recon();
+        let line_height = ui.text_style_height(&egui::TextStyle::Body);
+        let height = ROW_LINES as f32 * line_height + 2.0 * ROW_MARGIN;
+        let width = ui.available_width();
+        let (_, all) = ui.allocate_space(egui::vec2(width, height * vertices.len() as f32));
+        let clip = ui.clip_rect();
+        let first = ((clip.top() - all.top()) / height).floor().max(0.0) as usize;
+        for (index, vertex) in vertices.iter().enumerate().skip(first) {
+            let rect = Rect::from_min_size(
+                egui::pos2(all.left(), all.top() + index as f32 * height),
+                egui::vec2(width, height),
+            );
+            if rect.top() >= clip.bottom() {
+                break;
+            }
+            let held = (vertex.image as usize) < recon.image_set.images.len();
+            let sense = if held { Sense::click() } else { Sense::hover() };
+            let row = ui.interact(rect, ui.scope_id().with(("edge_vertex", index)), sense);
+            self.vertex_rows.push((index, rect));
+            let lines = vertex.lines(recon, index);
+            row.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, held, lines.join("  "))
+            });
+            let painter = ui.painter().with_clip_rect(rect.intersect(clip));
+            if held && row.hovered() {
+                painter.rect_filled(rect, 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
+            }
+            let text_width = (width - 2.0 * ROW_MARGIN).max(0.0);
+            for (k, line) in lines.into_iter().enumerate() {
+                let text = if k == 0 {
+                    egui::RichText::new(line).strong()
+                } else {
+                    egui::RichText::new(line)
+                };
+                let galley = egui::WidgetText::from(text).into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    text_width,
+                    egui::TextStyle::Body,
+                );
+                let at = rect.min + egui::vec2(ROW_MARGIN, ROW_MARGIN + k as f32 * line_height);
+                painter.galley(at, galley, ui.visuals().text_color());
+            }
+            if held {
+                let image = ImageRef::new(node.id, vertex.image as usize);
+                let pixel = vertex.pixel.map(|v| v as f32);
+                if row.hovered() {
+                    response.hovered_image = Some(image);
+                }
+                if row.clicked() {
+                    response.select_vertex = Some((image, pixel));
+                    response.click = Click::now(ui);
+                }
+                // A Ctrl double-click is two Ctrl-clicks, and looks through
+                // nothing (G1).
+                if row.double_clicked() && !Click::now(ui).toggles() {
+                    response.look_through_vertex = Some((image, pixel));
+                }
+            }
+            row.on_hover_ui(|ui| {
+                ui.label(vertex.hover(recon, index, held));
+            });
+        }
+    }
+
+    /// The empty state's list of the stored edges, each a link that selects
+    /// it, as the Scene tree lists them.
+    pub(super) fn show_annotation_links(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: &SceneNode,
+        edges: &[EdgeAnnotationRow],
+        response: &mut AnnotationViewResponse,
+    ) {
+        if edges.is_empty() {
+            return;
+        }
+        ui.add_space(4.0);
+        ui.weak(format!("The annotations {} stores:", node.label));
+        for (index, row) in edges.iter().enumerate() {
+            let annotation = AnnotationRef::edge(node.id, index);
+            let link = ui.link(one_line(&annotations::row_text(annotation, row)));
+            self.annotation_links.push(link.rect);
+            if link.clicked() {
+                response.select_annotation = Some(annotation);
+                response.click = Click::now(ui);
+            }
+        }
+    }
+}

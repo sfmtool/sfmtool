@@ -1,12 +1,14 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Annotation View panel: one measurement of the selected reconstruction,
-//! in the way Track View shows one track. With the **Edit** box clear it shows
-//! the selected stored measurement, read-only; with it ticked, the focused
-//! measurement item on the bench, with its live readings and the controls that
-//! edit it. The layout, the endpoint blocks and their gestures are specified
-//! in `specs/gui/annotation-view.md`.
+//! The Annotation View panel: one measurement or one annotation of the
+//! selected reconstruction, in the way Track View shows one track. With the
+//! **Edit** box clear it shows the selected stored measurement or edge,
+//! read-only; with it ticked, the focused measurement or annotation item on
+//! the bench, a measurement's with its live readings and the controls that
+//! edit it. This file holds the measurement's body and [`edge`] the edge's.
+//! The layout, the endpoint blocks, the vertex rows and their gestures are
+//! specified in `specs/gui/annotation-view.md`.
 //!
 //! The panel decides nothing. What a person does lands in
 //! [`AnnotationViewResponse`], and the dock applies it through `AppState`.
@@ -26,6 +28,7 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
 };
 use sfmtool_core::LengthUnit;
 
+use crate::annotations::AnnotationRef;
 use crate::bench::measurement::AUTO_COMMIT_LABEL;
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
@@ -37,8 +40,9 @@ use crate::patch_pictures::crop::{self, DrawnCrop, Outline, CELL_TEXTURE_OPTIONS
 use crate::patch_pictures::marks::CONTEXT_HOVER_SIDE;
 use crate::patch_pictures::PanelRegionPool;
 use crate::scene::{ImageRef, ReconId, SceneNode};
-use crate::state::{AppState, PeekedRead, PhotographSource};
+use crate::state::{AppState, MeasurementOrAnnotationRef, PeekedRead, PhotographSource};
 
+mod edge;
 #[cfg(test)]
 mod tests;
 
@@ -52,13 +56,14 @@ const CROP_SIDE: f32 = 128.0;
 /// The side of an endpoint's patch picture in the panel, in points.
 const PATCH_SIDE: f32 = 64.0;
 
-/// The empty state's first line with no measurement selected.
-pub(crate) const NO_MEASUREMENT: &str = "No measurement selected";
+/// The empty state's first line, with neither a measurement nor an annotation
+/// selected.
+pub(crate) const NOTHING_SELECTED: &str = "No measurement or annotation selected";
 
 /// The *Edit* box's label, Track View's word.
 pub(crate) const EDIT_LABEL: &str = "Edit";
 
-/// The name of the field *Rename* opens.
+/// The name of the field *Rename* opens for a measurement item.
 pub(crate) const RENAME_NAME: &str = "measurement item name";
 
 /// What one frame of the panel asks the dock to do.
@@ -67,12 +72,14 @@ pub(crate) struct AnnotationViewResponse {
     /// Whether the pointer is over the panel, which makes it the owner of
     /// the hover fields for the frame.
     pub(crate) has_pointer: bool,
-    /// The image of the endpoint block under the pointer.
+    /// The image of the endpoint block or the vertex row under the pointer.
     pub(crate) hovered_image: Option<ImageRef>,
     /// A measurement link of the empty state was clicked.
     pub(crate) select_measurement: Option<MeasurementRef>,
-    /// Which of G1's clicks made `select_measurement`, `select_endpoint` or
-    /// `select_item_endpoint`.
+    /// An annotation link of the empty state was clicked.
+    pub(crate) select_annotation: Option<AnnotationRef>,
+    /// Which of G1's clicks made `select_measurement`, `select_annotation`,
+    /// `select_endpoint`, `select_item_endpoint` or `select_vertex`.
     pub(crate) click: Click,
     /// An endpoint block of a stored measurement was clicked: select the
     /// endpoint and its image, and reveal its pixel in Image Detail.
@@ -84,6 +91,12 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) select_item_endpoint: Option<(ReconId, EndpointSide)>,
     /// An endpoint block of the focused item on this node was double-clicked.
     pub(crate) look_through_item: Option<(ReconId, EndpointSide)>,
+    /// A vertex row of an edge was clicked: select the vertex's image and
+    /// reveal its pixel in Image Detail.
+    pub(crate) select_vertex: Option<(ImageRef, [f32; 2])>,
+    /// A vertex row was double-clicked: enter camera view through the
+    /// vertex's image, turned toward its pixel.
+    pub(crate) look_through_vertex: Option<(ImageRef, [f32; 2])>,
     /// *Go to Point* beside an endpoint's point was clicked: open the Go to
     /// Point dialog with this ID in it.
     pub(crate) goto_point: Option<String>,
@@ -91,8 +104,10 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) set_edit: Option<(ReconId, bool)>,
     /// *Auto-Commit* was ticked (`true`) or cleared.
     pub(crate) set_auto_commit: Option<bool>,
-    /// *Commit* was clicked on the item with this label.
+    /// *Commit* was clicked on the measurement item with this label.
     pub(crate) commit: Option<(ReconId, String)>,
+    /// *Commit* was clicked on the annotation item with this label.
+    pub(crate) commit_annotation: Option<(ReconId, String)>,
     /// *Discard* was clicked on the item with this label.
     pub(crate) discard: Option<(ReconId, String)>,
     /// *Rename* was committed: the item, and the label it should take.
@@ -443,8 +458,11 @@ pub(crate) struct AnnotationView {
     /// The focused item's live readings, as the node's cache gave them on the
     /// last frame ([`SceneNode::item_reading`]).
     reading: Option<Arc<ItemReading>>,
-    /// A rename in progress: the item, and the text typed so far.
-    renaming: Option<(String, String)>,
+    /// A rename in progress: the node, the item's label when it was opened,
+    /// and the text typed so far. It ends when no item with that label is the
+    /// one the panel shows for editing: another item or none is focused, or
+    /// the item was renamed elsewhere, as over MCP.
+    renaming: Option<((ReconId, String), String)>,
     /// Each header field's typing in progress, indexed by
     /// [`HeaderField::index`]. One per field, so moving the focus straight from
     /// one field to the other commits the first rather than losing it.
@@ -458,6 +476,13 @@ pub(crate) struct AnnotationView {
     /// Where each measurement link of the empty state was drawn on the last
     /// frame, for the tests that click one.
     links: Vec<Rect>,
+    /// Where each annotation link of the empty state was drawn on the last
+    /// frame, for the tests that click one.
+    annotation_links: Vec<Rect>,
+    /// The vertex rows the last frame drew, each by its vertex's index and
+    /// where it was drawn, for the tests that click one. Rows scrolled out of
+    /// the panel are not drawn.
+    vertex_rows: Vec<(usize, Rect)>,
     /// What the toolbar drew on the last frame, for the tests that read it.
     toolbar: Vec<(String, Option<String>)>,
     /// The line under the toolbar saying why the item's commit is refused
@@ -533,6 +558,19 @@ impl AnnotationView {
     #[cfg(test)]
     pub(crate) fn link_rects(&self) -> &[Rect] {
         &self.links
+    }
+
+    /// Where the empty state's annotation links were drawn on the last frame.
+    #[cfg(test)]
+    pub(crate) fn annotation_link_rects(&self) -> &[Rect] {
+        &self.annotation_links
+    }
+
+    /// The vertex rows the last frame drew, each by its vertex's index and
+    /// where it was drawn.
+    #[cfg(test)]
+    pub(crate) fn vertex_rows(&self) -> &[(usize, Rect)] {
+        &self.vertex_rows
     }
 
     /// The toolbar's buttons as the last frame drew them, each with the
@@ -619,6 +657,8 @@ impl AnnotationView {
         self.names = [None, None];
         self.fields = [None, None];
         self.links.clear();
+        self.annotation_links.clear();
+        self.vertex_rows.clear();
         self.toolbar.clear();
         self.refusal_line = None;
         self.auto_commit_box = None;
@@ -645,13 +685,28 @@ impl AnnotationView {
         let selected = state
             .selected_measurement()
             .filter(|m| m.recon == node.id && m.index() < rows.len());
+        let selected_annotation = state
+            .selected_annotation()
+            .filter(|a| a.recon == node.id && state.holds_annotation(*a));
         let editing = state.focused_measurement_label(node.id).map(str::to_string);
+        let editing_annotation = state.focused_annotation_label(node.id).map(str::to_string);
+        let shown_item = editing.as_ref().or(editing_annotation.as_ref());
+        self.renaming = self
+            .renaming
+            .take()
+            .filter(|((id, item), _)| *id == node.id && Some(item) == shown_item);
         show_edit_box(
             ui,
             state,
             node.id,
-            editing.is_some(),
-            selected,
+            if editing.is_some() {
+                Some(MEASUREMENT_NOUN)
+            } else {
+                editing_annotation.as_ref().map(|_| edge::EDGE_NOUN)
+            },
+            selected
+                .map(MeasurementOrAnnotationRef::Measurement)
+                .or(selected_annotation.map(MeasurementOrAnnotationRef::Annotation)),
             &mut response,
         );
         ui.separator();
@@ -668,7 +723,6 @@ impl AnnotationView {
             return response;
         }
         self.reading = None;
-        self.renaming = None;
         self.drafts = [None, None];
         self.endpoint_fields = Default::default();
         self.offers = None;
@@ -677,7 +731,13 @@ impl AnnotationView {
         let Some(measurement) = selected else {
             self.pictures.clear();
             self.picture_needs.clear();
-            self.show_empty_state(ui, node, &rows, &readings.distance, &mut response);
+            if let Some(label) = editing_annotation {
+                self.show_annotation_item(ui, state, node, &label, &mut response);
+            } else if let Some(annotation) = selected_annotation {
+                self.show_annotation(ui, node, annotation, &mut response);
+            } else {
+                self.show_empty_state(ui, node, &rows, &readings.distance, &mut response);
+            }
             return response;
         };
         let row = &rows[measurement.index()];
@@ -952,42 +1012,69 @@ impl AnnotationView {
                     response.commit = Some((id, label.to_string()));
                 }
             }
-            self.toolbar.push(("Discard".to_string(), busy.clone()));
-            if entry(
+            self.show_discard_and_rename(
                 ui,
-                "Discard",
-                busy.clone(),
-                "Take this measurement off the bench",
-            ) {
-                response.discard = Some((id, label.to_string()));
-            }
-            self.toolbar.push(("Rename".to_string(), busy.clone()));
-            match self.renaming.as_mut().filter(|(item, _)| item == label) {
-                None => {
-                    if entry(ui, "Rename", busy, "Give this item a name of your own") {
-                        self.renaming = Some((label.to_string(), label.to_string()));
-                    }
-                }
-                Some((item, text)) => {
-                    let item = item.clone();
-                    let field = ui.add(egui::TextEdit::singleline(text).desired_width(140.0));
-                    crate::widget_name::set_widget_name(&field, RENAME_NAME);
-                    let commit =
-                        field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    let typed = text.clone();
-                    if commit || ui.button("Set").clicked() {
-                        response.rename = Some((id, item, typed));
-                        self.renaming = None;
-                    } else if ui.button("Cancel").clicked() {
-                        self.renaming = None;
-                    }
-                }
-            }
+                id,
+                label,
+                busy,
+                MEASUREMENT_NOUN,
+                RENAME_NAME,
+                response,
+            );
         });
         if let Some(why) = commit_refusal.filter(|_| uncommitted) {
             let line = format!("Not committed: {why}");
             ui.colored_label(ui.visuals().error_fg_color, &line);
             self.refusal_line = Some(line);
+        }
+    }
+
+    /// The toolbar's *Discard* and *Rename*, which any item has: both greyed
+    /// with `busy`, the refusal of a task holding the node. *Rename* opens a
+    /// field, named `field_name`, that takes the item's label on the bench,
+    /// not the label of what the item is an item of.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the toolbar's inputs, each read once"
+    )]
+    fn show_discard_and_rename(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: ReconId,
+        label: &str,
+        busy: Option<String>,
+        noun: &str,
+        field_name: &str,
+        response: &mut AnnotationViewResponse,
+    ) {
+        self.toolbar.push(("Discard".to_string(), busy.clone()));
+        if entry(
+            ui,
+            "Discard",
+            busy.clone(),
+            &format!("Take this {noun} off the bench"),
+        ) {
+            response.discard = Some((id, label.to_string()));
+        }
+        self.toolbar.push(("Rename".to_string(), busy.clone()));
+        match self.renaming.as_mut() {
+            None => {
+                if entry(ui, "Rename", busy, "Give this item a name of your own") {
+                    self.renaming = Some(((id, label.to_string()), label.to_string()));
+                }
+            }
+            Some((_, text)) => {
+                let field = ui.add(egui::TextEdit::singleline(text).desired_width(140.0));
+                crate::widget_name::set_widget_name(&field, field_name);
+                let commit = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let typed = text.clone();
+                if commit || ui.button("Set").clicked() {
+                    response.rename = Some((id, label.to_string(), typed));
+                    self.renaming = None;
+                } else if ui.button("Cancel").clicked() {
+                    self.renaming = None;
+                }
+            }
         }
     }
 
@@ -1337,9 +1424,11 @@ impl AnnotationView {
         targets.iter().any(egui::Response::clicked)
     }
 
-    /// No measurement selected: one line saying so, then, where the
-    /// reconstruction has measurements, each as a link that selects it, so
-    /// the panel is usable without the Scene tree.
+    /// Neither a measurement nor an annotation selected: one line saying so,
+    /// then the reconstruction's measurements and its annotations, each as a
+    /// link that selects it, so the panel is usable without the Scene tree.
+    /// The lists scroll, so a long list of measurements does not put the
+    /// annotations out of reach.
     fn show_empty_state(
         &mut self,
         ui: &mut egui::Ui,
@@ -1348,26 +1437,38 @@ impl AnnotationView {
         resolved: &[ResolvedDistanceMeasurement],
         response: &mut AnnotationViewResponse,
     ) {
-        ui.label(NO_MEASUREMENT);
-        if rows.is_empty() {
-            ui.weak(format!("{} stores no measurements.", node.label));
-            return;
-        }
-        ui.add_space(4.0);
-        ui.weak(format!("The measurements {} stores:", node.label));
-        let unit = node.recon().metadata.world_space_unit.as_deref();
-        for (index, row) in rows.iter().enumerate() {
-            let Some(reading) = resolved.get(index) else {
-                continue;
-            };
-            let measurement = MeasurementRef::distance(node.id, index);
-            let link = ui.link(measurements::row_text(measurement, row, reading, unit));
-            self.links.push(link.rect);
-            if link.clicked() {
-                response.select_measurement = Some(measurement);
-                response.click = Click::now(ui);
-            }
-        }
+        let edges = crate::annotations::edge_rows(node.edited().annotations());
+        egui::ScrollArea::vertical()
+            .id_salt("annotation_view_empty")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.label(NOTHING_SELECTED);
+                if rows.is_empty() && edges.is_empty() {
+                    ui.weak(format!(
+                        "{} stores no measurements and no annotations.",
+                        node.label
+                    ));
+                    return;
+                }
+                if !rows.is_empty() {
+                    ui.add_space(4.0);
+                    ui.weak(format!("The measurements {} stores:", node.label));
+                }
+                let unit = node.recon().metadata.world_space_unit.as_deref();
+                for (index, row) in rows.iter().enumerate() {
+                    let Some(reading) = resolved.get(index) else {
+                        continue;
+                    };
+                    let measurement = MeasurementRef::distance(node.id, index);
+                    let link = ui.link(measurements::row_text(measurement, row, reading, unit));
+                    self.links.push(link.rect);
+                    if link.clicked() {
+                        response.select_measurement = Some(measurement);
+                        response.click = Click::now(ui);
+                    }
+                }
+                self.show_annotation_links(ui, node, &edges, response);
+            });
     }
 
     /// Cut the pictures of the endpoint `block` shows when they are not held
@@ -1467,33 +1568,45 @@ struct Endpoint {
     resolution: Result<EndpointResolution, EndpointRefusal>,
 }
 
+/// What the panel calls a measurement in a hover text.
+const MEASUREMENT_NOUN: &str = "measurement";
+
 /// The *Edit* box, Track View's, with the same meaning: ticked exactly when
-/// the focused item is a measurement on `id`'s bench.
+/// the focused item is a measurement or an annotation on `id`'s bench, which
+/// `editing` gives the noun of.
 ///
-/// A tick puts the selected measurement on the bench and focuses it, or
-/// focuses its item where it is on the bench already; with no measurement
-/// selected it focuses the most recent measurement item, and with none of
-/// those it is greyed naming the ways in. Only a tick that would put a
-/// measurement on is greyed by a task holding the node, since focusing and
+/// A tick puts the selected measurement or annotation on the bench and
+/// focuses it, or focuses its item where it is on the bench already; with
+/// neither selected it focuses the most recent item of either kind, and with
+/// none of those it is greyed naming the ways in. Only a tick that would put
+/// something on is greyed by a task holding the node, since focusing and
 /// unfocusing push no version.
 fn show_edit_box(
     ui: &mut egui::Ui,
     state: &AppState,
     id: ReconId,
-    editing: bool,
-    selected: Option<MeasurementRef>,
+    editing: Option<&str>,
+    selected: Option<MeasurementOrAnnotationRef>,
     response: &mut AnnotationViewResponse,
 ) {
-    let recent = state.most_recent_item_of(sfmtool_core::bench::ItemKind::Measurement);
-    let refusal = if editing {
+    let recent = state.most_recent_measurement_or_annotation_item();
+    let refusal = if editing.is_some() {
         None
     } else {
         match selected {
             None => recent
                 .is_none()
                 .then(crate::bench::measurement::nothing_to_edit),
-            Some(measurement) => {
-                if state.bench_item_from_measurement(measurement).is_some() {
+            Some(selected) => {
+                let on_bench = match selected {
+                    MeasurementOrAnnotationRef::Measurement(measurement) => {
+                        state.bench_item_from_measurement(measurement)
+                    }
+                    MeasurementOrAnnotationRef::Annotation(annotation) => {
+                        state.bench_item_from_annotation(annotation)
+                    }
+                };
+                if on_bench.is_some() {
                     None
                 } else {
                     state.busy_refusal(id)
@@ -1502,13 +1615,20 @@ fn show_edit_box(
         }
     };
     let hint = match (editing, selected, &recent) {
-        (true, _, _) => "Stop editing this measurement: it stays on the bench, and the panel \
-                         shows the stored measurement it came from, when it has one"
-            .to_string(),
-        (false, None, Some((_, label))) => format!("Edit {label} again"),
-        (false, _, _) => "Put the selected measurement on the bench and edit it".to_string(),
+        (Some(noun), _, _) => format!(
+            "Stop editing this {noun}: it stays on the bench, and the panel \
+             shows the stored {noun} it came from, when it has one"
+        ),
+        (None, None, Some((_, label))) => format!("Edit {label} again"),
+        (None, selected, _) => {
+            let noun = match selected {
+                Some(MeasurementOrAnnotationRef::Annotation(annotation)) => annotation.kind.name(),
+                Some(MeasurementOrAnnotationRef::Measurement(_)) | None => MEASUREMENT_NOUN,
+            };
+            format!("Put the selected {noun} on the bench and edit it")
+        }
     };
-    let mut checked = editing;
+    let mut checked = editing.is_some();
     let checkbox = ui.add_enabled(
         refusal.is_none(),
         egui::Checkbox::new(&mut checked, EDIT_LABEL),
@@ -1757,24 +1877,26 @@ fn show_item_origin(
     item: &EditableMeasurement,
     origin: Option<u32>,
 ) {
+    let from = origin.map(|index| MeasurementRef {
+        recon: node.id,
+        kind: item.kind(),
+        index,
+    });
+    show_bench_origin(ui, node, label, from.map(MeasurementRef::title));
+}
+
+/// An item's label on the bench, its node, and what its commit does to the
+/// stored row it came from, titled `from`, or with none.
+fn show_bench_origin(ui: &mut egui::Ui, node: &SceneNode, label: &str, from: Option<String>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(label).strong());
         ui.weak("on the bench of");
         ui.label(&node.label);
     });
-    match origin {
-        Some(index) => {
-            let from = MeasurementRef {
-                recon: node.id,
-                kind: item.kind(),
-                index,
-            };
-            ui.weak(format!("From {}: Commit replaces it", from.title()));
-        }
-        None => {
-            ui.weak("From no stored row: Commit adds it as a new row");
-        }
-    }
+    ui.weak(match from {
+        Some(title) => format!("From {title}: Commit replaces it"),
+        None => "From no stored row: Commit adds it as a new row".to_string(),
+    });
 }
 
 /// The end of the edited mode's header: the median line, which compares the
@@ -1794,6 +1916,16 @@ fn show_item_comparison(
     }
 }
 
+/// A stored row's title and the reconstruction that stores it: `Distance #2
+/// in dino`.
+fn show_title(ui: &mut egui::Ui, title: &str, node: &SceneNode) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(title).strong());
+        ui.weak("in");
+        ui.label(&node.label);
+    });
+}
+
 /// The header: the kind, index and reconstruction, the label, the stated
 /// distance, and the line comparing this measurement with the others of its
 /// kind.
@@ -1805,11 +1937,7 @@ fn show_header(
     rows: &[DistanceRow],
     resolved: &[ResolvedDistanceMeasurement],
 ) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new(measurement.title()).strong());
-        ui.weak("in");
-        ui.label(&node.label);
-    });
+    show_title(ui, &measurement.title(), node);
     if row.label.is_empty() {
         ui.weak("No label");
     } else {

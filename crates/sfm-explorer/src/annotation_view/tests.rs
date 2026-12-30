@@ -13,6 +13,7 @@ use crate::measurements::fixture::measured_state;
 use crate::state::AppState;
 
 mod crops;
+mod edge;
 mod layout;
 
 const VIEWPORT: egui::Vec2 = egui::vec2(1000.0, 900.0);
@@ -96,7 +97,7 @@ fn settled(state: &AppState) -> (AnnotationView, egui::Context) {
     (panel, ctx)
 }
 
-/// With no measurement selected the panel says so and lists the
+/// With no measurement or annotation selected the panel says so and lists the
 /// reconstruction's measurements as the Scene tree does, and a click on one
 /// selects it.
 #[test]
@@ -104,7 +105,7 @@ fn the_empty_state_lists_the_measurements_and_a_link_selects_one() {
     let (state, id) = measured_state(Some("m"));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
-    assert!(texts.iter().any(|t| t == NO_MEASUREMENT), "{texts:?}");
+    assert!(texts.iter().any(|t| t == NOTHING_SELECTED), "{texts:?}");
     assert!(
         texts
             .iter()

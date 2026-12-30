@@ -151,8 +151,8 @@ impl AppState {
     /// it: the selection the box and `set_editing` both read, so a deleted or
     /// out-of-range point counts as no point selected.
     pub(crate) fn selected_point_held_in(&self, id: ReconId) -> Option<usize>;
-    /// The item Track View edits, one for the viewer, and its node and origin
-    /// selected; no version, one `Selection` row ([`bench.md`](bench.md)
+    /// The item Track View or Annotation View edits, one for the viewer, and
+    /// its node and origin selected; no version, one `Selection` row ([`bench.md`](bench.md)
     /// § "The focused item").
     pub(crate) fn focus_bench_item(&mut self, id: ReconId, label: &str) -> Result<(), String>;
     /// Leave no item focused, every item staying on its bench, and select the
@@ -345,7 +345,8 @@ select a point, double-click a track in the Scene tree's Bench Points and Bench
 Clusters groups, or right-click a pixel in Image Detail and choose "Start
 cluster on the bench here"."*, the last quoted from that entry's own constant
 (`track_view::nothing_to_edit`). It names the groups that hold tracks and not
-Bench Measurements, since a measurement item is edited in Annotation View
+Bench Measurements or Bench Annotations, since their items are shown in
+Annotation View
 ([annotation-view.md](annotation-view.md)).
 
 **The recent list** is `AppState::recent_items`: every item focused this
@@ -485,7 +486,7 @@ focuses it through `AppState::focus_bench_item`, which selects the item's node
 first when it is on another one, then its origin, or clears the point selection
 for an item with no origin. A measurement item focused from its chip is shown
 in Annotation View, and Track View's box is then clear; an annotation item
-focused from its chip is shown in no panel, and both boxes are clear. A focus is no
+focused from its chip is shown there too. A focus is no
 version, so a chip is never greyed while a background task holds the node.
 
 **Double-click** is a click: the chip is a control (G10 of

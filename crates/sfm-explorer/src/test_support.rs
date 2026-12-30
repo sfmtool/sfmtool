@@ -269,6 +269,25 @@ pub(crate) fn output_text_rects(output: &egui::FullOutput) -> Vec<PaintedText> {
     texts
 }
 
+/// `tab` moved into the Scene tree's node, behind it, and the Scene tree
+/// brought to the front there: an arrangement a person makes by dragging.
+pub(crate) fn dock_behind_the_scene_tree(
+    state: &mut crate::state::AppState,
+    tab: crate::dock::Tab,
+) {
+    use crate::dock::Tab;
+    state.hide_panel(tab);
+    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
+    state
+        .dock
+        .leaf_mut(at.node_path())
+        .expect("a tab sits in a leaf")
+        .append_tab(tab);
+    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
+    let _ = state.dock.set_active_tab(at);
+    assert!(state.panel_is_in_front(Tab::SceneGraph));
+}
+
 /// One string a headless frame painted.
 #[derive(Debug, Clone)]
 pub(crate) struct PaintedText {

@@ -1027,8 +1027,8 @@ pub(crate) struct AppState {
     /// does a change of focused item. See [`crate::bench::BenchRows`].
     pub(crate) bench_rows: Option<crate::bench::BenchRows>,
 
-    /// What Track View edits while its *Edit* box is ticked: at most one item,
-    /// on one node's bench, for the whole viewer.
+    /// What Track View or Annotation View shows while its *Edit* box is
+    /// ticked: at most one item, on one node's bench, for the whole viewer.
     ///
     /// Beside the selection rather than in a version: focusing and unfocusing
     /// push none, and an undo does not restore it. Changed only through
@@ -1044,10 +1044,11 @@ pub(crate) struct AppState {
     pub(crate) focused_item: Option<crate::bench::FocusedItem>,
 
     /// Every item focused this session, most recently focused first, each
-    /// once, tracks and measurements alike: what ticking Track View's *Edit*
-    /// box with no point selected, or Annotation View's with no measurement
-    /// selected, focuses the first of its kind from
-    /// ([`AppState::most_recent_item_of`]).
+    /// once, of every kind: what ticking Track View's *Edit* box with no point
+    /// selected focuses the first track from
+    /// ([`AppState::most_recent_item_of`]), and ticking Annotation View's with
+    /// no measurement or annotation selected the first item of either of those
+    /// kinds ([`AppState::most_recent_measurement_or_annotation_item`]).
     ///
     /// Session state, not part of any version. An entry is moved to the front
     /// whenever its item is focused, and dropped when its node is closed. It

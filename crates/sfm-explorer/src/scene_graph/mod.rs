@@ -342,8 +342,9 @@ pub(crate) struct SceneGraphResponse {
     /// else.
     pub(crate) select_annotation: Option<AnnotationRef>,
     /// An Annotations row was double-clicked, or *Edit on Bench* chosen in its
-    /// menu: put the annotation on the bench and focus it. It raises no panel
-    /// and moves no view, so the dock applies it with the row's click.
+    /// menu: put the annotation on the bench, focus it and raise Annotation
+    /// View on it. Taken by `app.rs` through
+    /// [`SceneGraphPanel::take_annotation_open`].
     pub(crate) open_annotation: Option<AnnotationRef>,
     /// *Delete* chosen in an Annotations row's menu.
     pub(crate) delete_annotation: Option<AnnotationRef>,
@@ -379,6 +380,10 @@ pub(crate) struct SceneGraphPanel {
     /// the dock is back in the state. See
     /// [`SceneGraphPanel::take_measurement_open`].
     measurement_open: Option<MeasurementRef>,
+    /// An Annotations row's double-click, kept for `app.rs` to apply after
+    /// the dock is back in the state. See
+    /// [`SceneGraphPanel::take_annotation_open`].
+    annotation_open: Option<AnnotationRef>,
     /// The `selected:` row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See [`SceneGraphPanel::take_point_open`].
     point_open: Option<PointRef>,
@@ -422,6 +427,15 @@ impl SceneGraphPanel {
     /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
     pub(crate) fn take_measurement_open(&mut self) -> Option<MeasurementRef> {
         self.measurement_open.take()
+    }
+
+    /// Take the Annotations row double-click the last frame reported, or its
+    /// menu's *Edit on Bench*, if any.
+    ///
+    /// Drained by `app.rs` once the dock is back in the state, for the reason
+    /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
+    pub(crate) fn take_annotation_open(&mut self) -> Option<AnnotationRef> {
+        self.annotation_open.take()
     }
 
     /// Take the `selected:` row double-click the last frame reported, if any.
@@ -582,6 +596,9 @@ impl SceneGraphPanel {
         }
         if let Some(measurement) = out.response.open_measurement {
             self.measurement_open = Some(measurement);
+        }
+        if let Some(annotation) = out.response.open_annotation {
+            self.annotation_open = Some(annotation);
         }
         if let Some(point) = out.response.open_point {
             self.point_open = Some(point);
@@ -1302,23 +1319,18 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
             )
         }
         BenchItem::Annotation(annotation) => {
-            let vertices = annotation.vertex_count();
-            let mut images: Vec<u32> = annotation
+            let images = annotation
                 .as_edge()
-                .map(|edge| edge.vertices.iter().map(|v| v.image).collect())
-                .unwrap_or_default();
-            images.sort_unstable();
-            images.dedup();
+                .into_iter()
+                .flat_map(|edge| edge.vertices.iter().map(|v| v.image));
             (
                 entry.label.clone(),
                 format!(
-                    "{} · {} \"{}\" · {vertices} {} in {} {}",
+                    "{} · {} \"{}\" · {}",
                     entry.label,
                     annotation.kind(),
                     annotation.label,
-                    if vertices == 1 { "vertex" } else { "vertices" },
-                    images.len(),
-                    if images.len() == 1 { "image" } else { "images" },
+                    crate::annotations::count_text(images),
                 ),
             )
         }
@@ -1336,9 +1348,8 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
 /// A click on a row selects the node it is under and does nothing to the
 /// bench, the way a click on the node's own row selects it; a double-click
 /// focuses the item and raises the panel that edits it on it, Track View for a
-/// track and Annotation View for a measurement (no panel edits an annotation,
-/// so its double-click focuses it and raises nothing), and a secondary click offers
-/// *Discard*. A secondary click on the group's own header offers *Clear the
+/// track and Annotation View for a measurement or an annotation, and a
+/// secondary click offers *Discard*. A secondary click on the group's own header offers *Clear the
 /// Bench*, which takes off every item of every group, since they are one
 /// bench. An item is named by its **position on the bench**, which is the
 /// position it holds in the whole list rather than in the group it is drawn

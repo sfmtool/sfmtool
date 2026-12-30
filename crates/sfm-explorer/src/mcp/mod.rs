@@ -804,15 +804,15 @@ pub(crate) enum Command {
         /// The group label, in place of `<stem>@<x>,<y>`.
         label: Option<String>,
     },
-    /// Focus one item on a node's bench: the item Track View edits. No
-    /// version.
+    /// Focus one item on a node's bench: the item Track View or Annotation
+    /// View shows for editing. No version.
     FocusBenchItem {
         reconstruction_label: String,
         item: String,
     },
     /// Leave no item focused, every item staying on its bench: Track View's
-    /// *Edit* box cleared. No version, and no node named, since there is one
-    /// focused item for the viewer.
+    /// or Annotation View's *Edit* box cleared. No version, and no node named,
+    /// since there is one focused item for the viewer.
     UnfocusBenchItem,
     RenameBenchItem {
         reconstruction_label: String,

@@ -730,7 +730,8 @@ impl TabContext<'_> {
     /// of the viewport ([`Viewer3D::look_through_toward_feature`]).
     ///
     /// Track View's rows ask with the feature, since a row names an
-    /// observation; every other panel names only an image and asks without.
+    /// observation, and so do an edge's vertex rows in Annotation View, since a
+    /// vertex names a pixel; a panel that names only an image asks without.
     fn look_through_toward(&mut self, ui: &egui::Ui, image: ImageRef, feature: Option<[f32; 2]>) {
         if let Some(moved) = crate::camera_lock::exit_implicitly(self.viewer_3d, self.state) {
             self.forget_recon(moved);
@@ -1122,14 +1123,17 @@ impl TabContext<'_> {
         }
     }
 
-    /// The Annotation View tab: the selected measurement, and what its
-    /// endpoint blocks and links report.
+    /// The Annotation View tab: the selected measurement or annotation, or the
+    /// focused item of either kind, and what its endpoint blocks, vertex rows
+    /// and links report.
     ///
     /// An endpoint's click selects the endpoint and its image and reveals its
     /// pixel in Image Detail (`AppState::select_endpoint`); its double-click
     /// does that, then enters camera view through the image turned toward the
-    /// pixel, as a double-click on a Track View row does. The panel owns both
-    /// hover fields while it has the pointer, and produces no hovered point.
+    /// pixel, as a double-click on a Track View row does. An edge's vertex row
+    /// does the same with its image and pixel, and selects no vertex. The panel
+    /// owns both hover fields while it has the pointer, and produces no
+    /// hovered point.
     fn show_annotation_view(&mut self, ui: &mut egui::Ui) {
         let response = self.annotation_view.show(ui, self.state);
         self.apply_annotation_view_response(ui, response);
@@ -1148,8 +1152,16 @@ impl TabContext<'_> {
         if let Some(measurement) = response.select_measurement {
             self.state.click_measurement(measurement, response.click);
         }
+        if let Some(annotation) = response.select_annotation {
+            self.state.click_annotation(annotation, response.click);
+        }
         if let Some((measurement, side)) = response.select_endpoint {
             self.state.click_endpoint(measurement, side, response.click);
+        }
+        // A vertex row names an image and a pixel of it, as a Track View row
+        // does. No vertex is held selected.
+        if let Some((image, pixel)) = response.select_vertex {
+            self.state.click_image(image, Some(pixel), response.click);
         }
         if let Some((id, side)) = response.select_item_endpoint {
             self.state.click_item_endpoint(id, side, response.click);
@@ -1160,7 +1172,7 @@ impl TabContext<'_> {
         // The box: a put is a bench step, refused in its own words; focusing
         // an item already on the bench and unfocusing are not.
         if let Some((id, on)) = response.set_edit {
-            if let Err(why) = self.state.set_measurement_editing(id, on) {
+            if let Err(why) = self.state.set_measurement_or_annotation_editing(id, on) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
@@ -1173,6 +1185,11 @@ impl TabContext<'_> {
         }
         if let Some((id, label)) = response.commit {
             if let Err(why) = self.state.commit_bench_measurement(id, &label) {
+                self.state.action_log.fail(Kind::Edit, why);
+            }
+        }
+        if let Some((id, label)) = response.commit_annotation {
+            if let Err(why) = self.state.commit_bench_annotation(id, &label) {
                 self.state.action_log.fail(Kind::Edit, why);
             }
         }
@@ -1227,6 +1244,9 @@ impl TabContext<'_> {
                 crate::measurement_marks::DrawnId::Item { node: id, label },
                 side,
             );
+        }
+        if let Some((image, pixel)) = response.look_through_vertex {
+            self.look_through_toward(ui, image, Some(pixel));
         }
         // Last, because ending a held camera move needs the state mutably.
         if let Some((measurement, side)) = response.look_through {
@@ -1553,13 +1573,6 @@ impl TabContext<'_> {
         }
         if let Some(annotation) = response.select_annotation {
             self.state.click_annotation(annotation, response.click);
-        }
-        // A double-click on an Annotations row, or *Edit on Bench* in its
-        // menu. It raises no panel, so it is applied here, after the click.
-        if let Some(annotation) = response.open_annotation {
-            if let Err(why) = self.state.put_annotation_on_bench(annotation) {
-                self.state.action_log.fail(Kind::Bench, why);
-            }
         }
         if let Some(image) = response.request_camera_view {
             self.look_through(ui, image);

@@ -26,11 +26,12 @@ text is in
 each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Beside those steps, the one selection of a
 stored measurement or annotation is built (panel step P1, below),
-and SfM Explorer's Measurement View panel is renamed Annotation View (panel
-step P2). Nothing else here is built: SfM Explorer
+SfM Explorer's Measurement View panel is renamed Annotation View (panel
+step P2), and that panel shows an edge, stored or on the bench (panel step
+P3). Nothing else here is built: SfM Explorer
 has no gesture that adds, moves or removes a vertex of an edge on its bench
-or sets its tangent, flags or label; no panel shows an edge; nothing draws
-an edge; and nothing reads a vertex as a 3D position.
+or sets its tangent, flags or label; nothing draws an edge in a photograph
+or in the 3D view; and nothing reads a vertex as a 3D position.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
 Annotation View panel and shows annotations and measurements together, and
@@ -48,8 +49,10 @@ selection, and the tool `select_annotation` selects an edge
 ([gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
 [gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)).
 The second, panel step P2, is built too: the panel is renamed
-([gui/annotation-view.md](../gui/annotation-view.md)), and it still shows
-nothing of an edge.
+([gui/annotation-view.md](../gui/annotation-view.md)). The third, panel step
+P3, is built too: the panel shows a stored edge and an edge on the bench,
+lists the edges with nothing selected, and is raised for one
+([gui/annotation-view.md § "The edge"](../gui/annotation-view.md#the-edge)).
 The maintainer has since answered the four questions that section asked
 (§ "[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"):
 Annotation View is the panel's name and nothing else is renamed, with a
@@ -133,8 +136,8 @@ step 3), and would add it to the viewer's bench
 ([gui/bench.md](../gui/bench.md)), and it follows the editable measurement
 ([core/bench/editable-measurement.md](../core/bench/editable-measurement.md))
 and Annotation View ([gui/annotation-view.md](../gui/annotation-view.md))
-throughout. It has renamed that panel from Measurement View and would give it
-the edges to show (§ 9), which changes
+throughout. It has renamed that panel from Measurement View and given it the
+edges to show (§ 9), which changed
 [gui/annotation-view.md](../gui/annotation-view.md),
 [gui/panel-layout.md](../gui/panel-layout.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
@@ -1511,8 +1514,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   [STANDARDS.md § "Viewer items are no more visible than their users need"](../STANDARDS.md#viewer-items-are-no-more-visible-than-their-users-need),
   which is about the visibility of Rust items and not about what is drawn.
 - **The panel** (decided, as a direction: Measurement View becomes Annotation
-  View and shows the edges with the measurements; the rename is built, panel
-  step P2). The draft had left open whether an edge needs a panel, and the
+  View and shows the edges with the measurements; both are built, panel
+  steps P2 and P3). The draft had left open whether an edge needs a panel, and the
   bench part of step 4 was built with none.
   § "[Annotation View and the one selection](#9-annotation-view-and-the-one-selection)"
   quotes the maintainer and proposes what the panel shows for an edge. An edge
@@ -2399,8 +2402,10 @@ the panel's Auto-Commit. It changes choices that the built parts of
 step 4 made. "[The panel steps](#the-panel-steps)"
 in the step plan gives the pull requests and names each of those choices.
 Of this section, the one selection is built (panel step P1,
-§ "[The one selection](#the-one-selection)"), and so is the panel's rename
-(panel step P2, § "[The panel](#the-panel)"). Nothing else in it is.
+§ "[The one selection](#the-one-selection)"), and so are the panel's rename
+(panel step P2, § "[The panel](#the-panel)") and the edge in the panel (panel
+step P3, in the same section). Auto-Commit for an edge and the fields that
+change one are not.
 
 ### The answers to questions 12 to 15
 
@@ -2458,7 +2463,9 @@ the paragraphs "The two selections", "The focused item" and "On the wire"
 below, and the table between them, describe the code as it was then, and
 "What does not change" and P1's entry say what it is now. Panel step P2 has
 since renamed the panel, and the paragraphs below give it its present names.
-The other paragraphs still hold.
+Panel step P3 has since built the edge in the panel, so "What it shows" and
+"What raises it" describe the panel before that step, and P3's entry says what
+it is now. The other paragraphs still hold.
 
 **The panel.** It is the dock tab `Tab::AnnotationView`
 ([`dock.rs`](../../crates/sfm-explorer/src/dock.rs)), titled `Annotation
@@ -2558,7 +2565,12 @@ clear, a step is also one version, of the bench alone
 
 The first paragraph below and the cost that follows it are decided, and so
 is the one Auto-Commit setting for both kinds. Every other paragraph is a
-proposal.
+proposal. The rename is built (panel step P2), and so are the panel's states,
+the first body for an edge, the **Edit** box for an edge, the toolbar's
+*Commit*, *Discard* and *Rename*, and the raises (panel step P3); its entry
+under § "[The panel steps](#the-panel-steps)" says what it took for each point
+left open here. Where a paragraph below says "today", it means the code before
+those steps.
 
 **The title is `Annotation View`**, which is the maintainer's name for it,
 **and the name on the wire is `annotation_view`, with the old name
@@ -2773,10 +2785,9 @@ where the item has two or more vertices, as a measurement item's does.
 ### The one selection
 
 Each paragraph below is a proposal. Panel step P1 built them, but for the
-edge's link and the vertex row, which wait for the panel to show an edge
-(P3); its entry under § "[The panel steps](#the-panel-steps)" says what it
-took for each point left open here. Where a paragraph says "today", it means
-the code before P1.
+edge's link and the vertex row, which panel step P3 built; P1's entry under
+§ "[The panel steps](#the-panel-steps)" says what it took for each point left
+open here. Where a paragraph says "today", it means the code before P1.
 
 **The state is one value that holds either kind**:
 
@@ -3730,11 +3741,12 @@ can carry the edges.
    - *A panel or none* (question 7). None, the option § 6 described when
      this part was built. A double-click on a stored edge's row, and *Edit
      on Bench*, put the edge
-     on the bench and focus it; they raise no panel and move no view, where
+     on the bench and focus it; they raised no panel and moved no view, where
      a measurement's raise Annotation View and frame its endpoints. A
-     double-click on a Bench Annotations row focuses the item and raises
+     double-click on a Bench Annotations row focused the item and raised
      nothing. The maintainer has since decided that the panel shows edges
-     (§ 9); panel step P3 changes this.
+     (§ 9); panel step P3 has changed this, and the three gestures raise
+     Annotation View.
    - *Commit on request or with each step* (question 7). On request: an
      item is written only by `commit_bench_annotation`. The draft proposes
      neither. The viewer's measurement items follow Annotation View's
@@ -4018,10 +4030,9 @@ position in its row, and the framing of an edge on a double-click.
   [`state/edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) and
   `select_annotation` in
   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
-  *Not built in this step:* any change to the panel, whose rename is P2, built
-  since, and which shows nothing of an edge until P3, and Auto-Commit for an
-  edge (P4). That there is one selection from the union is the maintainer's
-  decision. Each point below is this step's choice, taken from § 9's proposal
+  *Not built in this step:* any change to the panel, whose rename (P2) and
+  whose edge (P3) have been built since, and Auto-Commit for an edge (P4).
+  That there is one selection from the union is the maintainer's decision. Each point below is this step's choice, taken from § 9's proposal
   where it has one, and stays the maintainer's to change:
 
   - *The state's names.* As § 9 proposes them: the type
@@ -4077,8 +4088,8 @@ position in its row, and the framing of an edge on a double-click.
   - *The interaction rules.* Of the rows § 9 lists, this step changed G1's
     opening sentence and the sentence of G1's "A stored annotation" row that
     said the selected measurement stays. P2 has since changed the panel's
-    name in the rows that have it. What the rows say of the edge's link, the
-    vertex row and the panel raised for an edge waits for P3.
+    name in the rows that have it, and P3 what the rows say of the edge's
+    link, the vertex row and the panel raised for an edge.
   - *What a person sees.* As § 9 says: with *Show all measurements* off,
     selecting an edge stops the views drawing the measurement that was
     selected, and its Measurements row is drawn unselected; selecting a
@@ -4139,6 +4150,59 @@ position in its row, and the framing of an edge on a double-click.
   that no panel edits an annotation item. *Waits on:* nothing in the open
   questions; what a vertex row shows is § 9's proposal. Needs P1, so that
   the panel has one thing to show, and P2.
+
+  *Built: the edge in the panel.* Its text is
+  [gui/annotation-view.md § "The edge"](../gui/annotation-view.md#the-edge)
+  and [§ "The Edit box"](../gui/annotation-view.md#the-edit-box) there,
+  [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items),
+  [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows) and the
+  rows of [gui/interaction-rules.md](../gui/interaction-rules.md) that § 9
+  lists; the code is
+  [`annotation_view/edge.rs`](../../crates/sfm-explorer/src/annotation_view/edge.rs),
+  [`annotation_view.rs`](../../crates/sfm-explorer/src/annotation_view.rs) and
+  `app::apply_annotation_open`. *Not built:* Auto-Commit for an edge, the
+  **Label** field and the controls that change a vertex (P4); the crop of a
+  vertex, its mark in Image Detail and the entry that starts an edge (step
+  5); a vertex's 3D position (step 8); and the edge in the 3D view (step 9).
+  The panel says nothing of what it does not have. The states, the bodies, the
+  gestures, the box and the raises are as § 9 proposes. Each point below is
+  this step's choice, and stays the maintainer's to change:
+
+  - *Where the body is.* `annotation_view/edge.rs`, as § 9 proposes. The
+    distance measurement's body stays in `annotation_view.rs`, which § 9
+    leaves to this step: moving it would put some two thousand unchanged lines
+    in the same review.
+  - *A vertex row.* Three lines: the index and the image's name, the pixel
+    and the tangent, and the flagged sides in the words the Scene tree's hover
+    text has. The pixel is written to one decimal and the tangent to three,
+    with the whole numbers in the hover text. The rows are of one height, so
+    that only the ones in view are laid out.
+  - *A selected vertex.* None is held. § 9 leaves that to step 5. So a
+    Ctrl-click on a vertex row of the selected image clears the image, which
+    is what G1 says of a target that denotes an image.
+  - *A vertex row's right-click.* No menu, as a stored measurement's endpoint
+    block has none.
+  - *The toolbar.* *Commit* is always shown for an annotation item, and greyed
+    with the commit's own sentence, since with no Auto-Commit it is the
+    panel's only way to write the item. A commit of an item its row already
+    holds writes the no-effect row, as a measurement's does with Auto-Commit
+    clear. *Rename* renames the item on the bench, as a measurement item's
+    does, and leaves the edge's own label. An open *Rename* field closes when
+    another item is focused. This holds for a measurement item too, whose field
+    came back before this step when the focus went to another measurement item
+    and returned. No Auto-Commit box is drawn, since the setting does not
+    govern an annotation item before P4.
+  - *The edge's own label.* In the header of both states, read-only. § 9
+    gives an item's label a field, which is P4's.
+  - *The empty state.* Its line covers both kinds, `No measurement or
+    annotation selected`, and the measurements and the annotations are two
+    lists with a heading each, in the Scene tree's order. A kind with nothing
+    stored has no list. The two scroll together, where the measurements' list
+    had no scroll area of its own.
+  - *The **Edit** box with nothing selected.* The last item of either kind,
+    as § 9 proposes; the sentence that greys it names the ways in for both.
+  - *A label that is long or holds a line break.* One line in the panel, with
+    the rest in the hover text.
 - **P4. Auto-Commit and the fields for an edge.** The panel's Auto-Commit
   governs annotation items: each step on an edge item is committed with it
   where the item can be committed, in one version, with the line under the

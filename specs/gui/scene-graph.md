@@ -983,12 +983,18 @@ clicks go through `AppState::click_annotation`, which the dock calls with
 stored annotation) puts the annotation on the bench and focuses it, or
 focuses its item where it is on the bench already, which selects it
 (`AppState::put_annotation_on_bench`, [bench.md](bench.md) § "Annotation
-items"). It raises no panel and moves no view. A secondary click (G3) opens
+items"), and raises Annotation View on it beside the tree, through
+`show_panel_beside` (G9). It moves no view, since none draws an edge. The raise
+is a layout operation, so the panel keeps the double-click for
+`SceneGraphPanel::take_annotation_open` and `app.rs` applies it once the dock
+is back in the state (`app::apply_annotation_open`); a put refused while a
+background task holds the node is one failed row, and nothing is raised. A
+secondary click (G3) opens
 the row's menu: *Edit on Bench*, which is the double-click, and *Delete*,
 which deletes the stored annotation as a direct edit
 (`AppState::delete_annotation`), greyed while a background task or a camera
-model proposal holds the node. Both travel in the response, as
-`open_annotation` and `delete_annotation`, and the dock applies them.
+model proposal holds the node. *Delete* travels in the response, as
+`delete_annotation`, and the dock applies it.
 
 The selection stays inside the selected reconstruction, as every other
 selection does: selecting another reconstruction, or an image, a camera or a
@@ -1058,8 +1064,8 @@ double-click to act), so a pass of clicks down the tree pushes no versions. A
 since that is the row drawn selected, and on any other row is a click. A
 **double-click** focuses the item, which is not a step of the node's history and
 pushes no version, selects the node, and raises the panel that edits it on it,
-Track View for a track and Annotation View for a measurement, and none for
-an annotation item, which no panel edits; on the item
+Track View for a track and Annotation View for a measurement or an annotation;
+on the item
 that is focused already it writes no row. On a track-stage item it also moves
 the 3D viewport onto the item's point (below). A secondary click
 offers *Discard* (G3). An item is named by its position in the whole bench, so every
@@ -1906,7 +1912,10 @@ bundle from `retain_nodes` on the next frame.
   node that stores annotations, with one row per edge reading as its row
   text, after the last Measurements row and before the Index Files group; a
   click reports the edge and nothing else, the second click of a double-click
-  also asks for it to be put on the bench, and a Ctrl double-click does not;
+  also asks for it to be put on the bench, which the panel keeps once, and a
+  Ctrl double-click does not; `app/tests.rs` has that request putting the edge
+  on the bench and raising Annotation View, never over the tree, and raising
+  nothing where the put is refused;
   the row of the selected edge is the one painted with the selection
   fill; a right-click selects nothing and opens the row's menu, whose *Edit
   on Bench* and *Delete* report the edge, *Delete* greyed while a task holds
@@ -1927,8 +1936,8 @@ bundle from `retain_nodes` on the next frame.
   checks that a click on a row selects that edge, that a Ctrl-click deselects
   it, and what `list_annotations` and `get_annotation` answer; a second test
   double-clicks a row and finds its item under Bench Annotations, focused,
-  with no panel raised, then deletes the stored edge from the row's menu and
-  commits the item back.
+  with Annotation View raised on it, then deletes the stored edge from the
+  row's menu and commits the item back.
 - **The point style**: a node made from a file with patch frames and bitmaps
   starts in Patches, and one with neither or with frames alone in Dots; the
   Dots/Squares/Patches selector is drawn under the Points row on a node with
