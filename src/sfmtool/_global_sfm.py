@@ -35,19 +35,17 @@ def run_global_sfm(
         print(f"Random seed: {random_seed}")
 
     colmap_dir = Path(colmap_dir)
-    db_path, image_dir, image_paths, has_rig, workspace_dir, features = (
-        prepare_solve_inputs(
-            image_paths,
-            workspace_dir,
-            colmap_dir,
-            max_feature_count=max_feature_count,
-            camera_model=camera_model,
-            matching_mode=matching_mode,
-            flow_preset=flow_preset,
-            flow_wide_baseline_skip=flow_wide_baseline_skip,
-            matches_file=matches_file,
-            image_filter=image_filter,
-        )
+    db_path, image_dir, has_rig, workspace_dir, features = prepare_solve_inputs(
+        image_paths,
+        workspace_dir,
+        colmap_dir,
+        max_feature_count=max_feature_count,
+        camera_model=camera_model,
+        matching_mode=matching_mode,
+        flow_preset=flow_preset,
+        flow_wide_baseline_skip=flow_wide_baseline_skip,
+        matches_file=matches_file,
+        image_filter=image_filter,
     )
 
     reconstruction_path = colmap_dir / "reconstruction"
@@ -90,7 +88,6 @@ def run_global_sfm(
         # pycolmap's version; `tool_options["algorithm"]` says it was global.
         tool_name="colmap",
         tool_options=tool_options,
-        input_image_count=len(image_paths),
         explicit_output=explicit_output,
         sfmr_dir=sfmr_dir,
         detect_infinity=detect_infinity,

@@ -16,7 +16,8 @@ use sfmtool_sfmr_format::{
 use crate::format_errors::{read_err, write_err};
 use crate::helpers::{
     dtype_name, extract_cameras_as_sfmr, extract_rig_frame_data, get_item, get_optional_item,
-    py_to_serde, py_to_u128_bytes, rig_frame_data_to_py, serde_to_py, u128_bytes_to_py, value_err,
+    py_to_serde, py_to_u128_bytes, refuse_unknown_keys, refuse_unknown_nested_keys,
+    rig_frame_data_to_py, serde_to_py, u128_bytes_to_py, value_err, DictKeys,
 };
 use crate::PyCameraIntrinsics;
 
@@ -461,16 +462,147 @@ pub fn read_sfmr_content_hash(path: PathBuf) -> PyResult<String> {
     Ok(content_hash.content_xxh128)
 }
 
+/// The keys of the dict `read_sfmr` returns and [`parse_sfmr_data_from_dict`]
+/// takes. `workspace_dir` and `content_hash` are taken and not read.
+const DATA_KEYS: [&str; 50] = [
+    "workspace_dir",
+    "metadata",
+    "content_hash",
+    "cameras",
+    "per_image_adjustments",
+    "rolling_shutter_scanlines",
+    "depth_statistics",
+    "image_names",
+    "feature_tool_hashes",
+    "sift_content_hashes",
+    "image_file_hashes",
+    "camera_indexes",
+    "quaternions_wxyz",
+    "translations_xyz",
+    "positions_xyzw",
+    "colors_rgb",
+    "reprojection_errors",
+    "normals_xyz",
+    "normal_confidence",
+    "point_constraints",
+    "constraint_distances",
+    "constraint_reference_images",
+    "patch_u_halfvec_xyz",
+    "patch_v_halfvec_xyz",
+    "patch_bitmaps_y_x_rgba",
+    "patch_height_codes_y_x",
+    "patch_visibility_y_x_bits",
+    "patch_surface_status",
+    "image_indexes",
+    "feature_indexes",
+    "keypoints_xy",
+    "observation_confidence",
+    "observation_readings",
+    "point_indexes",
+    "observation_counts",
+    "reference_observations",
+    "observed_depth_histogram_counts",
+    "thumbnails_y_x_rgb",
+    "focal_adjustments",
+    "principal_point_adjustments_xy",
+    "radial_bspline_adjustments",
+    "rolling_shutter_rates_xyz",
+    "rig_frame_data",
+    "annotations",
+    "colour_model",
+    "point_view_direction_coefficients",
+    "point_view_direction_status",
+    "image_to_gray",
+    "sharpness",
+    "gradient_structure_tensors_xx_yy_xy",
+];
+
+/// The keys of the dict's `metadata`, the fields of [`SfmrMetadata`], and of
+/// the dicts in it with fixed keys. `tool_options` and the workspace's
+/// `feature_options` hold whatever keys the tool gives them.
+const METADATA_KEYS: DictKeys = DictKeys {
+    keys: &[
+        "version",
+        "operation",
+        "tool",
+        "tool_version",
+        "tool_options",
+        "workspace",
+        "timestamp",
+        "image_count",
+        "point_count",
+        "infinity_point_count",
+        "observation_count",
+        "camera_count",
+        "rig_count",
+        "sensor_count",
+        "frame_count",
+        "annotation_distance_count",
+        "annotation_edge_count",
+        "world_space_unit",
+        "feature_source",
+    ],
+    nested: &[(
+        "workspace",
+        &DictKeys {
+            keys: &["absolute_path", "relative_path", "contents"],
+            nested: &[(
+                "contents",
+                &DictKeys {
+                    keys: &[
+                        "feature_tool",
+                        "feature_type",
+                        "feature_options",
+                        "feature_prefix_dir",
+                    ],
+                    nested: &[],
+                },
+            )],
+        },
+    )],
+};
+
+/// The keys of the dict's `depth_statistics`, the fields of
+/// [`DepthStatistics`], and of the dicts in it.
+const DEPTH_STATISTICS_KEYS: DictKeys = DictKeys {
+    keys: &["num_histogram_buckets", "images"],
+    nested: &[(
+        "images",
+        &DictKeys {
+            keys: &["histogram_min_z", "histogram_max_z", "observed"],
+            nested: &[(
+                "observed",
+                &DictKeys {
+                    keys: &[
+                        "count",
+                        "infinity_count",
+                        "min_z",
+                        "max_z",
+                        "median_z",
+                        "mean_z",
+                    ],
+                    nested: &[],
+                },
+            )],
+        },
+    )],
+};
+
 /// Parse a Python dict into an `SfmrData` struct.
 ///
 /// This is the shared parsing logic used by both `write_sfmr` and
-/// `SfmrReconstruction.from_data`.
+/// `SfmrReconstruction.from_data`. A key of the dict, or of a dict in it with
+/// fixed keys, that `read_sfmr` does not give is a `ValueError`; the keys of a
+/// `depth_statistics` that is not read are not checked.
 pub(crate) fn parse_sfmr_data_from_dict(
     py: Python<'_>,
     data: &Bound<'_, PyDict>,
     skip_recompute_depth_stats: bool,
 ) -> PyResult<SfmrData> {
-    let metadata: SfmrMetadata = py_to_serde(py, &get_item(data, "metadata")?)?;
+    refuse_unknown_keys(data, "data", &DATA_KEYS)?;
+    let metadata = get_item(data, "metadata")?;
+    refuse_unknown_nested_keys(&metadata, "metadata", &METADATA_KEYS)?;
+    let metadata: SfmrMetadata = py_to_serde(py, &metadata)?;
     let mut cameras = extract_cameras_as_sfmr(&get_item(data, "cameras")?)?;
     // The cameras' `per_image_adjustments` key, one list per camera; a dict
     // without it varies nothing per image. The names and the columns are
@@ -586,7 +718,9 @@ pub(crate) fn parse_sfmr_data_from_dict(
     // The depth statistics are read from the dict only when the write keeps
     // them; otherwise the write recomputes them and these are placeholders.
     let (depth_statistics, observed_depth_histogram_counts) = if skip_recompute_depth_stats {
-        let ds: DepthStatistics = py_to_serde(py, &get_item(data, "depth_statistics")?)?;
+        let ds = get_item(data, "depth_statistics")?;
+        refuse_unknown_nested_keys(&ds, "depth_statistics", &DEPTH_STATISTICS_KEYS)?;
+        let ds: DepthStatistics = py_to_serde(py, &ds)?;
         let ohc: PyReadonlyArray2<u32> =
             get_item(data, "observed_depth_histogram_counts")?.extract()?;
         (ds, ohc.as_array().as_standard_layout().into_owned())
@@ -855,8 +989,19 @@ pub(crate) fn parse_sfmr_data_from_dict(
 
 /// Write a .sfmr file from a dict of numpy arrays and metadata.
 ///
-/// The dict should have the same keys as returned by `read_sfmr`.
-/// The `content_hash` key is ignored (recomputed on write).
+/// The dict has the keys `read_sfmr` returns, and any dict `read_sfmr`
+/// returned is taken as it is but for the columns named below as required.
+/// Any other key is refused with `ValueError` naming it and the keys taken, so
+/// a misspelled optional key is not lost. The same holds for each dict in it
+/// that has fixed keys: `metadata`, its `workspace` and that one's `contents`,
+/// `depth_statistics` where it is read, `rig_frame_data`,
+/// `observation_readings`, `image_to_gray`, `annotations` and `colour_model`,
+/// with the dicts in them. `metadata["tool_options"]` and the workspace's
+/// `feature_options` hold any keys and are stored as given.
+///
+/// Some keys are taken and not read: `workspace_dir`; `content_hash`, which
+/// the write computes; and, unless `skip_recompute_depth_stats` is `True`,
+/// `depth_statistics` and `observed_depth_histogram_counts`.
 ///
 /// Every optional column `read_sfmr` emits is read back here, so a dict that
 /// came from `read_sfmr` writes out whatever the source file carried: the

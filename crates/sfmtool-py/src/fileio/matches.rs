@@ -228,7 +228,8 @@ fn get_flag(data: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
 ///
 /// Raises `ValueError` with the writer's message for data that breaks a rule
 /// of the format, such as image names that repeat, and the `OSError` subclass
-/// for its kind when the write itself fails.
+/// for its kind when the write itself fails (`MemoryError` when memory ran
+/// out).
 #[pyfunction]
 #[pyo3(signature = (path, data, zstd_level=3))]
 pub fn write_matches(
@@ -431,7 +432,7 @@ pub fn write_matches(
 /// uint32. Raises `ValueError` with the writer's message when the arrays
 /// disagree, such as a member index past its image's feature count, or when
 /// `image_names` repeats a name, and the `OSError` subclass for its kind when
-/// the write itself fails.
+/// the write itself fails (`MemoryError` when memory ran out).
 #[pyfunction]
 #[pyo3(signature = (
     path,

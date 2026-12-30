@@ -466,7 +466,7 @@ def _run(
         extracting = time.monotonic()
         try:
             written_first = extract_every_frame(capture, config)
-        except (SiftExtractionError, ValueError, OSError) as e:
+        except (SiftExtractionError, ValueError, OSError, MemoryError) as e:
             raise click.ClickException(str(e))
         command_times["extracting_first_seconds"] = time.monotonic() - extracting
         click.echo("")
@@ -477,7 +477,7 @@ def _run(
     progress = Progress(on_event=walk_event_echo(click.echo))
     try:
         report = walk(capture, progress=progress, **source, **options)
-    except (ValueError, OverflowError, OSError) as e:
+    except (ValueError, OverflowError, OSError, MemoryError) as e:
         # An option too large for the binding is an OverflowError whose note
         # names the option.
         raise click.ClickException("\n".join([str(e), *getattr(e, "__notes__", [])]))

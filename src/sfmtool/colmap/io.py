@@ -246,7 +246,6 @@ def build_metadata(
     operation: str,
     tool_name: str,
     tool_options: dict | None = None,
-    inputs: dict | None = None,
     image_count: int,
     point_count: int,
     observation_count: int,
@@ -301,8 +300,6 @@ def build_metadata(
         "tool_options": tool_options if tool_options is not None else {},
     }
 
-    if inputs is not None:
-        metadata["inputs"] = inputs
     if world_space_unit is not None:
         metadata["world_space_unit"] = world_space_unit
 

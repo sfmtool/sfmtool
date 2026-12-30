@@ -250,7 +250,9 @@ impl PySfmrReconstruction {
     ///
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
-    ///     data: Dict with the same keys as `write_sfmr` expects.
+    ///     data: Dict with the same keys as `write_sfmr` expects. Its
+    ///         ``workspace_dir``, ``content_hash``, ``depth_statistics`` and
+    ///         ``observed_depth_histogram_counts`` are taken and not read.
     ///     progress: A :class:`sfmtool.progress.Progress` that receives the
     ///         phase ``keypoints``, with a count of ``image``, each
     ///         ``.sift`` file read, when the inline keypoints are read from
@@ -264,7 +266,9 @@ impl PySfmrReconstruction {
     ///         is released once the dict has been read.
     ///
     /// Raises:
-    ///     ValueError: a column does not have the length its ``metadata`` count
+    ///     ValueError: the dict, or a dict in it with fixed keys, has a key
+    ///         that `write_sfmr` does not take; the message names it and the
+    ///         keys taken. Or a column does not have the length its ``metadata`` count
     ///         gives, or names a camera, image or point that is not there, or
     ///         ``observation_counts`` is not each point's number of track rows.
     ///         The message names the column and the row.

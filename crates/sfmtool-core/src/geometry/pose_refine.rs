@@ -7,9 +7,9 @@
 //! pixel reprojection error — the robust companion to the minimal
 //! [`crate::geometry::absolute_pose`] estimator. Each round refits L2 by
 //! Levenberg–Marquardt on the best-fitting fraction of the correspondences,
-//! stepping over a local `SO(3) × ℝ³` perturbation of the pose with an analytic
-//! Jacobian. Canonical camera frame throughout (the camera looks along `−Z`).
-//! Whether the camera sees a point is the rule of `geometry::pose_residual`:
+//! stepping over the local `SO(3) × ℝ³` perturbation of `step_pose` with an
+//! analytic Jacobian. Canonical camera frame throughout (the camera looks along
+//! `−Z`). Whether the camera sees a point is the rule of `geometry::pose_residual`:
 //! never for an observation whose pixel has no ray, and otherwise `z < 0` for
 //! the perspective family and positive range along the observed ray for a
 //! ray-path model.
@@ -155,13 +155,31 @@ pub(crate) fn project_with_jac(
     Some((uv, j))
 }
 
-/// Full pose Jacobian `Jᵢ = Jπ · [ −[R·X]ₓ | I₃ ]` (2×6): the 2×3 projection
-/// block `jp` composed with the camera-point-to-pose block. The rotation block
-/// `∂p_cam/∂δθ = −[R·X]ₓ` is the local (left) `SO(3)` perturbation; the
-/// translation block is the identity.
-pub(crate) fn compose_pose_jacobian(jp: &[[f64; 3]; 2], rot_pt: &Vector3<f64>) -> [[f64; 6]; 2] {
-    let (a, b, c) = (rot_pt.x, rot_pt.y, rot_pt.z);
-    // −[rot_pt]ₓ (columns are ∂p_cam/∂δθ).
+/// The pose `(r, t)` stepped by `delta = [δθ, δt]`: `R ← exp([δθ]ₓ)·R` and
+/// `t ← exp([δθ]ₓ)·t + δt`.
+///
+/// The camera turns about its own centre, `−Rᵀ·t`, which `δθ` leaves in place,
+/// so a camera-frame point moves by `δθ × p_cam + δt` to first order. With `t`
+/// held instead, the camera would turn about the world origin: where the scene
+/// is far from its origin, a turn would then carry the camera a long way,
+/// which `δt` has to cancel, and the damping of a solve, which holds the two
+/// back separately, stops it short of its optimum.
+pub(crate) fn step_pose(
+    r: &UnitQuaternion<f64>,
+    t: &Vector3<f64>,
+    delta: &Vector6<f64>,
+) -> (UnitQuaternion<f64>, Vector3<f64>) {
+    let turn = UnitQuaternion::from_scaled_axis(Vector3::new(delta[0], delta[1], delta[2]));
+    let shift = Vector3::new(delta[3], delta[4], delta[5]);
+    (turn * r, turn * t + shift)
+}
+
+/// Full pose Jacobian `Jᵢ = Jπ · [ −[p_cam]ₓ | I₃ ]` (2×6) of the step
+/// [`step_pose`] takes: the 2×3 projection block `jp` at the camera-frame point
+/// `p_cam = R·X + t` composed with the camera-point-to-pose block.
+pub(crate) fn compose_pose_jacobian(jp: &[[f64; 3]; 2], p_cam: &Vector3<f64>) -> [[f64; 6]; 2] {
+    let (a, b, c) = (p_cam.x, p_cam.y, p_cam.z);
+    // −[p_cam]ₓ (columns are ∂p_cam/∂δθ).
     let nskew = [[0.0, c, -b], [-c, 0.0, a], [b, -a, 0.0]];
     let mut ji = [[0.0f64; 6]; 2];
     for row in 0..2 {
@@ -173,11 +191,11 @@ pub(crate) fn compose_pose_jacobian(jp: &[[f64; 3]; 2], rot_pt: &Vector3<f64>) -
     ji
 }
 
-/// Levenberg–Marquardt over the six pose degrees of freedom (local `SO(3) × ℝ³`
-/// perturbation), minimizing pixel reprojection error on the observation subset
+/// Levenberg–Marquardt over the six pose degrees of freedom (the steps of
+/// [`step_pose`]), minimizing pixel reprojection error on the observation subset
 /// `idx`. The Jacobian is analytic: the projection block from
 /// [`CameraIntrinsics::ray_to_pixel_with_jacobian`] (a central difference for
-/// models without an analytic one) composed with the exact `−[R·X]ₓ` rotation
+/// models without an analytic one) composed with the exact `−[p_cam]ₓ` rotation
 /// and identity translation blocks. `rays` is [`observed_rays`].
 fn lm_fit(
     cam: &CameraIntrinsics,
@@ -203,8 +221,7 @@ fn lm_fit(
         let mut jtr = Vector6::<f64>::zeros();
         for &i in idx {
             let x = points[i];
-            let rot_pt = r * Vector3::new(x[0], x[1], x[2]);
-            let c = rot_pt + t;
+            let c = r * Vector3::new(x[0], x[1], x[2]) + t;
             let projected = if in_front(cam, rays[i].as_ref(), &c) {
                 project_with_jac(cam, c, analytic)
             } else {
@@ -216,7 +233,7 @@ fn lm_fit(
                 // row, so it is penalized but does not steer the step.
                 None => ([INVALID_RESIDUAL, 0.0], [[0.0; 3]; 2]),
             };
-            let ji = compose_pose_jacobian(&jp, &rot_pt);
+            let ji = compose_pose_jacobian(&jp, &c);
             for a in 0..2 {
                 for col in 0..6 {
                     jtr[col] += ji[a][col] * res[a];
@@ -234,10 +251,7 @@ fn lm_fit(
                 lambda *= 4.0;
                 continue;
             };
-            // Apply the local perturbation: R ← exp([δθ]ₓ)·R, t ← t + δt.
-            let dtheta = Vector3::new(delta[0], delta[1], delta[2]);
-            let r_cand = UnitQuaternion::from_scaled_axis(dtheta) * r;
-            let t_cand = t + Vector3::new(delta[3], delta[4], delta[5]);
+            let (r_cand, t_cand) = step_pose(&r, &t, &delta);
             let new_cost = cost(cam, uv, points, rays, idx, &r_cand, &t_cand);
             if new_cost < prev {
                 r = r_cand;

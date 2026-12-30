@@ -1623,7 +1623,8 @@ patch surface"). The 3D view's Patches style then draws the committed point
 as that surface. The Action Log row's report ends with what it measured:
 `; with a measured patch surface of 512 texels`, or `; with no measured patch
 surface, as the masked fit found too few member cells` (or *no cells were
-read*, *no centre texel is included*, *no texel is included*). *Grown Plane
+read*, *no centre texel is included*, *no texel is included*, *the surface's
+largest piece lies to one side of the centre*). *Grown Plane
 Normal* measures no surface: wherever it answers on a track that carries a
 measured surface, turned or with the normal left as it was, it leaves the track
 the flat square of its frame, unmeasured, so the height-field slot reads

@@ -409,10 +409,10 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// returned track carries the surface (:attr:`EditableTrack.patch_surface`),
 /// which a :func:`commit` writes. ``surface`` is ``"measured"``, with
 /// ``included_texels`` its included texels, or why none was measured
-/// (``"no_cell_reading"``, ``"no_centre_texel"``, ``"no_included_texel"`` or
-/// ``"too_few_cells"``), when the track's surface is unmeasured. In a
-/// reconstruction that holds none, ``surface`` and ``included_texels`` are
-/// ``None`` and no surface is measured.
+/// (``"no_cell_reading"``, ``"no_centre_texel"``, ``"no_included_texel"``,
+/// ``"centre_not_surrounded"`` or ``"too_few_cells"``), when the track's
+/// surface is unmeasured. In a reconstruction that holds none, ``surface`` and
+/// ``included_texels`` are ``None`` and no surface is measured.
 ///
 /// ``colour_test`` says how the measured surface's visibility bits were
 /// decided, and is ``None`` where no surface was measured. ``"applied"``: the

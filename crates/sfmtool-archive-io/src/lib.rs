@@ -403,10 +403,25 @@ fn decode_zst_one_call(compressed: &[u8], expected_bytes: Option<usize>) -> Opti
 /// the frames expand.
 fn decode_zst_stream(name: &str, compressed: &[u8]) -> Result<Vec<u8>, ArchiveIoError> {
     let mut decompressed = Vec::new();
-    zstd::stream::copy_decode(compressed, &mut decompressed).map_err(|e| {
-        ArchiveIoError::InvalidFormat(format!("zstd decompression failed for {name}: {e}"))
-    })?;
+    zstd::stream::copy_decode(compressed, &mut decompressed)
+        .map_err(|e| decompression_error(name, &e))?;
     Ok(decompressed)
+}
+
+/// The error for the entry `name` when zstd fails to decode it with `e`.
+///
+/// Memory running out says nothing about the file, so it is an
+/// [`ArchiveIoError::Io`] of kind
+/// [`OutOfMemory`](std::io::ErrorKind::OutOfMemory), the kind the zstd crate
+/// gives for it. Any other failure is of the stored bytes, and is an
+/// [`ArchiveIoError::InvalidFormat`].
+fn decompression_error(name: &str, e: &std::io::Error) -> ArchiveIoError {
+    let message = format!("zstd decompression failed for {name}: {e}");
+    if e.kind() == std::io::ErrorKind::OutOfMemory {
+        ArchiveIoError::Io(std::io::Error::new(e.kind(), message))
+    } else {
+        ArchiveIoError::InvalidFormat(message)
+    }
 }
 
 /// Read and parse a zstandard-compressed JSON entry from a ZIP archive.
@@ -743,9 +758,20 @@ where
 // ── Writing ─────────────────────────────────────────────────────────────
 
 /// Compress bytes with zstandard at the given level.
+///
+/// Any bytes can be compressed, so a failure, such as memory running out, is
+/// an [`ArchiveIoError::Io`] of the kind the zstd crate gives.
 pub fn zstd_compress(data: &[u8], level: i32) -> Result<Vec<u8>, ArchiveIoError> {
-    zstd::bulk::compress(data, level)
-        .map_err(|e| ArchiveIoError::InvalidFormat(format!("zstd compression failed: {e}")))
+    zstd::bulk::compress(data, level).map_err(|e| compression_error(&e))
+}
+
+/// The error for a compression that fails with `e`: its kind, and its message
+/// after what failed.
+fn compression_error(e: &std::io::Error) -> ArchiveIoError {
+    ArchiveIoError::Io(std::io::Error::new(
+        e.kind(),
+        format!("zstd compression failed: {e}"),
+    ))
 }
 
 /// The uncompressed bytes of a JSON entry: what gets stored, and what a

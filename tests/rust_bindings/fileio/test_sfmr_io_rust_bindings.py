@@ -10,6 +10,9 @@ reproduce the file's columns for either observation source — including an
 frame.
 """
 
+import json
+import zipfile
+from compression import zstd
 from pathlib import Path
 
 import numpy as np
@@ -1040,11 +1043,10 @@ class TestRetiredLineage:
     key. The format no longer defines it: a file that carries one reads with
     the key skipped, and nothing writes one."""
 
-    def test_a_lineage_key_in_the_metadata_dict_is_not_written(
+    def test_a_file_with_a_lineage_key_reads_and_writes_without_it(
         self, seoul_bull_sfmr_only, tmp_path
     ):
-        data = read_sfmr(seoul_bull_sfmr_only)
-        data["metadata"]["lineage"] = [
+        lineage = [
             {
                 "hash": "0123456789abcdef0123456789abcdef",
                 "kind": "base",
@@ -1057,13 +1059,28 @@ class TestRetiredLineage:
             }
         ]
 
-        out = tmp_path / "with_lineage.sfmr"
-        write_sfmr(out, data)
+        def add_lineage(entry: bytearray) -> None:
+            metadata = json.loads(entry)
+            entry[:] = json.dumps({**metadata, "lineage": lineage}).encode()
 
-        ok, errors = verify_sfmr(out)
-        assert ok, errors
-        assert "lineage" not in read_sfmr_metadata(out)
-        assert "lineage" not in SfmrReconstruction.load(out).metadata()
+        old = tmp_path / "with_lineage.sfmr"
+        _rewrite_entry(seoul_bull_sfmr_only, old, "metadata.json.zst", add_lineage)
+        assert "lineage" not in read_sfmr_metadata(old)
+        assert "lineage" not in SfmrReconstruction.load(old).metadata()
+        data = read_sfmr(old)
+        assert "lineage" not in data["metadata"]
+
+        out = tmp_path / "again.sfmr"
+        write_sfmr(out, data)
+        assert verify_sfmr(out) == (True, [])
+        with zipfile.ZipFile(out) as z:
+            stored = json.loads(zstd.decompress(z.read("metadata.json.zst")))
+        assert "lineage" not in stored
+
+        # A dict that holds the key is refused, as for any unknown key.
+        data["metadata"]["lineage"] = lineage
+        with pytest.raises(ValueError, match="metadata has unexpected key 'lineage'"):
+            write_sfmr(out, data)
 
 
 class TestOptionalThumbnails:

@@ -53,6 +53,11 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use sfmtool_sfmr_format::{
+    read_sfmr, write_sfmr, ColourCalibrationRecord, ColourImageStatus, ColourModelColumns,
+    ReadingSampler, SfmrData, StoredColourCalibrationOptions, ViewDirectionStatus,
+    ViewDirectionTermColumns, ViewDirectionTermFigures,
+};
 
 /// Serializes the UI tests so at most one `sfm-explorer` window is alive at a
 /// time. `cargo test` runs tests on multiple threads by default, and several
@@ -2471,10 +2476,15 @@ fn a_brush_stroke_deletes_the_points_it_passes_over() {
 /// A viewer on the seoul bull ground truth, with the 3D viewer the only panel
 /// in the window.
 fn seoul_bull_in_the_3d_viewer() -> McpViewer {
-    let path = concat!(
+    in_the_3d_viewer(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v01.sfmr"
-    );
+    ))
+}
+
+/// A viewer on the reconstruction at `path`, whose points it draws as surfels,
+/// with the 3D viewer the only panel in the window.
+fn in_the_3d_viewer(path: &str) -> McpViewer {
     let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", path]);
     let deadline = Instant::now() + CONTENT_TIMEOUT;
     let scene = loop {
@@ -2499,6 +2509,36 @@ fn seoul_bull_in_the_3d_viewer() -> McpViewer {
         }),
     );
     viewer
+}
+
+/// The directory of the seoul bull dataset.
+fn seoul_bull_dataset() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-data/images/seoul_bull_sculpture")
+}
+
+/// The data of the reconstruction `file_name` of the seoul bull dataset, for a
+/// test to change and write with [`saved_copy`].
+fn seoul_bull_data(file_name: &str) -> SfmrData {
+    read_sfmr(&seoul_bull_dataset().join(file_name)).expect("the ground truth reads")
+}
+
+/// Write `data` as `file_name` in a temporary directory, which is removed when
+/// the guard is dropped, recording the seoul bull dataset's directory as its
+/// workspace so the viewer finds the photographs. Returns the guard and the
+/// file's path.
+fn saved_copy(mut data: SfmrData, file_name: &str) -> (tempfile::TempDir, String) {
+    data.metadata.workspace.absolute_path = seoul_bull_dataset()
+        .canonicalize()
+        .expect("the dataset is on disk")
+        .display()
+        .to_string();
+    data.metadata.workspace.relative_path = String::new();
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join(file_name);
+    write_sfmr(&path, &mut data).expect("the copy writes");
+    let path = path.display().to_string();
+    (dir, path)
 }
 
 /// Look at `point` through a photograph that sees it, so its surfel faces the
@@ -2784,6 +2824,67 @@ fn the_proposals_drop_row_ticks_and_greys_what_the_target_cannot_carry() {
 
 // --- Colour Model ---
 
+/// A copy of the seoul bull ground truth that stores a calibrated colour model,
+/// in a temporary directory that is removed when the guard is dropped. Every
+/// image is calibrated with a record of zeros, and three points have a
+/// view-direction term, so the Colour Model panel draws its *Images*,
+/// *Cameras* and *Points* sections. The values are made up: no test that uses
+/// the copy depends on them.
+fn calibrated_copy() -> (tempfile::TempDir, String) {
+    let mut data = seoul_bull_data("seoul_bull_sculpture_ground_truth_v01.sfmr");
+    let points = data.metadata.point_count as usize;
+    let images = data.metadata.image_count as usize;
+    let cameras = data.metadata.camera_count as usize;
+
+    let mut terms = ViewDirectionTermColumns::not_fitted(points);
+    // A point at infinity can have no term.
+    let finite = (0..points).filter(|&p| data.positions_xyzw[[p, 3]] != 0.0);
+    let sizes = [0.1f32, 0.2, 0.6];
+    for (point, size) in finite.zip(sizes) {
+        terms.status[point] = ViewDirectionStatus::Fitted.code();
+        terms.coefficients[[point, 0]] = size;
+    }
+
+    let mut model = ColourModelColumns::identity(images, cameras);
+    model
+        .image_status
+        .fill(ColourImageStatus::Calibrated.code());
+    model.calibration = Some(ColourCalibrationRecord {
+        image_connected_sets: vec![0; images],
+        point_count: points as u64,
+        observation_count: data.metadata.observation_count as u64,
+        held_out_leftover_stops_rgb: [0.1; 3],
+        held_out_leftover_levels_rgb: Some([3.0; 3]),
+        held_out_leftover_common_stops: 0.1,
+        held_out_leftover_chromatic_stops: 0.1,
+        held_out_view_spread_common_stops: None,
+        held_out_view_spread_chromatic_stops: None,
+        held_out_record_variance_ratio_common: None,
+        held_out_record_variance_ratio_chromatic: None,
+        options: StoredColourCalibrationOptions {
+            min_observations: 3,
+            min_texels: 20,
+            trim_share: 0.8,
+            max_rounds: 20,
+            tolerance_stops: 0.003,
+            sampler: ReadingSampler::Bilinear,
+            anisotropic_threshold: None,
+        },
+        colour_test: None,
+        view_direction_term: Some(ViewDirectionTermFigures {
+            leftover_stops: 0.05,
+            leftover_without_term_stops: 0.1,
+            coefficient_spread_stops: 0.2,
+            gain_noise_factor: 1.0,
+            min_views: 4,
+            point_count: sizes.len() as u64,
+        }),
+    });
+    data.colour_model = Some(model);
+    data.view_direction_terms = Some(terms);
+    saved_copy(data, "seoul_bull_calibrated.sfmr")
+}
+
 /// A double-click on the Colour Model row in the Scene tree raises the Colour
 /// Model panel, which starts behind Track View with its tab past the end of
 /// the tab bar; the tab scrolls into view, and the panel draws. The demo
@@ -2825,15 +2926,14 @@ fn a_double_click_on_the_colour_model_row_raises_its_panel() {
 /// view-direction term. The raise is a layout operation, which a tab body
 /// cannot make while the frame holds the dock, so only a whole window shows
 /// that it happened.
+///
+/// The file it opens stores the calibrated model. A calibration here would be
+/// most of the test's time, and under coverage instrumentation on a CI runner
+/// it did not end within [`CONTENT_TIMEOUT`].
 #[test]
 fn list_in_track_table_brings_the_track_table_to_the_front() {
-    let viewer = seoul_bull_in_the_3d_viewer();
-    let scene = viewer.ok("get_scene", json!({}));
-    let label = &scene["scene"][0]["label"];
-    viewer.ok(
-        "calibrate_colour_model",
-        json!({ "reconstruction_label": label }),
-    );
+    let (_dir, path) = calibrated_copy();
+    let viewer = in_the_3d_viewer(&path);
     viewer.ok("show_panel", json!({ "panel_name": "colour_model" }));
     // The sections above are folded, so that the Points section is in view.
     for section in ["Images", "Cameras"] {
@@ -2878,10 +2978,7 @@ fn list_in_track_table_brings_the_track_table_to_the_front() {
 /// observations in image 0; whether they resolve does not matter to the tests
 /// that use the copy, which are about the panel and its gestures.
 fn measured_copy() -> (tempfile::TempDir, String) {
-    let dataset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-data/images/seoul_bull_sculpture");
-    let source = dataset.join("seoul_bull_sculpture_ground_truth_v02.sfmr");
-    let mut data = sfmtool_sfmr_format::read_sfmr(&source).expect("the ground truth reads");
+    let mut data = seoul_bull_data("seoul_bull_sculpture_ground_truth_v02.sfmr");
     let in_image_0: Vec<usize> = data
         .image_indexes
         .iter()
@@ -2912,17 +3009,7 @@ fn measured_copy() -> (tempfile::TempDir, String) {
         labels: vec!["first".to_string(), "second".to_string()],
     });
     data.annotations.set_metadata_counts(&mut data.metadata);
-    data.metadata.workspace.absolute_path = dataset
-        .canonicalize()
-        .expect("the dataset is on disk")
-        .display()
-        .to_string();
-    data.metadata.workspace.relative_path = String::new();
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let path = dir.path().join("seoul_bull_measured.sfmr");
-    sfmtool_sfmr_format::write_sfmr(&path, &mut data).expect("the copy writes");
-    let path = path.display().to_string();
-    (dir, path)
+    saved_copy(data, "seoul_bull_measured.sfmr")
 }
 
 /// Wait until the scene holds a reconstruction with `count` distance
@@ -3087,10 +3174,7 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
 /// directory, with the dataset recorded as its workspace: `ridge`, three
 /// vertices in images 0 and 1, and `sill`, two vertices in image 2.
 fn edged_copy() -> (tempfile::TempDir, String) {
-    let dataset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-data/images/seoul_bull_sculpture");
-    let source = dataset.join("seoul_bull_sculpture_ground_truth_v02.sfmr");
-    let mut data = sfmtool_sfmr_format::read_sfmr(&source).expect("the ground truth reads");
+    let mut data = seoul_bull_data("seoul_bull_sculpture_ground_truth_v02.sfmr");
     let vertex = |image: u32, x: f32, y: f32, right: bool| sfmtool_sfmr_format::EdgeVertex {
         image,
         xy: [x, y],
@@ -3113,17 +3197,7 @@ fn edged_copy() -> (tempfile::TempDir, String) {
         },
     ]));
     data.annotations.set_metadata_counts(&mut data.metadata);
-    data.metadata.workspace.absolute_path = dataset
-        .canonicalize()
-        .expect("the dataset is on disk")
-        .display()
-        .to_string();
-    data.metadata.workspace.relative_path = String::new();
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let path = dir.path().join("seoul_bull_edged.sfmr");
-    sfmtool_sfmr_format::write_sfmr(&path, &mut data).expect("the copy writes");
-    let path = path.display().to_string();
-    (dir, path)
+    saved_copy(data, "seoul_bull_edged.sfmr")
 }
 
 /// The Scene tree lists a file's stored edges under an Annotations group, a

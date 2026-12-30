@@ -220,7 +220,10 @@ of the others.
     residual in the fit is `f · (ray × R·d)`, whose length is `f · sin(angle)`,
     so it has a derivative at zero angle. The damping's floor is the bundle
     adjuster's ([bundle-adjustment.md](../../core/geometry/bundle-adjustment.md#the-solve)),
-    so the refit does not depend on the scene's unit.
+    so the refit does not depend on the scene's unit, and its step turns the
+    camera about its own centre
+    ([absolute-pose.md](../../core/geometry/absolute-pose.md#the-step-of-a-pose)),
+    so it does not depend on the scene's origin either.
   - The estimate is accepted when its inliers over all pairs are at least
     `accept_gate` of them. Each target runs on its own, seeded from its own
     index, so running targets in parallel changes no answer.
@@ -646,7 +649,9 @@ Core (`sfmtool-core`, headless):
 - Scene unit: the refit over the same pairs, restated in units that are powers
   of two from `2⁻²⁰` to `2⁴⁰`, gives the same rotation to the bit and the
   translation times the unit; a refit over bearings alone recovers the rotation
-  and leaves the translation as it was.
+  and leaves the camera centre as it was.
+- Scene origin: the refit over the same pairs moved 10⁶ units recovers the same
+  camera, to the rounding of the coordinates.
 
 Bindings (`tests/rust_bindings/`): the name-to-index lookup and its
 `ValueError`, the report dict and its per-image list, a refusal returning a
