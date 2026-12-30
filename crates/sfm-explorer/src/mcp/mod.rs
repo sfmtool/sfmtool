@@ -42,7 +42,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::bench::annotation::AnnotationStep;
+use crate::bench::annotation::EdgeStep;
 use crate::scene::{CameraRef, ImageRef, PointRef, ReconId};
 use crate::state::AppState;
 use crate::viewer_3d::Viewer3D;
@@ -2122,7 +2122,7 @@ pub(crate) fn apply_with_window(
             state,
             &reconstruction_label,
             item.as_deref(),
-            AnnotationStep::SetVertexTangent { vertex, tangent },
+            EdgeStep::SetVertexTangent { vertex, tangent },
         )),
         Command::SetBenchEdgeVertexSides {
             reconstruction_label,
@@ -2134,7 +2134,7 @@ pub(crate) fn apply_with_window(
             state,
             &reconstruction_label,
             item.as_deref(),
-            AnnotationStep::SetVertexSides {
+            EdgeStep::SetVertexSides {
                 vertex,
                 sides: sfmtool_core::bench::EdgeSides {
                     left: surface_left,
@@ -2151,7 +2151,7 @@ pub(crate) fn apply_with_window(
             state,
             &reconstruction_label,
             item.as_deref(),
-            AnnotationStep::SetSides(sfmtool_core::bench::EdgeSides {
+            EdgeStep::SetSides(sfmtool_core::bench::EdgeSides {
                 left: surface_left,
                 right: surface_right,
             }),
@@ -2163,7 +2163,7 @@ pub(crate) fn apply_with_window(
             state,
             &reconstruction_label,
             item.as_deref(),
-            AnnotationStep::Reverse,
+            EdgeStep::Reverse,
         )),
         Command::RemoveBenchEdgeVertex {
             reconstruction_label,
@@ -2173,17 +2173,17 @@ pub(crate) fn apply_with_window(
             state,
             &reconstruction_label,
             item.as_deref(),
-            AnnotationStep::RemoveVertex { vertex },
+            EdgeStep::RemoveVertex { vertex },
         )),
         Command::SetBenchAnnotationLabel {
             reconstruction_label,
             item,
             label,
-        } => done(annotations::step_bench_annotation(
+        } => done(annotations::set_bench_annotation_label(
             state,
             &reconstruction_label,
             item.as_deref(),
-            AnnotationStep::SetLabel(label),
+            &label,
         )),
         Command::PutMeasurementOnBench {
             reconstruction_label,

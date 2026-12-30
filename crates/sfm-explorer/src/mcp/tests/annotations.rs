@@ -9,7 +9,7 @@
 use super::*;
 use crate::annotations::edge::fixture::{ALONG_X, SLANTED};
 use crate::annotations::EdgeRef;
-use crate::bench::annotation::AnnotationStep;
+use crate::bench::annotation::EdgeStep;
 
 /// Why no tangent is offered for a vertex with no neighbour in its image.
 const NO_NEIGHBOUR: &str = "no neighbouring vertex is in this vertex's image at another pixel, so \
@@ -798,18 +798,13 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
     for (tool, arguments, expected) in [
         (
             "commit_bench_annotation",
-            json!({ "reconstruction_label": "edged", "item": measurement }),
-            format!("{measurement} is a measurement, not an edge: the measurement tools take it."),
-        ),
-        (
-            "commit_bench_annotation",
             json!({ "reconstruction_label": "edged", "item": 7 }),
             "item".to_string(),
         ),
         (
             "get_annotation",
             json!({ "item": measurement }),
-            format!("{measurement} is a measurement, not an edge: the measurement tools take it."),
+            format!("{measurement} is a distance, not an edge."),
         ),
         (
             "get_annotation",
@@ -850,9 +845,7 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
         json!({ "item": "edge #0" }),
     );
     assert!(
-        error
-            .0
-            .contains("edge #0 is an edge, not a measurement: the annotation tools take it."),
+        error.0.contains("edge #0 is an edge, not a distance."),
         "{error}"
     );
 }
@@ -1034,11 +1027,11 @@ fn a_selection_tool_selects_a_vertex_the_annotation_has() {
     }
 
     // With the edge's item focused the vertices are the item's.
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
-    let remove = AnnotationStep::RemoveVertex { vertex: 0 };
+    let remove = EdgeStep::RemoveVertex { vertex: 0 };
     for held in ["edge #0 has 2 vertices,", "edge #0 has 1 vertex,"] {
-        state.step_bench_annotation(id, "edge #0", &remove).unwrap();
+        state.step_bench_edge(id, "edge #0", &remove).unwrap();
         let error = refused_call(
             &mut state,
             &mut viewer,

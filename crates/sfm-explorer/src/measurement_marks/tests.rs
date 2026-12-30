@@ -404,7 +404,7 @@ fn the_hover_text_sits_right_of_the_pointer_and_moves_left_at_the_right_edge() {
 fn an_unchanged_key_builds_the_layer_once() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let mut cache = MeasurementLayerCache::default();
     cache.update(&state, true);
@@ -459,17 +459,17 @@ fn each_input_of_the_key_builds_the_layer_again() {
         }),
         ("the focused item", |state, at| {
             state
-                .put_measurement_on_bench(DistanceRef::new(at.id, 0))
+                .put_annotation_on_bench(DistanceRef::new(at.id, 0))
                 .unwrap();
         }),
         ("a step on the item", |state, at| {
-            let label = state.focused_measurement_label(at.id).unwrap().to_string();
+            let label = state.focused_distance_label(at.id).unwrap().to_string();
             state
-                .set_bench_measurement_label(at.id, &label, "door")
+                .set_bench_annotation_label(at.id, &label, "door")
                 .unwrap();
         }),
         ("the item's label on the bench", |state, at| {
-            let label = state.focused_measurement_label(at.id).unwrap().to_string();
+            let label = state.focused_distance_label(at.id).unwrap().to_string();
             state.rename_bench_item(at.id, &label, "renamed").unwrap();
         }),
         ("a task starting on the node", |state, at| {
@@ -490,9 +490,7 @@ fn each_input_of_the_key_builds_the_layer_again() {
             state.finish_background_task(at.task.take().unwrap());
         }),
         ("the document", |state, at| {
-            state
-                .delete_measurement(DistanceRef::new(at.id, 4))
-                .unwrap();
+            state.delete_annotation(DistanceRef::new(at.id, 4)).unwrap();
         }),
         ("the display transform", |state, _| {
             state.scene[0].history.transform_mut().scale = 2.0

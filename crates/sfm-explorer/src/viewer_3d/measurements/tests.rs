@@ -1061,11 +1061,11 @@ fn the_instances_are_built_when_their_key_changes_and_not_for_the_camera() {
         assert!(viewer.measurement_upload.is_none(), "{what}, a frame later");
     };
     let put = state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     changed(&mut viewer, &mut state, "the item focused");
     state
-        .set_bench_measurement_label(id, &put.label, "door")
+        .set_bench_annotation_label(id, &put.label, "door")
         .unwrap();
     changed(&mut viewer, &mut state, "a step on the item");
     state.undo(id).unwrap();

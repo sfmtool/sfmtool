@@ -109,7 +109,7 @@ fn a_ctrl_click_replaces_the_other_kind_and_then_clears_the_selection() {
     assert_eq!(state.selected_edge(), None);
     state.click_annotation(distance, Click::Toggle);
     assert_eq!(state.selected_annotation, None);
-    assert_eq!(last_row(&state).as_deref(), Some("Deselected measurement"));
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected distance"));
 }
 
 /// `clear_selection` clears the one selection whichever kind it holds, with
@@ -157,7 +157,7 @@ fn selecting_a_row_of_the_other_kind_unfocuses_the_focused_item() {
         ]
     );
 
-    state.put_measurement_on_bench(distance).unwrap();
+    state.put_annotation_on_bench(distance).unwrap();
     assert_eq!(
         state.focused_item_label(id),
         Some("distance #0"),
@@ -193,10 +193,10 @@ fn focusing_an_item_sets_or_clears_the_one_selection_for_both_kinds() {
     let (mut state, id) = measured_and_edged_state();
     // With the box clear a new measurement is not committed, so it has no
     // origin.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     let distance = DistanceRef::new(id, 2);
     let edge = EdgeRef::new(id, 0);
-    state.put_measurement_on_bench(distance).unwrap();
+    state.put_annotation_on_bench(distance).unwrap();
     state.put_annotation_on_bench(edge).unwrap();
     assert_eq!(state.selected_edge(), Some(edge), "test setup");
 
@@ -289,7 +289,7 @@ fn an_image_delete_and_its_undo_follow_the_row_map_of_the_selections_kind() {
 fn a_delete_of_one_kind_leaves_a_selection_of_the_other_kind_on_its_row() {
     let (mut state, id) = measured_and_edged_state();
     state.select_annotation(EdgeRef::new(id, 2));
-    state.delete_measurement(DistanceRef::new(id, 0)).unwrap();
+    state.delete_annotation(DistanceRef::new(id, 0)).unwrap();
     assert_eq!(measurements_stored(&state, id), 4, "test setup");
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
     state.undo(id).unwrap();
@@ -309,16 +309,16 @@ fn a_delete_of_one_kind_leaves_a_selection_of_the_other_kind_on_its_row() {
 #[test]
 fn a_commit_selects_its_row_over_a_selection_of_the_other_kind() {
     let (mut state, id) = measured_and_edged_state();
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     let edge = EdgeRef::new(id, 1);
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 3))
+        .put_annotation_on_bench(DistanceRef::new(id, 3))
         .unwrap();
     state.unfocus_bench_item();
     state.select_annotation(edge);
     assert_eq!(state.selected_edge(), Some(edge), "test setup");
-    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
-    assert_eq!(state.selected_distance(), Some(committed.measurement));
+    let committed = state.commit_bench_annotation(id, "distance #3").unwrap();
+    assert_eq!(state.selected_annotation, Some(committed.annotation));
     assert_eq!(state.selected_edge(), None);
 
     state.put_annotation_on_bench(edge).unwrap();
@@ -340,7 +340,7 @@ fn a_commit_selects_its_row_over_a_selection_of_the_other_kind() {
 #[test]
 fn a_commit_unfocuses_a_focused_item_of_the_other_kind() {
     let (mut state, id) = measured_and_edged_state();
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     let edge = EdgeRef::new(id, 1);
     state.put_annotation_on_bench(edge).unwrap();
     let started = state
@@ -358,18 +358,18 @@ fn a_commit_unfocuses_a_focused_item_of_the_other_kind() {
         "test setup"
     );
     let committed = state.commit_bench_annotation(id, "edge #1").unwrap();
-    assert_eq!(state.selected_edge(), Some(committed.annotation));
+    assert_eq!(state.selected_annotation, Some(committed.annotation));
     assert_eq!(state.focused_item_label(id), None);
     assert_eq!(state.selected_annotation_vertex(), None);
 
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 3))
+        .put_annotation_on_bench(DistanceRef::new(id, 3))
         .unwrap();
     state.focus_bench_item(id, "edge #1").unwrap();
     assert_eq!(state.selected_edge(), Some(edge), "test setup");
     assert_eq!(state.focused_item_label(id), Some("edge #1"), "test setup");
-    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
-    assert_eq!(state.selected_distance(), Some(committed.measurement));
+    let committed = state.commit_bench_annotation(id, "distance #3").unwrap();
+    assert_eq!(state.selected_annotation, Some(committed.annotation));
     assert_eq!(state.selected_edge(), None);
     assert_eq!(state.focused_item_label(id), None);
 }
@@ -382,7 +382,7 @@ fn a_commit_unfocuses_a_focused_item_of_the_other_kind() {
 #[test]
 fn a_focused_track_stays_and_an_undone_commit_leaves_the_other_kind() {
     let (mut state, id) = measured_and_edged_state();
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
         .put_point_on_bench(PointRef::new(id, 0), None)
         .unwrap();
@@ -411,8 +411,12 @@ fn a_focused_track_stays_and_an_undone_commit_leaves_the_other_kind() {
     state.select_annotation(distance);
     assert_eq!(state.focused_item_label(id), None, "test setup");
     let committed = state.commit_bench_annotation(id, "edge #1").unwrap();
-    assert_eq!(committed.annotation, EdgeRef::new(id, 2), "test setup");
-    assert_eq!(state.selected_edge(), Some(committed.annotation));
+    assert_eq!(
+        committed.annotation,
+        EdgeRef::new(id, 2).into(),
+        "test setup"
+    );
+    assert_eq!(state.selected_annotation, Some(committed.annotation));
 
     state.select_annotation(distance);
     state.undo(id).unwrap();
@@ -422,7 +426,7 @@ fn a_focused_track_stays_and_an_undone_commit_leaves_the_other_kind() {
 
     state.select_annotation(committed.annotation);
     assert_eq!(
-        state.selected_edge(),
+        state.selected_annotation,
         Some(committed.annotation),
         "test setup"
     );

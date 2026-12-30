@@ -698,14 +698,14 @@ fn the_layer_is_built_only_when_what_it_reads_changes() {
     let edge = EdgeRef::new(id, 0);
     state.select_annotation(edge);
     updated(&state, true, 3, "the selection");
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     state.put_annotation_on_bench(edge).unwrap();
     updated(&state, true, 4, "the focused item");
-    let step = crate::bench::annotation::AnnotationStep::SetSides(EdgeSides {
+    let step = crate::bench::annotation::EdgeStep::SetSides(EdgeSides {
         left: true,
         right: true,
     });
-    state.step_bench_annotation(id, "edge #0", &step).unwrap();
+    state.step_bench_edge(id, "edge #0", &step).unwrap();
     updated(&state, true, 5, "a step on the item");
     state.commit_bench_annotation(id, "edge #0").unwrap();
     updated(&state, true, 6, "the commit");

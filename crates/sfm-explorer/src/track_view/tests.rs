@@ -911,7 +911,7 @@ fn a_focused_measurement_is_neither_counted_nor_offered() {
     use crate::annotations::distance::DistanceRef;
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state.deselect_point();
     let (mut panel, ctx) = settled(&mut state);

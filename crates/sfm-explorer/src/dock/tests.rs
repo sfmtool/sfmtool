@@ -791,7 +791,7 @@ fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
 #[test]
 fn an_edge_items_gestures_reach_their_steps() {
     use crate::annotation_view::AnnotationViewResponse;
-    use crate::bench::annotation::AnnotationStep;
+    use crate::bench::annotation::EdgeStep;
     use crate::click::Click;
     use crate::measurement_marks::MeasurementGesture;
     let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
@@ -818,11 +818,11 @@ fn an_edge_items_gestures_reach_their_steps() {
     let edit = |tangent| MeasurementGesture::EditEdge {
         node: id,
         item: "edge #0".into(),
-        step: AnnotationStep::SetVertexTangent { vertex: 0, tangent },
+        step: EdgeStep::SetVertexTangent { vertex: 0, tangent },
     };
     apply(&mut state, edit([0.0, 2.0]));
     let first = |state: &AppState| {
-        let item = state.bench_annotation(id, "edge #0").unwrap();
+        let item = state.bench_edge(id, "edge #0").unwrap();
         item.as_edge().unwrap().vertices[0]
     };
     assert_eq!(first(&state).tangent, [0.0, 1.0]);
@@ -892,7 +892,6 @@ fn an_edge_items_gestures_reach_their_steps() {
 fn an_edges_requests_reach_their_steps() {
     use crate::annotation_view::AnnotationViewResponse;
     use crate::annotations::EdgeRef;
-    use crate::bench::annotation::AnnotationStep;
     let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     let mut track_view = TrackView::new();
     let mut apply = |state: &mut AppState, response: AnnotationViewResponse| {
@@ -923,8 +922,9 @@ fn an_edges_requests_reach_their_steps() {
         ..Default::default()
     };
     apply(&mut state, auto(false));
-    let step = AnnotationStep::SetLabel("lintel".into());
-    state.step_bench_annotation(id, "edge #1", &step).unwrap();
+    state
+        .set_bench_annotation_label(id, "edge #1", "lintel")
+        .unwrap();
     let label = |state: &AppState| {
         let node = state.node(id).unwrap();
         crate::annotations::edge::edge_rows(node.edited().annotations())[1]
@@ -933,7 +933,7 @@ fn an_edges_requests_reach_their_steps() {
     };
     assert_eq!(label(&state), "sill");
     let commit = |item: &str| AnnotationViewResponse {
-        commit_annotation: Some((id, item.to_string())),
+        commit: Some((id, item.to_string())),
         ..Default::default()
     };
     apply(&mut state, commit("edge #1"));
@@ -945,11 +945,11 @@ fn an_edges_requests_reach_their_steps() {
     assert_eq!(last.text, "Nothing on the bench is called edge #9.");
 
     let set_label = |to: &str| AnnotationViewResponse {
-        set_annotation_label: Some((id, "edge #1".to_string(), to.to_string())),
+        set_label: Some((id, "edge #1".to_string(), to.to_string())),
         ..Default::default()
     };
     apply(&mut state, set_label("rim"));
-    assert_eq!(state.bench_annotation(id, "edge #1").unwrap().label, "rim");
+    assert_eq!(state.bench_edge(id, "edge #1").unwrap().label, "rim");
     assert_eq!(label(&state), "lintel");
     apply(&mut state, auto(true));
     assert_eq!(label(&state), "rim");
@@ -1001,7 +1001,7 @@ fn the_measurement_header_fields_reach_their_steps() {
     use crate::annotations::distance::DistanceRef;
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let mut track_view = TrackView::new();
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
@@ -1014,7 +1014,7 @@ fn the_measurement_header_fields_reach_their_steps() {
             },
         );
     });
-    let item = state.bench_measurement(id, "distance #0").unwrap();
+    let item = state.bench_distance(id, "distance #0").unwrap();
     assert_eq!(item.label, "paw width");
     let last = state.action_log.entries().last().expect("a row");
     assert!(last.failed);
@@ -1041,7 +1041,7 @@ fn the_measurement_header_fields_reach_their_steps() {
         "Cannot set the label of distance #0: a label has at most 512 characters, and this one \
          has 513."
     );
-    let item = state.bench_measurement(id, "distance #0").unwrap();
+    let item = state.bench_distance(id, "distance #0").unwrap();
     assert_eq!(item.label, "paw width");
 }
 
@@ -1052,9 +1052,9 @@ fn a_switch_popup_row_reaches_its_step() {
     use crate::annotations::distance::{DistanceRef, EndpointSide};
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let before = state.node(id).unwrap().history.versions().len();
     let mut track_view = TrackView::new();
@@ -1079,7 +1079,7 @@ fn a_switch_popup_row_reaches_its_step() {
         node.history.current_version().label,
         "Moved endpoint A of distance #1 from image_000.jpg to image_001.jpg"
     );
-    let item = state.bench_measurement(id, "distance #1").unwrap();
+    let item = state.bench_distance(id, "distance #1").unwrap();
     let a = item.as_distance().unwrap().endpoints[0].unwrap();
     assert_eq!((a.image, a.pixel), (1, [415.0, 240.0]));
 }
@@ -1094,9 +1094,9 @@ fn the_endpoint_fields_reach_their_step() {
     use crate::bench::annotation::distance::EndpointSet;
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let set = |pixel: [f64; 2]| EndpointSet {
         node: id,
@@ -1122,7 +1122,7 @@ fn the_endpoint_fields_reach_their_step() {
         node.history.current_version().label,
         "Moved endpoint B of distance #0 to image_001.jpg (100.0, 50.5)"
     );
-    let b = state.bench_measurement(id, "distance #0").unwrap();
+    let b = state.bench_distance(id, "distance #0").unwrap();
     let b = b.as_distance().unwrap().endpoints[1].unwrap();
     assert_eq!((b.image, b.pixel), (1, [100.0, 50.5]));
 

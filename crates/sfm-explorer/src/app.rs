@@ -1691,7 +1691,7 @@ fn apply_bench_edit(
 /// A Scene tree double-click on a Measurements row, or *Edit on Bench* in its
 /// menu: put the measurement on the bench and focus it, or focus its item
 /// where it is on the bench already
-/// ([`crate::state::AppState::put_measurement_on_bench`], which selects it),
+/// ([`crate::state::AppState::put_annotation_on_bench`], which selects it),
 /// raise Annotation View beside the tree, and frame the measurement's finite
 /// endpoints in the 3D view, keeping its orientation
 /// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]). A measurement
@@ -1706,7 +1706,7 @@ pub(crate) fn apply_measurement_open(
     measurement: crate::annotations::distance::DistanceRef,
     current_time: f64,
 ) {
-    if let Err(why) = state.put_measurement_on_bench(measurement) {
+    if let Err(why) = state.put_annotation_on_bench(measurement) {
         state.action_log.fail(crate::action_log::Kind::Bench, why);
         return;
     }

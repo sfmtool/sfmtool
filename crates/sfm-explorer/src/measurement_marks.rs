@@ -284,13 +284,13 @@ impl AppState {
     /// measurements* `show_all` ([`MeasurementLayerKey`]).
     pub(crate) fn measurement_layer_key(&self, show_all: bool) -> MeasurementLayerKey {
         let item = self.focused_item().and_then(|focused| {
-            let label = self.focused_measurement_label(focused.node)?;
+            let label = self.focused_distance_label(focused.node)?;
             Some(ItemKey {
                 node: focused.node,
                 label: label.to_string(),
-                item: Arc::clone(self.bench_measurement(focused.node, label)?),
+                item: Arc::clone(self.bench_distance(focused.node, label)?),
                 editable: self
-                    .bench_edit_refusal(focused.node, ViewOnlyStep::MeasurementEdit)
+                    .bench_edit_refusal(focused.node, ViewOnlyStep::AnnotationEdit)
                     .is_none(),
             })
         });
@@ -412,8 +412,8 @@ impl AppState {
     /// with no measurement item focused.
     fn drawn_item(&self) -> Option<DrawnMeasurement> {
         let id = self.focused_item()?.node;
-        let label = self.focused_measurement_label(id)?;
-        let item = self.bench_measurement(id, label)?;
+        let label = self.focused_distance_label(id)?;
+        let item = self.bench_distance(id, label)?;
         let node = self.node(id)?;
         let distance = item.as_distance()?;
         let reading = node.item_reading(item);
@@ -443,7 +443,7 @@ impl AppState {
             width: ITEM_LINE_WIDTH,
             selected_vertex: self.selected_item_vertex(id),
             handles: self
-                .bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit)
+                .bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
                 .is_none(),
         })
     }
@@ -999,7 +999,7 @@ pub(crate) enum MeasurementGesture {
         node: ReconId,
         /// The item, by its label on the bench.
         item: String,
-        step: crate::bench::annotation::AnnotationStep,
+        step: crate::bench::annotation::EdgeStep,
     },
 }
 

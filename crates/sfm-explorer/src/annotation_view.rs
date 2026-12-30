@@ -32,7 +32,8 @@ use crate::annotations::distance::{
     self, DistanceRef, DistanceResult, DistanceRow, EndpointSide, ItemReading, MINUS,
 };
 use crate::annotations::AnnotationRef;
-use crate::bench::annotation::distance::AUTO_COMMIT_LABEL;
+use crate::bench::annotation::AnnotationItem;
+use crate::bench::annotation::AUTO_COMMIT_LABEL;
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::document::VersionSerial;
@@ -101,20 +102,15 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) set_edit: Option<(ReconId, bool)>,
     /// *Auto-Commit* was ticked (`true`) or cleared.
     pub(crate) set_auto_commit: Option<bool>,
-    /// *Commit* was clicked on the measurement item with this label.
-    pub(crate) commit: Option<(ReconId, String)>,
     /// *Commit* was clicked on the annotation item with this label.
-    pub(crate) commit_annotation: Option<(ReconId, String)>,
+    pub(crate) commit: Option<(ReconId, String)>,
     /// *Discard* was clicked on the item with this label.
     pub(crate) discard: Option<(ReconId, String)>,
     /// *Rename* was committed: the item, and the label it should take.
     pub(crate) rename: Option<(ReconId, String, String)>,
-    /// The label field of a measurement item was committed: the item, and the
-    /// label it should hold.
-    pub(crate) set_label: Option<(ReconId, String, String)>,
     /// The label field of an annotation item was committed: the item, and the
     /// label it should hold.
-    pub(crate) set_annotation_label: Option<(ReconId, String, String)>,
+    pub(crate) set_label: Option<(ReconId, String, String)>,
     /// The stated distance field was committed: the item, and the text typed.
     pub(crate) set_distance: Option<(ReconId, String, String)>,
     /// A row of an endpoint's *Switch image…* popup was clicked.
@@ -780,7 +776,7 @@ impl AnnotationView {
         let selected_edge = state
             .selected_edge()
             .filter(|a| a.recon == node.id && state.holds_annotation(*a));
-        let editing = state.focused_measurement_label(node.id).map(str::to_string);
+        let editing = state.focused_distance_label(node.id).map(str::to_string);
         let editing_annotation = state.focused_edge_label(node.id).map(str::to_string);
         let shown_item = editing.as_ref().or(editing_annotation.as_ref());
         self.annotation_label_draft = self
@@ -880,12 +876,14 @@ impl AnnotationView {
         resolved: &[ResolvedDistanceMeasurement],
         response: &mut AnnotationViewResponse,
     ) {
-        let Some(item) = state.bench_measurement(node.id, label).cloned() else {
+        let Some(item) = state.bench_distance(node.id, label).cloned() else {
             return;
         };
         let reading = node.item_reading(&item);
         self.reading = Some(Arc::clone(&reading));
-        let origin = state.resolved_measurement_origin(node, &item);
+        let origin = AnnotationItem::Distance(&item)
+            .origin_in(node)
+            .map(|row| row.index() as u32);
         let unit = node.recon().metadata.world_space_unit.as_deref();
         let endpoints = item.as_distance().map_or([None, None], |d| d.endpoints);
         let blocks: [Option<Endpoint>; 2] = [0, 1].map(|k| {
@@ -907,9 +905,9 @@ impl AnnotationView {
                     label,
                     noun: MEASUREMENT_NOUN,
                     rename_name: RENAME_NAME,
-                    commit_refusal: state.measurement_commit_refusal(node.id, label),
-                    uncommitted: state.measurement_auto_commit
-                        && state.measurement_uncommitted(node.id, label),
+                    commit_refusal: state.annotation_commit_refusal(node.id, label),
+                    uncommitted: state.annotation_auto_commit
+                        && state.annotation_uncommitted(node.id, label),
                     refusal_expected: false,
                 };
                 if self.show_toolbar(ui, state, toolbar, response) {
@@ -925,7 +923,7 @@ impl AnnotationView {
                 let edit = ItemEdit {
                     label,
                     item: &item,
-                    refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit),
+                    refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit),
                 };
                 self.show_blocks(
                     ui,
@@ -961,7 +959,7 @@ impl AnnotationView {
         item: &EditableMeasurement,
         response: &mut AnnotationViewResponse,
     ) {
-        let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit);
+        let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit);
         let bare = crate::bench::annotation::distance::bare_unit(
             node.recon().metadata.world_space_unit.as_deref(),
         );
@@ -1072,7 +1070,7 @@ impl AnnotationView {
             refusal_expected,
         } = item;
         let busy = state.busy_refusal(id);
-        let auto = state.measurement_auto_commit;
+        let auto = state.annotation_auto_commit;
         let mut commit = false;
         ui.vertical(|ui| {
             ui.horizontal_wrapped(|ui| {
@@ -1683,15 +1681,9 @@ fn show_edit_box(
         match selected {
             None => recent
                 .is_none()
-                .then(crate::bench::annotation::distance::nothing_to_edit),
+                .then(crate::bench::annotation::nothing_to_edit),
             Some(selected) => {
-                let on_bench = match selected {
-                    AnnotationRef::Distance(measurement) => {
-                        state.bench_item_from_measurement(measurement)
-                    }
-                    AnnotationRef::Edge(edge) => state.bench_item_from_annotation(edge),
-                };
-                if on_bench.is_some() {
+                if state.bench_item_from_annotation(selected).is_some() {
                     None
                 } else {
                     state.busy_refusal(id)

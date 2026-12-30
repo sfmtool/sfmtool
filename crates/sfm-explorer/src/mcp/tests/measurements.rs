@@ -258,9 +258,7 @@ fn put_measurement_on_bench_puts_on_once_and_get_bench_lists_it() {
         json!({ "reconstruction_label": "measured" }),
     );
     assert!(
-        error
-            .0
-            .contains("distance #3 is a measurement, not a track"),
+        error.0.contains("distance #3 is a distance, not a track"),
         "{error}"
     );
 }
@@ -382,9 +380,7 @@ fn a_track_tool_naming_a_measurement_says_what_it_is() {
                 "min_zncc": 0.5 }),
     );
     assert!(
-        error
-            .0
-            .contains("distance #1 is a measurement, not a track"),
+        error.0.contains("distance #1 is a distance, not a track"),
         "{error}"
     );
     assert!(!error.0.contains("Nothing on the bench"), "{error}");
@@ -397,7 +393,7 @@ fn a_track_tool_naming_a_measurement_says_what_it_is() {
 fn set_bench_measurement_label_sets_the_focused_item_s_label() {
     let (mut state, id, mut viewer) = measured();
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     call(
         &mut state,
         &mut viewer,
@@ -419,7 +415,7 @@ fn set_bench_measurement_label_sets_the_focused_item_s_label() {
     );
     assert_eq!(set["dirty"], false);
     assert_eq!(
-        state.bench_measurement(id, "distance #2").unwrap().label,
+        state.bench_distance(id, "distance #2").unwrap().label,
         "paw width"
     );
     let again = call(
@@ -446,7 +442,7 @@ fn set_bench_measurement_label_sets_the_focused_item_s_label() {
 fn set_bench_measurement_distance_reads_text_and_numbers() {
     let (mut state, id, mut viewer) = measured();
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     call(
         &mut state,
         &mut viewer,
@@ -477,7 +473,7 @@ fn set_bench_measurement_distance_reads_text_and_numbers() {
     assert_eq!(bare["unit"], "m");
     assert_eq!(
         state
-            .bench_measurement(id, "distance #2")
+            .bench_distance(id, "distance #2")
             .unwrap()
             .as_distance()
             .map(|d| (d.distance, d.unit))
@@ -513,7 +509,7 @@ fn set_bench_measurement_distance_reads_text_and_numbers() {
 fn an_endpoint_switched_over_the_wire_lands_on_the_same_point() {
     let (mut state, id, mut viewer) = measured();
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     call(
         &mut state,
         &mut viewer,
@@ -723,7 +719,7 @@ fn get_point_reference_pixel_gives_the_pixel_the_point_menu_takes() {
 fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     let mut viewer = Viewer3D::new();
     state.hide_panel(crate::dock::Tab::AnnotationView);
     let made = call(
@@ -741,7 +737,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     assert_eq!(made["changed"], true);
     assert_eq!(made["camera_image"], 1);
     assert_eq!(made["pixel"], json!([141.6, 198.4]));
-    assert_eq!(state.focused_measurement_label(id), Some(label));
+    assert_eq!(state.focused_distance_label(id), Some(label));
     assert!(!state.is_panel_open(crate::dock::Tab::AnnotationView));
 
     let item = call(

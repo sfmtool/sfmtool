@@ -630,8 +630,8 @@ pub(in crate::image_detail) fn drag(
 fn a_handle_drag_sets_the_endpoint_in_one_version() {
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let m = DistanceRef::new(id, 0);
-    state.put_measurement_on_bench(m).unwrap();
-    let label = state.focused_measurement_label(id).unwrap().to_string();
+    state.put_annotation_on_bench(m).unwrap();
+    let label = state.focused_distance_label(id).unwrap().to_string();
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let a = at_pixel(&state, &detail, 0, EndpointSide::A);
@@ -689,7 +689,7 @@ fn a_view_only_bench_draws_no_handles() {
     ));
     assert!(state.bench_is_view_only(id));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -771,7 +771,7 @@ fn the_indicator_points_to_an_endpoint_outside_the_view_and_centres_it() {
 fn escape_abandons_a_handle_drag() {
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -838,7 +838,7 @@ fn escape_abandons_a_handle_drag() {
 fn selecting_another_image_abandons_a_handle_drag() {
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let a = at_pixel(&state, &ImageDetail::new(), 0, EndpointSide::A);
     let by = egui::vec2(42.0, 21.0);
@@ -850,7 +850,7 @@ fn selecting_another_image_abandons_a_handle_drag() {
 fn state_with_a_handle() -> (AppState, egui::Pos2) {
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let a = at_pixel(&state, &ImageDetail::new(), 1, EndpointSide::A);
     (state, a)

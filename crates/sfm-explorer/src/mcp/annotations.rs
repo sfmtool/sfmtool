@@ -23,9 +23,8 @@ use sfmtool_core::EdgeAnnotationRow;
 
 use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
 use crate::annotations::{distinct_images, edge, AnnotationRef, EdgeRef};
-use crate::bench::annotation::{
-    a_measurement_not_an_edge, a_track_not_an_annotation, AnnotationCommitted, AnnotationStep,
-};
+use crate::bench::annotation::{AnnotationCommitted, AnnotationItem, EdgeStep};
+use crate::bench::another_kind_of_item;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 use distance::insert_auto_commit;
@@ -171,7 +170,7 @@ fn resolve_annotation(
 
 /// The annotation item called `item` on node `id`'s bench, or the sentence
 /// that says what the label names instead.
-fn bench_annotation<'a>(
+fn bench_edge<'a>(
     state: &'a AppState,
     id: ReconId,
     item: &str,
@@ -179,8 +178,7 @@ fn bench_annotation<'a>(
     let node = state.node(id).expect("resolved by the caller");
     match node.history.current_bench().get(item) {
         Some(BenchItem::Annotation(annotation)) => Ok(annotation),
-        Some(BenchItem::Track(_)) => Err(ToolError::new(a_track_not_an_annotation(item))),
-        Some(BenchItem::Measurement(_)) => Err(ToolError::new(a_measurement_not_an_edge(item))),
+        Some(other) => Err(ToolError::new(another_kind_of_item(item, other, "an edge"))),
         None => Err(ToolError::new(format!(
             "Nothing on {}'s bench is called {item}.",
             node.label
@@ -200,13 +198,13 @@ pub(super) fn bench_entry(
 ) -> Value {
     let origin = state
         .node(id)
-        .and_then(|node| state.resolved_annotation_origin(node, annotation));
+        .and_then(|node| AnnotationItem::Edge(annotation).origin_in(node));
     json!({
         "item": item,
         "kind": "annotation",
         "focused": state.focused_item_label(id) == Some(item),
         "annotation_kind": annotation.kind().name(),
-        "origin": origin.map(|index| json!({ "annotation_index": index })),
+        "origin": origin.map(|row| json!({ "annotation_index": row.index() })),
         "label": annotation.label,
         "counts": {
             "vertices": annotation.vertex_count(),
@@ -234,7 +232,7 @@ fn item_image_count(annotation: &EditableAnnotation) -> usize {
 /// `float64`, which a commit narrows to the file's `float32`.
 fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
     let node = state.node(id).expect("resolved by the caller");
-    let annotation = bench_annotation(state, id, item)?;
+    let annotation = bench_edge(state, id, item)?;
     let mut out = bench_entry(state, id, item, annotation);
     let vertices: Vec<Value> = (0..annotation.vertex_count())
         .filter_map(|vertex| item_vertex(node, annotation, vertex))
@@ -306,9 +304,9 @@ pub(super) fn create_bench_edge(
     let started = started.expect("a start that succeeded named its item");
     let item = started.label;
     let held = state
-        .bench_annotation(id, &item)
+        .bench_edge(id, &item)
         .and_then(|annotation| annotation.as_edge()?.vertices.first().copied());
-    let on = state.measurement_auto_commit;
+    let on = state.annotation_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
     insert_auto_commit(object, on, &started.commit, committed_row);
     object.insert("item".into(), json!(item));
@@ -364,7 +362,7 @@ fn offered_tangent(annotation: &EditableAnnotation, vertex: usize) -> Value {
 }
 
 /// One step tool of an annotation item
-/// ([`AppState::step_bench_annotation`]), on the item named or the focused
+/// ([`AppState::step_bench_edge`]), on the item named or the focused
 /// one.
 ///
 /// The reply is the edit reply (`changed` false and a `report` where the item
@@ -379,19 +377,19 @@ pub(super) fn step_bench_annotation(
     state: &mut AppState,
     reconstruction_label: &str,
     named: Option<&str>,
-    step: AnnotationStep,
+    step: EdgeStep,
 ) -> JsonReply {
     let (id, item) = annotation_target(state, reconstruction_label, named)?;
     let mut done = None;
     let mut reply = edit::edited(state, id, |state| {
         state
-            .step_bench_annotation(id, &item, &step)
+            .step_bench_edge(id, &item, &step)
             .map(|step| done = Some(step))
     })?;
     let done = done.expect("a step that succeeded said what it did");
     let node = state.node(id).expect("resolved by the target");
-    let annotation = bench_annotation(state, id, &item)?;
-    let on = state.measurement_auto_commit;
+    let annotation = bench_edge(state, id, &item)?;
+    let on = state.annotation_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
     insert_auto_commit(object, on, &done.commit, committed_row);
     object.insert("item".into(), json!(item));
@@ -400,7 +398,7 @@ pub(super) fn step_bench_annotation(
     if let Some(vertex) = done.vertex.and_then(|v| item_vertex(node, annotation, v)) {
         object.insert("vertex".into(), vertex);
     }
-    if matches!(step, AnnotationStep::AddVertex { .. }) {
+    if matches!(step, EdgeStep::AddVertex { .. }) {
         let from = done.tangent_from.map_or("argument", |from| from.name());
         object.insert("tangent_from".into(), json!(from));
     }
@@ -409,7 +407,7 @@ pub(super) fn step_bench_annotation(
 
 /// `add_bench_edge_vertex`: one more vertex on an edge item, at `pixel` of
 /// the camera image named, at the end or at the index `vertex`
-/// ([`AnnotationStep::AddVertex`]).
+/// ([`EdgeStep::AddVertex`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn add_bench_edge_vertex(
     state: &mut AppState,
@@ -423,7 +421,7 @@ pub(super) fn add_bench_edge_vertex(
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(reconstruction_label))?;
     let image = super::resolve_camera_image(state, id, selector)?.index() as u32;
-    let step = AnnotationStep::AddVertex {
+    let step = EdgeStep::AddVertex {
         vertex,
         image,
         pixel,
@@ -434,7 +432,7 @@ pub(super) fn add_bench_edge_vertex(
 }
 
 /// `set_bench_edge_vertex`: move vertex `vertex` of an edge item to `pixel`
-/// of the camera image named ([`AnnotationStep::MoveVertex`]).
+/// of the camera image named ([`EdgeStep::MoveVertex`]).
 pub(super) fn set_bench_edge_vertex(
     state: &mut AppState,
     reconstruction_label: &str,
@@ -446,13 +444,42 @@ pub(super) fn set_bench_edge_vertex(
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(reconstruction_label))?;
     let image = super::resolve_camera_image(state, id, selector)?.index() as u32;
-    let step = AnnotationStep::MoveVertex {
+    let step = EdgeStep::MoveVertex {
         vertex,
         image,
         pixel,
         tangent,
     };
     step_bench_annotation(state, reconstruction_label, named, step)
+}
+
+/// `set_bench_annotation_label`: the label field of Annotation View's edited
+/// mode ([`AppState::set_bench_annotation_label`]), on the item named or the
+/// focused one. The reply names the item, carries the annotation's label as it
+/// stands after the call, and says what became of the commit
+/// ([`insert_auto_commit`]).
+pub(super) fn set_bench_annotation_label(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+    label: &str,
+) -> JsonReply {
+    let (id, item) = annotation_target(state, reconstruction_label, named)?;
+    let mut step = None;
+    let mut reply = edit::edited(state, id, |state| {
+        state
+            .set_bench_annotation_label(id, &item, label)
+            .map(|done| step = Some(done))
+    })?;
+    let step = step.expect("a step that succeeded said what it did");
+    let on = state.annotation_auto_commit;
+    let count = bench_edge(state, id, &item)?.vertex_count();
+    let object = reply.as_object_mut().expect("an edit reply is an object");
+    insert_auto_commit(object, on, &step.commit, committed_row);
+    object.insert("item".into(), json!(item));
+    object.insert("annotation_label".into(), json!(label));
+    object.insert("vertex_count".into(), json!(count));
+    Ok(reply)
 }
 
 /// The node an annotation item tool names, and the item: the one named, or

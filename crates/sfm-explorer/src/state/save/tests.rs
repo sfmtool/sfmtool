@@ -767,10 +767,10 @@ fn a_save_writes_the_value_s_own_measurements() {
     }
     let id = state.append_node(SceneNode::from_path(&path, recon));
     let first = crate::annotations::distance::DistanceRef::new(id, 0);
-    let put = state.put_measurement_on_bench(first).expect("a stored row");
-    state.delete_measurement(first).expect("a stored row");
+    let put = state.put_annotation_on_bench(first).expect("a stored row");
+    state.delete_annotation(first).expect("a stored row");
     let committed = state
-        .commit_bench_measurement(id, &put.label)
+        .commit_bench_annotation(id, &put.label)
         .expect("a whole item");
     assert!(committed.changed && !committed.replaced);
     state.save_node(id).expect("a writable path");

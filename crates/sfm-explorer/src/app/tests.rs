@@ -865,7 +865,7 @@ fn opening_a_measurement_never_covers_the_scene_tree() {
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     let measurement = crate::annotations::distance::DistanceRef::new(id, 0);
     super::apply_measurement_open(&mut state, &mut viewer, measurement, 0.0);
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #0"));
     assert!(state.panel_is_in_front(Tab::SceneGraph));
     assert!(!state.panel_is_in_front(Tab::AnnotationView));
 }
@@ -897,7 +897,7 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
     let rows = state.action_log.entries().count();
     super::apply_annotation_open(&mut state, EdgeRef::new(id, 0));
     assert!(!state.is_panel_open(Tab::AnnotationView));
-    assert_eq!(state.bench_annotation(id, "edge #0"), None);
+    assert_eq!(state.bench_edge(id, "edge #0"), None);
     let last = state.action_log.entries().last().expect("a row");
     assert!(state.action_log.entries().count() > rows);
     assert!(last.failed);

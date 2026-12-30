@@ -21,7 +21,7 @@ use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use sfmtool_core::bench::EditableAnnotation;
 
 use crate::annotations::{edge, AnnotationRef, EdgeRef};
-use crate::bench::annotation::{AnnotationStep, VertexOwner};
+use crate::bench::annotation::{EdgeStep, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
     self, MeasurementGesture, Press, Role, Target, VertexTarget, EMPHASISED_LINE_WIDTH, HALO,
@@ -412,12 +412,12 @@ impl EdgeLayer {
         let vertex = self.dragged(press, at)?;
         let tip = matches!(&press.target, Target::Edge { vertex: Some(v), .. } if v.tip);
         let step = if tip {
-            AnnotationStep::SetVertexTangent {
+            EdgeStep::SetVertexTangent {
                 vertex: vertex.index,
                 tangent: vertex.tangent.map(f64::from),
             }
         } else {
-            AnnotationStep::MoveVertex {
+            EdgeStep::MoveVertex {
                 vertex: vertex.index,
                 image: u32::try_from(at.image.index()).ok()?,
                 pixel: vertex.pixel,
@@ -570,7 +570,7 @@ impl VertexShapes {
 /// The edge item focused on node `id`'s bench, with its label there.
 fn focused_item(state: &AppState, id: ReconId) -> Option<(&str, &Arc<EditableAnnotation>)> {
     let label = state.focused_edge_label(id)?;
-    Some((label, state.bench_annotation(id, label)?))
+    Some((label, state.bench_edge(id, label)?))
 }
 
 /// Everything [`EdgeLayer::build`] reads: the layer is built again only when

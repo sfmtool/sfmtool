@@ -14,6 +14,7 @@ use super::{
     HeaderColumns, ToolbarItem,
 };
 use crate::annotations::{edge, EdgeRef};
+use crate::bench::annotation::AnnotationItem;
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::scene::{ImageRef, SceneNode};
@@ -161,12 +162,12 @@ impl AnnotationView {
         label: &str,
         response: &mut AnnotationViewResponse,
     ) {
-        let Some(item) = state.bench_annotation(node.id, label) else {
+        let Some(item) = state.bench_edge(node.id, label) else {
             return;
         };
-        let from = state
-            .resolved_annotation_origin(node, item)
-            .map(|index| EdgeRef::new(node.id, index as usize));
+        let from = AnnotationItem::Edge(item)
+            .origin_in(node)
+            .map(|row| EdgeRef::new(node.id, row.index()));
         let vertices: Vec<VertexShown> = item
             .as_edge()
             .into_iter()
@@ -190,12 +191,12 @@ impl AnnotationView {
                     noun: EDGE_NOUN,
                     rename_name: ANNOTATION_RENAME_NAME,
                     commit_refusal: state.annotation_commit_refusal(node.id, label),
-                    uncommitted: state.measurement_auto_commit
+                    uncommitted: state.annotation_auto_commit
                         && state.annotation_uncommitted(node.id, label),
                     refusal_expected: state.edge_awaits_second_vertex(node.id, label),
                 };
                 if self.show_toolbar(ui, state, toolbar, response) {
-                    response.commit_annotation = Some((node.id, label.to_string()));
+                    response.commit = Some((node.id, label.to_string()));
                 }
                 ui.separator();
                 show_bench_origin(ui, node, label, from.map(EdgeRef::title));
@@ -245,7 +246,7 @@ impl AnnotationView {
             self.annotation_label_draft = draft.map(|draft| (node.id, draft));
             self.annotation_label_rect = Some(rect);
             if let Some(to) = committed {
-                response.set_annotation_label = Some((node.id, label.to_string(), to));
+                response.set_label = Some((node.id, label.to_string(), to));
             }
         });
     }

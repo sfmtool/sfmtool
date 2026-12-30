@@ -1399,7 +1399,7 @@ fn the_row_menu_never_offers_the_measurement_entries() {
     };
     frame_with(&ctx, &mut panel, &mut state, vec![escape]);
     state
-        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
+        .put_annotation_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     assert!(
         state.endpoint_target().is_some(),

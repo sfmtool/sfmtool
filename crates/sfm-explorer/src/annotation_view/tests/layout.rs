@@ -186,7 +186,7 @@ fn the_read_only_panel_fits_every_width() {
 fn the_edited_panel_fits_every_width() {
     let (mut state, id) = long_named_state();
     state
-        .put_measurement_on_bench(DistanceRef::new(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "{faults:#?}");
@@ -241,7 +241,7 @@ fn the_first_frame_at_a_new_width_fits_it() {
     for editing in [false, true] {
         if editing {
             state
-                .put_measurement_on_bench(DistanceRef::new(id, 1))
+                .put_annotation_on_bench(DistanceRef::new(id, 1))
                 .unwrap();
         }
         for (width, side_by_side) in WIDTHS {

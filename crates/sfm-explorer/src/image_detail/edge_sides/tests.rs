@@ -16,7 +16,7 @@ fn frame(
     ctx: &egui::Context,
     controls: &EdgeSidesControls,
     events: Vec<egui::Event>,
-) -> (Option<AnnotationStep>, Vec<Control>, Vec<String>) {
+) -> (Option<EdgeStep>, Vec<Control>, Vec<String>) {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -65,7 +65,7 @@ struct Control {
 
 /// The step a click on the control `label` asks for, and the text shown when
 /// the pointer rests on it.
-fn click(controls: &EdgeSidesControls, label: &str) -> (Option<AnnotationStep>, Vec<String>) {
+fn click(controls: &EdgeSidesControls, label: &str) -> (Option<EdgeStep>, Vec<String>) {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let (_, drawn, _) = frame(&ctx, controls, Vec::new());
@@ -148,12 +148,12 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
         right: true,
     };
     let (step, _) = click(&controls, SURFACE_ON_LEFT_LABEL);
-    let want = AnnotationStep::SetVertexSides {
+    let want = EdgeStep::SetVertexSides {
         vertex: 2,
         sides: left_off,
     };
     assert_eq!(step, Some(want.clone()));
-    state.edit_annotation(id, &controls.item, &want);
+    state.edit_edge(id, &controls.item, &want);
 
     // The right alone now: it cannot be cleared, and the left can be set.
     let controls = EdgeSidesControls::of(&state, id).unwrap();
@@ -165,7 +165,7 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     assert!(texts.iter().any(|t| t == why), "{texts:?}");
     let why = "Cannot set the sides of vertex 2 of edge #0: vertex 2 has neither side flag set: a \
                vertex states a surface to the left of the edge, to the right, or both.";
-    let neither = AnnotationStep::SetVertexSides {
+    let neither = EdgeStep::SetVertexSides {
         vertex: 2,
         sides: EdgeSides {
             left: false,
@@ -173,7 +173,7 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
         },
     };
     assert_eq!(
-        state.step_bench_annotation(id, "edge #0", &neither),
+        state.step_bench_edge(id, "edge #0", &neither),
         Err(why.to_string()),
         "the step's sentence changed"
     );
@@ -188,17 +188,17 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     ] {
         let controls = EdgeSidesControls::of(&state, id).unwrap();
         let step = click(&controls, label).0.expect("a live toggle");
-        state.edit_annotation(id, &controls.item, &step);
-        let item = state.bench_annotation(id, "edge #0").unwrap();
+        state.edit_edge(id, &controls.item, &step);
+        let item = state.bench_edge(id, "edge #0").unwrap();
         assert_eq!(item.as_edge().unwrap().vertices[2].sides, want, "{label}");
     }
     let controls = EdgeSidesControls::of(&state, id).unwrap();
 
     let versions = state.node(id).unwrap().history.versions().len();
     let (step, _) = click(&controls, SIDES_TO_ALL_VERTICES_LABEL);
-    assert_eq!(step, Some(AnnotationStep::SetSides(left_off)));
-    state.edit_annotation(id, &controls.item, &step.unwrap());
-    let item = state.bench_annotation(id, "edge #0").unwrap();
+    assert_eq!(step, Some(EdgeStep::SetSides(left_off)));
+    state.edit_edge(id, &controls.item, &step.unwrap());
+    let item = state.bench_edge(id, "edge #0").unwrap();
     let vertices = &item.as_edge().unwrap().vertices;
     assert!(vertices.iter().all(|v| v.sides == left_off));
     let history = &state.node(id).unwrap().history;

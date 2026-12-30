@@ -3146,7 +3146,7 @@ fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
     use crate::bench::annotation::distance::set_endpoint_here_label;
     let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     state
-        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
+        .put_annotation_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     let (mut viewer, ctx, mut state) = settled_over(state);
     let point = PointRef::new(id, 0);
@@ -3209,7 +3209,7 @@ fn the_set_endpoint_entries_are_greyed_on_a_point_with_no_reference_pixel() {
     use crate::bench::annotation::distance::set_endpoint_here_label;
     let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     state
-        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
+        .put_annotation_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     let (mut viewer, ctx, mut state) = settled_over(state);
     viewer.endpoint_target = state.endpoint_target();
@@ -3475,7 +3475,7 @@ fn assert_endpoint_on_point_0(state: &AppState, id: ReconId, label: &str, k: usi
     use sfmtool_core::reconstruction::measurement_endpoint::{
         resolve_measurement_endpoint, MeasurementEndpointOptions,
     };
-    let item = state.bench_measurement(id, label).expect("on the bench");
+    let item = state.bench_distance(id, label).expect("on the bench");
     let endpoint = item.as_distance().unwrap().endpoints[k].expect("the endpoint is placed");
     // Point 0's reference observation is in image 1.
     assert_eq!(endpoint.image, 1);
@@ -3535,7 +3535,7 @@ fn new_measurement_from_here_starts_at_the_spot_right_clicked() {
 
     state.apply_point_gesture(gesture, crate::dock::Tab::Viewer3D);
     let label = state
-        .focused_measurement_label(id)
+        .focused_distance_label(id)
         .expect("a measurement item is focused")
         .to_string();
     assert_endpoint_on_point_0(&state, id, &label, 0, spot);
@@ -3593,9 +3593,9 @@ fn the_set_endpoint_entries_take_the_spot_right_clicked() {
     use crate::bench::annotation::distance::set_endpoint_here_label;
     let (mut viewer, ctx, mut state, id, rect) = facing_point_0(true);
     state
-        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
+        .put_annotation_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
-    let label = state.focused_measurement_label(id).unwrap().to_string();
+    let label = state.focused_distance_label(id).unwrap().to_string();
     let point = PointRef::new(id, 0);
     let pick = Some(PickTarget::Point(point));
     for (side, k, spot) in [
@@ -3662,9 +3662,9 @@ fn the_point_menu_takes_the_point_s_centre_off_its_drawn_square() {
         PointGesture::NewMeasurementHere(PointSpot::centre(point))
     );
     state.apply_point_gesture(gesture, crate::dock::Tab::Viewer3D);
-    let label = state.focused_measurement_label(id).unwrap().to_string();
+    let label = state.focused_distance_label(id).unwrap().to_string();
     let a = state
-        .bench_measurement(id, &label)
+        .bench_distance(id, &label)
         .unwrap()
         .as_distance()
         .unwrap()

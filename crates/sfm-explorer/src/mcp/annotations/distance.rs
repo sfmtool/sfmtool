@@ -29,7 +29,8 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
 
 use super::super::{edit, resolve_reconstruction, JsonReply, ToolError};
 use crate::annotations::distance::{self, DistanceRef, DistanceResult, DistanceRow, EndpointSide};
-use crate::bench::annotation::distance::{AutoCommit, FocusedCommitted, MeasurementCommitted};
+use crate::bench::annotation::{AnnotationCommitted, AnnotationItem, AutoCommit};
+use crate::bench::another_kind_of_item;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -273,15 +274,12 @@ fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
     let bench = node.history.current_bench();
     let measurement = match bench.get(item) {
         Some(sfmtool_core::bench::BenchItem::Measurement(m)) => m,
-        Some(sfmtool_core::bench::BenchItem::Track(_)) => {
-            return Err(ToolError::new(
-                crate::bench::annotation::distance::not_a_measurement(item),
-            ))
-        }
-        Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
-            return Err(ToolError::new(
-                crate::bench::annotation::distance::an_edge_not_a_measurement(item),
-            ))
+        Some(other) => {
+            return Err(ToolError::new(another_kind_of_item(
+                &item,
+                other,
+                "a distance",
+            )))
         }
         None => {
             return Err(ToolError::new(format!(
@@ -292,7 +290,9 @@ fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
     };
     let unit = node.recon().metadata.world_space_unit.as_deref();
     let reading = distance::item_reading(node.edited(), measurement);
-    let origin = state.resolved_measurement_origin(node, measurement);
+    let origin = AnnotationItem::Distance(measurement)
+        .origin_in(node)
+        .map(|row| row.index() as u32);
     let endpoints = measurement
         .as_distance()
         .map_or([None, None], |d| d.endpoints);
@@ -341,7 +341,7 @@ fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
 }
 
 /// `put_measurement_on_bench`: the Measurements row's double-click without
-/// the raise and the framing ([`AppState::put_measurement_on_bench`]).
+/// the raise and the framing ([`AppState::put_annotation_on_bench`]).
 pub(in crate::mcp) fn put_measurement_on_bench(
     state: &mut AppState,
     reconstruction_label: &str,
@@ -353,7 +353,7 @@ pub(in crate::mcp) fn put_measurement_on_bench(
     let mut put = None;
     let mut reply = edit::edited(state, id, |state| {
         state
-            .put_measurement_on_bench(measurement)
+            .put_annotation_on_bench(measurement)
             .map(|done| put = Some(done))
     })?;
     let put = put.expect("a put that succeeded named its item");
@@ -397,7 +397,7 @@ pub(in crate::mcp) fn create_bench_measurement(
             .map(|made| started = Some(made))
     })?;
     let started = started.expect("a start that succeeded named its item");
-    let on = state.measurement_auto_commit;
+    let on = state.annotation_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
     object.insert("item".into(), json!(started.label));
     object.insert("camera_image".into(), json!(image.index()));
@@ -407,7 +407,7 @@ pub(in crate::mcp) fn create_bench_measurement(
 }
 
 /// `commit_bench_measurement`: Annotation View's *Commit*
-/// ([`AppState::commit_bench_measurement`]) on the item named, or on the
+/// ([`AppState::commit_bench_annotation`]) on the item named, or on the
 /// focused item when none is.
 pub(in crate::mcp) fn commit_bench_measurement(
     state: &mut AppState,
@@ -418,7 +418,7 @@ pub(in crate::mcp) fn commit_bench_measurement(
     let mut committed = None;
     let mut reply = edit::edited(state, id, |state| {
         state
-            .commit_bench_measurement(id, &item)
+            .commit_bench_annotation(id, &item)
             .map(|done| committed = Some(done))
     })?;
     let committed = committed.expect("a commit that succeeded named its row");
@@ -430,10 +430,10 @@ pub(in crate::mcp) fn commit_bench_measurement(
 
 /// The row a commit wrote, or that already held the item: its kind, its
 /// index, and whether it was replaced rather than appended.
-fn committed_row(committed: &MeasurementCommitted) -> Value {
+fn committed_row(committed: &AnnotationCommitted) -> Value {
     json!({
-        "measurement_kind": committed.measurement.kind().name(),
-        "measurement_index": committed.measurement.index(),
+        "measurement_kind": committed.annotation.kind().name(),
+        "measurement_index": committed.annotation.index(),
         "replaced": committed.replaced,
     })
 }
@@ -444,11 +444,11 @@ fn committed_row(committed: &MeasurementCommitted) -> Value {
 /// writes it, in the shape the kind's commit tool names it, or `null` where it
 /// was not; and `commit_refused`, the sentence, where the
 /// commit was refused and the step stands on the bench alone.
-pub(in crate::mcp) fn insert_auto_commit<Row>(
+pub(in crate::mcp) fn insert_auto_commit(
     object: &mut serde_json::Map<String, Value>,
     on: bool,
-    commit: &AutoCommit<Row>,
-    row: impl Fn(&Row) -> Value,
+    commit: &AutoCommit,
+    row: impl Fn(&AnnotationCommitted) -> Value,
 ) {
     let (committed, refused) = match commit {
         AutoCommit::NotAsked => (Value::Null, None),
@@ -487,7 +487,7 @@ fn measurement_target(
 }
 
 /// `set_bench_measurement_label`: the label field of Annotation View's
-/// edited mode ([`AppState::set_bench_measurement_label`]), on the item
+/// edited mode ([`AppState::set_bench_annotation_label`]), on the item
 /// named or the focused one. The reply names the item, carries the
 /// measurement's label as it stands after the call, and says what became of
 /// the commit ([`insert_auto_commit`]).
@@ -501,11 +501,11 @@ pub(in crate::mcp) fn set_bench_measurement_label(
     let mut step = None;
     let mut reply = edit::edited(state, id, |state| {
         state
-            .set_bench_measurement_label(id, &item, label)
+            .set_bench_annotation_label(id, &item, label)
             .map(|done| step = Some(done))
     })?;
     let step = step.expect("a step that succeeded said what it did");
-    let on = state.measurement_auto_commit;
+    let on = state.annotation_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
     object.insert("item".into(), json!(item));
     object.insert("measurement_label".into(), json!(label));
@@ -514,7 +514,7 @@ pub(in crate::mcp) fn set_bench_measurement_label(
 }
 
 /// `set_bench_measurement_distance`: the stated distance field of Annotation
-/// View's edited mode ([`AppState::set_bench_measurement_distance`]), on the
+/// View's edited mode ([`AppState::set_bench_stated_distance`]), on the
 /// item named or the focused one. The reply names the item, carries the
 /// stated distance and its unit as they stand after the call, and says what
 /// became of the commit ([`insert_auto_commit`]).
@@ -528,12 +528,12 @@ pub(in crate::mcp) fn set_bench_measurement_distance(
     let mut set = None;
     let mut reply = edit::edited(state, id, |state| {
         state
-            .set_bench_measurement_distance(id, &item, distance)
+            .set_bench_stated_distance(id, &item, distance)
             .map(|done| set = Some(done))
     })?;
     let set = set.expect("a step that succeeded said what it set");
     let (stated, unit) = set.distance;
-    let on = state.measurement_auto_commit;
+    let on = state.annotation_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
     object.insert("item".into(), json!(item));
     object.insert("stated_distance".into(), json!(stated));
@@ -560,15 +560,12 @@ pub(in crate::mcp) fn get_measurement_endpoint_views(
     let node = state.node(id).expect("just resolved");
     let measurement = match node.history.current_bench().get(&item) {
         Some(sfmtool_core::bench::BenchItem::Measurement(m)) => m,
-        Some(sfmtool_core::bench::BenchItem::Track(_)) => {
-            return Err(ToolError::new(
-                crate::bench::annotation::distance::not_a_measurement(&item),
-            ))
-        }
-        Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
-            return Err(ToolError::new(
-                crate::bench::annotation::distance::an_edge_not_a_measurement(&item),
-            ))
+        Some(other) => {
+            return Err(ToolError::new(another_kind_of_item(
+                &item,
+                other,
+                "a distance",
+            )))
         }
         None => {
             return Err(ToolError::new(format!(
@@ -667,7 +664,7 @@ pub(in crate::mcp) fn get_point_reference_pixel(
 
 /// `set_bench_measurement_endpoint`: move endpoint `side` of the item named,
 /// or of the focused one, to `pixel` of the camera image named
-/// ([`AppState::set_bench_measurement_endpoint`]). Any pixel inside the image
+/// ([`AppState::set_bench_distance_endpoint`]). Any pixel inside the image
 /// is taken, not only one the popup offers. The reply names the item,
 /// carries the endpoint's image and pixel as they stand after the call, and
 /// says what became of the commit ([`insert_auto_commit`]).
@@ -684,7 +681,7 @@ pub(in crate::mcp) fn set_bench_measurement_endpoint(
     let mut step = None;
     let mut reply = edit::edited(state, id, |state| {
         state
-            .set_bench_measurement_endpoint(
+            .set_bench_distance_endpoint(
                 id,
                 &item,
                 side,
@@ -695,7 +692,7 @@ pub(in crate::mcp) fn set_bench_measurement_endpoint(
             .map(|done| step = Some(done))
     })?;
     let step = step.expect("a step that succeeded said what it did");
-    let on = state.measurement_auto_commit;
+    let on = state.annotation_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
     insert_auto_commit(object, on, &step.commit, committed_row);
     object.insert("item".into(), json!(item));
@@ -713,7 +710,7 @@ pub(in crate::mcp) fn get_measurement_auto_commit(state: &AppState) -> JsonReply
 
 /// `set_measurement_auto_commit`: tick or clear Annotation View's
 /// Auto-Commit, through the call the checkbox makes
-/// ([`AppState::set_measurement_auto_commit`]), so it writes the checkbox's
+/// ([`AppState::set_annotation_auto_commit`]), so it writes the checkbox's
 /// row and a tick commits what the focused item holds uncommitted. The reply
 /// is the document, with `committed` naming the row that commit wrote, a
 /// measurement's or an annotation's, or `null`; a refusal of that commit is
@@ -722,9 +719,11 @@ pub(in crate::mcp) fn set_measurement_auto_commit(
     state: &mut AppState,
     enabled: bool,
 ) -> JsonReply {
-    let committed = match state.set_measurement_auto_commit(enabled) {
-        Some(Ok(FocusedCommitted::Measurement(done))) => committed_row(&done),
-        Some(Ok(FocusedCommitted::Annotation(done))) => super::committed_row(&done),
+    let committed = match state.set_annotation_auto_commit(enabled) {
+        Some(Ok(done)) => match done.annotation {
+            crate::annotations::AnnotationRef::Distance(_) => committed_row(&done),
+            crate::annotations::AnnotationRef::Edge(_) => super::committed_row(&done),
+        },
         Some(Err(why)) => return Err(ToolError::new(why)),
         None => Value::Null,
     };
@@ -740,13 +739,13 @@ pub(in crate::mcp) fn set_measurement_auto_commit(
 fn auto_commit(state: &AppState) -> Value {
     json!({
         "measurement_auto_commit": {
-            "enabled": state.measurement_auto_commit,
+            "enabled": state.annotation_auto_commit,
         }
     })
 }
 
 /// `delete_measurement`: *Delete* in a Measurements row's menu
-/// ([`AppState::delete_measurement`]).
+/// ([`AppState::delete_annotation`]).
 pub(in crate::mcp) fn delete_measurement(
     state: &mut AppState,
     reconstruction_label: &str,
@@ -755,7 +754,7 @@ pub(in crate::mcp) fn delete_measurement(
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(reconstruction_label))?;
     let measurement = resolve_measurement(state, id, kind, index)?;
-    edit::edited(state, id, |state| state.delete_measurement(measurement))
+    edit::edited(state, id, |state| state.delete_annotation(measurement))
 }
 
 /// The measurement `kind` `index` names in node `id`, or a refusal that says

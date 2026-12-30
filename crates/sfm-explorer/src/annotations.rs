@@ -25,7 +25,8 @@ mod tests;
 pub(crate) use distance::DistanceRef;
 pub(crate) use edge::EdgeRef;
 
-/// The kind of an annotation: what the person marked.
+/// The kind of an annotation: what the person marked. The kinds in the order
+/// the Scene tree and the listings give them.
 ///
 /// Core has one type per section of the file, [`MeasurementKind`] for the
 /// `measurements/` section and [`edge::StoredKind`] for the `annotations/`
@@ -40,12 +41,21 @@ pub(crate) enum AnnotationKind {
 }
 
 impl AnnotationKind {
+    /// Every kind, in the order a list gives them.
+    pub(crate) const ALL: [Self; 2] = [Self::Distance, Self::Edge];
+
     /// `distance` or `edge`: the kind in a sentence and on the wire.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Distance => MeasurementKind::Distance.name(),
             Self::Edge => edge::StoredKind::Edge.name(),
         }
+    }
+
+    /// The kind `name` spells on the wire, or `None`.
+    #[cfg(feature = "mcp")]
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
     /// How many annotations of this kind `edited` stores.
@@ -73,6 +83,15 @@ pub(crate) enum AnnotationRef {
 }
 
 impl AnnotationRef {
+    /// The annotation of kind `kind` at row `index` of `recon`.
+    #[cfg(feature = "mcp")]
+    pub(crate) fn new(recon: ReconId, kind: AnnotationKind, index: usize) -> Self {
+        match kind {
+            AnnotationKind::Distance => DistanceRef::new(recon, index).into(),
+            AnnotationKind::Edge => EdgeRef::new(recon, index).into(),
+        }
+    }
+
     /// The node that stores it.
     pub(crate) fn recon(self) -> ReconId {
         match self {
@@ -124,6 +143,14 @@ impl From<EdgeRef> for AnnotationRef {
     fn from(edge: EdgeRef) -> Self {
         Self::Edge(edge)
     }
+}
+
+/// How many annotations of every kind `edited` stores.
+pub(crate) fn annotation_count(edited: &EditedReconstruction) -> usize {
+    AnnotationKind::ALL
+        .into_iter()
+        .map(|kind| kind.count(edited))
+        .sum()
 }
 
 /// How many different images `images` names, one entry per vertex.

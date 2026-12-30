@@ -14,7 +14,7 @@ use super::super::edge::ANNOTATION_RENAME_NAME;
 use super::super::*;
 use crate::annotations::edge::fixture::{edges, editable_edged_state, measured_and_edged_state};
 use crate::annotations::EdgeRef;
-use crate::bench::annotation::AnnotationStep;
+use crate::bench::annotation::EdgeStep;
 use crate::test_support::FormDriver;
 
 /// The panel drawn frame after frame, with the state read anew each frame.
@@ -236,7 +236,7 @@ fn a_selected_edge_draws_its_header_and_a_row_per_vertex() {
 fn an_annotation_item_draws_its_toolbar_header_and_vertices() {
     let (mut state, id) = editable_edged_state();
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state.select_annotation(edge(id, 1));
     let mut driver = Driver::new(&state, SIZE);
     assert!(driver.paints("Label: sill"));
@@ -258,14 +258,14 @@ fn an_annotation_item_draws_its_toolbar_header_and_vertices() {
     }
     assert!(!driver.paints("Label: sill"));
     assert!(!driver.paints("3 vertices in 3 images"));
-    let step = AnnotationStep::AddVertex {
+    let step = EdgeStep::AddVertex {
         vertex: None,
         image: 4,
         pixel: [30.0, 40.0],
         tangent: Some([0.0, 1.0]),
         sides: None,
     };
-    state.step_bench_annotation(id, "edge #1", &step).unwrap();
+    state.step_bench_edge(id, "edge #1", &step).unwrap();
     state.rename_bench_item(id, "edge #1", "my edge").unwrap();
     driver.frame(&state, Vec::new());
     for text in [
@@ -320,7 +320,7 @@ fn auto_commit_hides_an_annotation_items_commit_while_its_row_holds_it() {
     assert_eq!(clicked[0].set_auto_commit, None);
     assert_eq!(clicked[1].set_auto_commit, Some(false));
 
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     let mut driver = Driver::new(&state, SIZE);
     for _ in 0..2 {
         driver.frame(&state, vec![egui::Event::PointerMoved(at)]);
@@ -328,11 +328,10 @@ fn auto_commit_hides_an_annotation_items_commit_while_its_row_holds_it() {
     assert_eq!(buttons(&driver), ["Commit", "Discard", "Rename"]);
     assert!(driver.form.paints(clear_hint), "{:?}", driver.form.texts);
     let commit = driver.press_button(&state, "Commit");
-    assert_eq!(commit.commit_annotation, Some((id, "edge #1".to_string())));
-    assert_eq!(commit.commit, None);
+    assert_eq!(commit.commit, Some((id, "edge #1".to_string())));
     // Auto-Commit clear draws no line, whatever the item holds.
-    let step = AnnotationStep::RemoveVertex { vertex: 0 };
-    state.step_bench_annotation(id, "edge #1", &step).unwrap();
+    let step = EdgeStep::RemoveVertex { vertex: 0 };
+    state.step_bench_edge(id, "edge #1", &step).unwrap();
     driver.frame(&state, Vec::new());
     assert!(driver.panel.toolbar()[0].1.is_some());
     assert_eq!(driver.panel.refusal_line(), None);
@@ -367,10 +366,7 @@ fn an_edge_of_one_vertex_says_why_it_is_not_committed() {
     assert_eq!(driver.panel.vertex_rows().len(), 1);
     assert_eq!(buttons(&driver), ["Commit", "Discard", "Rename"]);
     let refusal = driver.panel.toolbar()[0].1.clone().expect("greyed");
-    assert_eq!(
-        driver.press_button(&state, "Commit").commit_annotation,
-        None
-    );
+    assert_eq!(driver.press_button(&state, "Commit").commit, None);
     assert_eq!(
         state.commit_bench_annotation(id, &label).map(|_| ()),
         Err(refusal.clone())
@@ -392,21 +388,21 @@ fn an_edge_of_one_vertex_says_why_it_is_not_committed() {
     assert_eq!(driver.panel.refusal_line_colour(), Some(error));
     assert!(state.drop_camera_model_proposal(id, Dropped::Cancelled));
 
-    let step = AnnotationStep::AddVertex {
+    let step = EdgeStep::AddVertex {
         vertex: None,
         image: 2,
         pixel: [40.0, 20.0],
         tangent: None,
         sides: None,
     };
-    state.step_bench_annotation(id, &label, &step).unwrap();
+    state.step_bench_edge(id, &label, &step).unwrap();
     driver.frame(&state, Vec::new());
     assert_eq!(buttons(&driver), ["Discard", "Rename"]);
     assert_eq!(driver.panel.refusal_line(), None);
     assert!(driver.paints("From Edge #3: Commit replaces it"));
 
-    let cut = AnnotationStep::RemoveVertex { vertex: 1 };
-    state.step_bench_annotation(id, &label, &cut).unwrap();
+    let cut = EdgeStep::RemoveVertex { vertex: 1 };
+    state.step_bench_edge(id, &label, &cut).unwrap();
     driver.frame(&state, Vec::new());
     assert_eq!(driver.panel.toolbar()[0].1, Some(refusal));
     assert_eq!(driver.panel.refusal_line(), Some(line.as_str()));
@@ -429,9 +425,7 @@ fn type_label(driver: &mut Driver, state: &AppState, text: &str) -> Vec<Annotati
 }
 
 fn any_set(responses: &[AnnotationViewResponse]) -> Option<(ReconId, String, String)> {
-    let mut set = responses
-        .iter()
-        .filter_map(|r| r.set_annotation_label.clone());
+    let mut set = responses.iter().filter_map(|r| r.set_label.clone());
     let first = set.next();
     assert_eq!(set.next(), None, "asked for twice");
     first
@@ -470,7 +464,6 @@ fn an_annotation_items_label_field_commits_as_a_measurements_does() {
     assert!(driver.paints("lintel"), "{:?}", driver.form.texts);
     let entered = press(&mut driver, &state, Key::Enter);
     assert_eq!(any_set(&entered), asked("lintel"));
-    assert_eq!(entered[0].set_label, None);
 
     type_label(&mut driver, &state, "rim");
     assert_eq!(any_set(&away(&mut driver, &state)), asked("rim"));
@@ -529,24 +522,23 @@ fn a_label_being_typed_belongs_to_its_item() {
     for annotation in [edge(id, 1), edge(other, 1)] {
         state.put_annotation_on_bench(annotation).unwrap();
     }
-    let relabel = AnnotationStep::SetLabel("eave".into());
     state
-        .step_bench_annotation(other, "edge #1", &relabel)
+        .set_bench_annotation_label(other, "edge #1", "eave")
         .unwrap();
     state.focus_bench_item(id, "edge #1").unwrap();
-    let cut = AnnotationStep::RemoveVertex { vertex: 0 };
-    state.step_bench_annotation(id, "edge #1", &cut).unwrap();
+    let cut = EdgeStep::RemoveVertex { vertex: 0 };
+    state.step_bench_edge(id, "edge #1", &cut).unwrap();
     let mut driver = Driver::new(&state, SIZE);
     assert!(driver.panel.refusal_line().is_some());
     type_label(&mut driver, &state, "lin");
-    let add = AnnotationStep::AddVertex {
+    let add = EdgeStep::AddVertex {
         vertex: None,
         image: 4,
         pixel: [30.0, 40.0],
         tangent: Some([0.0, 1.0]),
         sides: None,
     };
-    state.step_bench_annotation(id, "edge #1", &add).unwrap();
+    state.step_bench_edge(id, "edge #1", &add).unwrap();
     let mut out = vec![driver.frame(&state, Vec::new())];
     assert_eq!(driver.panel.refusal_line(), None);
     out.push(driver.frame(&state, vec![egui::Event::Text("tel".to_string())]));
@@ -776,7 +768,7 @@ fn a_rename_field_closes_when_another_item_is_focused() {
     ));
     for index in [0, 1] {
         state
-            .put_measurement_on_bench(DistanceRef::new(id, index))
+            .put_annotation_on_bench(DistanceRef::new(id, index))
             .unwrap();
     }
     for annotation in [edge(id, 0), edge(id, 1), edge(other, 0)] {
@@ -812,13 +804,12 @@ fn a_rename_field_closes_when_another_item_is_focused() {
 
     // A step on the item and its commit leave the field open; a new name for
     // the item, given elsewhere, closes it.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state.focus_bench_item(other, "edge #0").unwrap();
     let mut driver = Driver::new(&state, SIZE);
     driver.press_button(&state, "Rename");
-    let step = AnnotationStep::SetLabel("lintel".into());
     state
-        .step_bench_annotation(other, "edge #0", &step)
+        .set_bench_annotation_label(other, "edge #0", "lintel")
         .unwrap();
     driver.frame(&state, Vec::new());
     assert!(driver.paints("lintel"));

@@ -571,7 +571,7 @@ fn a_ctrl_click_on_the_selected_measurement_or_endpoint_deselects_it() {
     state.click_annotation(measurement, Click::Toggle);
     assert_eq!(state.selected_distance(), None);
     assert_eq!(state.selected_annotation_vertex(), None);
-    assert_eq!(last_row(&state).as_deref(), Some("Deselected measurement"));
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected distance"));
     state.click_annotation(measurement, Click::Toggle);
     assert_eq!(
         state.selected_distance(),
@@ -587,7 +587,7 @@ fn a_ctrl_click_on_the_focused_item_s_selected_endpoint_deselects_it() {
     let (mut state, id) = measured_state(Some("m"));
     let measurement = DistanceRef::new(id, 1);
     state
-        .put_measurement_on_bench(measurement)
+        .put_annotation_on_bench(measurement)
         .expect("the row is stored");
     let focused = state.focused_item_label(id).map(str::to_string);
     assert!(focused.is_some());

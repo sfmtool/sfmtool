@@ -101,19 +101,13 @@ pub(crate) enum ViewOnlyStep {
     NewCluster,
     /// Starting a measurement at a pixel, which put nothing on the bench.
     NewMeasurement,
-    /// An edit of a measurement item: its label, its stated distance or an
-    /// endpoint. The conversion leaves the item on the bench as it is, and it
-    /// takes the edit once the bench is editable.
-    MeasurementEdit,
-    /// Committing a measurement item, which the conversion leaves on the
-    /// bench as it is.
-    MeasurementCommit,
     /// Starting an edge at a pixel, which put nothing on the bench.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     NewEdge,
-    /// An edit of an annotation item: a vertex, a tangent, the side flags, the
-    /// order of the vertices or the label. The conversion leaves the item on
-    /// the bench as it is, and it takes the edit once the bench is editable.
+    /// An edit of an annotation item: its label, a distance's endpoint or
+    /// stated distance, or an edge's vertices, tangents and side flags. The
+    /// conversion leaves the item on the bench as it is, and it takes the edit
+    /// once the bench is editable.
     AnnotationEdit,
     /// Committing an annotation item, which the conversion leaves on the
     /// bench as it is.
@@ -127,8 +121,6 @@ impl ViewOnlyStep {
             Self::Track => "put the point on the bench again",
             Self::NewCluster => "start the cluster again",
             Self::NewMeasurement => "start the measurement again",
-            Self::MeasurementEdit => "edit the measurement again",
-            Self::MeasurementCommit => "commit the measurement again",
             Self::NewEdge => "start the edge again",
             Self::AnnotationEdit => "edit the annotation again",
             Self::AnnotationCommit => "commit the annotation again",
@@ -150,6 +142,17 @@ pub(crate) fn view_only_sentence(label: &str, step: ViewOnlyStep) -> String {
          {}.",
         step.retry()
     )
+}
+
+/// The sentence that refuses the item `label`, which is on the bench and is
+/// not `wanted` (`"a track"`, `"an annotation"`): what it is instead.
+pub(crate) fn another_kind_of_item(label: &str, item: &BenchItem, wanted: &str) -> String {
+    let is = match item {
+        BenchItem::Track(_) => "a track",
+        BenchItem::Measurement(_) => "a distance",
+        BenchItem::Annotation(_) => "an edge",
+    };
+    format!("{label} is {is}, not {wanted}.")
 }
 
 /// Why no normal step can run on `track`, or `None`: `busy`, why the track takes
@@ -962,11 +965,30 @@ impl AppState {
         self.bench(id)?.track(label)
     }
 
-    /// Why `label` names no track on `id`'s bench: it names a measurement
-    /// ([`annotation::distance::not_a_track`]), or nothing.
+    /// The kind of the focused item, read at its node's cursor, or `None`
+    /// when nothing is focused or the item is not on that bench there.
+    pub(crate) fn focused_item_kind(&self) -> Option<bench::ItemKind> {
+        let focused = self.focused_item()?;
+        let bench = self.bench(focused.node)?;
+        let label = bench.label_of(focused.item)?;
+        Some(bench.get(label)?.kind())
+    }
+
+    /// The label the focused item carries on `id`'s bench when it is a track,
+    /// or `None`: what Track View and every track gesture act on.
+    ///
+    /// Track View's *Edit* box is ticked exactly when this is `Some`, so a
+    /// focused annotation leaves the box clear.
+    pub(crate) fn focused_track_label(&self, id: ReconId) -> Option<&str> {
+        let label = self.focused_item_label(id)?;
+        self.bench(id)?.track(label).map(|_| label)
+    }
+
+    /// Why `label` names no track on `id`'s bench: it names an item of
+    /// another kind ([`another_kind_of_item`]), or nothing.
     fn no_such_track(&self, id: ReconId, label: &str) -> String {
-        match self.bench(id).and_then(|bench| bench.measurement(label)) {
-            Some(_) => annotation::distance::not_a_track(label),
+        match self.bench(id).and_then(|bench| bench.get(label)) {
+            Some(item) => another_kind_of_item(label, item, "a track"),
             None => format!("Nothing on the bench is called {label}."),
         }
     }
@@ -3433,12 +3455,7 @@ impl AppState {
         let bench = Arc::clone(self.scene[index].history.current_bench());
         let track = match bench.get(label) {
             Some(BenchItem::Track(track)) => Arc::clone(track),
-            Some(BenchItem::Measurement(_)) => {
-                return Err(annotation::distance::not_a_track(label))
-            }
-            Some(BenchItem::Annotation(_)) => {
-                return Err(annotation::distance::an_edge_not_a_track(label))
-            }
+            Some(other) => return Err(another_kind_of_item(label, other, "a track")),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         Ok((index, bench, track))
