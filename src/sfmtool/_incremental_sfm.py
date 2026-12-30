@@ -43,19 +43,17 @@ def run_incremental_sfm(
         print(f"Random seed: {random_seed}")
         pycolmap.set_random_seed(random_seed)
 
-    db_path, image_dir, image_paths, has_rig, workspace_dir, features = (
-        prepare_solve_inputs(
-            image_paths,
-            workspace_dir,
-            colmap_dir,
-            max_feature_count=max_feature_count,
-            camera_model=camera_model,
-            matching_mode=matching_mode,
-            flow_preset=flow_preset,
-            flow_wide_baseline_skip=flow_wide_baseline_skip,
-            matches_file=matches_file,
-            image_filter=image_filter,
-        )
+    db_path, image_dir, has_rig, workspace_dir, features = prepare_solve_inputs(
+        image_paths,
+        workspace_dir,
+        colmap_dir,
+        max_feature_count=max_feature_count,
+        camera_model=camera_model,
+        matching_mode=matching_mode,
+        flow_preset=flow_preset,
+        flow_wide_baseline_skip=flow_wide_baseline_skip,
+        matches_file=matches_file,
+        image_filter=image_filter,
     )
 
     reconstruction_path = Path(colmap_dir) / "reconstruction"
@@ -94,7 +92,6 @@ def run_incremental_sfm(
         features=features,
         tool_name="colmap",
         tool_options=tool_options,
-        input_image_count=len(image_paths),
         explicit_output=explicit_output,
         sfmr_dir=sfmr_dir,
         detect_infinity=detect_infinity,
@@ -127,7 +124,6 @@ def _save_reconstructions(
     features: dict,
     tool_name: str,
     tool_options: dict,
-    input_image_count: int,
     explicit_output: Path | None,
     sfmr_dir: str | Path | None,
     detect_infinity: bool,
@@ -145,8 +141,6 @@ def _save_reconstructions(
     (`SolveInputs.features`); each reconstruction records it and reads its
     keypoints, hashes and thumbnails from its folder.
     """
-    image_dir_rel = str(Path(image_dir).relative_to(workspace_dir))
-
     # Gather per-model stats first, dropping the models that cannot be saved:
     # those with a refused camera and degenerate (0-point) fragments.
     models: list[dict] = []
@@ -244,12 +238,6 @@ def _save_reconstructions(
             operation="sfm_solve",
             tool_name=tool_name,
             tool_options=tool_options,
-            inputs={
-                "images": {
-                    "image_dir": image_dir_rel,
-                    "image_count": input_image_count,
-                }
-            },
             image_count=model["image_count"],
             point_count=model["points3d_count"],
             observation_count=model["obs_count"],

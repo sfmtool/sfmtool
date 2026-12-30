@@ -36,6 +36,10 @@ Findings made while moving the `.sfmr` file's distances from
 
 **`write_sfmr` and `SfmrReconstruction.from_data` ignore a key of the dict they do not know**
 
+> _Status (2026-12-30): **Done** — both refuse an unknown key with `ValueError`,
+> at the top level and in each dict within it that has fixed keys, branch
+> `write-sfmr-refuse-unknown-keys`._
+
 - **Location:**
   [`crates/sfmtool-py/src/fileio/sfmr.rs`](../crates/sfmtool-py/src/fileio/sfmr.rs)
   (`parse_sfmr_data_from_dict`, which both call).

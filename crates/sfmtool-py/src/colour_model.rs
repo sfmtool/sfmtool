@@ -29,7 +29,8 @@ use sfmtool_sfmr_format::{
 };
 
 use crate::helpers::{
-    dtype_name, get_item, get_optional_item, py_to_serde, read_only, serde_to_py, value_err,
+    dtype_name, get_item, get_optional_item, py_to_serde, read_only, refuse_unknown_keys,
+    serde_to_py, value_err,
 };
 
 /// Extract one required numpy array of a colour model dict, copied into
@@ -274,23 +275,6 @@ const OPTION_KEYS: [&str; 7] = [
     "sampler",
     "anisotropic_threshold",
 ];
-
-/// Refuse a key of `dict` that is not one of `keys`, naming it and `what`
-/// the dict is. A missing key is the lookup's to report.
-fn refuse_unknown_keys(dict: &Bound<'_, PyDict>, what: &str, keys: &[&str]) -> PyResult<()> {
-    for key in dict.keys() {
-        let known = key
-            .extract::<String>()
-            .ok()
-            .is_some_and(|k| keys.contains(&k.as_str()));
-        if !known {
-            return Err(PyValueError::new_err(format!(
-                "{what} has unexpected key {key:?}; its keys are {keys:?}"
-            )));
-        }
-    }
-    Ok(())
-}
 
 /// `array` as a numpy array, with its writeable flag cleared where
 /// `read_only` asks for it.

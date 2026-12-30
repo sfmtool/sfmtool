@@ -15,7 +15,7 @@ use pyo3::types::PyDict;
 use sfmtool_core::reconstruction::{ObservationReadingOptions, ObservationReadings};
 use sfmtool_sfmr_format::ObservationReadingColumns;
 
-use crate::helpers::{py_to_serde, serde_to_py};
+use crate::helpers::{py_to_serde, refuse_unknown_keys, serde_to_py};
 
 /// The keys of the eight columns, as the `.sfmr` file names them.
 pub(crate) const COLUMN_KEYS: [&str; 8] = [
@@ -27,6 +27,20 @@ pub(crate) const COLUMN_KEYS: [&str; 8] = [
     "zncc_self_similarity_zoom",
     "plain_bitmap_zncc",
     "blur_matched_bitmap_zncc",
+];
+
+/// The keys of the `"options"` dict, the fields of
+/// [`ObservationReadingOptions`].
+const OPTION_KEYS: [&str; 9] = [
+    "resolution",
+    "sampler",
+    "score_window",
+    "score_window_sigma",
+    "max_radius",
+    "flat_floor",
+    "noise",
+    "relative_tolerance",
+    "anisotropic_threshold",
 ];
 
 /// The options as a dict, under the keys `tracks/metadata.json` stores them
@@ -42,13 +56,15 @@ pub(crate) fn options_to_py<'py>(
     Ok(serde_to_py(py, options)?.into_bound(py))
 }
 
-/// The options from such a dict. Every key is required: readings are only
-/// comparable under the same options, so none is assumed. A numpy scalar
-/// value is taken as the Python number it holds.
+/// The options from such a dict. Every key is required, except that a missing
+/// `score_window_sigma` or `anisotropic_threshold` is `None`: readings are only
+/// comparable under the same options, so none is assumed. Any other key is
+/// refused. A numpy scalar value is taken as the Python number it holds.
 pub(crate) fn options_from_py(value: &Bound<'_, PyAny>) -> PyResult<ObservationReadingOptions> {
     let dict = value
         .cast::<PyDict>()
         .map_err(|_| PyTypeError::new_err("observation_readings['options'] must be a dict"))?;
+    refuse_unknown_keys(dict, "observation_readings['options']", &OPTION_KEYS)?;
     let plain = PyDict::new(value.py());
     for (k, v) in dict.iter() {
         let v = if v.hasattr("item")? && !v.is_instance_of::<pyo3::types::PyString>() {
@@ -117,10 +133,9 @@ pub(crate) fn readings_to_py<'py>(
 }
 
 /// The columns from a dict of numpy arrays, `None` for `None`. Every column
-/// key is required, with the dtype and row shape the file stores; `"options"`
-/// may be left out, or any key of it, for the defaults every writer in
-/// `sfmtool` reads under. Row counts are checked against `observation_count`
-/// where it is given.
+/// key is required, with the dtype and row shape the file stores, and so is
+/// `"options"`, which [`options_from_py`] reads; any other key is refused. Row
+/// counts are checked against `observation_count` where it is given.
 pub(crate) fn columns_from_py(
     value: &Bound<'_, PyAny>,
     observation_count: Option<usize>,
@@ -131,6 +146,8 @@ pub(crate) fn columns_from_py(
     let d = value.cast::<PyDict>().map_err(|_| {
         PyTypeError::new_err("observation_readings must be a dict of the eight columns, or None")
     })?;
+    let keys: Vec<&str> = COLUMN_KEYS.into_iter().chain(["options"]).collect();
+    refuse_unknown_keys(d, "observation_readings", &keys)?;
     let item = |key: &str| -> PyResult<Bound<'_, PyAny>> {
         d.get_item(key)?.ok_or_else(|| {
             PyValueError::new_err(format!("observation_readings is missing '{key}'"))

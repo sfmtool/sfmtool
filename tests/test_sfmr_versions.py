@@ -63,6 +63,17 @@ def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
     return dst
 
 
+def _assert_the_dict_writes(data: dict, out: Path) -> None:
+    """`write_sfmr` takes `data`, the dict of an older file, as it is, and
+    writes its points at the current version."""
+    write_sfmr(out, data)
+    assert verify_sfmr(out) == (True, [])
+    again = read_sfmr(out)
+    assert again["metadata"]["version"] == 22
+    assert again.keys() == data.keys()
+    assert again["positions_xyzw"].tobytes() == data["positions_xyzw"].tobytes()
+
+
 _READERS = [
     read_sfmr,
     read_sfmr_metadata,
@@ -129,6 +140,7 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert data["patch_height_codes_y_x"] is None
     assert data["patch_visibility_y_x_bits"] is None
     assert data["patch_surface_status"] is None
+    _assert_the_dict_writes(data, tmp_path / "dict.sfmr")
     assert len(read_sfmr_content_hash(path)) == 32
     recon = SfmrReconstruction.load(path)
     assert recon.metadata()["version"] == version
@@ -337,6 +349,7 @@ def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
 
     got = read_sfmr(path)
     assert got["metadata"]["version"] == 20
+    _assert_the_dict_writes(got, tmp_path / "dict.sfmr")
     stored = got["colour_model"]
     assert stored["calibration"]["colour_test"] is None
     for key in _NOT_MEASURED_BEFORE_21:
@@ -379,6 +392,7 @@ def test_a_version_19_file_reads_with_the_identity_response(tmp_path):
 
     got = read_sfmr(path)
     assert got["metadata"]["version"] == 19
+    _assert_the_dict_writes(got, tmp_path / "dict.sfmr")
     stored = got["colour_model"]
     for key in ("image_exposure_offsets", "camera_vignetting_rgb_r2_r4_r6"):
         assert stored[key].tobytes() == model[key].tobytes(), key
@@ -400,6 +414,18 @@ def test_a_version_19_file_reads_with_the_identity_response(tmp_path):
     saved = read_sfmr(out)["colour_model"]
     assert saved["calibration"]["held_out_leftover_levels_rgb"] is None
     assert saved["camera_response_q2"].tolist() == [0.0]
+
+
+@pytest.mark.parametrize("version", [18, 21])
+def test_the_dict_of_a_version_18_or_21_file_writes(tmp_path, version):
+    """A file with neither a colour model fitted nor a distance is the same at
+    versions 18 and 21 as now, but for the sections `_rewrite` leaves out."""
+    current = tmp_path / "current.sfmr"
+    write_sfmr(current, read_sfmr(SEOUL_BULL_GROUND_TRUTH))
+    path = _rewrite(current, tmp_path / f"v{version}.sfmr", version, widen=False)
+    data = read_sfmr(path)
+    assert data["metadata"]["version"] == version
+    _assert_the_dict_writes(data, tmp_path / "dict.sfmr")
 
 
 @pytest.mark.parametrize("version", [16, 17])
