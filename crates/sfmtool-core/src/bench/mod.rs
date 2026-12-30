@@ -127,8 +127,9 @@ pub use expand_track_views::{
     SiftIndexViewSourceOptions,
 };
 pub use fill_surface_gaps::{
-    fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,
-    FillSurfaceGapsOptions, FillSurfaceGapsReport, SiteRefusals, SurfaceAgreement,
+    fill_surface_gaps, fill_surface_gaps_preconditions, FillIn, FillInDrop, FillInDropCounts,
+    FillOutcome, FillSite, FillSurfaceGapsError, FillSurfaceGapsOptions, FillSurfaceGapsReport,
+    SiteRefusals, SurfaceAgreement,
 };
 pub use fit::{fit, fit_preconditions, render_bitmap_in_place, FitError, FitOptions, FitReport};
 pub use geometry_search::{

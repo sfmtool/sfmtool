@@ -8,6 +8,7 @@
 //! ([`crate::settings_prompt`]) in the tests of the normal steps' dialog.
 
 mod expand_all_track_views;
+mod fill_surface_gaps;
 
 use egui::accesskit::Role;
 use sfmtool_core::progress::Progress;

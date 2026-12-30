@@ -130,7 +130,7 @@ pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
 /// Why the op refused, or failed on, the reconstruction called `label`, as a
 /// sentence: `error`'s own, with `label` in the place of "the reconstruction"
 /// where the error is about what that reconstruction holds, and the entry of the
-/// Scene tree that gives it what it lacks where there is one.
+/// Scene tree that gives it patch frames where it lacks them.
 fn sentence_about(error: &OpError, label: &str) -> String {
     let text = match error.with_name(label) {
         Some(text) => format!("{text}."),

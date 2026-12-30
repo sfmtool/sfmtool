@@ -220,6 +220,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "convert_to_patch_surfaces",
             "drop_patch_surfaces",
             "drop_colour_model",
+            "fill_surface_gaps",
         ]
     );
     for id in &ids {

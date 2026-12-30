@@ -50,86 +50,109 @@ in the viewer, where the points they name can be selected and seen.
 ## Invocation
 
 Right-click a reconstruction's row in the Scene tree and choose `Fill Surface
-Gaps` (G3 of [../interaction-rules.md](../interaction-rules.md) opens the menu;
-the entry is a control, G10). The whole-reconstruction entries read `Bundle
+Gaps...` (G3 of [../interaction-rules.md](../interaction-rules.md) opens the menu;
+the entry is a control, G10), which opens [the settings
+dialog](#the-settings-dialog); the dialog's `Run` starts the run. The
+whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
-Normals ▸`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune Covered
+Normals ▸`, `Fill Surface Gaps...`, `Expand All Track Views...`, `Prune Covered
 Observations...`. It sits
 directly under `Refine All Normals` because it is the same kind of run over
 the bench's steps, and reads the patch surfaces that entry's *Masked Plane*
 measures. It acts on the node the menu was opened on, not on the selection, so
-the panel reports it as `SceneGraphResponse::fill_surface_gaps` and `dock.rs`
-answers with `AppState::start_fill_surface_gaps` at
-`FillSurfaceGapsOptions::default()`. The hover text:
+the panel reports that node with the op `fill_surface_gaps`
+([../../ops.md](../../ops.md#the-ops)), as the entry of any op, as
+`SceneGraphResponse::open_op_settings`, and `dock.rs` answers with
+`AppState::open_op_settings`. Its hover text is the op's doc and how every op
+runs:
 
-> Add a measured patch between each pair of neighbouring patch surfaces that
-> look like one surface and overlap little, as one version. Each is measured
-> from the photographs as a track made by hand in Track View is, and the
-> Action Log says how many agree with both neighbours and names the ones that
-> agree worst. Moves and removes nothing, and skips points at infinity. Reads
-> every photograph the points observe. Runs on a worker thread and can be
-> cancelled; Undo (Ctrl+Z) removes the added points.
+> Add a patch between each pair of neighbouring measured patch surfaces that
+> look like one surface and overlap little, measured from the photographs. The
+> new patches are ordinary points after the points there were, none of which is
+> moved or removed. Points at infinity are skipped. A run that adds none leaves
+> the reconstruction unchanged. Opens its settings first. Runs on a worker
+> thread, as one version, and can be cancelled; Undo (Ctrl+Z) takes the version
+> back.
 
-**The entry runs at the operation's default settings.** The wire's
-`fill_surface_gaps` takes the eleven settings of the operation's own that the
-`sfm xform` step takes, the keypoint noise among them, and not the
-masked-plane normal's `colour_reading`, which that step also takes
-([../../core/bench/fill-surface-gaps.md](../../core/bench/fill-surface-gaps.md)
-§ "Parameters"); the viewer has no control for them
-([../../drafts/fill-surface-gaps-amendment.md](../../drafts/fill-surface-gaps-amendment.md)).
-
-The entry is greyed, with the reason as hover text, by one function,
-`state::edits::fill_surface_gaps_refusal`
-([`fill_surface_gaps.rs`](../../../crates/sfm-explorer/src/state/edits/fill_surface_gaps.rs)),
-which the menu entry, the wire's tool and the operation itself all ask. Its
-first reasons and their order are Refit All Points'
-([refit-all-points.md](refit-all-points.md) § "Invocation"), asked through the
-gate the whole-value bench runs share (`whole_value_bench_refusal` in
-[`refit_all_points.rs`](../../../crates/sfm-explorer/src/state/edits/refit_all_points.rs)),
-with sentences that name this entry's work, and one reason of its own follows
-them:
+The entry is greyed, with the reason as hover text, by `state::edits::op_refusal`
+([../../ops.md](../../ops.md#the-surfaces)), which the menu entry, the dialog, the
+wire's tool and the start of the run all ask. After the reasons every op has, the op's
+check is core's `fill_surface_gaps_preconditions`, whose first reasons and their
+order are Refit All Points'
+([refit-all-points.md](refit-all-points.md) § "Invocation") and whose last is
+this operation's own. The sentences after the first two are core's
+(`FillSurfaceGapsError`), which a Python caller reads too:
 
 1. an operation is already running on the node (the busy sentence);
 2. a camera model proposal is open on the node (*"Apply or cancel the camera
    model proposal first."*), which the menu passes in with the busy one;
-3. the observations carry no inline keypoint (a `sift_files` reconstruction):
-   *"This reconstruction's observations are .sift feature indexes with no
-   inline keypoints, and a fill-in is written with a keypoint per observation.
-   Convert to Embedded Patches first."*;
-4. the points carry no patch frame: *"This reconstruction's points carry no
-   patch frame, so there is no patch to fill between."*;
+3. the observations are `.sift` feature indexes (a `sift_files` reconstruction):
+   *"Filling surface gaps needs an embedded_patches reconstruction; this one's
+   observations are .sift features, so convert it to embedded patches first."*;
+4. the points carry no patch frame: *"The points carry no patch frame, so there
+   is no patch to fill between."*;
 5. no image carries a pose;
-6. the reconstruction holds no patch surfaces: *"This reconstruction holds no
-   patch surfaces. Convert to Patch Surfaces, then run Refine All Normals ▸
-   Masked Plane, which measures them."*
+6. the reconstruction holds no patch surfaces: *"The reconstruction holds no
+   patch surface; convert it to patch surfaces and refine its normals with the
+   masked-plane normal first."*
 
 Whether every photograph can be read is not asked by the gate, which runs
 every frame the menu is open; the operation refuses it on the worker, as a
 failed entry. A reconstruction that holds patch surfaces none of which is
 measured is not refused: only a measured patch is a neighbour, so the run
-finds no pair, pushes no version and says how many points have no measured
+finds no pair, changes nothing and says how many points have no measured
 patch surface.
 
 Over MCP the same action is `fill_surface_gaps`, which defers to the worker
-and comes back with the version and the report.
+and comes back with the version and the run's counts.
+
+### The settings dialog
+
+The dialog is the one that every op `AppState::start_op` runs has
+([../property-sheet.md](../property-sheet.md#the-dialog-of-an-op)): what the op
+does and to which reconstruction, the property sheet of its params, and `Run` and
+`Cancel`. It first opens at the defaults, so pressing `Run` at once is the run at
+the defaults, and keeps its settings for the session. `Run` ends a camera held in
+hand on the node first.
+
+Its rows are the eleven settings of the operation's own
+([../../core/bench/fill-surface-gaps.md](../../core/bench/fill-surface-gaps.md)
+§ "Parameters"), in core's order, each with its label, its default and unit in its
+box, and its doc, range and wire name as hover text:
+
+| Row | Setting | Default |
+|---|---|---|
+| Keypoint sigma | `keypoint_sigma_px` | 0.1 px |
+| Noise bar | `noise_bar_sigmas` | 3 sigma |
+| Max size ratio | `max_size_ratio` | 1.5 |
+| Min separation | `min_separation` | 1.5 half-extents |
+| Max separation | `max_separation` | 3 half-extents |
+| Min shared share | `min_shared_share` | 0.5 |
+| Max slope difference | `max_slope_difference` | 0.39 |
+| Min views | `min_views` | 3 |
+| Min included share | `min_included_share` | 0.5 |
+| Settled move | `settled_half_extents` | 0.05 half-extents |
+| Max fits | `max_fits` | 8 |
+
+A setting the op refuses though it is in its range, such as a largest separation
+under the smallest, is named above the buttons and refuses `Run`. The wire's tool
+takes the same eleven. The masked-plane normal's `colour_reading`, which the
+`sfm xform` step also takes, is on neither.
 
 ---
 
 ## Mechanism
 
-The operation is `Operation::FILL_SURFACE_GAPS` (`Fill surface gaps`,
-cancellable, `Kind::Edit`, on the slow queue, locking the node), started by
-`AppState::start_fill_surface_gaps` with the job
-`AppState::fill_surface_gaps_job`, both in
-[`fill_surface_gaps.rs`](../../../crates/sfm-explorer/src/state/edits/fill_surface_gaps.rs).
-The job is Refit All Points' with the core call swapped
-([refit-all-points.md](refit-all-points.md) § "Mechanism"). On the GUI
-thread it asks the gate, has the options checked by
-`FillSurfaceGapsOptions::check`, so a setting the run does not take is refused
-before a photograph is read, clones the value at the cursor and builds a
-`ViewSources` naming every image some live point observes. On the worker it
+The operation is the op `FillSurfaceGaps`
+([`fill_surface_gaps.rs`](../../../crates/sfmtool-ops/src/fill_surface_gaps.rs)),
+which `AppState::start_op` runs as the background task `Fill surface gaps`
+(cancellable, an edit, on the slow queue, locking the node). On the GUI thread
+the start asks the gate and clones the value at the cursor; the settings were
+checked when the `ConfiguredOp` was made, so one the run does not take is
+refused before a photograph is read. On the worker the op
 
-1. **decodes the photographs** in a `decode images` phase, and a photograph
+1. **decodes the photographs** that some live point observes, through the
+   workspace's cache, in a `decode images` phase, and a photograph
    that cannot be read **fails the run** with *"Cannot read <image>."*, pushing
    no version;
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
@@ -139,7 +162,7 @@ before a photograph is read, clones the value at the cursor and builds a
    `colour test` over a value whose colour model calibrates an image and
    stores no colour test,
    `measure fill-ins`, which counts the sites and sets the bar's fraction, and
-   `write back`) nest under the operation's. The images the job decodes
+   `write back`) nest under the operation's. The images the op decodes
    are those some point observes, which is what reading the colour test
    takes; where the model stores no test and one of them lacks its
    photograph, the run would decide every fill-in's
@@ -154,11 +177,10 @@ before a photograph is read, clones the value at the cursor and builds a
 The bar splits 1 : 9 between the decode and the rest. With detailed timing on,
 the Action Log's entry carries those phases and the frame's `push version`.
 
-The job answers with `Finished::FilledSurfaceGaps`, which carries the report
-beside what `Finished::Produced` carries. Its `map` is the fold's
+The run lands as `Finished::RanOp`, as every op's does. Its map is the fold's
 `PointMap::Rows` (where there was a fold) chained with `PointMap::Created` of
-the fill-ins' indexes: every point of the input keeps its index and the
-fill-ins follow them, so the step only creates.
+the fill-ins' indexes: every point of the folded value keeps its index and the
+fill-ins follow them, so the step only creates. Its values are the core report.
 
 The cancel flag is read in front of the decode, between the photographs, after
 the decode, and by the core function in front of each stage and of each site's
@@ -182,10 +204,10 @@ a cancel is answered within one site's measurement.
 
 ## The version
 
-| | A run that writes a fill-in |
-|---|---|
-| Version label | `Filled the surface gaps of seoul_bull` |
-| Entry | that label, then the counts, then the serials |
+| | A run that writes a fill-in | A run that writes none |
+|---|---|---|
+| Version label | `Filled the surface gaps of seoul_bull` | the whole sentence |
+| Entry | that label, then the counts, then the serials | the sentence, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
 frame that polls the finished task, as for Refine All Normals. The value is
@@ -205,10 +227,15 @@ none of the points it adds.
 fill-ins; Redo steps forward again. A selection that is on a fill-in is
 dropped by the undo, since the point has no index in the version before.
 
-**A run that writes no fill-in pushes no version.** It ends in
-`Finished::NoChange`: the entry says what the run found, and the history gains
-no row. A second run over the first one's answer is the usual case, where it
-finds each filled pair covered by its own fill-in.
+**A run that writes no fill-in also pushes a version**, as every run of an op
+that finishes does ([../../ops.md](../../ops.md#the-surfaces)). On a node with no
+pending point edit it shares the reconstruction of the version before it, so a
+node that was clean stays clean. On one with pending edits it holds them
+merged, and its label and its entry end in `; pending edits merged`. The label
+is the whole sentence, which says what the run found: `Filled the surface gaps
+of seoul_bull: 0 fill-ins written at 0 sites of 641 pairs, …`. A second run over
+the first one's answer is the usual case, where it finds each filled pair
+covered by its own fill-in.
 
 **The entry** says what the run did, a count of zero left out. On the
 seoul_bull `_v02` ground truth after `Convert to Patch Surfaces` and `Refine
@@ -236,40 +263,41 @@ agree worst with a neighbour, by point index and `FillIn::worst_abs_z`, the
 first entries of the review list below. The reasons' names are the report's,
 the keys of the Python binding's `drops` and `refusals` dicts with spaces for
 underscores, in the report's order, as the `sfm xform` step prints them. The
-refusal names are read through one destructuring of `SiteRefusals`
-(`refusal_counts`), so a reason added to the site search does not compile
-until the sentence and the wire count it.
+sentence is the op's (`Op::text`), so `sfmtool.ops.run` gives the same one, and
+it reads the names through `SiteRefusals::named` and `FillInDropCounts::named`,
+which name every field, so a reason added to the core run is counted in it.
 
 A **cancelled** run pushes no version and writes one failed entry, `Fill
-surface gaps of seoul_bull cancelled`. A **refusal**, from the gate, from the
-options' check or on the worker, pushes no version and writes one failed entry
-beginning `Fill surface gaps of seoul_bull refused:`. A camera model proposal
-open on the node is the one refusal without that beginning: over the wire the
-gate does not ask it, and the start of the worker task refuses with the
-proposal's sentence alone, *"Apply or cancel the camera model proposal
-first."*
+surface gaps of seoul_bull cancelled`. A **refusal**, from the gate or on the
+worker, pushes no version and writes one failed entry beginning `Fill surface
+gaps of seoul_bull refused:`. A camera model proposal open on the node greys the
+entry, and a call over MCP applies it first ([../mcp-server.md](../mcp-server.md)
+§ "The editing family"). A setting the op does not take is refused as the call is parsed
+([../mcp-server.md](../mcp-server.md) § "`fill_surface_gaps`").
 
 ---
 
 ## Reviewing what was added
 
-**The report stays with the version the run made.** A run that pushes a
-version leaves a `FillSurfaceGapsRun` on the node
-(`SceneNode::fill_surface_gaps_runs`): the core report, the run's
-`noise_bar_sigmas` and the serial of the version it made. It is session state,
+**The report stays with the version the run made**, as the values of every op's
+run do (`OpRun`, [../../ops.md](../../ops.md#the-surfaces)): the counts, and apart
+from them the list of the sites. It is session state,
 as the version list is: it is not saved with the reconstruction, and since a
 fill-in carries no mark in the file, a reopened file cannot say which of its
 points a run added.
 
-**The report that applies is the one behind the cursor.**
-`SceneNode::fill_surface_gaps_run` returns the latest run whose version is the
+**The report that applies is the one behind the cursor.** The wire's
+`get_fill_surface_gaps_report`
+([`mcp/fill_surface_gaps.rs`](../../../crates/sfm-explorer/src/mcp/fill_surface_gaps.rs))
+takes the latest run that wrote a fill-in and whose version is the
 one at the cursor or a version it descends from. So after later edits the
 report is still found; after an undo back past the run there is none; and
 after a second run that also wrote fill-ins, the second run's is the one
-returned, and the first run's again once the second is undone.
+returned, and the first run's again once the second is undone. A run that wrote
+none is passed over; its counts are read with `get_op_values` at its version.
 
-**The review list is worst first.** `state::edits::worst_first` orders a
-report's fill-ins by `FillIn::worst_abs_z`, the larger `|z|` of the two
+**The review list is worst first.** Core's `FillSurfaceGapsReport::worst_first`
+orders a report's fill-ins by `FillIn::worst_abs_z`, the larger `|z|` of the two
 agreements, descending, then by point index. A fill-in with no agreement on
 either side, which overlaps neither neighbour enough to be compared, has
 nothing to be judged by and comes after every one that has. The Action Log's
@@ -310,39 +338,46 @@ Track Table has no column for it; a list in the viewer is proposed in
 
 The core function's tests are
 [../../core/bench/fill-surface-gaps.md](../../core/bench/fill-surface-gaps.md)
-§ "Testing"; what is tested here is the wrapping, in
-[`fill_surface_gaps/tests.rs`](../../../crates/sfm-explorer/src/state/edits/fill_surface_gaps/tests.rs),
-over a textured plane seen by eight pinholes with three measured patches on
-it, two of them a site.
+§ "Testing", and the op's are
+[../../ops.md](../../ops.md#testing). What is tested here is the wrapping, in
+[`run_op/tests/fill_surface_gaps.rs`](../../../crates/sfm-explorer/src/state/edits/run_op/tests/fill_surface_gaps.rs),
+over the scene of the op's tests: a textured plane seen by eight pinholes with
+three measured patches on it, two of them a site.
 
 - **The run pushes one version with a new base**, an empty overlay, the
   input's three points as they were and the fill-in after them on the plane,
   the label `Filled the surface gaps of <node>`, a selection that did not
-  move, and an entry naming the counts and the worst fill-in. The run's report
-  is kept under that version's serial. **Undo** returns the base the node had
-  and leaves no report for that version; redo brings both back.
+  move, and an entry naming the counts and the worst fill-in. The run's values
+  are kept with that version. **Undo** returns the base the node had, and redo
+  the version.
 - **Undo drops a selection that is on a fill-in.**
-- **A second run writes no fill-in**, pushes no version, says the pair is
-  covered, and leaves the first run's report as the one behind the cursor,
-  which a later point edit still finds.
-- **A reconstruction whose surfaces are all unmeasured** passes the gate,
-  pushes no version and counts its points as having no measured patch surface.
-- **A pending point edit is folded in**, the fill-in's index is the one after
-  the surviving points, and the selection follows the fold.
-- **A cancelled run** pushes no version, keeps no report and writes the failed
-  `cancelled` entry.
+- **A second run writes no fill-in** and pushes a version that shares the
+  reconstruction of the first one's, whose label is the sentence and says the
+  pair is covered.
+- **A reconstruction whose surfaces are all unmeasured** passes the gate, and a
+  run on it with a point deletion pending makes a version with the deletion
+  merged, whose label counts the points with no measured patch surface and ends
+  in `; pending edits merged`.
+- **A pending point edit is folded in** before a run that writes a fill-in: the
+  fill-in's index is the one after the surviving points, the selection follows
+  the fold, the phases are the decode, the fold and the core run's, and the
+  value is what core gives.
+- **A cancelled run** pushes no version and writes the failed `cancelled`
+  entry.
 - **A photograph that cannot be read** fails the run and names the image.
-- **A node with no patch surfaces, and a setting the run does not take**, are
-  refused at the start, in the gate's sentence and in the core's, with a
-  failed entry and no task.
-- **The worst-first order** over a report of four fill-ins, one with no
-  agreement; **the entry's counts** over the same report, at two bars, and
-  over an empty one.
+- **A node with no patch surfaces, no patch frames, no inline keypoints or no
+  posed image** is refused at the start, in the gate's sentence, with a failed
+  entry and no task.
+- **The worst-first order**, over a report of four fill-ins, one with no
+  agreement, is tested with the core report
+  ([`fill_surface_gaps/tests.rs`](../../../crates/sfmtool-core/src/bench/fill_surface_gaps/tests.rs)),
+  and **the entry's counts** over the same report with the op.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is live on a node that holds patch surfaces, drawn directly under `Refine
-  All Normals` and above `Expand All Track Views...`, and reports the node
-  the menu was opened on while another is selected. It is drawn and dead, with
+  All Normals` and above `Expand All Track Views...`; it reports the node
+  the menu was opened on while another is selected, the dialog opens on that
+  node, and nothing starts. It is drawn and dead, with
   the gate's sentence, on a node with no patch surfaces, a `sift_files` node,
   a node with no frames and a busy node.
 - **The operation is cancellable**, held to its claim by the test that cancels
@@ -354,10 +389,16 @@ it, two of them a site.
   what `fill_surface_gaps` parses to and refuses, the reply of a run that
   wrote a fill-in and of one that wrote none, the refusals at the start, and
   `get_fill_surface_gaps_report` before a run, after one, after a neighbour
-  and the fill-in are deleted, after the run is undone, after a later bulk
-  edit renumbers the points, and a page at a time
+  and the fill-in are deleted, after the run is undone and redone, after a
+  later bulk edit renumbers the points, and a page at a time
   over a report of several fill-ins and dropped sites.
-- **The window's menu** (`ui_basic`) lists `Fill Surface Gaps` after `Refine
+- **The dialog**
+  ([`op_settings_prompt/tests/fill_surface_gaps.rs`](../../../crates/sfm-explorer/src/op_settings_prompt/tests/fill_surface_gaps.rs)):
+  a row for each of the eleven settings and no other number, with its default and
+  unit; a typed number held to its range; `Run` at an edited smallest separation
+  that the gap is under, which fills nothing, and at the default again, which
+  fills it; and a largest separation under the smallest, which refuses `Run`.
+- **The window's menu** (`ui_basic`) lists `Fill Surface Gaps...` after `Refine
   All Normals`, greyed on the demo scene, which holds no patch surfaces.
 
 ---
@@ -372,7 +413,7 @@ it, two of them a site.
   corrected, and a fill-in is rejected by deleting it.
 - **Filling the selection's neighbourhood only.** The run is over the whole
   reconstruction; the core function takes no list of points to examine.
-- **Repeating itself.** One choice of the entry is one pass. A second pass can
+- **Repeating itself.** One run is one pass. A second pass can
   add fill-ins beside the first one's
   ([../../core/bench/fill-surface-gaps.md](../../core/bench/fill-surface-gaps.md)
   § "A second run").

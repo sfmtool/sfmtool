@@ -268,7 +268,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces` or `drop_colour_model` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model` or `fill_surface_gaps` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -5005,14 +5005,14 @@ human's. Neither is special-cased anywhere.
 
 **`changed` is whether the call moved the history**, except for a run of
 `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`,
-`resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces` or
-`drop_colour_model`. It is read off the cursor
+`resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`,
+`drop_colour_model` or `fill_surface_gaps`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those seven tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those eight tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -6572,7 +6572,7 @@ by the parse, so `sfm explorer-call` refuses it without a viewer.
 
 ### `fill_surface_gaps`
 
-The Scene tree's `Fill Surface Gaps`
+The Scene tree's `Fill Surface Gaps...`
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)): a measured patch,
 a **fill-in**, is added between each pair of neighbouring patch surfaces that
 look like one surface and overlap little, its **site**, as a new point after
@@ -6598,15 +6598,23 @@ none: `keypoint_sigma_px`, `noise_bar_sigmas`, `max_size_ratio`,
 § "Parameters"). The steps that measure a fill-in run at their own defaults,
 so the masked-plane normal's `colour_reading`, which the `sfm xform` step
 also takes, is not taken here and is off.
-The menu entry runs at the defaults. The parse refuses a value of the wrong
-type, a negative `min_views` or `max_fits` and a `max_fits` over 32 bits; a
-value the operation does not take is refused when the call starts the run, in
-the operation's sentence after `Fill surface gaps of seoul_bull refused:`,
-before a photograph is read. The step's `report=PATH` is not an argument: the
+The dialog of the menu entry has the same eleven. The advertised schema is that
+of the op's params, with each default, unit and range, and the parse refuses a
+value of the wrong type, one outside its range and one the op does not take,
+each naming the setting, so `sfm explorer-call` refuses it without a viewer:
+
+```text
+fill_surface_gaps refuses `min_included_share`: 1.5 is outside the range 0.0..=1.0
+```
+
+The step's `report=PATH` is not an argument: the
 report is read with `get_fill_surface_gaps_report`.
 
-It is a **bulk edit** that runs on a worker thread and answers the two ways
-`bundle_adjust` does, with `"operation": "Fill surface gaps"`. Every point of
+It is a **bulk edit** that runs on a worker thread, as the op `fill_surface_gaps`
+([../ops.md](../ops.md)), and answers the two ways
+`bundle_adjust` does, with `"operation": "Fill surface gaps"`. What
+§ "`prune_covered_observations`" says of an op's parse, command, version and reply
+holds for this tool; its description is written for it. Every point of
 the input keeps its index and every column, and the fill-ins are the points
 after them, unless a point edit was pending, whose deleted slots close up
 first (§ "The editing family"). It reads every photograph some point observes
@@ -6616,15 +6624,21 @@ flag between the photographs, in front of each stage and of each site's
 fill-in and inside the steps that measure one, so `cancel_background_tasks`
 stops it and a cancelled run pushes no version.
 
-A run that lands inside the reply window answers as every edit does, with the
-run's report beside the sentence:
+A run that lands inside the reply window answers as the tool of every op does, with
+the run's values beside the sentence:
 
 ```jsonc
 { "reconstruction_label": "seoul_bull", "serial": "v3", "cursor": "v3",
   "label": "Filled the surface gaps of seoul_bull", "dirty": true,
   "report": "Filled the surface gaps of seoul_bull: 45 fill-ins written at 54 sites of 596 pairs, … (v2 → v3)",
   "changed": true,
-  "fill_surface_gaps": { /* what get_fill_surface_gaps_report returns at its defaults */ } }
+  "values": {
+    "points_at_infinity": 1, "unmeasured_points": 29, "candidate_pairs": 596,
+    "refusals": { "dissimilar_size": 129, /* … */ "next_to_site": 13 },
+    "accepted": 45, "agreeing_with_both": 39, "noise_bar_sigmas": 3.0,
+    "dropped": 9, "drops": { "step": 0, /* … */ "moved_off_site": 0 },
+    "sites": { "count": 54 },        // the list, on request
+    "colour_test": "not_available" } }
 ```
 
 `report` is the Action Log sentence
@@ -6632,33 +6646,33 @@ run's report beside the sentence:
 the fill-ins written, the sites, the candidate pairs, how many fill-ins agree
 with both neighbours, the sites dropped and the pairs refused by reason, the
 points at infinity and those with no measured patch surface, and the three
-fill-ins that agree worst. `fill_surface_gaps` is the report as
-§ "`get_fill_surface_gaps_report`" gives it, with its first fifty fill-ins. A
-run that outlived the window answers with the handle, and the report is read
-with `get_fill_surface_gaps_report` once the task has landed.
+fill-ins that agree worst. `values` has the same counts by name, and of the list of
+the sites only the count. The fill-ins are read with `get_fill_surface_gaps_report`
+once the run has landed, inside the window or after it.
 
-A run that writes no fill-in **pushes no version**: it answers
-`changed: false` at the version the node still stands at, its `report` says what it found, and its `fill_surface_gaps`
-carries the counts with `version` null and no fill-in. No report is kept for
-it. A second run over the first one's answer usually ends so, each filled
+A run that writes no fill-in makes a version that holds the same reconstruction and
+answers `changed: false`, or, where edits were pending, a version with them merged and
+`changed: true`. Its `report` and its `values` say what it found.
+`get_fill_surface_gaps_report` passes it over. A second run over the first one's
+answer usually ends so, each filled
 pair refused as covered by its own fill-in.
 
-It refuses in `AppState`'s own words, which are the words the greyed `Fill
-Surface Gaps` entry in the Scene tree carries: the reasons `refit_all_points`
-refuses for, in its order (no inline keypoint, no patch frame, no posed
-image), and then a reconstruction that holds no patch surfaces, whose sentence
-names `Convert to Patch Surfaces` and `Refine All Normals ▸ Masked Plane`,
-which are `convert_to_patch_surfaces` and `refine_all_normals`. A
+It refuses in the words the greyed `Fill Surface Gaps...` entry in the Scene tree
+carries, after `Fill surface gaps of seoul_bull refused:`: the reasons
+`refit_all_points` refuses for, in its order (no inline keypoint, no patch frame, no
+posed image), and then a reconstruction that holds no patch surfaces, whose sentence
+says to convert it to patch surfaces and refine its normals with the masked-plane
+normal, which `convert_to_patch_surfaces` and `refine_all_normals` do. A
 reconstruction whose patch surfaces are all unmeasured is not refused: the run
 finds no pair.
 
 ### `get_fill_surface_gaps_report`
 
 A fill-in carries no mark in the reconstruction, so which points a run added
-is known from its report alone. The viewer keeps the report of each run that
-made a version with the node, for the session, and this read returns the one
-that applies to the version at the cursor: the latest run whose version is
-that one or a version it descends from
+is known from its report alone. The viewer keeps the values of each run with the
+version it made, for the session, and this read returns the report that
+applies to the version at the cursor: that of the latest run that wrote a
+fill-in and whose version is that one or a version it descends from
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md) § "Reviewing what
 was added"). It is implemented in
 [mcp/fill_surface_gaps.rs](../../crates/sfm-explorer/src/mcp/fill_surface_gaps.rs).
@@ -6950,6 +6964,9 @@ op. The run's values are kept with the version it made
   index, or null where the run reported nothing for the point.
 - **A point that the run's version does not have** has `index` and `records` null
   and the reason in `refused`; the other points of the call are answered.
+- **A long list that belongs to no point**, `sites` of `fill_surface_gaps`, is given
+  as its count, as it is in the run's own reply. `get_fill_surface_gaps_report` reads
+  its entries.
 - **A version the history released** to keep within its memory budget
   ([document-model.md](document-model.md) § "The history budget") has lost its
   records. Its `values` are still given, and a call that names points is refused.

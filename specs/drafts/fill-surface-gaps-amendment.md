@@ -4,14 +4,15 @@
 [gui/edits/fill-surface-gaps.md](../gui/edits/fill-surface-gaps.md), SfM
 Explorer's *Fill Surface Gaps* edit, and
 [core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md), the
-operation underneath. Built: the menu entry, the MCP tools
-`fill_surface_gaps` and `get_fill_surface_gaps_report`, and the run's report
-kept with the version it made for the session. This draft proposes what is
-not built: a list of the fill-ins in the viewer, a control for the run's
-settings, a place for the report after the session, and a run limited to some
-points. Decided: the list's order, `FillIn::worst_abs_z` descending as
-`state::edits::worst_first` gives it, and that a fill-in stays an ordinary
-point with no mark in the file. Not decided: everything under "Open" below.
+operation underneath. Built: the menu entry with its dialog of the run's
+settings, the MCP tools `fill_surface_gaps` and `get_fill_surface_gaps_report`,
+and the run's report kept with the version it made for the session. This draft
+proposes what is not built: a list of the fill-ins in the viewer, a place for
+the report after the session, and a run limited to some points. Decided: the
+list's order, `FillIn::worst_abs_z` descending as
+`FillSurfaceGapsReport::worst_first` gives it, and that a fill-in stays an
+ordinary point with no mark in the file. Not decided: everything under "Open"
+below.
 
 ## What the viewer has, and what a review still costs
 
@@ -28,9 +29,11 @@ fill-ins.
 ## A review list
 
 A list in the viewer of the fill-ins of the run behind the cursor
-(`SceneNode::fill_surface_gaps_run`), in `worst_first`'s order, each row with
+(`latest_run` in
+[`mcp/fill_surface_gaps.rs`](../../crates/sfm-explorer/src/mcp/fill_surface_gaps.rs)),
+in `worst_first`'s order, each row with
 the fill-in's point, its two neighbours and its agreement with each (`z` and
-`parallax_px`), read from the report the node already keeps.
+`parallax_px`), read from the values the run's version already keeps.
 
 - **Gestures** follow the interaction rules
   ([gui/interaction-rules.md](../gui/interaction-rules.md)): a click on a row
@@ -54,13 +57,6 @@ track table computes its columns from the reconstruction alone
 ([core/analysis/track-table.md](../core/analysis/track-table.md)) and the
 agreement is in the session's report, not in the reconstruction.
 
-## The settings
-
-The menu entry runs at the core defaults, and only the wire states a setting.
-A dialog in front of the run, as `Bundle Adjust...` has
-([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md)), would state the
-keypoint noise, `keypoint_sigma_px`, and perhaps the others.
-
 ## Open
 
 - **Whether the list is a panel of its own or a mode of the Track Table**
@@ -74,14 +70,13 @@ keypoint noise, `keypoint_sigma_px`, and perhaps the others.
   would hold the edit and its settings; whether the report should be written
   beside the `.sfmr` file, as `sfm xform --fill-surface-gaps report=PATH`
   writes it, is not decided.
-- **Whether a run that writes no fill-in should keep its report.** It pushes
-  no version, so there is no version to keep it with, and its dropped sites
-  are read only from the reply of the call that started it.
+- **Whether the report of a run that writes no fill-in should be read too.** The
+  run makes a version and its values are kept with it, but
+  `get_fill_surface_gaps_report` passes it over, so its dropped sites are read
+  nowhere and its counts through `get_op_values`.
 - **Which runs' reports are reachable.** The read returns the latest run
   behind the cursor. After two runs, the first run's fill-ins are listed only
   once the second is undone.
-- **Whether the settings dialog is worth its cost**, and which settings it
-  shows.
 - **Whether the edit offers to run on the selected points' neighbourhood
   only**, which the core function does not take.
 

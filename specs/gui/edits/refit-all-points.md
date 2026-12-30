@@ -40,7 +40,7 @@ point. This entry does that fit for every point at once.
 Right-click a reconstruction's row in the Scene Graph and choose `Refit All
 Points`. The whole-reconstruction entries read `Bundle Adjust...`,
 `Retriangulate All Points ▸`, `Refit All Points`, `Refine All Normals ▸`, `Fill
-Surface Gaps`, `Expand All Track Views...`, `Prune Covered
+Surface Gaps...`, `Expand All Track Views...`, `Prune Covered
 Observations...`. It acts on the node the menu was
 opened on, not on the selection, so the panel
 reports it as `SceneGraphResponse::refit_all_points` and `dock.rs` answers with
@@ -73,7 +73,7 @@ reasons, in the order they are checked:
 
 The order and the checks are one function, `whole_value_bench_refusal`, which
 `refit_refusal` calls with the two sentences that name a refit's work, and
-which [refine-all-normals.md](refine-all-normals.md)'s gate calls with its own.
+which [calibrate-colour-model.md](calibrate-colour-model.md)'s gate calls with its own.
 
 Whether every photograph can be read and whether the reconstruction's
 reprojection noise can be measured are not asked by the gate: the first reads
