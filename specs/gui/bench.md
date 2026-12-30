@@ -1104,7 +1104,9 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
   is or turned by a reversal, keeps the selection. Where the move also changes
   whether the vertex is the item's or the stored edge's, it is kept only where
   the two hold the same vertices, as above. A vertex in another photograph is
-  never taken for the selected one, whatever its image index;
+  never taken for the selected one, whatever its image index. Vertices are
+  compared by image index, so an undo that puts a deleted image and its vertices
+  back clears the selection from a vertex whose image it renumbers;
 - **a move of the cursor over several versions**: it is kept only where the edge
   has the same vertices at both ends of the move, and cleared otherwise;
 - **deleting an image**: the index leaves out the removed vertices before it, and
