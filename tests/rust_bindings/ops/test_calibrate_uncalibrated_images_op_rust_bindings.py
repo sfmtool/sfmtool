@@ -36,7 +36,7 @@ def recon(scene, images):
     plain = scene.reconstruction()
     left_out = np.asarray(plain.track_image_indexes) == 0
     out, _ = plain.calibrate_colour_model(images, left_out_views=left_out)
-    calibrated = out.colour_model["image_calibrated"]
+    calibrated = out.colour_model["image_status"] == 1
     assert list(calibrated) == [False, True, True, True, True], "test setup"
     return out
 
@@ -55,7 +55,7 @@ def test_the_op_gives_what_the_method_gives(recon, images):
         np.testing.assert_array_equal(
             out.colour_model[column], want.colour_model[column]
         )
-    assert out.colour_model["image_calibrated"].all()
+    assert (out.colour_model["image_status"] == 1).all()
 
     values = done.values
     assert values["options"]["min_texels"] == 30
