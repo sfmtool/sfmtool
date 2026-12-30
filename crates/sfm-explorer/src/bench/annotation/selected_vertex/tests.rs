@@ -492,8 +492,7 @@ fn a_vertex_that_two_could_be_is_deselected() {
         .unwrap()
         .as_edge()
         .unwrap()
-        .vertices[0]
-        .clone();
+        .vertices[0];
     let twin = AnnotationStep::AddVertex {
         vertex: None,
         image: 1,
