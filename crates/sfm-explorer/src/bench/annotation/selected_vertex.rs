@@ -295,12 +295,22 @@ impl AppState {
         }
     }
 
-    /// How many vertices the stored annotation `annotation` has, or `None`
-    /// where the version on screen does not hold it.
+    /// The vertices one can be selected of by naming the stored annotation
+    /// `annotation`: the focused item's where it came from that row, and the
+    /// row's otherwise. `None` where the version on screen does not hold it.
+    fn selectable_vertices(&self, annotation: AnnotationRef) -> Option<Vertices> {
+        let row = self.vertices_of(VertexOwner::Stored(annotation))?;
+        if self.focused_annotation_origin() == Some(annotation) {
+            return self.vertices_of(self.vertex_owner()?);
+        }
+        Some(row)
+    }
+
+    /// How many vertices [`Self::select_vertex`] can select for `annotation`,
+    /// or `None` where the version on screen does not hold it.
     #[cfg(feature = "mcp")]
     pub(crate) fn vertex_count(&self, annotation: impl Into<AnnotationRef>) -> Option<usize> {
-        let vertices = self.vertices_of(VertexOwner::Stored(annotation.into()))?;
-        Some(vertices.count())
+        Some(self.selectable_vertices(annotation.into())?.count())
     }
 
     /// The selected vertex and the annotation it is of, or `None` where none
@@ -339,7 +349,7 @@ impl AppState {
     pub(crate) fn select_vertex(&mut self, annotation: impl Into<AnnotationRef>, vertex: usize) {
         let annotation = annotation.into();
         let holds = self
-            .vertices_of(VertexOwner::Stored(annotation))
+            .selectable_vertices(annotation)
             .is_some_and(|vertices| vertex < vertices.count());
         if holds {
             self.select_annotation(annotation);

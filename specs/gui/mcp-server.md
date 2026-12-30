@@ -1818,8 +1818,8 @@ selections:
   camera image with its pixel for Image Detail to reveal, then the vertex;
   the selected point stays ([annotation-view.md](annotation-view.md)
   § "The selection"). While the item that came from that row is focused, the
-  vertex selected is the item's at that index. A vertex the stored annotation
-  does not have is refused with the count, `edge #0 has 3 vertices, so there is no
+  vertex selected is the item's at that index. A vertex the annotation, or
+  that item, does not have is refused with the count, `edge #0 has 3 vertices, so there is no
   vertex 3`, and selects nothing. A camera image other than the vertex's clears
   the vertex.
 - `select_measurement` selects the measurement and its reconstruction and

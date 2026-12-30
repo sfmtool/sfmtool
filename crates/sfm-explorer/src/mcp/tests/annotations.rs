@@ -9,6 +9,7 @@
 use super::*;
 use crate::annotations::fixture::{ALONG_X, SLANTED};
 use crate::annotations::EdgeRef;
+use crate::bench::annotation::AnnotationStep;
 
 /// Why no tangent is offered for a vertex with no neighbour in its image.
 const NO_NEIGHBOUR: &str = "no neighbouring vertex is in this vertex's image at another pixel, so \
@@ -1031,6 +1032,19 @@ fn a_selection_tool_selects_a_vertex_the_annotation_has() {
         assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
         assert_eq!(state.selected_annotation_vertex(), Some(last));
     }
+
+    // With the edge's item focused the vertices are the item's.
+    state.set_measurement_auto_commit(false);
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
+    let remove = AnnotationStep::RemoveVertex { vertex: 0 };
+    state.step_bench_annotation(id, "edge #0", &remove).unwrap();
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "select_annotation",
+        json!({ "annotation_index": 0, "vertex": 2 }),
+    );
+    assert!(error.0.contains("edge #0 has 2 vertices"), "{error}");
 }
 
 /// `select_annotation` unfocuses a focused measurement item, and an

@@ -1080,9 +1080,9 @@ endpoint A of distance #2 in dino`, folded into
 the row before it when that was also a selected vertex of the same kind.
 
 **It goes between a stored annotation and its item.** Putting the selected
-annotation on the bench, focusing or unfocusing its item and discarding it keep the
-vertex where the row and the item hold the same vertices, and clear it where
-they do not. Selecting a vertex of the stored annotation the focused item came
+annotation on the bench, focusing or unfocusing its item and discarding it keep a
+distance's endpoint always, and an edge's vertex where the row and the item hold the
+same vertices, clearing it where they do not. Selecting a vertex of the stored annotation the focused item came
 from selects the item's vertex at that index.
 
 **It stays on its vertex.** A distance's endpoint keeps its index through

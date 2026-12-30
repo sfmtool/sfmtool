@@ -843,8 +843,8 @@ and the reverse.
 - **Clearing it** unfocuses the item, which stays on the bench; the selected
   annotation is left as it is.
 
-The selected vertex stays selected through a tick and a clearing where the stored
-row and the item hold the same vertices ([bench.md](bench.md) § "The selected
+The selected vertex stays selected through a tick and a clearing, an edge's where
+the stored row and the item hold the same vertices ([bench.md](bench.md) § "The selected
 vertex").
 
 A double-click on a Measurements or an Annotations row and *Edit on Bench* in
