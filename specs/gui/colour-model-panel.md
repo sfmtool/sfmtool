@@ -376,7 +376,8 @@ By the [interaction rules](interaction-rules.md):
 - **Click a bin of the residuals**: G1 for a view of a point, through
   `AppState::click_view`. It selects the point and the image of the bin's first
   view by value, and further clicks step through the bin. Track View then shows
-  the point's track, and does not scroll to the row of that view. A Ctrl-click
+  the point's track, with the row of that view outlined and on screen
+  ([track-view.md](track-view.md#the-observation-table)). A Ctrl-click
   on a view already selected clears the point and keeps the image.
 - **Hover such a bin**: G6. It sets the hovered point to that of the view a
   click would select, and clears the hovered image.

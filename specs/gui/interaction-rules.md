@@ -34,10 +34,12 @@ viewer's one selected item of each kind: a reconstruction, an image, a camera,
 a point, a stored annotation, a measurement or an edge, with one vertex of it or
 of the focused annotation item, and the bench observation Track View edits. Other panels follow it:
 the Image Browser and the Scene tree scroll it into view, the Track Table
-scrolls its row into view, and Image Detail reveals a pixel it names under G5. A click never moves the 3D view, never
-raises a panel and never pushes a version. A click on the item already
-selected keeps it selected: a click never toggles. A click on empty space in the
-3D view, or on a place in Image Detail where nothing a click selects is drawn
+scrolls its row into view, Track View does so with the selected image's row,
+and Image Detail reveals a pixel it names under G5. A click never moves the 3D
+view, never raises a panel and never pushes a version. A click on the item
+already selected keeps it selected: a click never toggles. A click on empty
+space in the 3D view, or on a place in Image Detail where nothing a click
+selects is drawn
 (empty photograph, a keypoint the solve matched to no point, the panel around
 the photograph), clears the selection a click there could have made: the image
 and the point in the 3D view, the point in Image Detail. G1, like G2 and G3, applies to
