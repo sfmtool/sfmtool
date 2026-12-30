@@ -2173,7 +2173,9 @@ screen sideways. Where a cluster has several sightings in the image, each of
 their rows is. It is an outline because a fill marks the rows of the split
 selection in Edited mode, which the selected image's row need not be one of: a
 click on a row makes it both, and an image selected in another panel changes
-the split selection of no track.
+the split selection of no track. The *Img* column's text, its heading and
+*Thresholds* start 6 points in from the table's left edge, so the index is clear
+of the outline.
 
 **A selection made in another panel scrolls to that row once**, on the first
 frame that draws the table with another image selected or another track on show.
@@ -2195,7 +2197,7 @@ of these scrolls (`selected_row::SeenSelection`).
 - A click on a row, or on a mark of the view-direction term's picture, never
   scrolls the table.
 
-The image's index is the first column, at the table's left edge, under
+The image's index is the first column, under
 *Img*; the crop of the photograph around the patch's outline is the second,
 under *Crop*; the rendered tile is the third, under *Patch*; in Edited mode
 the cells the track's last *Masked Plane Normal* read are the fourth, under
@@ -2216,8 +2218,8 @@ bench track, so each of its later columns stands 52 points, one tile cell,
 left of its place in Edited mode; and it has no *From* column, since every row
 of a committed point came from the
 point, so *Name* moves left into the room *From* leaves as well
-(`table::ColumnLayout`). To the end of *Name* the table is 1650 points wide
-in Edited mode and 1488 in Viewed mode, and in a narrower panel it scrolls
+(`table::ColumnLayout`). To the end of *Name* the table is 1656 points wide
+in Edited mode and 1494 in Viewed mode, and in a narrower panel it scrolls
 sideways (above). The headings are drawn at
 the cells' own body size, in the weak text colour so they still read as
 headings. Each heading has hover text over the width of its
@@ -3756,8 +3758,9 @@ texels, so their geometry is checked without reading pixels off the screen.
     a commit, its undo and *Edit* cleared too; a selection made while the panel
     is hidden; an image with no row, also once the track gains one; a click on a
     row cut off (and in `tests/view_direction.rs` one on a mark whose row is off
-    screen); the sideways scroll kept; coasting ended; and two sightings in one
-    image.
+    screen); the sideways scroll kept; coasting ended; two sightings in one
+    image; and the *Img* text clear of the outline, in line with its heading
+    and *Thresholds*, in both modes.
     [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs) picks a view
     in the Colour Model tab while Track View is behind another tab.
 - **Surface Tiling Mode**:

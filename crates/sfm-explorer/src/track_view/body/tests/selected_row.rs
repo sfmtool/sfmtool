@@ -119,6 +119,12 @@ impl Fixture {
 
     /// One frame with `events`: every outline it drew, and what it reported.
     fn outlines(&mut self, events: Vec<egui::Event>) -> (Vec<Outlined>, super::TrackBodyResponse) {
+        let (output, response) = self.output(events);
+        (self.outlines_in(&output), response)
+    }
+
+    /// One frame with `events`: its output, and what it reported.
+    fn output(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, super::TrackBodyResponse) {
         self.state.refresh_viewed_track();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -134,9 +140,14 @@ impl Fixture {
             response = Some(panel.show(ui, state));
         });
         output.textures_delta.clear();
+        (output, response.expect("the panel ran"))
+    }
+
+    /// Every outline of a selected image's row in `output`.
+    fn outlines_in(&self, output: &egui::FullOutput) -> Vec<Outlined> {
         let color = self.ctx.global_style().visuals.selection.stroke.color;
         let stroke = egui::Stroke::new(OUTLINE_WIDTH, color);
-        let outlines = output
+        output
             .shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
@@ -146,8 +157,7 @@ impl Fixture {
                 }),
                 _ => None,
             })
-            .collect();
-        (outlines, response.expect("the panel ran"))
+            .collect()
     }
 
     /// Turn a trackpad by `delta` over the rows, and let the table settle.
@@ -238,6 +248,38 @@ fn an_edited_tracks_row_is_outlined_and_on_screen() {
         .state
         .selected_bench_observations(fixture.id, &label)
         .is_empty());
+}
+
+/// With the table scrolled fully left, the image's index stands clear of the
+/// outline around its row, and its heading and *Thresholds* start where it
+/// does, in both modes.
+#[test]
+fn the_image_index_is_clear_of_the_outline() {
+    let viewed = Fixture::showing_a_point();
+    let mut edited = Fixture::new();
+    edited.edit();
+    for mut fixture in [viewed, edited] {
+        fixture.select_image(LAST);
+        fixture.settle();
+        let (output, _) = fixture.output(Vec::new());
+        assert_eq!(fixture.panel.scroll_offset.x, 0.0);
+        let outline = fixture.outlines_in(&output)[0].rect;
+        let texts = crate::test_support::output_text_rects(&output);
+        let left_of = |text: &str, within: egui::Rect| {
+            let mut found = texts
+                .iter()
+                .filter(|t| t.text == text && within.intersects(t.rect));
+            let first = found.next().unwrap_or_else(|| panic!("no {text}")).rect;
+            assert!(found.next().is_none(), "two of {text}");
+            first.left()
+        };
+        let index = left_of(&LAST.to_string(), outline);
+        let gap = index - (outline.left() + OUTLINE_WIDTH);
+        assert!(gap >= 3.0, "{gap} points between the outline and the index");
+        for above in ["Img", "Thresholds"] {
+            assert_eq!(left_of(above, egui::Rect::EVERYTHING), index, "{above}");
+        }
+    }
 }
 
 /// A row already whole on screen is not moved, and one cut off is.

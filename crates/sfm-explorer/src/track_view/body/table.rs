@@ -233,7 +233,9 @@ pub(super) struct ColumnLayout {
 
 impl ColumnLayout {
     pub(super) fn new(mode: BodyMode) -> Self {
-        let image = 0.0;
+        // In from the row's edge, clear of the outline of the selected image's
+        // row.
+        let image = super::selected_row::OUTLINE_WIDTH + 4.0;
         // Room for the *Img* heading and the sort triangle after it.
         let crop = image + 44.0;
         let tile = crop + TILE_SIZE + 4.0;
@@ -2078,7 +2080,7 @@ impl TrackBody {
         // its right.
         for (which, from, to) in [
             ("track_view_name", name_x, name_x + NAME_WIDTH - 8.0),
-            ("track_view_image", cols.image, cols.crop - 4.0),
+            ("track_view_image", 0.0, cols.crop - 4.0),
         ] {
             let cell = egui::Rect::from_min_max(
                 egui::pos2(x0 + from, rect.min.y),
@@ -2725,12 +2727,14 @@ fn draw_header(
     let headers = cols.headers();
     let mut clicks = HeaderClicks::default();
     for (k, &(x, label, tip)) in headers.iter().enumerate() {
-        // The heading's region runs to where the next one starts, so the
-        // whole width of its column answers, not only the word.
+        // The heading's region runs to where the next one starts, and the
+        // first one's from the table's left edge, so the whole width of its
+        // column answers, not only the word.
+        let start = if k == 0 { 0.0 } else { x };
         let end = headers
             .get(k + 1)
             .map_or(rect.max.x, |&(next, _, _)| rect.min.x + next);
-        let cell = egui::Rect::from_x_y_ranges(rect.min.x + x..=end, rect.y_range());
+        let cell = egui::Rect::from_x_y_ranges(rect.min.x + start..=end, rect.y_range());
         let column = SortColumn::of_heading(label);
         let sense = if column.is_some() {
             egui::Sense::click()

@@ -4511,7 +4511,7 @@ fn a_row_that_clears_every_bar_but_loses_its_image_says_so() {
     );
 }
 
-/// The image's index stands at the table's left edge under *Img*, the crop
+/// The image's index stands first under *Img*, the crop
 /// after it under *Crop*, the patch tile after that under *Patch*, the
 /// masked-plane cells beside it under *Heights*, and the *Keep* column after
 /// them, none of them overlapping.
@@ -4519,7 +4519,6 @@ fn a_row_that_clears_every_bar_but_loses_its_image_says_so() {
 fn the_crop_and_patch_columns_come_first_under_their_headings() {
     let cols = super::table::ColumnLayout::new(super::BodyMode::Edited);
     let size = super::table::TILE_SIZE;
-    assert_eq!(cols.image_x(), 0.0);
     assert!(cols.crop_x() > cols.image_x(), "the crop overlaps Img");
     assert!(
         cols.tile_x() >= cols.crop_x() + size,

@@ -238,7 +238,7 @@ fn the_viewed_headings_are_edited_mode_s_with_verdict_for_keep() {
         .collect();
     assert_eq!(viewed, edited);
     // To the end of *Name*, in points.
-    assert_eq!((cols.width(), viewed_cols.width()), (1650.0, 1488.0));
+    assert_eq!((cols.width(), viewed_cols.width()), (1656.0, 1494.0));
     assert_eq!(viewed.last().map(|&(_, h)| h), Some("Name"));
 
     let (state, _id, mut panel, ctx) = viewing();
