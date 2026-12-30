@@ -95,7 +95,9 @@ stroke is painting.
   nothing until the button comes up, as after Esc on a bench handle drag
   ([`../viewer-3d-bench-layer.md`](../viewer-3d-bench-layer.md)). Image Detail's
   *Add vertices*, which Esc turns off, leaves the key to the stroke
-  ([`../annotation-view.md`](../annotation-view.md) § "Adding vertices").
+  ([`../annotation-view.md`](../annotation-view.md) § "Adding vertices"). In the
+  few frames after the release in which the stroke waits for its last answers,
+  the key is still the stroke's and still cancels it.
 - **Alt + left drag orbits.** Orbit is the unmodified left drag in Navigate,
   which the brush takes, so while the brush is on, Alt + left drag orbits
   around the target in its place. In Navigate, Alt + left drag is the nodal pan

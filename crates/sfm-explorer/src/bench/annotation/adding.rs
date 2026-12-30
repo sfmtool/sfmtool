@@ -244,10 +244,10 @@ impl AppState {
     /// version.
     ///
     /// A click takes the tangent core offers for the vertex, and where core
-    /// offers none, or the click is on the last vertex, it adds nothing and marks that a drag is needed, which the
-    /// panel's hint then says; no row is written. The vertex after it copies
-    /// its side flags. A step that is refused is one failed `Bench` row, and
-    /// adding stays on.
+    /// offers none, or the click is on the last vertex, it adds nothing and
+    /// marks that a drag is needed, which the panel's hint then says; no row is
+    /// written. The vertex after it copies its side flags. A step that is
+    /// refused is one failed `Bench` row, and adding stays on.
     pub(crate) fn place_vertex(&mut self, placement: VertexPlacement) {
         let VertexPlacement {
             image,

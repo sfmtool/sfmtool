@@ -284,8 +284,9 @@ fn escape_turns_adding_off_and_does_nothing_else() {
     assert!(escape(&mut state, false), "taken with nothing to turn off");
 }
 
-/// Escape is a held press's, in whichever panel it began: with a button down, and in the frame it comes up, the key is left for what the
-/// press is of, and *Add vertices* stays on.
+/// Escape is a held press's, in whichever panel it began: with a button down,
+/// and in the frame it comes up, the key is left for what the press is of, and
+/// *Add vertices* stays on.
 #[test]
 fn escape_is_left_to_a_press_held_elsewhere() {
     let key = || egui::Event::Key {
