@@ -486,7 +486,7 @@ def test_distances_stored_under_measurements_are_saved_under_annotations(tmp_pat
     path = Path(shutil.copy(source, tmp_path / source.name))
     old_names = _entry_names(path, "measurements/")
     assert read_sfmr_metadata(path)["version"] == 17
-    assert len(old_names) == 5 and not _entry_names(path, "annotations/")
+    assert len(old_names) == 6 and not _entry_names(path, "annotations/")
     assert verify_sfmr(path) == (True, [])
     recon = SfmrReconstruction.load(path)
     assert recon.annotation_distance_count == 3
