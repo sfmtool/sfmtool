@@ -25,22 +25,23 @@ use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::reconstruction::colour_model::{
-    CameraResponse, CameraVignetting, ColourCalibrationError, ColourModel, ImageColourRecord,
-    ImageRecordStandardErrors, StoredColourModel,
+    CameraResponse, CameraVignetting, ColourCalibrationError, ColourCalibrationRecord, ColourModel,
+    ImageColourRecord, ImageRecordStandardErrors, StoredColourCalibrationOptions,
+    StoredColourModel,
 };
 use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
 };
-use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap};
+use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap, ReadingSampler};
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
     edits_one_reconstruction, registry, replaced_reconstruction, CalibrateColourModel,
-    ConvertToPatchSurfaces, DropColourModel, DropColourModelReport, DropPatchSurfaces,
-    DropPatchSurfacesReport, DynOp, DynRun, ExpandAllTrackViews, FillSurfaceGaps, ObjectType,
-    ObjectValue, Op, OpContext, OpError, PhotographScope, PruneCoveredObservations,
-    ReconstructionInput, RefineAllNormals, RefineAllNormalsOptions, Replaced, ResectImage,
-    SiftIndexAbsent,
+    CalibrateUncalibratedImages, ConvertToPatchSurfaces, DropColourModel, DropColourModelReport,
+    DropPatchSurfaces, DropPatchSurfacesReport, DynOp, DynRun, ExpandAllTrackViews,
+    FillSurfaceGaps, ObjectType, ObjectValue, Op, OpContext, OpError, PhotographScope,
+    PruneCoveredObservations, ReconstructionInput, RefineAllNormals, RefineAllNormalsOptions,
+    Replaced, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -124,6 +125,7 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
             "drop_colour_model",
             "fill_surface_gaps",
             "calibrate_colour_model",
+            "calibrate_uncalibrated_images",
         ]
     );
     ops
@@ -187,12 +189,73 @@ static COLOURED: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
     )
 });
 
+/// The solve file with a colour model whose first `calibrated` images are
+/// calibrated, each with the record that changes nothing.
+fn with_calibrated_images(calibrated: usize) -> Arc<SfmrReconstruction> {
+    let records = (0..IMAGES).map(|i| ImageColourRecord {
+        calibrated: i < calibrated,
+        ..ImageColourRecord::IDENTITY
+    });
+    let cameras = SOLVE.camera_count();
+    let model = ColourModel::new(
+        records.collect(),
+        vec![CameraVignetting::default(); cameras],
+        vec![CameraResponse::default(); cameras],
+    );
+    let measured = ImageRecordStandardErrors {
+        exposure_offset_stops: 0.01,
+        channel_offset_stops: 0.01,
+    };
+    let errors = (0..IMAGES).map(|i| {
+        if i < calibrated {
+            measured
+        } else {
+            ImageRecordStandardErrors::NAN
+        }
+    });
+    let record = ColourCalibrationRecord {
+        image_connected_sets: vec![0; IMAGES],
+        point_count: 100,
+        observation_count: 500,
+        held_out_leftover_stops_rgb: [0.1; 3],
+        held_out_leftover_levels_rgb: None,
+        held_out_leftover_common_stops: 0.08,
+        held_out_leftover_chromatic_stops: 0.05,
+        held_out_view_spread_common_stops: None,
+        held_out_view_spread_chromatic_stops: None,
+        held_out_record_variance_ratio_common: None,
+        held_out_record_variance_ratio_chromatic: None,
+        options: StoredColourCalibrationOptions {
+            min_observations: 3,
+            min_texels: 20,
+            trim_share: 0.8,
+            max_rounds: 20,
+            tolerance_stops: 0.003,
+            sampler: ReadingSampler::BilinearMip,
+            anisotropic_threshold: None,
+        },
+        colour_test: None,
+        view_direction_term: None,
+    };
+    let model = StoredColourModel::new(model.expect("a model"), errors.collect(), Some(record));
+    Arc::new(
+        SOLVE
+            .with_colour_model(model.expect("a stored model"))
+            .expect("it fits"),
+    )
+}
+
+/// The solve file with every image but the last calibrated.
+static ONE_NOT_CALIBRATED: LazyLock<Arc<SfmrReconstruction>> =
+    LazyLock::new(|| with_calibrated_images(IMAGES - 1));
+
 /// A reconstruction that `op` takes: the solve file, or one that holds what the
 /// op drops or reads.
 fn taken_by(op: &dyn DynOp) -> EditedReconstruction {
     EditedReconstruction::new(Arc::clone(match op.id() {
         DropPatchSurfaces::ID | FillSurfaceGaps::ID => &SURFACED,
         DropColourModel::ID => &COLOURED,
+        CalibrateUncalibratedImages::ID => &ONE_NOT_CALIBRATED,
         _ => &SOLVE,
     }))
 }
@@ -239,6 +302,9 @@ fn run_refusal_of(id: &str, edited: &EditedReconstruction, params: &Value) -> Op
         DropColourModel::ID => run_refusal::<DropColourModel>(edited, params),
         FillSurfaceGaps::ID => run_refusal::<FillSurfaceGaps>(edited, params),
         CalibrateColourModel::ID => run_refusal::<CalibrateColourModel>(edited, params),
+        CalibrateUncalibratedImages::ID => {
+            run_refusal::<CalibrateUncalibratedImages>(edited, params)
+        }
         other => panic!("no typed run of {other} here; add it"),
     }
 }
@@ -349,6 +415,7 @@ fn the_check_refuses_each_input_the_run_refuses() {
     // The edits that give a reconstruction a part it holds or not, on one that has
     // it already, lacks what the part needs, or has nothing to drop.
     let surfaced = EditedReconstruction::new(Arc::clone(&SURFACED));
+    let all_calibrated = EditedReconstruction::new(with_calibrated_images(IMAGES));
     for (id, input, expected) in [
         (
             ConvertToPatchSurfaces::ID,
@@ -367,10 +434,23 @@ fn the_check_refuses_each_input_the_run_refuses() {
             &solve(),
             OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchSurfaces),
         ),
+        (
+            CalibrateUncalibratedImages::ID,
+            &solve(),
+            OpError::ColourCalibration(ColourCalibrationError::NoSettledCalibration),
+        ),
+        (
+            CalibrateUncalibratedImages::ID,
+            &all_calibrated,
+            OpError::ColourCalibration(ColourCalibrationError::EveryImageCalibrated {
+                image_count: IMAGES,
+            }),
+        ),
     ] {
         let op = registry::op(id).unwrap();
         let refused = op.check(&[ObjectValue::new(input.clone())], &json!({}));
         assert_eq!(refused, Err(expected.clone()));
+        assert!(expected.is_refusal(), "{expected}");
         assert_eq!(run_refusal_of(id, input, &json!({})), expected);
     }
     // What is left passes the check of each.
@@ -385,8 +465,7 @@ fn the_check_refuses_each_input_the_run_refuses() {
 
     // An observation of an image the value does not hold, which the prune
     // reads as one with no footprint and does not refuse.
-    let lost_image = changed(|recon| recon.point_set.tracks[7].image_index = 99);
-    let point = lost_image.base.point_set.tracks[7].point_index;
+    let point = SOLVE.point_set.tracks[7].point_index;
     let image_count = SOLVE.image_count();
     for (id, expected) in [
         (
@@ -413,8 +492,19 @@ fn the_check_refuses_each_input_the_run_refuses() {
                 image_count,
             }),
         ),
+        (
+            "calibrate_uncalibrated_images",
+            OpError::ColourCalibration(ColourCalibrationError::ImageOutOfRange {
+                point,
+                image: 99,
+                image_count,
+            }),
+        ),
     ] {
         let op = registry::op(id).unwrap();
+        let mut lost_image = SfmrReconstruction::clone(&taken_by(op).base);
+        lost_image.point_set.tracks[7].image_index = 99;
+        let lost_image = EditedReconstruction::new(Arc::new(lost_image));
         let refused = op.check(&[ObjectValue::new(lost_image.clone())], &json!({}));
         assert_eq!(refused, Err(expected.clone()));
         assert_eq!(run_refusal_of(id, &lost_image, &json!({})), expected);
@@ -515,7 +605,8 @@ fn a_context_that_holds_only_the_cache_serves_every_op() {
             RefineAllNormals::ID
             | DropPatchSurfaces::ID
             | FillSurfaceGaps::ID
-            | CalibrateColourModel::ID => &["decode images"],
+            | CalibrateColourModel::ID
+            | CalibrateUncalibratedImages::ID => &["decode images"],
             ExpandAllTrackViews::ID => &["find the SIFT index", "decode images"],
             // It ends without the cluster patches, which this cache does not build.
             ResectImage::ID => &["find the cluster patches"],
@@ -988,6 +1079,8 @@ fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
         // The photographs are blank, so nothing determines a record, and the solve
         // file holds the identity model that gives.
         CalibrateColourModel::ID => Some(json!({})),
+        // As blank, so the image that is not calibrated stays so.
+        CalibrateUncalibratedImages::ID => Some(json!({})),
         ConvertToPatchSurfaces::ID | DropPatchSurfaces::ID | DropColourModel::ID => None,
         other => panic!(
             "no settings here under which {other} changes nothing; add them, or `None` if it \

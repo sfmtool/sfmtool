@@ -2126,14 +2126,17 @@ impl PySfmrReconstruction {
     ) -> PyResult<(Self, Bound<'py, PyDict>)> {
         use crate::progress::{run, Watch};
         use sfmtool_core::camera::sampler::RegionPool;
-        let options = crate::colour_model::calibration_options(
-            min_observations,
-            min_texels,
-            trim_share,
-            None,
-            None,
-            sampler,
-        )?;
+        use sfmtool_core::reconstruction::colour_model::UncalibratedImageCalibrationOptions;
+        let d = UncalibratedImageCalibrationOptions::default();
+        let options = UncalibratedImageCalibrationOptions {
+            min_observations: min_observations.unwrap_or(d.min_observations),
+            min_texels: min_texels.unwrap_or(d.min_texels),
+            trim_share: trim_share.unwrap_or(d.trim_share),
+            sampler: match sampler {
+                Some(name) => crate::patches::args::parse_sampler(name)?,
+                None => d.sampler,
+            },
+        };
         // Refuse the settings, and a model with no joint calibration to
         // calibrate against, before the photographs are decoded; the
         // operation refuses both itself.

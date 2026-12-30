@@ -2474,6 +2474,12 @@ fn the_colour_model_tools_calibrate_and_drop() {
     );
     let report = reply["report"].as_str().expect("a report");
     assert!(report.contains("4 images calibrated already"), "{report}");
+    // The whole run's values, and of a value per image the count.
+    let values = &reply["values"];
+    for name in ["image_outcomes", "image_record_standard_errors"] {
+        assert_eq!(values[name], json!({ "count": 5 }), "{reply}");
+    }
+    assert_eq!(values["options"]["min_observations"], json!(3), "{reply}");
     assert_eq!(calibrated_0(&mut state, &mut viewer), json!(true));
     let error = refused_call(
         &mut state,

@@ -2166,7 +2166,7 @@ fn calibrate_uncalibrated_tiles(
     calibrate_images_from_tiles(
         &referenced(rendered, settled),
         settled,
-        &ColourCalibrationOptions::default(),
+        &UncalibratedImageCalibrationOptions::default(),
         &Progress::none(),
     )
     .unwrap()
@@ -2646,7 +2646,7 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
                 held_out_record_variance_ratios: [0.02, ratio],
                 view_direction_terms: terms,
             },
-            &ColourCalibrationOptions::default(),
+            &UncalibratedImageCalibrationOptions::default(),
             &Progress::none(),
         )
     };
@@ -2773,7 +2773,7 @@ fn add_demo_image_0(
         &photographs.views(),
         test_pool(),
         &settled(demo_calibration_without_image_0()),
-        &ColourCalibrationOptions::default(),
+        &UncalibratedImageCalibrationOptions::default(),
         progress,
     )
 }
@@ -2886,7 +2886,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     let run = |model: &ColourModel,
                sets: &[u32],
                leftover: [f32; 2],
-               options: ColourCalibrationOptions,
+               options: UncalibratedImageCalibrationOptions,
                views: &[Option<ProjectedImage<'_>>]| {
         calibrate_uncalibrated_images_at_views(
             recon,
@@ -2904,7 +2904,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
             &Progress::none(),
         )
     };
-    let default = ColourCalibrationOptions::default();
+    let default = UncalibratedImageCalibrationOptions::default();
     let model = ColourModel::identity(5, 1);
     let fewer = ColourModel::identity(4, 1);
     assert_eq!(
@@ -2935,7 +2935,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
             ..
         })
     ));
-    let bad = ColourCalibrationOptions {
+    let bad = UncalibratedImageCalibrationOptions {
         trim_share: 0.0,
         ..default
     };
@@ -2998,7 +2998,7 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
         &cache,
         test_pool(),
         &settled(&joint),
-        &options,
+        &UncalibratedImageCalibrationOptions::default(),
         &Progress::none(),
     )
     .unwrap();

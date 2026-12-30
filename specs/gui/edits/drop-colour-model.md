@@ -36,7 +36,7 @@ patch surfaces. Undo takes the model back.
 ## Invocation
 
 Right-click a reconstruction's row in the Scene Graph and choose `Drop Colour
-Model`, directly under `Calibrate Images Not Calibrated`. It acts on the node
+Model`, directly under `Calibrate Images Not Calibrated...`. It acts on the node
 the menu was opened on, so the panel reports the node and the op in
 `SceneGraphResponse::run_op`, as every op's entry does, and `dock.rs` answers
 with `AppState::start_op`. Its hover text says what it does and then

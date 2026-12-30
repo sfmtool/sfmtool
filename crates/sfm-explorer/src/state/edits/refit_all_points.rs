@@ -43,38 +43,24 @@ pub(crate) mod tests;
 /// [`super::retriangulate_refusal`] is one: the menu is drawn inside a walk that
 /// has given up its borrow of the state.
 pub(crate) fn refit_refusal(node: &crate::scene::SceneNode, busy: Option<&str>) -> Option<String> {
-    whole_value_bench_refusal(
-        node,
-        busy,
-        "This reconstruction's observations are .sift feature indexes with no inline \
-         keypoints, and a refit rewrites a keypoint per observation. Convert to Embedded \
-         Patches first.",
-        "This reconstruction's points carry no patch frame, and a fit registers a point's \
-         frame into every image that sees it.",
-    )
-}
-
-/// The gate Refit All Points and the colour model's calibrations share: the
-/// busy sentence, then
-/// `no_keypoints` where the observations carry no inline keypoint, then
-/// `no_frames` where the points carry no patch frame, then no posed image.
-/// Each run's own function supplies the two sentences that name what it
-/// does, so the order of the reasons and the posed-image sentence are one.
-pub(crate) fn whole_value_bench_refusal(
-    node: &crate::scene::SceneNode,
-    busy: Option<&str>,
-    no_keypoints: &str,
-    no_frames: &str,
-) -> Option<String> {
     if let Some(why) = busy {
         return Some(why.to_string());
     }
     let edited = node.history.current();
     if !edited.has_keypoints() {
-        return Some(no_keypoints.to_string());
+        return Some(
+            "This reconstruction's observations are .sift feature indexes with no inline \
+             keypoints, and a refit rewrites a keypoint per observation. Convert to Embedded \
+             Patches first."
+                .to_string(),
+        );
     }
     if !edited.has_patch_frames() {
-        return Some(no_frames.to_string());
+        return Some(
+            "This reconstruction's points carry no patch frame, and a fit registers a point's \
+             frame into every image that sees it."
+                .to_string(),
+        );
     }
     (edited.posed_lens_count() == 0)
         .then(|| "No image of this reconstruction carries a pose.".to_string())

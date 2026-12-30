@@ -419,22 +419,6 @@ impl Operation {
         locks: true,
     };
 
-    /// The images of one node's colour model that are not calibrated,
-    /// calibrated against its calibrated records, as `sfm xform
-    /// --calibrate-colour-model images=uncalibrated` does
-    /// (`specs/gui/edits/calibrate-colour-model.md`).
-    ///
-    /// Cancellable because the photographs are decoded with the flag polled
-    /// between them, and `SfmrReconstruction::calibrate_uncalibrated_images`
-    /// polls it through the render of the tiles and between the images it fits.
-    pub(crate) const CALIBRATE_IMAGES_NOT_CALIBRATED: Operation = Operation {
-        name: "Calibrate images not calibrated",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-    };
-
     /// One node's inconsistent colour cleared: every view of every point
     /// judged by colour through the colour model, and the views flagged over
     /// their point's limit retired, as `sfm xform --clear-inconsistent-colour`
@@ -825,12 +809,11 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 25] = [
+    pub(crate) const ALL: [Operation; 24] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
         Operation::TO_EMBEDDED_PATCHES,
-        Operation::CALIBRATE_IMAGES_NOT_CALIBRATED,
         Operation::CLEAR_INCONSISTENT_COLOUR,
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::RETRIANGULATE_ALL_POINTS_CONSENSUS,

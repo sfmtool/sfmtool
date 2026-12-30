@@ -584,7 +584,7 @@ fn an_added_image_is_read_with_the_stored_terms_divided_out() {
             }),
             ..settled(joint)
         },
-        &ColourCalibrationOptions::default(),
+        &UncalibratedImageCalibrationOptions::default(),
         &Progress::none(),
     )
     .unwrap();
@@ -641,7 +641,7 @@ fn an_added_image_s_standard_errors_take_each_part_s_ratio_and_the_share_the_ter
     }
     let with_term = tiles.points.iter().step_by(2).count() as f32;
     let n = tiles.points.len() as f32;
-    let options = ColourCalibrationOptions::default();
+    let options = UncalibratedImageCalibrationOptions::default();
     let added = calibrate_images_from_tiles(&tiles, &settled, &options, &Progress::none()).unwrap();
     assert_eq!(added.image_observation_counts[0] as f32, n);
     let share = (0.25 * with_term + (n - with_term)) / n;
@@ -755,7 +755,12 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     // figures as they were.
     views[9] = withheld;
     let (added, settled) = held
-        .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
+        .calibrate_uncalibrated_images(
+            &views,
+            test_pool(),
+            &UncalibratedImageCalibrationOptions::default(),
+            &Progress::none(),
+        )
         .unwrap();
     assert_eq!(
         settled.image_outcomes[9],

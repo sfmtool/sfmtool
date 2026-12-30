@@ -11,3 +11,7 @@ Findings made while making an op of Calibrate Colour Model, on branch
 - Proposed fix: make Calibrate Images Not Calibrated a registered op. Then have the parser of the option read `images` and give the `OpTransform` of the one op or of the other, with the rest of the option's value as that op's settings, and remove `CalibrateColourModelTransform`. The step then prints the op's sentence in place of the stages and the summary, its description becomes `Calibrate colour model`, and what the op refuses, a reconstruction with no posed image among it, exits with status 2; the release notes say so.
 - Effort: medium.
 - Risk: medium: scripts may read the printed lines or the exit status.
+
+> _Status (2026-12-29): **Partially done** — Calibrate Images Not Calibrated is the op
+> `calibrate_uncalibrated_images`, and its constant and job are gone. The option still runs
+> `CalibrateColourModelTransform` for both, branch `op-calibrate-uncalibrated-images`._

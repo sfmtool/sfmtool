@@ -583,53 +583,26 @@ fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tre
     }
 }
 
-/// What the entry that calibrates the images of a node's colour model that
-/// are not calibrated is called, in the menu and in the tests that aim at it.
-pub(crate) const CALIBRATE_IMAGES_NOT_CALIBRATED: &str = "Calibrate Images Not Calibrated";
-
 /// What the entry that drops a node's colour model is called, in the menu and
 /// in the tests that aim at it.
 pub(crate) const DROP_COLOUR_MODEL: &str = "Drop Colour Model";
 
-/// `Calibrate Colour Model...`, `Calibrate Images Not Calibrated` and `Drop
+/// `Calibrate Colour Model...`, `Calibrate Images Not Calibrated...` and `Drop
 /// Colour Model`, directly under `Drop Patch Surfaces`: like that pair, they
 /// replace a part the reconstruction holds as one version, here its colour
 /// model, and the drop is the way back to the identity model.
 ///
-/// Each is greyed rather than hidden when it cannot run, on the sentence of
-/// its own gate (`state::edits::calibrate_images_not_calibrated_refusal`, and
-/// `op_refusal` for the two ops), which the wire's tools and the edits ask too.
+/// Each is an op, greyed rather than hidden when it cannot run, on the refusal
+/// that the wire's tools and the runs ask too (`state::edits::op_refusal`).
 /// The Colour Model row's menu is these three and nothing else. The drop's hover text ends
 /// with what the model holds (`state::edits::colour_model_state`), and on a
 /// node that holds the identity model it is greyed saying so, so the entry is
 /// where a person reads the model's state.
 pub(super) fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     show_op_entry(ui, node, &sfmtool_ops::CalibrateColourModel, out);
-    let edit = out.edit_refusal(node.id).map(str::to_string);
-    let refusal =
-        crate::state::edits::calibrate_images_not_calibrated_refusal(node, edit.as_deref());
-    let entry = ui
-        .add_enabled(
-            refusal.is_none(),
-            egui::Button::new(CALIBRATE_IMAGES_NOT_CALIBRATED),
-        )
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Fit the exposure and colour balance of each image that is not calibrated against \
-             the calibrated images that see the same points, as one version. Every calibrated \
-             image and every camera's vignetting and response stay as they are. Reads every photograph the \
-             points observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) puts \
-             the colour model back.",
-        );
-    if out
-        .hit(row_id(node.id, "calibrate_images_not_calibrated"), entry)
-        .clicked()
-    {
-        out.response.calibrate_images_not_calibrated = Some(node.id);
-        ui.close();
-    }
+    show_op_entry(ui, node, &sfmtool_ops::CalibrateUncalibratedImages, out);
     let drop = ConfiguredOp::at_defaults(&sfmtool_ops::DropColourModel);
-    let refusal = op_refusal(node, edit.as_deref(), &drop);
+    let refusal = op_refusal(node, out.edit_refusal(node.id), &drop);
     let entry = ui
         .add_enabled(refusal.is_none(), egui::Button::new(DROP_COLOUR_MODEL))
         .on_disabled_hover_text(refusal.unwrap_or_default())

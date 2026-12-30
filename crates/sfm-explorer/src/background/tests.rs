@@ -706,7 +706,6 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
     let table = [
         ("Bundle adjust", Slow, true),
         ("Convert to embedded patches", Slow, true),
-        ("Calibrate images not calibrated", Slow, true),
         ("Clear inconsistent colour", Slow, true),
         ("Retriangulate all points", Slow, true),
         (
@@ -754,7 +753,7 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
 }
 
 /// What a task of each registered op is, from the op's declaration, written out:
-/// for the eleven ops that had an [`Operation`] constant, what the constant said. A
+/// for the twelve ops that had an [`Operation`] constant, what the constant said. A
 /// new op fails here until its row is added, here and in the spec's table.
 #[test]
 fn a_task_of_an_op_is_what_its_constant_said() {
@@ -808,6 +807,12 @@ fn a_task_of_an_op_is_what_its_constant_said() {
         (
             "calibrate_colour_model",
             "Calibrate colour model",
+            Kind::Edit,
+            Slow,
+        ),
+        (
+            "calibrate_uncalibrated_images",
+            "Calibrate images not calibrated",
             Kind::Edit,
             Slow,
         ),
@@ -1163,25 +1168,20 @@ fn real_task(operation: TaskDescription) -> RealTask {
             use crate::state::edits::colour_model_tests::{
                 calibrated_demo, colour_state, colour_state_of, with_images_not_calibrated,
             };
-            let (state, id) = match operation.name {
-                "Calibrate colour model" => colour_state(),
-                "Calibrate images not calibrated" => {
-                    colour_state_of(with_images_not_calibrated(calibrated_demo(), &[0, 3]))
-                }
-                _ => colour_state_of(calibrated_demo().clone()),
+            let (op, (state, id)): (&'static dyn sfmtool_ops::DynOp, _) = match operation.name {
+                "Calibrate colour model" => (&sfmtool_ops::CalibrateColourModel, colour_state()),
+                "Calibrate images not calibrated" => (
+                    &sfmtool_ops::CalibrateUncalibratedImages,
+                    colour_state_of(with_images_not_calibrated(calibrated_demo(), &[0, 3])),
+                ),
+                _ => (
+                    &sfmtool_ops::DropColourModel,
+                    colour_state_of(calibrated_demo().clone()),
+                ),
             };
-            let job = match operation.name {
-                "Calibrate images not calibrated" => state.calibrate_images_not_calibrated_job(id),
-                name => {
-                    let op: &'static dyn sfmtool_ops::DynOp = match name {
-                        "Calibrate colour model" => &sfmtool_ops::CalibrateColourModel,
-                        _ => &sfmtool_ops::DropColourModel,
-                    };
-                    let op = ConfiguredOp::at_defaults(op);
-                    state.op_job(id, &op).map(|(_, job)| job)
-                }
-            }
-            .expect("the fixture can be calibrated and dropped");
+            let (_, job) = state
+                .op_job(id, &ConfiguredOp::at_defaults(op))
+                .expect("the fixture can be calibrated and dropped");
             RealTask {
                 state,
                 id,

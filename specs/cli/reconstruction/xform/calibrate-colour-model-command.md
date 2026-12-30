@@ -42,7 +42,8 @@ determine.
 
 The calibration runs at its default settings
 ([colour-model.md](../../../core/reconstruction/colour-model.md#rust-api),
-`ColourCalibrationOptions`), and none of them is exposed here; a script sets
+`ColourCalibrationOptions`, or `UncalibratedImageCalibrationOptions` for
+`images=uncalibrated`), and none of them is exposed here; a script sets
 them through the binding's keywords
 ([python-bindings.md § "The colour model"](../../../python-bindings.md#the-colour-model)).
 

@@ -11,15 +11,13 @@ use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::reconstruction::colour_model::{
-    srgb_decode, srgb_encode, CameraResponse, ColourCalibrationOptions, ColourModel,
-    ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart, ImageRecordStandardErrors,
-    StoredColourModel, UncalibratedImageCalibration, UncalibratedImageReason,
-    ViewDirectionTermFigures,
+    srgb_decode, srgb_encode, CameraResponse, ColourModel, ImageColourRecord,
+    ImageRecordStandardErrors, StoredColourModel, ViewDirectionTermFigures,
 };
 use sfmtool_core::SfmrReconstruction;
 use sfmtool_sfmr_format::{ViewDirectionStatus, ViewDirectionTermColumns};
 
-use super::{colour_model_state, images_not_calibrated_text};
+use super::colour_model_state;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::AppState;
@@ -190,18 +188,14 @@ pub(crate) fn the_calibration() -> ConfiguredOp {
     ConfiguredOp::at_defaults(&sfmtool_ops::CalibrateColourModel)
 }
 
+/// Calibrate Images Not Calibrated at its defaults, which is an op.
+pub(crate) fn the_images_calibration() -> ConfiguredOp {
+    ConfiguredOp::at_defaults(&sfmtool_ops::CalibrateUncalibratedImages)
+}
+
 /// Start `op` on `id`, and drive it to its end.
 fn run_op(state: &mut AppState, id: ReconId, op: &ConfiguredOp) {
     state.start_op(id, op).expect("not refused");
-    state.finish_background_tasks();
-}
-
-/// Start the calibration of the images not calibrated on `id`, and drive it to
-/// its end.
-fn run_images_not_calibrated(state: &mut AppState, id: ReconId) {
-    state
-        .start_calibrate_images_not_calibrated(id)
-        .expect("not refused");
     state.finish_background_tasks();
 }
 
@@ -304,7 +298,7 @@ fn the_images_not_calibrated_are_calibrated_and_the_rest_kept_bit_for_bit() {
     let before = model(&state);
     assert_eq!(calibrated_images(&state), 3);
 
-    run_images_not_calibrated(&mut state, id);
+    run_op(&mut state, id, &the_images_calibration());
     let (text, failed) = newest(&state);
     assert!(!failed, "{text}");
     assert_eq!(state.scene[0].history.versions().len(), 2);
@@ -341,6 +335,36 @@ fn the_images_not_calibrated_are_calibrated_and_the_rest_kept_bit_for_bit() {
     assert_eq!(bits(&model(&state)), bits(&after));
 }
 
+/// A run that can calibrate no image, whose photograph is white all over, pushes a
+/// version that holds the model as it was, as every finished run of an op does,
+/// and its label says so.
+#[test]
+fn a_calibration_of_no_image_is_a_version_that_says_nothing_changed() {
+    let (mut state, id) = colour_state_of(with_images_not_calibrated(calibrated_demo(), &[0]));
+    let shot = exposed_photograph(0);
+    let white = vec![255; shot.data().len()];
+    let white = ImageU8::new(shot.width(), shot.height(), shot.channels(), white).unwrap();
+    state.insert_photograph(id, 0, white);
+    let before = model(&state);
+
+    run_op(&mut state, id, &the_images_calibration());
+    let (text, failed) = newest(&state);
+    assert!(!failed, "{text}");
+    assert_eq!(state.scene[0].history.versions().len(), 2);
+    assert_eq!(
+        state.scene[0].history.current_version().label,
+        "Calibrated no image of demo; the colour model is unchanged"
+    );
+    assert!(
+        text.contains(
+            "1 image left not calibrated (1 with no view that can be compared with calibrated \
+             views), 4 images calibrated already; the colour model is unchanged"
+        ),
+        "{text}"
+    );
+    assert_eq!(bits(&model(&state)), bits(&before));
+}
+
 /// Dropping the calibrated model pushes one version holding the identity
 /// model, and undo gives the calibrated model back bit for bit.
 #[test]
@@ -373,15 +397,14 @@ fn the_drop_leaves_the_identity_model_and_its_undo_restores_the_model() {
 fn each_edit_is_refused_in_its_greyed_entry_s_sentence() {
     let (mut state, id) = colour_state();
     assert_eq!(op_refusal(&state.scene[0], None, &the_calibration()), None);
-    let why = state
-        .calibrate_images_not_calibrated_refusal(id)
-        .expect("no calibrated image");
+    let why =
+        op_refusal(&state.scene[0], None, &the_images_calibration()).expect("no calibrated image");
     assert!(
         why.starts_with("The colour model has no calibrated image") && why.ends_with('.'),
         "{why}"
     );
     let refused = state
-        .start_calibrate_images_not_calibrated(id)
+        .start_op(id, &the_images_calibration())
         .expect_err("refused");
     assert_eq!(
         refused,
@@ -398,10 +421,10 @@ fn each_edit_is_refused_in_its_greyed_entry_s_sentence() {
     assert!(state.start_op(id, &the_drop()).is_err());
     assert_eq!(state.scene[0].history.versions().len(), 1);
 
-    let (state, id) = colour_state_of(calibrated_demo().clone());
+    let (state, _) = colour_state_of(calibrated_demo().clone());
     assert_eq!(
-        state.calibrate_images_not_calibrated_refusal(id).as_deref(),
-        Some("Every one of the 5 images of demo is calibrated already.")
+        op_refusal(&state.scene[0], None, &the_images_calibration()).as_deref(),
+        Some("Every one of the reconstruction's 5 images is calibrated already.")
     );
     assert_eq!(op_refusal(&state.scene[0], None, &the_drop()), None);
 
@@ -409,13 +432,8 @@ fn each_edit_is_refused_in_its_greyed_entry_s_sentence() {
     state.append_node(crate::scene_graph::tests::resectable_node(
         "/runs/run_a.sfmr",
     ));
-    let id = state.scene[0].id;
-    let refusals = [
-        op_refusal(&state.scene[0], None, &the_calibration()),
-        state.calibrate_images_not_calibrated_refusal(id),
-    ];
-    for why in refusals {
-        let why = why.expect("no patch frames");
+    for op in [the_calibration(), the_images_calibration()] {
+        let why = op_refusal(&state.scene[0], None, &op).expect("no patch frames");
         assert!(why.contains("carry no patch frame"), "{why}");
     }
 }
@@ -437,93 +455,6 @@ fn a_photograph_that_cannot_be_read_fails_the_calibration() {
         "{text}"
     );
     assert_eq!(state.scene[0].history.versions().len(), 1);
-}
-
-/// A calibration of the images not calibrated whose images came to
-/// `outcomes`, those left not calibrated for `reasons`.
-fn images_report(
-    outcomes: &[ImageCalibrationOutcome],
-    reasons: &[Option<UncalibratedImageReason>],
-) -> UncalibratedImageCalibration {
-    let n = outcomes.len();
-    UncalibratedImageCalibration {
-        model: ColourModel::identity(n, 0),
-        image_outcomes: outcomes.to_vec(),
-        not_calibrated_reasons: reasons.to_vec(),
-        image_connected_sets: vec![0; n],
-        image_observation_counts: vec![0; n],
-        point_count: 0,
-        observation_count: 0,
-        common_texel_count: 0,
-        clipped_texel_count: 0,
-        image_record_standard_errors: vec![
-            ImageRecordStandardErrors {
-                exposure_offset_stops: 0.0,
-                channel_offset_stops: 0.0,
-            };
-            n
-        ],
-        held_out_leftover_common_stops: 0.0841,
-        held_out_leftover_chromatic_stops: 0.0472,
-        options: ColourCalibrationOptions::default(),
-    }
-}
-
-/// The entry of a calibration of the images not calibrated reads correctly
-/// for one and for many, names the reasons the report gives for each image
-/// left not calibrated, and leaves out a count of zero.
-#[test]
-fn the_images_not_calibrated_words_read_for_one_and_for_many() {
-    use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated, NotCalibrated};
-    let standard_error = UncalibratedImageReason::StandardError {
-        part: ImageRecordPart::ChannelOffsets,
-        standard_error_stops: 0.2,
-        held_out_leftover_stops: 0.1,
-    };
-    let no_view = UncalibratedImageReason::NoComparableView;
-    assert_eq!(
-        images_not_calibrated_text(
-            "bull",
-            &images_report(&[NewlyCalibrated, AlreadyCalibrated], &[None, None])
-        ),
-        "Calibrated 1 image of bull that was not calibrated: judged against the held-out \
-         leftover 0.084 common and 0.047 chromatic stops, 1 image calibrated already"
-    );
-    assert_eq!(
-        images_not_calibrated_text(
-            "bull",
-            &images_report(
-                &[
-                    NewlyCalibrated,
-                    NewlyCalibrated,
-                    NotCalibrated,
-                    NotCalibrated,
-                    NotCalibrated,
-                    AlreadyCalibrated,
-                    AlreadyCalibrated,
-                ],
-                &[
-                    None,
-                    None,
-                    Some(no_view),
-                    Some(standard_error),
-                    Some(standard_error),
-                    None,
-                    None,
-                ],
-            )
-        ),
-        "Calibrated 2 images of bull that were not calibrated: judged against the held-out \
-         leftover 0.084 common and 0.047 chromatic stops, 3 images left not calibrated (1 with no \
-         view that can be compared with calibrated views, 2 whose record's standard error \
-         is not below the held-out leftover), 2 images calibrated already"
-    );
-    assert_eq!(
-        images_not_calibrated_text("bull", &images_report(&[NotCalibrated], &[Some(no_view)])),
-        "Calibrated no image of bull: judged against the held-out leftover 0.084 common and \
-         0.047 chromatic stops, 1 image left not calibrated (1 with no view that can be compared \
-         with calibrated views)"
-    );
 }
 
 /// What the drop entry's hover text says of the model: the images

@@ -1728,9 +1728,6 @@ impl TabContext<'_> {
         if let Some(id) = response.convert_to_embedded_patches {
             let _ = self.state.start_convert_to_embedded_patches(id);
         }
-        if let Some(id) = response.calibrate_images_not_calibrated {
-            let _ = self.state.start_calibrate_images_not_calibrated(id);
-        }
         if let Some(id) = response.clear_inconsistent_colour {
             let _ = self.state.start_clear_inconsistent_colour(id);
         }

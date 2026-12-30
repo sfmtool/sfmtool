@@ -1027,8 +1027,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           for a version made by refine_all_normals, expand_all_track_views, \
                           prune_covered_observations, resect_camera_image, \
                           convert_to_patch_surfaces, drop_patch_surfaces, \
-                          drop_colour_model, fill_surface_gaps or \
-                          calibrate_colour_model, or by the menu \
+                          drop_colour_model, fill_surface_gaps, \
+                          calibrate_colour_model or calibrate_uncalibrated_images, or by the menu \
                           entry for one of them. serial is the version the run made, op the operation, label the \
                           version's label and cursor the version the viewer shows. values is \
                           what the run's own reply carried: the values of the whole run, with \
