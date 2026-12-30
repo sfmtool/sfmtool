@@ -1863,9 +1863,10 @@ abandons a held one; it is left to a text field that has the keyboard, an open
 menu, a dialog, and the panel in front where Image Detail is behind another
 tab. **While a mouse button is held, Escape is that press's**, in whichever
 panel it began: it turns *Add vertices* off only where the press is one that
-adds a vertex. So it cancels a stroke of the eraser brush, a drag of a bench
-handle or any other drag, and *Add vertices* stays on; a stroke keeps the key
-until it is finished, a few frames after its release. The item stays focused. An undo of any vertex but the first leaves *Add
+adds a vertex. So it cancels a stroke of the eraser brush or a drag of a bench
+handle, does nothing during a drag that pans, and leaves *Add vertices* on; a
+stroke keeps the key until it is finished, a few frames after its release. The
+item stays focused. An undo of any vertex but the first leaves *Add
 vertices* on, so vertices are taken back one at a time. A redo of the first
 vertex puts the item back and turns nothing on.
 
