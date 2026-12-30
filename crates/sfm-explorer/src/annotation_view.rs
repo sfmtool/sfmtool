@@ -79,7 +79,8 @@ pub(crate) struct AnnotationViewResponse {
     /// An annotation link of the empty state was clicked.
     pub(crate) select_annotation: Option<AnnotationRef>,
     /// Which of G1's clicks made `select_measurement`, `select_annotation`,
-    /// `select_endpoint`, `select_item_endpoint` or `select_vertex`.
+    /// `select_endpoint`, `select_item_endpoint`, `select_vertex` or
+    /// `select_item_vertex`.
     pub(crate) click: Click,
     /// An endpoint block of a stored measurement was clicked: select the
     /// endpoint and its image, and reveal its pixel in Image Detail.
@@ -91,9 +92,12 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) select_item_endpoint: Option<(ReconId, EndpointSide)>,
     /// An endpoint block of the focused item on this node was double-clicked.
     pub(crate) look_through_item: Option<(ReconId, EndpointSide)>,
-    /// A vertex row of an edge was clicked: select the vertex's image and
+    /// A vertex row of a stored edge was clicked: select the vertex's image and
     /// reveal its pixel in Image Detail.
     pub(crate) select_vertex: Option<(ImageRef, [f32; 2])>,
+    /// A vertex row of the edge item focused on this node was clicked: select
+    /// that vertex, by its index, as a click on its mark in Image Detail does.
+    pub(crate) select_item_vertex: Option<(ReconId, usize)>,
     /// A vertex row was double-clicked: enter camera view through the
     /// vertex's image, turned toward its pixel.
     pub(crate) look_through_vertex: Option<(ImageRef, [f32; 2])>,

@@ -763,7 +763,10 @@ rendered interactively via egui rather than baked into an output image.
 > is over the panel (beside the panel's existing `Z`). It also contributes text
 > to **this panel's one hover tooltip**, appended below a painted rule to
 > whatever the feature layer produced; with the layer off that tooltip is
-> unchanged. See [camera-intrinsics.md](camera-intrinsics.md) § "Image
+> unchanged. It is not painted while a press on a measurement's or an edge's
+> mark or an arrow's tip is held, nor while the panel's context menu is open
+> ([annotation-view.md](annotation-view.md) § "Drawing measurements"). See
+> [camera-intrinsics.md](camera-intrinsics.md) § "Image
 > Detail: the Intrinsics overlay layer"._
 
 #### The bench layer
@@ -1107,14 +1110,17 @@ The selected edge, the focused edge item and, with the toolbar's *Show all
 edges* on, every stored edge of the reconstruction with a vertex in the image
 shown are drawn over the bench layer and under the measurements: a mark at each
 vertex in the image shown, a line between two consecutive vertices that are
-both in it, and, with *Edge vertex annotations* on, an arrow along each
-vertex's tangent and a tick toward each side that has a surface. Hovering a
-mark or a line shows the edge's row text, a click on a stored edge selects it,
-and a double-click on an edge's mark looks through the vertex's image. A press
-on a mark or a line is the edge's (G7), the focused item's as well: a click on
-the item changes nothing, since it is focused already, and its marks are not
-handles, so a drag from one moves nothing. See
-[annotation-view.md](annotation-view.md) § "Drawing edges"; the code is
+both in it, and an arrow along each vertex's tangent and a tick toward each
+side that has a surface, on a stored edge only with *Edge vertex annotations*
+on. Hovering a mark or a line shows the edge's row text, a click on a stored
+edge selects it, and a double-click on an edge's mark looks through the
+vertex's image. A press on a mark or a line is the edge's (G7), the focused
+item's as well. The focused item's marks and the tips of its arrows are
+handles: a drag of a mark moves the vertex and a drag of a tip turns its
+tangent, one bench step each, and a click on either selects the vertex, whose
+side flags the toolbar then shows and sets. A click or a drag on the item's
+line changes nothing. See [annotation-view.md](annotation-view.md) § "Drawing
+edges" and § "The side controls"; the code is
 [image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs).
 
 #### Feature Filtering
@@ -1155,7 +1161,8 @@ struct FeatureDisplaySettings {
     /// the image shown, not only the selected one and the focused item.
     show_all_edges: bool,
     /// The panel's *Edge vertex annotations*: draw the tangent's arrow and the
-    /// flagged sides' ticks at each vertex of a drawn edge.
+    /// flagged sides' ticks at each vertex of a drawn stored edge. The focused
+    /// edge item's are drawn whatever it says.
     show_edge_vertex_annotations: bool,
 }
 ```
@@ -1194,19 +1201,22 @@ requires reading affine shapes to check, but since features are sorted, only
 mode selector:
 
 ```
-[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  [☐ Intrinsics] [⚙]
+[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  |  [☑ Surface on left]  [☐ Surface on right]  [Sides to All Vertices]  [☐ Intrinsics] [⚙]
 ```
 
 The row wraps: in a panel narrower than it, the controls go on as many rows as
 they need, so every control is drawn and reachable at any panel width that
-fits the widest group below. A control moves to the next row whole, and a
-group of controls moves together: a dropdown with the label that names it
-(`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values, and the
-*Intrinsics* checkbox with its gear. egui decides whether to wrap from the size
-an item asks for before it is drawn, so each group asks for the width it
-measured on the previous pass and discards the pass when that width changes
-(`toolbar_group` in [`dock.rs`](../../crates/sfm-explorer/src/dock.rs)). The
-image area starts below the last row.
+fits the widest group kept together below. A control moves to the next row
+whole, and a group of controls moves together: a dropdown with the label that
+names it (`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values,
+the three side controls, and the *Intrinsics* checkbox with its gear. The side
+controls are the widest group, so in a panel narrower than they are together
+they wrap one by one rather than be cut off (`toolbar_group_within`). egui
+decides whether to wrap from the size an item asks for before it is drawn, so
+each group asks for the width it measured on the previous pass and discards the
+pass when that width changes (`toolbar_group` in
+[`dock.rs`](../../crates/sfm-explorer/src/dock.rs)). The image area starts below
+the last row.
 
 - **Max features**: dropdown with common presets (100, 500, 1000, 5000, All). Changing
   this may trigger a re-read of SIFT data if the new value is larger than what was
@@ -1232,9 +1242,15 @@ image area starts below the last row.
   reconstruction with a vertex in the image shown as well (§ "The edges"). It
   records as `Show all edges in Image Detail on`.
 - **Edge vertex annotations**: checkbox, on at launch and shown in every mode.
-  It draws the arrows and ticks at the vertices of the drawn edges, whose marks
-  and lines stay when it is off. It records as `Edge vertex annotations in
-  Image Detail off`.
+  It draws the arrows and ticks at the vertices of the drawn stored edges, whose
+  marks and lines stay when it is off. The focused edge item's arrows and ticks
+  are drawn whatever it says, since the arrows are handles. It records as `Edge
+  vertex annotations in Image Detail off`.
+- **Surface on left**, **Surface on right** and **Sides to All Vertices**: two
+  checkboxes and a button, there only while an edge item is focused on the
+  bench of the node shown, in every mode. They show and set the side flags of
+  the selected vertex ([annotation-view.md](annotation-view.md) § "The side
+  controls").
 
 #### Data Loading
 
@@ -1508,6 +1524,17 @@ and the pixel in its response (`set_endpoint_here`), and the dock makes the
 step through `AppState::set_endpoint`, a refusal being one failed row
 ([annotation-view.md](annotation-view.md) § "Setting an endpoint by hand").
 
+Where the right-click was on a mark of the focused edge item, `Remove Vertex N`
+follows after a separator, naming the vertex by its index. It removes that
+vertex from the item, one bench step (`Removed vertex 1 of edge #2`), through
+`AppState::edit_annotation`. It is absent anywhere else, an arrow's tip
+included, and goes from an open menu when the item no longer has that vertex at
+that pixel. It is greyed with the reason as hover text where the step would be
+refused: in core's sentence for the edge's only vertex, while a background task
+holds the node, and on a view-only bench (`AppState::remove_vertex_refusal`).
+The panel keeps the vertex with the pixel (`ImageDetail::menu_vertex`), and
+every other entry acts on the pixel, as it does with no mark there.
+
 After another separator comes `Save Patch...`, the 3D viewport's point menu's
 last entry too: it writes the point `Edit on Bench` would stage, the one the
 feature under the place the menu was opened at observes, as a patch file,
@@ -1524,8 +1551,8 @@ afterwards in Track View ([`track-view.md`](track-view.md)), and the commit
 there is what reaches the reconstruction. `Create Track Here` and `Find Nearby
 Tracks` are the two that commit by themselves, and what they commit stays on
 the bench afterwards, seated on the points it wrote, for Track View to work on
-if it needs it. Every entry but `Edit on Bench` and `Save Patch...`, which name a point,
-names a pixel, and this menu
+if it needs it. Every entry but `Edit on Bench` and `Save Patch...`, which name a
+point, and `Remove Vertex N`, which names a vertex, names a pixel, and this menu
 is the viewer's way to name one by pointing at it (Annotation View's endpoint
 fields take one typed), so this is where every gesture that needs one pointed
 at lives.

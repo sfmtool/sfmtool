@@ -423,6 +423,25 @@ impl AppState {
     pub(crate) fn clear_bench_rows(&mut self, id: ReconId);
 }
 
+// The selected vertex of the focused edge item, held in
+// `AppState::selected_vertex` (§ "The selected vertex"), in
+// [selected_vertex.rs](../../crates/sfm-explorer/src/bench/annotation/selected_vertex.rs).
+pub(crate) struct SelectedVertex {
+    pub(crate) item: FocusedItem,
+    pub(crate) vertex: usize,
+}
+
+impl AppState {
+    /// `None` where none is selected or no edge is focused on `id`'s bench.
+    pub(crate) fn selected_edge_vertex(&self, id: ReconId) -> Option<usize>;
+    /// A click (G1): the vertex, its image and a reveal of its pixel, or on
+    /// the one selected a Ctrl-click deselects it alone.
+    pub(crate) fn click_item_vertex(&mut self, id: ReconId, vertex: usize, click: Click);
+    /// A gesture's step on an annotation item, through `step_bench_annotation`;
+    /// a refusal is one failed row.
+    pub(crate) fn edit_annotation(&mut self, id: ReconId, label: &str, step: &AnnotationStep);
+}
+
 // The index the search queries, in
 // [sift_index.rs](../../crates/sfm-explorer/src/sift_index.rs), and the
 // index files it is one of, in
@@ -601,7 +620,8 @@ So the bench goes through core's `Bench::delete_image`
   an item left with one vertex stays on the bench, where its commit is refused
   until it has two. An annotation item's origin is followed through the
   delete's annotation row map, so it names no row where the delete dropped its
-  stored edge (§ "Annotation items").
+  stored edge (§ "Annotation items"). The selected vertex follows its vertex
+  (§ "The selected vertex").
 
 The changed items get a new `Arc` and the version a new document serial, so
 the live evaluation reads them again on the next frame. The delete's Action Log
@@ -1040,6 +1060,47 @@ selected row moves to the index its observation has after the delete
 (`AppState::follow_bench_rows`), a row in the deleted image is deselected, and
 a selection left with no rows is cleared. A delete that discards the focused
 item clears its selection with the focus.
+
+---
+
+## The selected vertex
+
+One vertex of the focused edge item can be selected: Image Detail draws its mark
+larger, Annotation View marks its row, and Image Detail's side controls show and
+set its flags ([`annotation-view.md`](annotation-view.md) § "The side
+controls"). It is held in `AppState::selected_vertex` as a `SelectedVertex`,
+which names the item by node and `ItemId` beside the vertex's index.
+
+A click on the vertex's mark or on the tip of its arrow in Image Detail, or on
+its row in Annotation View, selects it with its image and reveals its pixel, and
+a Ctrl-click on the selected one deselects it alone (G1, G8;
+`AppState::click_item_vertex`). A drag of a handle selects nothing, as a drag of
+a measurement's handle does not.
+
+**Selecting is not a step.** It pushes no version, and a change writes one
+Action Log row of kind `Selection`, `Selected vertex 1 of edge #2`, folded into
+the row before it when that was also a selected vertex.
+
+**It stays on its vertex.** The index follows the vertex through whatever
+changes the edge, or the selection is cleared:
+
+- **a step on the item**: a vertex added before it and one removed before it
+  move the index, a reversal maps it to the other end's count, and the removal
+  of the vertex itself clears it. A move, a tangent, flags, a label and a commit
+  keep it;
+- **an undo or a redo of one version**: the edges before and after are compared
+  (`selected_vertex::after_move`). An edge with as many vertices keeps the index,
+  or takes the mirrored one where one edge is the other reversed. Where the
+  counts differ, the vertices the two share at the start and at the end keep
+  their places, and a selected vertex between them is deselected. An undo that
+  puts a removed vertex back therefore does not select it;
+- **a move of the cursor over several versions**: it is kept only where the edge
+  has the same vertices at both ends of the move, and cleared otherwise;
+- **deleting an image**: the index leaves out the removed vertices before it, and
+  a vertex in the deleted image is deselected. An image sort keeps it, since the
+  vertices keep their order;
+- **another image selected**, a change of the focused item, `clear_selection` and
+  closing the node clear it. The image rule is the selected endpoint's.
 
 ---
 
@@ -1953,10 +2014,18 @@ finite, a tangent that is zero or not finite, both flags clear, a move to
 another image with no tangent, the only vertex of an edge removed, and a
 label the file does not store. A camera model proposal does not refuse a step,
 only its commit. The wire's eight step tools make them
-([mcp-server.md](mcp-server.md) § "The edge item's step tools"), and the panel's
-label field makes one; no other viewer gesture does
+([mcp-server.md](mcp-server.md) § "The edge item's step tools"). In the viewer
+the panel's label field makes the label step, and Image Detail makes five of the
+others on the focused item: a drag of a vertex's mark moves the vertex, a drag
+of its arrow's tip sets its tangent, *Surface on left* and *Surface on right*
+set its flags, *Sides to All Vertices* sets the edge's, and *Remove Vertex* in
+the photograph's menu removes one ([`annotation-view.md`](annotation-view.md)
+§ "Drawing edges" and § "The side controls"). Each goes through
+`AppState::edit_annotation`, which makes the step the tool makes and logs a
+refusal as one failed row. Adding a vertex, starting an edge and reversing one
+are done over MCP
 ([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),
-step 5 of its step plan, holds the gestures).
+step 5 of its step plan, holds the gestures that add one).
 
 ---
 
@@ -2733,6 +2802,11 @@ to one vertex keeping its row, a step following a row a delete moved and
 adding back one it took, a step left on the bench by an open camera model
 proposal and committed by the next, and a tick committing the focused edge and
 none of one vertex.
+`bench/annotation/selected_vertex/tests.rs` covers the selected vertex: its
+click and Ctrl-click, its index through each step with that step's undo and
+redo, with Auto-Commit ticked and clear, a jump over several versions, an image
+delete and its undo, and what clears it. The test of an image sort in
+`bench/annotation/tests.rs` covers the sort keeping it.
 `mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
 vertices in two images built from nothing, committed, read back, put on the
 bench again, reversed, with a vertex moved and one removed, and committed

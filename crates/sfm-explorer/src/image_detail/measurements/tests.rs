@@ -47,10 +47,48 @@ pub(in crate::image_detail) fn frame(
     photograph: &HeldPhotograph,
     events: Vec<egui::Event>,
 ) -> Frame {
+    frame_of(detail, ctx, state, 0, photograph, events)
+}
+
+/// [`frame`] with image `index` the selected one, its photograph `photograph`.
+pub(in crate::image_detail) fn frame_of(
+    detail: &mut ImageDetail,
+    ctx: &egui::Context,
+    state: &AppState,
+    index: usize,
+    photograph: &HeldPhotograph,
+    events: Vec<egui::Event>,
+) -> Frame {
+    let shown = Shot {
+        node: 0,
+        selected: Some(index),
+        panel: PANEL,
+    };
+    frame_showing(detail, ctx, state, shown, photograph, events)
+}
+
+/// What a frame shows, where it is not image 0 of the first node in a panel
+/// of [`PANEL`].
+struct Shot {
+    /// The node's index in the scene.
+    node: usize,
+    selected: Option<usize>,
+    panel: egui::Vec2,
+}
+
+/// [`frame`] showing `shown`, the selected image's photograph `photograph`.
+fn frame_showing(
+    detail: &mut ImageDetail,
+    ctx: &egui::Context,
+    state: &AppState,
+    shown: Shot,
+    photograph: &HeldPhotograph,
+    events: Vec<egui::Event>,
+) -> Frame {
     detail
         .measurements
         .update(state, state.feature_display.show_all_measurements);
-    let node = &state.scene[0];
+    let node = &state.scene[shown.node];
     detail
         .edges
         .update(state, node.id, state.feature_display.show_all_edges);
@@ -59,7 +97,7 @@ pub(in crate::image_detail) fn frame(
         .bench_is_view_only(node.id)
         .then(|| node.label.clone());
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, PANEL)),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, shown.panel)),
         events,
         // Half a second a frame, so clicks on separate frames are never a
         // double-click and the two of one frame are.
@@ -68,12 +106,16 @@ pub(in crate::image_detail) fn frame(
     };
     let mut response = None;
     let mut output = ctx.run_ui(input, |ui| {
-        response = Some(detail.show(
+        // The dock applies the gesture of every pass of a frame.
+        let earlier = response
+            .take()
+            .and_then(|r: ImageDetailResponse| r.measurement_gesture);
+        let mut shown = detail.show(
             ui,
             node.edited(),
             node.id,
             node.history.current_version().serial,
-            Some(0),
+            shown.selected,
             None,
             None,
             None,
@@ -88,7 +130,9 @@ pub(in crate::image_detail) fn frame(
             &state.feature_display,
             &mut intrinsics,
             None,
-        ));
+        );
+        shown.measurement_gesture = shown.measurement_gesture.or(earlier);
+        response = Some(shown);
     });
     output.textures_delta.clear();
     Frame {
@@ -127,7 +171,7 @@ fn at_pixel(
     at.image_rect.min + egui::vec2(x as f32, y as f32) * at.scale
 }
 
-fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
+pub(in crate::image_detail) fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
@@ -181,6 +225,224 @@ pub(in crate::image_detail) fn gestures(
     responses
         .into_iter()
         .filter_map(|r| r.measurement_gesture)
+        .collect()
+}
+
+/// Press at `from`, move by `by`, and select image 1 with the button down, and
+/// check that nothing comes of the press (G13): with the release in the first
+/// frame that keeps image 0, after a frame that keeps it, after image 1 has
+/// replaced it, and where image 1 is in the cache and replaces it at once. In a
+/// frame that keeps image 0, `marks` reads what it read before the press.
+pub(in crate::image_detail) fn assert_a_new_image_abandons_a_press<
+    T: PartialEq + std::fmt::Debug,
+>(
+    state: &AppState,
+    from: egui::Pos2,
+    by: egui::Vec2,
+    marks: impl Fn(&Frame) -> T,
+) {
+    let photograph = pyramid();
+    let loading = HeldPhotograph::dropped();
+    let moved = |pos| vec![egui::Event::PointerMoved(pos)];
+    let released = vec![press(from + by, false)];
+    for end in [
+        "at once",
+        "while image 0 is kept",
+        "once image 1 is drawn",
+        "with image 1 in the cache",
+    ] {
+        let (mut detail, ctx) = settled(state, &photograph);
+        let still = marks(&frame(&mut detail, &ctx, state, &photograph, moved(from)));
+        let pan = detail.pan;
+        let mut run = |index, photograph: &HeldPhotograph, events| {
+            let frame = frame_of(&mut detail, &ctx, state, index, photograph, events);
+            assert_eq!(frame.response.measurement_gesture, None, "{end}");
+            frame
+        };
+        run(0, &photograph, vec![press(from, true)]);
+        let held = run(0, &photograph, moved(from + by));
+        assert_eq!(marks(&held) == still, by == egui::Vec2::ZERO, "{end}");
+        let shown = |frame: &Frame| frame.response.view.map(|v| v.image.index());
+        if end == "while image 0 is kept" || end == "once image 1 is drawn" {
+            let kept = run(1, &loading, Vec::new());
+            assert_eq!(shown(&kept), Some(0), "test setup: image 0 is kept");
+            assert_eq!(marks(&kept), still, "{end}");
+        }
+        if end.contains("image 1") {
+            assert_eq!(
+                shown(&run(1, &photograph, Vec::new())),
+                Some(1),
+                "test setup"
+            );
+            run(1, &photograph, released.clone());
+        } else {
+            assert_eq!(shown(&run(1, &loading, released.clone())), Some(0));
+        }
+        assert_eq!(detail.pan, pan, "{end}: the photograph panned");
+        assert_eq!(detail.measurement_press, None, "{end}");
+    }
+}
+
+/// Press at `from` in image 0 of `new_state`'s first node, move by `by`, and
+/// check that nothing comes of the press once a frame has not drawn that
+/// photograph (G13), whatever draws next: the button comes up in that frame,
+/// or after the panel has drawn a photograph again. The frame draws nothing
+/// for want of a selected image, as another reconstruction's image loads or
+/// with the panel not shown, and image 0 is drawn after it; or image 0 is
+/// deleted, or sorted to the end, and it draws the image that took its index.
+pub(in crate::image_detail) fn assert_a_gap_abandons_a_press(
+    new_state: impl Fn() -> AppState,
+    from: egui::Pos2,
+    by: egui::Vec2,
+) {
+    let photograph = pyramid();
+    let loading = HeldPhotograph::dropped();
+    let to = from + by;
+    let mut applied = Vec::new();
+    for gap in ["none selected", "loading", "not shown", "deleted", "sorted"] {
+        for released_in_gap in [true, false] {
+            let case = format!("{gap}, released in the gap: {released_in_gap}");
+            let mut state = new_state();
+            // The name that a sort by name puts last.
+            let base = &mut state.scene[0].history.current_mut().base;
+            std::sync::Arc::make_mut(base).image_set.images[0].name = "z.jpg".into();
+            let recon = state.scene[0].recon().clone();
+            // Pushed, as `append_node` would take the focus off the item.
+            state.scene.push(crate::scene::SceneNode::from_path(
+                std::path::Path::new("other.sfmr"),
+                recon,
+            ));
+            let (mut detail, ctx) = settled(&state, &photograph);
+            let mut asked = Vec::new();
+            for events in [
+                vec![egui::Event::PointerMoved(from)],
+                vec![press(from, true)],
+                vec![egui::Event::PointerMoved(to)],
+            ] {
+                asked.push(frame(&mut detail, &ctx, &state, &photograph, events).response);
+            }
+            assert!(detail.measurement_press.is_some(), "test setup: {case}");
+            let up = vec![press(to, false)];
+            let events = if released_in_gap {
+                up.clone()
+            } else {
+                Vec::new()
+            };
+            let shot = |node, selected| Shot {
+                node,
+                selected,
+                panel: PANEL,
+            };
+            let mut run = |state: &AppState, shot, photograph: &HeldPhotograph, events| {
+                let frame = frame_showing(&mut detail, &ctx, state, shot, photograph, events);
+                let drawn = frame.response.view.is_some();
+                asked.push(frame.response);
+                drawn
+            };
+            let drawn = match gap {
+                "none selected" => run(&state, shot(0, None), &photograph, events),
+                "loading" => run(&state, shot(1, Some(0)), &loading, events),
+                "not shown" => {
+                    let input = egui::RawInput {
+                        events,
+                        ..Default::default()
+                    };
+                    ctx.run_ui(input, |_| {}).textures_delta.clear();
+                    false
+                }
+                _ => {
+                    let id = state.scene[0].id;
+                    if gap == "deleted" {
+                        let image = crate::scene::ImageRef::new(id, 0);
+                        state.delete_image(image).unwrap();
+                    } else {
+                        state.sort_images_by_name(id).unwrap();
+                    }
+                    run(&state, shot(0, Some(0)), &photograph, events)
+                }
+            };
+            let replaced = ["deleted", "sorted"].contains(&gap);
+            assert_eq!(drawn, replaced, "test setup: {case}");
+            // The pointer goes on before the photograph is drawn again.
+            let on = vec![egui::Event::PointerMoved(to + egui::vec2(50.0, 0.0))];
+            assert!(run(&state, shot(0, Some(0)), &photograph, on), "{case}");
+            if !released_in_gap {
+                run(&state, shot(0, Some(0)), &photograph, up);
+            }
+            assert_eq!(detail.measurement_press, None, "{case}");
+            applied.extend(
+                gestures(asked)
+                    .into_iter()
+                    .map(|asked| (case.clone(), asked)),
+            );
+        }
+    }
+    assert!(applied.is_empty(), "applied after a gap: {applied:#?}");
+}
+
+/// Press at `from`, move by `by` and release, and return what the gesture asks
+/// for, with something in between that keeps the photograph drawn: every frame
+/// laid out twice, the panel resized, or the photograph dropped from the cache
+/// and read again at half its size.
+pub(in crate::image_detail) fn drags_carried_on(
+    state: &AppState,
+    from: egui::Pos2,
+    by: egui::Vec2,
+) -> Vec<(&'static str, Vec<MeasurementGesture>)> {
+    let photograph = pyramid();
+    let loading = HeldPhotograph::dropped();
+    let half = ImageU8::new(320, 240, 3, vec![90u8; 320 * 240 * 3]).unwrap();
+    let half = HeldPhotograph::new(&half);
+    let cases = ["two passes", "resized", "read again"];
+    cases
+        .into_iter()
+        .map(|case| {
+            let (mut detail, ctx) = settled(state, &photograph);
+            let passes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            if case == "two passes" {
+                let passes = passes.clone();
+                let again = move |ui: &mut egui::Ui| {
+                    passes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if ui.ctx().current_pass_index() == 0 {
+                        ui.ctx().request_discard("a second pass");
+                    }
+                };
+                ctx.on_end_pass("again", std::sync::Arc::new(again));
+            }
+            let panel = if case == "resized" {
+                PANEL * 0.9
+            } else {
+                PANEL
+            };
+            let (between, after) = if case == "read again" {
+                (&loading, &half)
+            } else {
+                (&photograph, &photograph)
+            };
+            let moved = |pos| vec![egui::Event::PointerMoved(pos)];
+            let steps = [
+                (PANEL, &photograph, moved(from)),
+                (PANEL, &photograph, vec![press(from, true)]),
+                (panel, between, moved(from + by * 0.5)),
+                (panel, after, moved(from + by)),
+                (panel, after, vec![press(from + by, false)]),
+            ];
+            let frames = steps.len();
+            let responses = steps.into_iter().map(|(panel, photograph, events)| {
+                let shot = Shot {
+                    node: 0,
+                    selected: Some(0),
+                    panel,
+                };
+                frame_showing(&mut detail, &ctx, state, shot, photograph, events).response
+            });
+            let asked = gestures(responses.collect());
+            if case == "two passes" {
+                let ran = passes.load(std::sync::atomic::Ordering::Relaxed);
+                assert_eq!(ran, 2 * frames, "test setup");
+            }
+            (case, asked)
+        })
         .collect()
 }
 
@@ -503,8 +765,8 @@ fn the_indicator_points_to_an_endpoint_outside_the_view_and_centres_it() {
     assert!(screen(&detail, &ctx, &state).indicator.is_none());
 }
 
-/// Escape while a handle is held abandons the drag: the release asks for no
-/// step, and the photograph does not pan.
+/// Escape while a handle is held abandons the drag: the mark goes back, the
+/// release asks for no step, and the photograph does not pan.
 #[test]
 fn escape_abandons_a_handle_drag() {
     let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
@@ -514,6 +776,7 @@ fn escape_abandons_a_handle_drag() {
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let a = at_pixel(&state, &detail, 0, EndpointSide::A);
+    let still = circle_centres(&frame(&mut detail, &ctx, &state, &photograph, Vec::new()));
     let pan = detail.pan;
     let by = egui::vec2(42.0, 21.0);
     let escape = egui::Event::Key {
@@ -550,6 +813,8 @@ fn escape_abandons_a_handle_drag() {
         )
         .response,
     ];
+    let abandoned = frame(&mut detail, &ctx, &state, &photograph, Vec::new());
+    assert_eq!(circle_centres(&abandoned), still, "the mark went back");
     responses.push(
         frame(
             &mut detail,
@@ -565,6 +830,83 @@ fn escape_abandons_a_handle_drag() {
     // Without the Escape, the same drag asks for the step.
     let responses = drag(&mut detail, &ctx, &state, &photograph, a, by);
     assert_eq!(gestures(responses).len(), 1);
+}
+
+/// Selecting another image while the item's handle is held abandons the drag:
+/// the mark goes back and the release sets no endpoint, in either image.
+#[test]
+fn selecting_another_image_abandons_a_handle_drag() {
+    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    state
+        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .unwrap();
+    let a = at_pixel(&state, &ImageDetail::new(), 0, EndpointSide::A);
+    let by = egui::vec2(42.0, 21.0);
+    assert_a_new_image_abandons_a_press(&state, a, by, circle_centres);
+}
+
+/// A state with measurement 1 on the bench, and where its handle A is: B is in
+/// image 1, so deleting image 0 leaves the item with a mark in image 0.
+fn state_with_a_handle() -> (AppState, egui::Pos2) {
+    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    state
+        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .unwrap();
+    let a = at_pixel(&state, &ImageDetail::new(), 1, EndpointSide::A);
+    (state, a)
+}
+
+/// A frame that does not draw the photograph a handle is held on abandons its
+/// drag for good, and so does another image drawn at the same index.
+#[test]
+fn a_frame_without_the_photograph_abandons_a_handle_drag() {
+    let (_, a) = state_with_a_handle();
+    assert_a_gap_abandons_a_press(|| state_with_a_handle().0, a, egui::vec2(42.0, 21.0));
+}
+
+/// No text is painted beside the pointer while a handle is held, and it is
+/// back once the button comes up.
+#[test]
+fn no_hover_text_is_painted_while_a_handle_is_held() {
+    let (state, a) = state_with_a_handle();
+    let photograph = pyramid();
+    let (mut detail, ctx) = settled(&state, &photograph);
+    // The panel's own texts, the intrinsics grid's among them.
+    let idle = frame(&mut detail, &ctx, &state, &photograph, Vec::new()).texts;
+    let mut texts = |event| frame(&mut detail, &ctx, &state, &photograph, vec![event]).texts;
+    let (moved, to) = (egui::Event::PointerMoved, a + egui::vec2(42.0, 21.0));
+    texts(moved(a));
+    let hovered = texts(moved(a));
+    assert_ne!(hovered, idle, "test setup");
+    for event in [press(a, true), moved(to), moved(to)] {
+        assert_eq!(texts(event), idle);
+    }
+    texts(press(to, false));
+    texts(moved(a));
+    assert_eq!(texts(moved(a)), hovered);
+}
+
+/// A second pass of a frame, a resize of the panel and the photograph read
+/// again at another resolution leave a handle's drag held, and its release
+/// asks for the one step.
+#[test]
+fn a_handle_drag_is_carried_on_while_the_photograph_is_drawn() {
+    let (state, a) = state_with_a_handle();
+    for (case, asked) in drags_carried_on(&state, a, egui::vec2(42.0, 21.0)) {
+        assert!(
+            matches!(asked.as_slice(), [MeasurementGesture::SetEndpoint(_)]),
+            "{case}: {asked:?}"
+        );
+    }
+}
+
+/// Where the circles a frame painted have their centres.
+pub(in crate::image_detail) fn circle_centres(frame: &Frame) -> Vec<egui::Pos2> {
+    let circles = frame.shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Circle(circle) => Some(circle.center),
+        _ => None,
+    });
+    circles.collect()
 }
 
 /// A stored measurement whose columns disagree in length, one of whose

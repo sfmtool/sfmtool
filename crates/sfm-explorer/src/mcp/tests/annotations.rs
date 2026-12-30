@@ -864,6 +864,21 @@ fn measured_and_edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
     (state, id, Viewer3D::new())
 }
 
+/// The selection block names the focused edge item's selected vertex as
+/// `edge_vertex`, null with none selected.
+#[test]
+fn the_selection_block_names_the_selected_vertex() {
+    let (mut state, id, mut viewer) = measured_and_edged();
+    let edge = AnnotationRef::edge(id, 1);
+    state.put_annotation_on_bench(edge).unwrap();
+    let mut selected = |state: &mut AppState| {
+        call(state, &mut viewer, "get_scene", json!({}))["selection"]["edge_vertex"].clone()
+    };
+    assert_eq!(selected(&mut state), Value::Null);
+    state.click_item_vertex(id, 1, crate::click::Click::Select);
+    assert_eq!(selected(&mut state), 1);
+}
+
 /// `select_annotation` selects the edge as a row click does and answers the
 /// selection block. It replaces a selected measurement and its endpoint, and
 /// `select_measurement` replaces the selected edge, so the block never has

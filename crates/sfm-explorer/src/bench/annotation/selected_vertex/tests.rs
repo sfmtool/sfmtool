@@ -1,0 +1,226 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The selected vertex of the focused edge item: its clicks, and that it
+//! keeps naming the same vertex, told apart by its pixel, across the item's
+//! steps, undo and redo and the delete of an image, and that a change of focus
+//! or of image and `clear_selection` clear it. An image sort's test in
+//! `bench/annotation/tests.rs` checks that the sort keeps it.
+
+use sfmtool_core::bench::EdgeSides;
+
+use super::*;
+use crate::annotations::fixture::editable_edged_state;
+use crate::annotations::AnnotationRef;
+
+/// Edge 2 of the fixture on the bench, `eave`: vertices at `x` 15 and 16 of
+/// image 0 and 17 of image 2, each at `y = 20`.
+const EAVE: &str = "edge #2";
+
+fn state_with_the_eave(selected: usize) -> (AppState, ReconId) {
+    let (mut state, id) = editable_edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 2))
+        .unwrap();
+    state.click_item_vertex(id, selected, Click::Select);
+    assert_eq!(state.selected_edge_vertex(id), Some(selected));
+    (state, id)
+}
+
+/// The `x` of the selected vertex, which names it whatever its index.
+fn selected_x(state: &AppState, id: ReconId) -> Option<f64> {
+    let label = state.focused_annotation_label(id)?;
+    let item = state.bench_annotation(id, label)?;
+    let vertex = state.selected_edge_vertex(id)?;
+    Some(item.as_edge()?.vertices[vertex].pixel[0])
+}
+
+fn last_row(state: &AppState) -> String {
+    state.action_log.entries().last().unwrap().text.clone()
+}
+
+fn add_at(vertex: usize) -> AnnotationStep {
+    AnnotationStep::AddVertex {
+        vertex: Some(vertex),
+        image: 0,
+        pixel: [40.0, 20.0],
+        tangent: Some([1.0, 0.0]),
+        sides: None,
+    }
+}
+
+/// A click selects the vertex, its image and a reveal of its pixel, in one
+/// `Selection` row and no version; a second click keeps it; a Ctrl-click on
+/// it clears the vertex alone; and a vertex the edge lacks selects nothing.
+#[test]
+fn a_click_selects_a_vertex_and_a_ctrl_click_clears_it() {
+    let (mut state, id) = state_with_the_eave(2);
+    let image = ImageRef::new(id, 2);
+    assert_eq!(state.selected_image, Some(image));
+    let reveal = crate::image_detail::Look::Reveal {
+        pixel: [17.0, 20.0],
+    };
+    assert_eq!(state.take_look(image), Some(reveal));
+    assert_eq!(last_row(&state), "Selected vertex 2 of edge #2");
+    let versions = state.node(id).unwrap().history.versions().len();
+    let rows = state.action_log.entries().count();
+    state.click_item_vertex(id, 2, Click::Select);
+    assert_eq!(state.selected_edge_vertex(id), Some(2));
+    assert_eq!(state.action_log.entries().count(), rows, "a second row");
+    state.click_item_vertex(id, 3, Click::Select);
+    assert_eq!(state.selected_edge_vertex(id), Some(2));
+    state.click_item_vertex(id, 2, Click::Toggle);
+    assert_eq!(state.selected_edge_vertex(id), None);
+    assert_eq!(last_row(&state), "Deselected vertex");
+    assert_eq!(state.selected_image, Some(image));
+    assert_eq!(state.focused_annotation_label(id), Some(EAVE));
+    assert_eq!(state.node(id).unwrap().history.versions().len(), versions);
+}
+
+/// Each step, its undo and its redo keep the selection on the vertex it was
+/// on, with Auto-Commit ticked and clear; the removal of that vertex clears
+/// it, and so its undo selects nothing.
+#[test]
+fn the_selected_vertex_follows_the_steps_and_their_undo_and_redo() {
+    let left = EdgeSides {
+        left: true,
+        right: false,
+    };
+    let steps = [
+        (add_at(1), Some(2)),
+        (add_at(2), Some(1)),
+        (AnnotationStep::RemoveVertex { vertex: 0 }, Some(0)),
+        (AnnotationStep::RemoveVertex { vertex: 2 }, Some(1)),
+        (AnnotationStep::RemoveVertex { vertex: 1 }, None),
+        (AnnotationStep::Reverse, Some(1)),
+        (AnnotationStep::SetSides(left), Some(1)),
+        (AnnotationStep::SetLabel("rim".into()), Some(1)),
+    ];
+    for auto_commit in [true, false] {
+        for (step, index) in &steps {
+            let (mut state, id) = state_with_the_eave(1);
+            state.set_measurement_auto_commit(auto_commit);
+            state.step_bench_annotation(id, EAVE, step).unwrap();
+            assert_eq!(state.selected_edge_vertex(id), *index, "{step:?}");
+            let x = index.map(|_| 16.0);
+            assert_eq!(selected_x(&state, id), x, "{step:?}");
+            state.undo(id).unwrap();
+            assert_eq!(selected_x(&state, id), x, "the undo of {step:?}");
+            state.redo(id).unwrap();
+            assert_eq!(selected_x(&state, id), x, "the redo of {step:?}");
+        }
+    }
+    // Reversed, vertex 0 is at the other end, and back again by an undo.
+    let (mut state, id) = state_with_the_eave(0);
+    state
+        .step_bench_annotation(id, EAVE, &AnnotationStep::Reverse)
+        .unwrap();
+    assert_eq!(state.selected_edge_vertex(id), Some(2));
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_edge_vertex(id), Some(0));
+    // An undo of a move of the vertex itself keeps it.
+    let step = AnnotationStep::MoveVertex {
+        vertex: 0,
+        image: 0,
+        pixel: [30.0, 20.0],
+        tangent: None,
+    };
+    state.step_bench_annotation(id, EAVE, &step).unwrap();
+    assert_eq!(selected_x(&state, id), Some(30.0));
+    state.undo(id).unwrap();
+    assert_eq!(selected_x(&state, id), Some(15.0));
+}
+
+/// A vertex an undo takes off the edge is deselected; and a jump over several
+/// versions keeps the selection only where the edge has the same vertices.
+#[test]
+fn a_vertex_the_version_does_not_hold_is_deselected() {
+    let (mut state, id) = state_with_the_eave(1);
+    state.step_bench_annotation(id, EAVE, &add_at(3)).unwrap();
+    state.click_item_vertex(id, 3, Click::Select);
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_edge_vertex(id), None);
+
+    let (mut state, id) = state_with_the_eave(1);
+    let start = state.node(id).unwrap().history.current_version().serial;
+    for _ in 0..2 {
+        state
+            .step_bench_annotation(id, EAVE, &AnnotationStep::Reverse)
+            .unwrap();
+    }
+    state.jump_to_version(id, start).unwrap();
+    assert_eq!(selected_x(&state, id), Some(16.0), "the same vertices");
+    let moved = AnnotationStep::MoveVertex {
+        vertex: 0,
+        image: 2,
+        pixel: [30.0, 20.0],
+        tangent: None,
+    };
+    for step in [AnnotationStep::Reverse, moved] {
+        state.step_bench_annotation(id, EAVE, &step).unwrap();
+    }
+    state.jump_to_version(id, start).unwrap();
+    assert_eq!(state.selected_edge_vertex(id), None, "other vertices");
+}
+
+/// Deleting an image moves the selection down past the vertices in it, and
+/// clears it with its own vertex. The undo puts vertices back before the
+/// selected one, whose image is renumbered too, so it is not followed. A
+/// rename of the item keeps it.
+#[test]
+fn the_selected_vertex_follows_an_image_delete_and_a_rename() {
+    let (mut state, id) = state_with_the_eave(2);
+    state.rename_bench_item(id, EAVE, "rim").unwrap();
+    assert_eq!(state.selected_edge_vertex(id), Some(2));
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    assert_eq!(state.selected_edge_vertex(id), Some(0));
+    assert_eq!(selected_x(&state, id), Some(17.0));
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_edge_vertex(id), None, "the undo");
+
+    let (mut state, id) = state_with_the_eave(1);
+    state.delete_image(ImageRef::new(id, 2)).unwrap();
+    assert_eq!(selected_x(&state, id), Some(16.0));
+    state.undo(id).unwrap();
+    assert_eq!(selected_x(&state, id), Some(16.0));
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    assert_eq!(state.selected_edge_vertex(id), None);
+}
+
+/// Another image, another focused item, an unfocus, `clear_selection` and a
+/// closed node each clear it, and a step on an item that is not focused leaves it.
+#[test]
+fn another_image_and_another_focus_clear_the_selected_vertex() {
+    let (mut state, id) = state_with_the_eave(1);
+    state.select_image(Some(ImageRef::new(id, 0)));
+    assert_eq!(state.selected_edge_vertex(id), Some(1), "its own image");
+    state.select_image(Some(ImageRef::new(id, 2)));
+    assert_eq!(state.selected_vertex, None);
+
+    let (mut state, id) = state_with_the_eave(1);
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    assert_eq!(state.selected_vertex, None);
+    state.click_item_vertex(id, 1, Click::Select);
+    state.set_measurement_auto_commit(false);
+    state
+        .step_bench_annotation(id, EAVE, &AnnotationStep::RemoveVertex { vertex: 0 })
+        .unwrap();
+    assert_eq!(
+        state.selected_edge_vertex(id),
+        Some(1),
+        "another item's step"
+    );
+    state.unfocus_bench_item();
+    assert_eq!(state.selected_vertex, None);
+
+    let (mut state, id) = state_with_the_eave(1);
+    state.clear_selection();
+    assert_eq!(state.selected_vertex, None);
+    assert_eq!(state.focused_annotation_label(id), Some(EAVE));
+
+    let (mut state, id) = state_with_the_eave(1);
+    state.close_node(id).unwrap();
+    assert_eq!(state.selected_vertex, None);
+}

@@ -90,12 +90,16 @@ pub(crate) struct BenchMenu<'a> {
     /// task holding the node, or a view-only bench
     /// ([`crate::bench::measurement::EndpointTarget::refusal_on`]).
     pub(crate) set_endpoint: Option<Option<&'a str>>,
+    /// Why *Remove Vertex* on the focused edge item's marks is greyed, or
+    /// `None` where it can run or no edge item is focused
+    /// ([`crate::state::AppState::remove_vertex_refusal`]).
+    pub(crate) remove_vertex: Option<&'a str>,
 }
 
 impl Default for BenchMenu<'_> {
     /// Nothing busy, nothing on the bench, the lock on, which is what the box
-    /// starts ticked at, *Create Track Here* offered, and no measurement item
-    /// focused.
+    /// starts ticked at, *Create Track Here* offered, and no measurement or edge
+    /// item focused.
     fn default() -> Self {
         Self {
             busy: None,
@@ -104,8 +108,14 @@ impl Default for BenchMenu<'_> {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         }
     }
+}
+
+/// The menu entry that removes vertex `index` of the focused edge item.
+pub(crate) fn remove_vertex_label(index: usize) -> String {
+    format!("Remove Vertex {index}")
 }
 
 /// Whether the menu's *Set Endpoint A Here* and *Set Endpoint B Here* are
@@ -312,6 +322,7 @@ impl ImageDetail {
         panel_rect: egui::Rect,
         effective_scale: f32,
         intrinsics_readout: Option<&str>,
+        at: &super::measurements::Placement,
         response: &mut ImageDetailResponse,
     ) {
         let Some(ref overlay) = self.feature_overlay else {
@@ -510,6 +521,14 @@ impl ImageDetail {
         }
         crate::context_menu::on_secondary_click(interact_response).show(|ui| {
             let pixel = response.context_menu_pixel.or(self.menu_pixel);
+            // The vertex of the focused edge item whose mark the menu was
+            // opened on, while the item still has it there.
+            let vertex = if response.context_menu_pixel.is_some() {
+                self.menu_vertex_under_pointer()
+            } else {
+                self.menu_vertex
+            }
+            .filter(|vertex| self.edges.layer().holds_vertex(at, vertex));
 
             // ── Create Track Here, first ──
             //
@@ -668,6 +687,29 @@ impl ImageDetail {
                 }
             }
 
+            // ── The edge's entry ──
+            //
+            // Only on a mark of the focused edge item: it acts on that
+            // vertex, and every other entry on the pixel under it.
+            if let Some(vertex) = vertex {
+                ui.separator();
+                let button = egui::Button::new(remove_vertex_label(vertex.index));
+                let clicked = match bench.remove_vertex {
+                    None => ui
+                        .add(button)
+                        .on_hover_text("Take this vertex out of the edge being edited.")
+                        .clicked(),
+                    Some(why) => {
+                        ui.add_enabled(false, button).on_disabled_hover_text(why);
+                        false
+                    }
+                };
+                if clicked {
+                    response.remove_vertex = Some(vertex.index);
+                    ui.close();
+                }
+            }
+
             // ── Save Patch ──
             //
             // Last, after a separator, as in the 3D view's point menu: the
@@ -778,13 +820,15 @@ impl ImageDetail {
                         format!("Point3D #{point_idx}")
                     }
                 });
-                draw_tooltip(
-                    painter,
-                    pointer_pos,
-                    panel_rect,
-                    feature_text.as_deref(),
-                    intrinsics_readout,
-                );
+                if !self.hides_hover_text(interact_response) {
+                    draw_tooltip(
+                        painter,
+                        pointer_pos,
+                        panel_rect,
+                        feature_text.as_deref(),
+                        intrinsics_readout,
+                    );
+                }
             }
         }
     }

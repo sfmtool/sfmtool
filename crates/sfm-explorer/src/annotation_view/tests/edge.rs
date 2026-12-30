@@ -670,6 +670,58 @@ fn a_vertex_rows_gestures_are_an_endpoint_blocks() {
     assert!(!egui::Popup::is_any_open(&driver.form.ctx));
 }
 
+/// A click on a row of the item reports its vertex instead, and so does a
+/// double-click beside the look through the image; and the selected vertex's
+/// row, and no other, is drawn with the selection's outline.
+#[test]
+fn an_items_vertex_row_selects_its_vertex_and_shows_the_selected_one() {
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 1)).unwrap();
+    let mut driver = Driver::new(&state, SIZE);
+    let at = driver.row(1).center();
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let asked = driver.click_at(&state, at, primary, none, 2);
+    assert_eq!(asked[1].select_item_vertex, Some((id, 1)));
+    assert_eq!(
+        (asked[1].select_vertex, asked[1].click),
+        (None, Click::Select)
+    );
+    assert_eq!(asked[2].select_item_vertex, Some((id, 1)));
+    let vertex = Some((ImageRef::new(id, 2), [14.0, 20.0]));
+    assert_eq!(asked[2].look_through_vertex, vertex);
+
+    let outlined = |driver: &mut Driver, state: &AppState| {
+        let stroke = driver
+            .form
+            .ctx
+            .style_of(driver.form.ctx.theme())
+            .visuals
+            .selection
+            .stroke;
+        let panel = &mut driver.panel;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, driver.form.size)),
+            ..Default::default()
+        };
+        let mut output = driver.form.ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| panel.show(ui, state));
+        });
+        output.textures_delta.clear();
+        let shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|s| s.shape).collect();
+        let outlines: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) if r.stroke == stroke => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        [0, 1].map(|row| outlines.contains(&driver.row(row)))
+    };
+    assert_eq!(outlined(&mut driver, &state), [false, false]);
+    state.click_item_vertex(id, 1, Click::Select);
+    assert_eq!(outlined(&mut driver, &state), [false, true]);
+}
+
 /// A vertex in an image past the image set, as a value built by hand can
 /// have, is drawn by its index and takes no gesture, while the vertex beside
 /// it does.

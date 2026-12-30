@@ -1341,6 +1341,7 @@ impl AppState {
         // can be found again in it. Deleting the selected image itself leaves
         // no such photograph, and the selection clears.
         let carried = self.selected_image_name(image.recon);
+        let vertex = self.selected_vertex_after_deleting_image(image.recon, removed);
         let node = &mut self.scene[index];
         let serial = {
             let _phase = collector.phase("push version");
@@ -1368,8 +1369,10 @@ impl AppState {
         self.follow_measurement_rows(image.recon, &measurement_rows);
         self.follow_annotation_rows(image.recon, &edge_rows);
         // The selected observations are indexes into the focused track's list,
-        // which the delete may have shortened, so they follow it; a focused
-        // track the delete discarded is unfocused.
+        // which the delete may have shortened, so they follow it, as the
+        // selected vertex of a focused edge does; a focused item the delete
+        // discarded is unfocused.
+        self.selected_vertex = vertex;
         self.follow_bench_rows(image.recon, &deletion);
         self.settle_focused_item(image.recon);
         // Every image index at or past the deleted one moved, so a cached
@@ -1976,6 +1979,10 @@ impl AppState {
             && self.focused_measurement_or_annotation_item()
             && self.selected_measurement_or_annotation
                 == self.focused_measurement_or_annotation_origin();
+        // The selected vertex, with the edge it is of as the version left
+        // holds it.
+        let vertex = self.selected_vertex_item();
+        let mut steps = 0;
         let step = collector.phase(kind.phase());
         while self.scene[index].history.cursor() != target {
             let node = &mut self.scene[index];
@@ -1987,6 +1994,7 @@ impl AppState {
             let Some((left, _)) = stepped else {
                 break;
             };
+            steps += 1;
             let _phase = step.phase("selection follow");
             if stepping_back {
                 self.follow_selection_backward(id, left);
@@ -2008,6 +2016,9 @@ impl AppState {
         // left held it, and the version landed on may hold another list for
         // the same item.
         self.clear_bench_rows(id);
+        // So is the selected vertex into an edge, which one step says enough
+        // about to follow.
+        self.follow_selected_vertex(id, vertex, steps == 1);
         // The focused item stays focused while the version landed on holds
         // it, and is unfocused otherwise; the move's own row says what
         // happened.

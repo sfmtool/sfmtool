@@ -921,7 +921,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           only the selected one and the focused item), show_all_edges (the \
                           same for the stored edges with a vertex in the image), \
                           show_edge_vertex_annotations (whether a drawn edge has the arrow of \
-                          its tangent and the ticks of its flagged sides at each vertex), and \
+                          its tangent and the ticks of its flagged sides at each vertex, as \
+                          the focused edge item always has), and \
                           the intrinsics layer with its own sub-toggles, as one document. These are scene-level \
                           controls rather than properties of any image, so they decide what a \
                           screenshot of the image_detail panel shows whichever camera image is \

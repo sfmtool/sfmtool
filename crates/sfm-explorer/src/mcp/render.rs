@@ -254,6 +254,10 @@ pub(super) fn selection(state: &AppState) -> Value {
             "annotation_kind": annotation.kind.name(),
             "annotation_index": annotation.index(),
         })),
+        // The index of the focused edge item's selected vertex, or null.
+        "edge_vertex": state
+            .focused_item()
+            .and_then(|focused| state.selected_edge_vertex(focused.node)),
     })
 }
 

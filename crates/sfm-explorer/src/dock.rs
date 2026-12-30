@@ -846,14 +846,21 @@ impl TabContext<'_> {
                 &self.state.feature_display,
                 &self.state.intrinsics_display,
             );
+            // The side controls of the edge item focused on this node, where
+            // one is, read before the toolbar borrows the display settings.
+            let edge_sides = crate::image_detail::EdgeSidesControls::of(self.state, id);
+            let remove_vertex_refusal = edge_sides
+                .as_ref()
+                .and_then(|sides| self.state.remove_vertex_refusal(id, &sides.item));
             // Overlay toolbar at the top of the detail panel
-            show_overlay_toolbar(
+            let sides_step = show_overlay_toolbar(
                 ui,
                 &mut self.state.feature_display,
                 &mut self.state.intrinsics_display,
                 self.image_detail,
                 camera,
                 self.state.camera_model_proposal.as_ref(),
+                edge_sides.as_ref(),
             );
 
             // Determine how many SIFT features to load based on overlay mode
@@ -918,6 +925,7 @@ impl TabContext<'_> {
                     lock: self.track_view.lock(),
                     create_track: create_track_refusal.as_deref(),
                     set_endpoint: endpoint_refusal.as_ref().map(|why| why.as_deref()),
+                    remove_vertex: remove_vertex_refusal.as_deref(),
                 },
                 self.gesture_events,
                 self.scroll_input,
@@ -1002,6 +1010,14 @@ impl TabContext<'_> {
                         pixel: [f64::from(x), f64::from(y)],
                     });
             }
+            // The focused edge item's side controls in the toolbar and Remove
+            // Vertex in the menu, each one step on it.
+            let removal = detail_response
+                .remove_vertex
+                .map(|vertex| crate::bench::annotation::AnnotationStep::RemoveVertex { vertex });
+            if let (Some(sides), Some(step)) = (&edge_sides, sides_step.or(removal)) {
+                self.state.edit_annotation(id, &sides.item, &step);
+            }
             // Create Track Here, from the menu entry or a Control+Shift click:
             // the run starts on a worker, and its refusal, in front of the
             // worker or from the cascade, is one failed row.
@@ -1042,8 +1058,8 @@ impl TabContext<'_> {
                     );
                 }
             }
-            // A click, a double-click or a handle drag on a drawn measurement,
-            // or a click or a double-click on a drawn edge.
+            // A click, a double-click or a handle drag on a drawn measurement
+            // or a drawn edge.
             if let Some(gesture) = detail_response.measurement_gesture {
                 self.apply_measurement_gesture(ui, gesture);
             }
@@ -1138,9 +1154,9 @@ impl TabContext<'_> {
     /// pixel in Image Detail (`AppState::select_endpoint`); its double-click
     /// does that, then enters camera view through the image turned toward the
     /// pixel, as a double-click on a Track View row does. An edge's vertex row
-    /// does the same with its image and pixel, and selects no vertex. The panel
-    /// owns both hover fields while it has the pointer, and produces no
-    /// hovered point.
+    /// does the same with its image and pixel, and one of the focused item selects
+    /// that vertex too. The panel owns both hover fields while it has the
+    /// pointer, and produces no hovered point.
     fn show_annotation_view(&mut self, ui: &mut egui::Ui) {
         let response = self.annotation_view.show(ui, self.state);
         self.apply_annotation_view_response(ui, response);
@@ -1165,10 +1181,13 @@ impl TabContext<'_> {
         if let Some((measurement, side)) = response.select_endpoint {
             self.state.click_endpoint(measurement, side, response.click);
         }
-        // A vertex row names an image and a pixel of it, as a Track View row
-        // does. No vertex is held selected.
+        // A stored edge's vertex row names an image and a pixel of it, as a
+        // Track View row does; the focused item's names its vertex.
         if let Some((image, pixel)) = response.select_vertex {
             self.state.click_image(image, Some(pixel), response.click);
+        }
+        if let Some((id, vertex)) = response.select_item_vertex {
+            self.state.click_item_vertex(id, vertex, response.click);
         }
         if let Some((id, side)) = response.select_item_endpoint {
             self.state.click_item_endpoint(id, side, response.click);
@@ -1217,9 +1236,7 @@ impl TabContext<'_> {
         }
         if let Some((id, label, to)) = response.set_annotation_label {
             let step = crate::bench::annotation::AnnotationStep::SetLabel(to);
-            if let Err(why) = self.state.step_bench_annotation(id, &label, &step) {
-                self.state.action_log.fail(Kind::Bench, why);
-            }
+            self.state.edit_annotation(id, &label, &step);
         }
         if let Some((id, label, text)) = response.set_distance {
             if let Err(why) = self.state.set_bench_measurement_distance(id, &label, &text) {
@@ -1321,8 +1338,11 @@ impl TabContext<'_> {
     /// A click on a stored edge selects it (`AppState::click_annotation`), as
     /// one on its Scene tree row does, and a double-click on its vertex's mark
     /// selects it and enters camera view as one on the vertex's row in
-    /// Annotation View does (G2). A double-click on the focused edge item's
-    /// mark enters camera view and leaves the item focused.
+    /// Annotation View does (G2). On the focused edge item a click on a
+    /// vertex's mark or arrow tip selects the vertex, a Ctrl-click on the one
+    /// selected clears it (`AppState::click_item_vertex`), a double-click
+    /// selects it and enters camera view, leaving the item focused, and a
+    /// released drag is one step on the item (`AppState::edit_annotation`).
     pub(crate) fn apply_measurement_gesture(
         &mut self,
         ui: &egui::Ui,
@@ -1345,11 +1365,22 @@ impl TabContext<'_> {
             MeasurementGesture::SelectEdge(edge, click) => {
                 self.state.click_annotation(edge, click);
             }
-            MeasurementGesture::LookThroughVertex(edge, image, pixel) => {
-                if let Some(edge) = edge {
-                    self.state.select_annotation(edge);
+            MeasurementGesture::SelectVertex(vertex, click) => {
+                self.state
+                    .click_item_vertex(vertex.image.recon, vertex.index, click);
+            }
+            MeasurementGesture::LookThroughVertex(edge, vertex) => {
+                match edge {
+                    Some(edge) => self.state.select_annotation(edge),
+                    None => self
+                        .state
+                        .select_item_vertex(vertex.image.recon, vertex.index),
                 }
-                self.look_through_toward(ui, image, Some(pixel.map(|v| v as f32)));
+                let pixel = vertex.pixel.map(|v| v as f32);
+                self.look_through_toward(ui, vertex.image, Some(pixel));
+            }
+            MeasurementGesture::EditEdge { node, item, step } => {
+                self.state.edit_annotation(node, &item, &step);
             }
         }
     }
@@ -1897,6 +1928,10 @@ impl TabContext<'_> {
 /// and gear, which are always shown because that layer composes with every
 /// mode including `None`. In a panel narrower than the row the controls go on
 /// as many rows as they need, so every one of them is drawn.
+///
+/// `edge_sides` are the side controls of the edge item focused on the node
+/// shown, drawn after *Edge vertex annotations* as a group of their own; the
+/// step a click on one asks for comes back, for the caller to make.
 pub(crate) fn show_overlay_toolbar(
     ui: &mut egui::Ui,
     settings: &mut FeatureDisplaySettings,
@@ -1907,7 +1942,8 @@ pub(crate) fn show_overlay_toolbar(
         &sfmtool_core::camera::CameraIntrinsics,
     )>,
     proposal: Option<&crate::camera_model_proposal::CameraModelProposal>,
-) {
+    edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
+) -> Option<crate::bench::annotation::AnnotationStep> {
     // The row wraps, but a group of controls kept together (the size checkbox
     // and its two values, say) can still be wider than a very narrow panel —
     // and egui grows a `Ui`'s `max_rect` to include any widget that overflowed
@@ -1923,12 +1959,15 @@ pub(crate) fn show_overlay_toolbar(
     // egui_dock wraps every tab body in.
     let offered = ui.available_rect_before_wrap();
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(offered));
-    show_overlay_toolbar_row(&mut row, settings, intrinsics, detail, camera, proposal);
+    let step = show_overlay_toolbar_row(
+        &mut row, settings, intrinsics, detail, camera, proposal, edge_sides,
+    );
     let height = row.min_rect().height();
     ui.advance_cursor_after_rect(egui::Rect::from_min_size(
         offered.min,
         egui::vec2(offered.width(), height),
     ));
+    step
 }
 
 /// The toolbar's checkbox that draws every stored edge in the image shown.
@@ -1949,8 +1988,11 @@ fn show_overlay_toolbar_row(
         &sfmtool_core::camera::CameraIntrinsics,
     )>,
     proposal: Option<&crate::camera_model_proposal::CameraModelProposal>,
-) {
+    edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
+) -> Option<crate::bench::annotation::AnnotationStep> {
+    let mut step = None;
     ui.horizontal_wrapped(|ui| {
+        let row_width = ui.available_width();
         // A wrapping layout would otherwise break a checkbox's text across two
         // rows; a control moves to the next row whole instead.
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -2053,8 +2095,13 @@ fn show_overlay_toolbar_row(
         )
         .on_hover_text(
             "Draw, at each vertex of a drawn edge, an arrow along the edge's tangent and a \
-             tick toward each side that has a surface.",
+             tick toward each side that has a surface. The edge being edited keeps its own \
+             either way.",
         );
+        if let Some(edge_sides) = edge_sides {
+            ui.separator();
+            step = toolbar_group_within(ui, "edge_sides", row_width, |ui| edge_sides.show(ui));
+        }
 
         // The layer's own report, built here so that the popup's footer and the
         // on-image legend read one computation rather than two.
@@ -2072,6 +2119,7 @@ fn show_overlay_toolbar_row(
         });
     });
     ui.separator();
+    step
 }
 
 /// Draw `add_contents` left to right as one piece of the wrapping toolbar row,
@@ -2088,7 +2136,7 @@ fn toolbar_group<R>(
     name: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let id = ui.scope_id().with(("toolbar_group", name));
+    let id = toolbar_group_id(ui, name);
     let known = ui.data(|data| data.get_temp::<f32>(id));
     let desired = egui::vec2(known.unwrap_or(0.0), ui.spacing().interact_size.y);
     let group = ui.allocate_ui_with_layout(
@@ -2103,6 +2151,29 @@ fn toolbar_group<R>(
             .request_discard("an Image Detail toolbar group changed width");
     }
     group.inner
+}
+
+/// [`toolbar_group`] where the group is no wider than `row_width`, and the
+/// controls one by one in the wrapping row where it is, so that a panel
+/// narrower than the group cuts none of them off. The first pass draws the
+/// group, to measure it, and is discarded.
+fn toolbar_group_within<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    row_width: f32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let id = toolbar_group_id(ui, name);
+    let known = ui.data(|data| data.get_temp::<f32>(id));
+    if known.is_some_and(|width| width > row_width) {
+        return add_contents(ui);
+    }
+    toolbar_group(ui, name, add_contents)
+}
+
+/// Where egui's memory keeps the width of the toolbar group `name`.
+fn toolbar_group_id(ui: &egui::Ui, name: &str) -> egui::Id {
+    ui.scope_id().with(("toolbar_group", name))
 }
 
 /// Return the image indices in the selected point's track, or empty if none.

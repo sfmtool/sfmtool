@@ -16,12 +16,16 @@ fn demo_node() -> SceneNode {
 /// The width the Image Detail panel is left believing it has, after its overlay
 /// toolbar has been drawn into a dock cell `cell_width` wide.
 fn available_after_toolbar(cell_width: f32, overlay_mode: OverlayMode) -> egui::Rect {
-    toolbar_in_cell(cell_width, overlay_mode).0
+    toolbar_in_cell(cell_width, overlay_mode, None).0
 }
 
 /// Draw the overlay toolbar into a dock cell `cell_width` wide, in one frame,
 /// and return the rect the panel is left with below it and the frame's output.
-fn toolbar_in_cell(cell_width: f32, overlay_mode: OverlayMode) -> (egui::Rect, egui::FullOutput) {
+fn toolbar_in_cell(
+    cell_width: f32,
+    overlay_mode: OverlayMode,
+    edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
+) -> (egui::Rect, egui::FullOutput) {
     let node = demo_node();
     let camera_ref =
         crate::image_detail::ImageIntrinsicsKey::of_image(node.id, &node.recon().image_set, 0)
@@ -56,6 +60,7 @@ fn toolbar_in_cell(cell_width: f32, overlay_mode: OverlayMode) -> (egui::Rect, e
             &mut detail,
             Some((camera_ref, camera)),
             None,
+            edge_sides,
         );
         available = cell_ui.available_rect_before_wrap();
     });
@@ -154,7 +159,7 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
     use egui::accesskit::Role;
     let cell_width = 360.0;
     for mode in OverlayMode::ALL {
-        let (available, output) = toolbar_in_cell(cell_width, mode);
+        let (available, output) = toolbar_in_cell(cell_width, mode, None);
         let controls = toolbar_controls(&output);
         let mut expected = vec![
             (Role::ComboBox, "Overlay:"),
@@ -221,6 +226,53 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
                 .collect::<std::collections::BTreeSet<_>>();
             assert!(rows.len() > 1, "{mode:?}: one row: {controls:#?}");
         }
+    }
+}
+
+/// The three side controls are on one row at every panel width that holds
+/// them, the widths at which one of them was once left on another row among
+/// them; and in a panel narrower than the three together they wrap, each
+/// inside the panel.
+#[test]
+fn the_side_controls_wrap_as_one_group_unless_the_panel_is_narrower() {
+    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    state
+        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 0))
+        .unwrap();
+    let sides = crate::image_detail::EdgeSidesControls::of(&state, id);
+    let drawn = |cell_width: f32| {
+        let (available, output) = toolbar_in_cell(cell_width, OverlayMode::None, sides.as_ref());
+        let controls = toolbar_controls(&output);
+        [
+            "Surface on left",
+            "Surface on right",
+            "Sides to All Vertices",
+        ]
+        .map(|name| {
+            let (_, _, rect) = controls
+                .iter()
+                .find(|(_, n, _)| n == name)
+                .unwrap_or_else(|| panic!("{cell_width}: no {name:?} in {controls:#?}"));
+            assert!(
+                rect.left() >= -0.5
+                    && rect.right() <= cell_width + 0.5
+                    && rect.bottom() <= available.top() + 0.5,
+                "{cell_width}: {name:?} at {rect:?}",
+            );
+            *rect
+        })
+    };
+    let one_row = |rects: [egui::Rect; 3]| {
+        let row = |r: egui::Rect| r.center().y.round() as i32;
+        row(rects[0]) == row(rects[1]) && row(rects[1]) == row(rects[2])
+    };
+    for cell_width in [450.0, 510.0, 814.0, 972.0, 1400.0] {
+        let rects = drawn(cell_width);
+        assert!(one_row(rects), "{cell_width}: {rects:?}");
+    }
+    for cell_width in [180.0, 300.0] {
+        let rects = drawn(cell_width);
+        assert!(!one_row(rects), "{cell_width}: {rects:?}");
     }
 }
 
@@ -638,6 +690,16 @@ fn a_vertex_rows_gestures_select_and_look_through_its_image() {
     assert!((end.0 - expected.0).norm() < 1e-9, "stands elsewhere");
 }
 
+/// Vertex 0 at `(111, 20)` of `image`, as a press on its mark names it.
+fn vertex_at(image: ImageRef) -> crate::measurement_marks::VertexTarget {
+    crate::measurement_marks::VertexTarget {
+        index: 0,
+        image,
+        pixel: [111.0, 20.0],
+        tip: false,
+    }
+}
+
 /// What Image Detail asks for of a drawn stored edge reaches the shared paths:
 /// a click selects the edge and a Ctrl-click clears it (G1), and a
 /// double-click on a vertex's mark selects the edge and enters camera view on
@@ -664,7 +726,7 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     apply(&mut state, toggle);
     assert_eq!(state.selected_annotation(), None);
     let image = ImageRef::new(id, 1);
-    let look = MeasurementGesture::LookThroughVertex(Some(edge), image, [111.0, 20.0]);
+    let look = MeasurementGesture::LookThroughVertex(Some(edge), vertex_at(image));
     let end = apply(&mut state, look).expect("a transition");
     assert_eq!(end.3, Some(image), "not in camera view on the image");
     assert_eq!(state.selected_annotation(), Some(edge));
@@ -691,7 +753,7 @@ fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
     let mut look = |state: &mut AppState, edge| {
         let mut end = None;
         with_tabs(state, &mut track_view, |tabs, ui| {
-            let look = MeasurementGesture::LookThroughVertex(edge, image, [111.0, 20.0]);
+            let look = MeasurementGesture::LookThroughVertex(edge, vertex_at(image));
             tabs.apply_measurement_gesture(ui, look);
             end = tabs.viewer_3d.transition_end();
         });
@@ -701,8 +763,108 @@ fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
     assert_eq!(end.3, Some(image), "not in camera view on the image");
     assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
     assert_eq!(state.selected_annotation(), Some(origin));
+    assert_eq!(state.selected_edge_vertex(id), Some(0), "its vertex");
     look(&mut state, Some(other));
     assert_eq!(state.focused_annotation_label(id), None);
+}
+
+/// The focused edge item's gestures reach the state through the dock: a click
+/// on a mark or a vertex row selects the vertex and a Ctrl-click clears it, a
+/// released drag is one step, a refused one a failed row, and a click on
+/// *Surface on right* in Image Detail's toolbar sets the vertex's flag.
+#[test]
+fn an_edge_items_gestures_reach_their_steps() {
+    use crate::annotation_view::AnnotationViewResponse;
+    use crate::bench::annotation::AnnotationStep;
+    use crate::click::Click;
+    use crate::measurement_marks::MeasurementGesture;
+    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    state
+        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 0))
+        .unwrap();
+    let mut track_view = TrackView::new();
+    let mut apply = |state: &mut AppState, gesture| {
+        with_tabs(state, &mut track_view, |tabs, ui| {
+            tabs.apply_measurement_gesture(ui, gesture);
+        });
+    };
+    let mark = vertex_at(ImageRef::new(id, 0));
+    apply(
+        &mut state,
+        MeasurementGesture::SelectVertex(mark, Click::Select),
+    );
+    assert_eq!(state.selected_edge_vertex(id), Some(0));
+    apply(
+        &mut state,
+        MeasurementGesture::SelectVertex(mark, Click::Toggle),
+    );
+    assert_eq!(state.selected_edge_vertex(id), None);
+    let edit = |tangent| MeasurementGesture::EditEdge {
+        node: id,
+        item: "edge #0".into(),
+        step: AnnotationStep::SetVertexTangent { vertex: 0, tangent },
+    };
+    apply(&mut state, edit([0.0, 2.0]));
+    let first = |state: &AppState| {
+        let item = state.bench_annotation(id, "edge #0").unwrap();
+        item.as_edge().unwrap().vertices[0]
+    };
+    assert_eq!(first(&state).tangent, [0.0, 1.0]);
+    apply(&mut state, edit([0.0, 0.0]));
+    let row = state.action_log.entries().last().unwrap();
+    assert!(
+        row.text
+            .starts_with("Cannot set the tangent of vertex 0 of edge #0"),
+        "{}",
+        row.text
+    );
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        let response = AnnotationViewResponse {
+            select_item_vertex: Some((id, 0)),
+            ..Default::default()
+        };
+        tabs.apply_annotation_view_response(ui, response);
+    });
+    assert_eq!(state.selected_edge_vertex(id), Some(0));
+    assert!(!first(&state).sides.right, "test setup");
+
+    let mut panels = Panels::default();
+    panels.ctx.enable_accesskit();
+    let mut run = |state: &mut AppState, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 700.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        panels.output(state, &mut track_view, input, |tabs, ui| {
+            tabs.show_image_detail(ui)
+        })
+    };
+    let output = run(&mut state, Vec::new());
+    let controls = toolbar_controls(&output);
+    let (_, _, rect) = controls
+        .iter()
+        .find(|(_, name, _)| name == "Surface on right")
+        .expect("the toggle is in the toolbar");
+    let pos = rect.center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run(&mut state, vec![egui::Event::PointerMoved(pos)]);
+    run(&mut state, vec![button(true)]);
+    run(&mut state, vec![button(false)]);
+    assert!(first(&state).sides.left && first(&state).sides.right);
+    state.unfocus_bench_item();
+    let output = run(&mut state, Vec::new());
+    assert!(toolbar_controls(&output)
+        .iter()
+        .all(|(_, name, _)| !name.starts_with("Surface") && !name.starts_with("Sides")));
 }
 
 /// Annotation View's requests on an edge reach their steps through the dock:

@@ -9,7 +9,9 @@
 //! ([`EdgeLayerCache`]), grouped by image, so a frame reads the vertices of
 //! the image shown in place and copies nothing. The marks' and lines' sizes,
 //! colours and drawing, and the press, are [`crate::measurement_marks`]'s,
-//! shared with the measurements. See `specs/gui/annotation-view.md`
+//! shared with the measurements. The focused item's marks and the tips of its
+//! arrows are handles: a drag of one moves the vertex or turns its tangent
+//! ([`EdgeLayer::drag_step`]). See `specs/gui/annotation-view.md`
 //! § "Drawing edges".
 
 use std::collections::HashMap;
@@ -19,11 +21,14 @@ use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use sfmtool_core::bench::EditableAnnotation;
 
 use crate::annotations::{self, AnnotationRef};
+use crate::bench::annotation::AnnotationStep;
+use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
-    self, Role, Target, EMPHASISED_LINE_WIDTH, HALO, HALO_EXTRA_WIDTH, ITEM_LINE_WIDTH, LINE_REACH,
-    LINE_WIDTH, MARK_RADIUS, MARK_REACH, OTHER_OPACITY, STORED_RGB,
+    self, MeasurementGesture, Press, Role, Target, VertexTarget, EMPHASISED_LINE_WIDTH, HALO,
+    HALO_EXTRA_WIDTH, ITEM_LINE_WIDTH, LINE_REACH, LINE_WIDTH, MARK_RADIUS, MARK_REACH,
+    OTHER_OPACITY, SELECTED_MARK_SCALE, STORED_RGB,
 };
-use crate::scene::ReconId;
+use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 
 use super::measurements::Placement;
@@ -41,8 +46,9 @@ const HEAD_LENGTH: f32 = 9.0;
 /// Half the width of the arrow's head, in panel points.
 const HEAD_HALF_WIDTH: f32 = 4.5;
 
-/// Length of a flagged side's tick from its vertex, in panel points.
-const TICK_LENGTH: f32 = 15.0;
+/// Length of a flagged side's tick from the ring of its vertex's mark, in
+/// panel points, so that a larger mark hides none of it.
+const TICK_LENGTH: f32 = 10.0;
 
 /// One edge the panel draws.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +72,30 @@ struct DrawnVertex {
     tangent: [f32; 2],
     left: bool,
     right: bool,
+}
+
+impl DrawnVertex {
+    /// The unit direction of its tangent on screen, or `None` where the
+    /// tangent has no length, which only a value built by hand holds.
+    ///
+    /// The panel shows the photograph upright and at one scale on both axes,
+    /// so a direction in its pixels is the same direction on screen.
+    fn along(&self) -> Option<Vec2> {
+        let [tx, ty] = self.tangent;
+        let length = tx.hypot(ty);
+        (length.is_finite() && length > f32::EPSILON).then(|| Vec2::new(tx, ty) / length)
+    }
+
+    /// What a press on its mark in `image`, or on its arrow's tip with `tip`,
+    /// names.
+    fn target(&self, image: ImageRef, tip: bool) -> VertexTarget {
+        VertexTarget {
+            index: self.index,
+            image,
+            pixel: self.pixel,
+            tip,
+        }
+    }
 }
 
 /// The vertices one edge has in one image, in the edge's order; never empty.
@@ -95,6 +125,30 @@ impl EdgeInImage {
 pub(crate) struct EdgeLayer {
     drawn: Vec<DrawnEdge>,
     images: HashMap<u32, Vec<EdgeInImage>>,
+    /// The focused item's label on the bench, where its marks and the tips of
+    /// its arrows are handles: on a bench that takes steps.
+    handles: Option<String>,
+    /// The focused item's selected vertex, whose mark is drawn larger.
+    selected_vertex: Option<usize>,
+}
+
+/// The one of `vertices` nearest to a pointer within [`MARK_REACH`], each
+/// given with its distance in panel points. Of several at one place, `selected`
+/// is taken, and otherwise the last, which is drawn over the others.
+fn nearest<'a>(
+    vertices: impl Iterator<Item = (&'a DrawnVertex, f32)>,
+    selected: Option<usize>,
+) -> Option<&'a DrawnVertex> {
+    vertices
+        .filter(|(_, distance)| *distance <= MARK_REACH)
+        .min_by(|(a, a_distance), (b, b_distance)| {
+            let is_selected = |v: &DrawnVertex| selected == Some(v.index);
+            a_distance
+                .total_cmp(b_distance)
+                .then_with(|| is_selected(b).cmp(&is_selected(a)))
+                .then_with(|| b.index.cmp(&a.index))
+        })
+        .map(|(vertex, _)| vertex)
 }
 
 impl EdgeLayer {
@@ -198,7 +252,22 @@ impl EdgeLayer {
                 }),
             );
         }
+        layer.read_item(state, id);
         layer
+    }
+
+    /// Read which vertex of the focused item is selected and whether it has
+    /// handles.
+    fn read_item(&mut self, state: &AppState, id: ReconId) {
+        self.selected_vertex = state.selected_edge_vertex(id);
+        self.handles = state
+            .focused_annotation_label(id)
+            .filter(|_| {
+                state
+                    .bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
+                    .is_none()
+            })
+            .map(str::to_string);
     }
 
     /// The edges with a vertex in the image at `at`, in draw order.
@@ -214,15 +283,135 @@ impl EdgeLayer {
     /// over every other edge, takes its press as a stored edge does (G7).
     pub(super) fn mark_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
         self.in_image(at).iter().rev().find_map(|edge| {
-            edge.vertices
+            let stored = self.drawn[edge.drawn].stored;
+            let marks = edge
+                .vertices
                 .iter()
-                .map(|v| (v, at.to_panel(v.pixel).distance(pos)))
-                .filter(|(_, distance)| *distance <= MARK_REACH)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(vertex, _)| Target::Edge {
-                    edge: self.drawn[edge.drawn].stored,
-                    vertex: Some((at.image, vertex.pixel)),
-                })
+                .map(|v| (v, at.to_panel(v.pixel).distance(pos)));
+            let selected = self.selected_vertex.filter(|_| stored.is_none());
+            nearest(marks, selected).map(|vertex| Target::Edge {
+                edge: stored,
+                vertex: Some(vertex.target(at.image, false)),
+            })
+        })
+    }
+
+    /// The vertex of the focused item whose arrow a press at `pos` takes by
+    /// its tip, the nearest one. A stored edge's arrows take no press.
+    pub(super) fn tip_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
+        let tips = self.item_in_image(at)?.vertices.iter().filter_map(|v| {
+            let tip = at.to_panel(v.pixel) + v.along()? * TANGENT_LENGTH;
+            Some((v, tip.distance(pos)))
+        });
+        nearest(tips, self.selected_vertex).map(|vertex| Target::Edge {
+            edge: None,
+            vertex: Some(vertex.target(at.image, true)),
+        })
+    }
+
+    /// The focused item's vertices in the image at `at`: it is drawn last.
+    fn item_in_image(&self, at: &Placement) -> Option<&EdgeInImage> {
+        self.in_image(at)
+            .last()
+            .filter(|edge| self.drawn[edge.drawn].stored.is_none())
+    }
+
+    /// The vertex of the focused item `target` names, as it stands: `None`
+    /// where the item no longer has that vertex at that pixel of the image
+    /// shown, as after a step made over MCP while the button is down or a menu
+    /// is open.
+    fn item_vertex(&self, at: &Placement, target: &VertexTarget) -> Option<DrawnVertex> {
+        let vertices = &self.item_in_image(at)?.vertices;
+        let place = vertices
+            .binary_search_by_key(&target.index, |v| v.index)
+            .ok()?;
+        Some(vertices[place]).filter(|v| target.image == at.image && v.pixel == target.pixel)
+    }
+
+    /// Whether the focused item still has the vertex `target` names, as
+    /// [`EdgeLayer::item_vertex`] finds it.
+    pub(super) fn holds_vertex(&self, at: &Placement, target: &VertexTarget) -> bool {
+        self.item_vertex(at, target).is_some()
+    }
+
+    /// Whether `target` is one of the focused item's handles.
+    pub(super) fn is_handle(&self, target: &Target) -> bool {
+        let of_a_vertex = matches!(
+            target,
+            Target::Edge {
+                edge: None,
+                vertex: Some(_)
+            }
+        );
+        of_a_vertex && self.handles.is_some()
+    }
+
+    /// The radius the mark of the focused item's vertex `index` is drawn at,
+    /// the selected one's larger.
+    fn item_mark_radius(&self, index: usize) -> f32 {
+        if self.selected_vertex == Some(index) {
+            MARK_RADIUS * SELECTED_MARK_SCALE
+        } else {
+            MARK_RADIUS
+        }
+    }
+
+    /// The vertex `press` drags, as it would be left by a release where the
+    /// pointer is: a mark's at the pixel under it, held inside the image, and
+    /// an arrow tip's with its tangent toward it. `None` for a press that
+    /// drags no vertex of the item, an abandoned one, a Ctrl drag, and an
+    /// arrow's tip held inside the vertex's mark, where it points nowhere.
+    fn dragged(&self, press: &Press, at: &Placement) -> Option<DrawnVertex> {
+        if !press.moved
+            || press.cancelled
+            || press.click.toggles()
+            || !self.is_handle(&press.target)
+        {
+            return None;
+        }
+        let Target::Edge {
+            vertex: Some(target),
+            ..
+        } = &press.target
+        else {
+            return None;
+        };
+        let held = self.item_vertex(at, target)?;
+        if !target.tip {
+            return Some(DrawnVertex {
+                pixel: at.to_image(press.to),
+                ..held
+            });
+        }
+        let toward = press.to - at.to_panel(held.pixel);
+        (toward.length() > self.item_mark_radius(target.index)).then_some(DrawnVertex {
+            tangent: [toward.x, toward.y],
+            ..held
+        })
+    }
+
+    /// The step a release of `press` makes on the focused item: the vertex
+    /// moved to its [`EdgeLayer::dragged`] pixel, or its tangent turned.
+    pub(super) fn drag_step(&self, press: &Press, at: &Placement) -> Option<MeasurementGesture> {
+        let vertex = self.dragged(press, at)?;
+        let tip = matches!(&press.target, Target::Edge { vertex: Some(v), .. } if v.tip);
+        let step = if tip {
+            AnnotationStep::SetVertexTangent {
+                vertex: vertex.index,
+                tangent: vertex.tangent.map(f64::from),
+            }
+        } else {
+            AnnotationStep::MoveVertex {
+                vertex: vertex.index,
+                image: u32::try_from(at.image.index()).ok()?,
+                pixel: vertex.pixel,
+                tangent: None,
+            }
+        };
+        Some(MeasurementGesture::EditEdge {
+            node: at.image.recon,
+            item: self.handles.clone()?,
+            step,
         })
     }
 
@@ -252,35 +441,62 @@ impl EdgeLayer {
 
     /// Draw the edges in the image at `at`: each edge's lines, then, with
     /// `vertex_annotations`, its vertices' arrows and ticks, then its marks.
-    /// What is outside the panel is passed over.
-    pub(super) fn draw(&self, painter: &egui::Painter, at: &Placement, vertex_annotations: bool) {
+    /// The focused item's arrows and ticks are drawn whatever
+    /// `vertex_annotations` says, since the arrows are handles, and the vertex
+    /// `press` drags is drawn as a release would leave it. What is outside the
+    /// panel is passed over.
+    pub(super) fn draw(
+        &self,
+        painter: &egui::Painter,
+        at: &Placement,
+        vertex_annotations: bool,
+        press: Option<&Press>,
+    ) {
+        let dragged = press.and_then(|press| self.dragged(press, at));
         // Past the farthest anything reaches from its vertex.
         let near = at
             .panel_rect
             .expand(TANGENT_LENGTH + 2.0 * HALO_EXTRA_WIDTH);
         for edge in self.in_image(at) {
             let drawn = &self.drawn[edge.drawn];
+            let item = drawn.stored.is_none();
+            let dragged = dragged.filter(|_| item);
+            let shown = |v: &DrawnVertex| dragged.filter(|d| d.index == v.index).unwrap_or(*v);
             for [a, b] in edge.lines() {
-                let (a, b) = (at.to_panel(a.pixel), at.to_panel(b.pixel));
+                let (a, b) = (at.to_panel(shown(a).pixel), at.to_panel(shown(b).pixel));
                 if measurement_marks::segment_meets_rect(a, b, near) {
                     measurement_marks::paint_line(painter, [a, b], drawn.width, drawn.color);
                 }
             }
+            let radius = |v: &DrawnVertex| {
+                if item {
+                    self.item_mark_radius(v.index)
+                } else {
+                    MARK_RADIUS
+                }
+            };
             let in_view = || {
                 edge.vertices
                     .iter()
+                    .map(shown)
                     .map(|v| (v, at.to_panel(v.pixel)))
                     .filter(|(_, pos)| near.contains(*pos))
             };
-            if vertex_annotations {
+            if vertex_annotations || item {
                 for (vertex, pos) in in_view() {
-                    if let Some(shapes) = VertexShapes::of(vertex, pos) {
+                    if let Some(shapes) = VertexShapes::of(&vertex, pos, radius(&vertex)) {
                         shapes.draw(painter, drawn);
                     }
                 }
             }
-            for (_, pos) in in_view() {
-                measurement_marks::paint_mark(painter, pos, MARK_RADIUS, drawn.width, drawn.color);
+            for (vertex, pos) in in_view() {
+                measurement_marks::paint_mark(
+                    painter,
+                    pos,
+                    radius(&vertex),
+                    drawn.width,
+                    drawn.color,
+                );
             }
         }
     }
@@ -300,28 +516,21 @@ struct VertexShapes {
 }
 
 impl VertexShapes {
-    /// The arrow and ticks of `vertex`, whose mark is at `pos`, or `None`
-    /// where its tangent is no direction, which only a value built by hand
-    /// holds.
+    /// The arrow and ticks of `vertex`, whose mark has its centre at `pos` and
+    /// the radius `radius`: a tick is measured from the ring, and the arrow's
+    /// tip, a handle, from the vertex. `None` where its tangent is no direction.
     ///
-    /// The panel shows the photograph upright and at one scale on both axes,
-    /// so a direction in its pixels is the same direction on screen. With `y`
-    /// down, a driver heading along `(tx, ty)` has `(-ty, tx)` on the right
-    /// and `(ty, -tx)` on the left
+    /// With `y` down, a driver heading along `(tx, ty)` has `(-ty, tx)` on the
+    /// right and `(ty, -tx)` on the left
     /// (`specs/formats/sfmr-file-format.md` § "Annotations").
-    fn of(vertex: &DrawnVertex, pos: Pos2) -> Option<Self> {
-        let [tx, ty] = vertex.tangent;
-        let length = tx.hypot(ty);
-        if !length.is_finite() || length <= f32::EPSILON {
-            return None;
-        }
-        let along = Vec2::new(tx, ty) / length;
+    fn of(vertex: &DrawnVertex, pos: Pos2, radius: f32) -> Option<Self> {
+        let along = vertex.along()?;
         let right = Vec2::new(-along.y, along.x);
         let tip = pos + along * TANGENT_LENGTH;
         let back = tip - along * HEAD_LENGTH;
-        let tick = |side: Vec2| [pos + side * MARK_RADIUS, pos + side * TICK_LENGTH];
+        let tick = |side: Vec2| [pos + side * radius, pos + side * (radius + TICK_LENGTH)];
         Some(Self {
-            shaft: [pos + along * MARK_RADIUS, back],
+            shaft: [pos + along * radius, back],
             head: [
                 tip,
                 back + right * HEAD_HALF_WIDTH,
@@ -419,18 +628,21 @@ pub(crate) struct EdgeLayerCache {
 
 impl EdgeLayerCache {
     /// Bring the layer up to date for node `id`, the reconstruction the panel
-    /// shows, with *Show all edges* `show_all`.
+    /// shows, with *Show all edges* `show_all`. Which vertex is selected and
+    /// whether the item has handles are read on every frame, so neither builds
+    /// the layer again.
     pub(crate) fn update(&mut self, state: &AppState, id: ReconId, show_all: bool) {
         let key = EdgeLayerKey::of(state, id, show_all);
-        if self.key.as_ref() == Some(&key) {
+        if self.key.as_ref() != Some(&key) {
+            self.layer = EdgeLayer::build(state, id, show_all);
+            self.key = Some(key);
+            #[cfg(test)]
+            {
+                self.builds += 1;
+            }
             return;
         }
-        self.layer = EdgeLayer::build(state, id, show_all);
-        self.key = Some(key);
-        #[cfg(test)]
-        {
-            self.builds += 1;
-        }
+        self.layer.read_item(state, id);
     }
 
     /// The layer as last built.

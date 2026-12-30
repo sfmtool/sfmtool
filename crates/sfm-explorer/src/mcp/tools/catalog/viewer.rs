@@ -581,7 +581,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                             "Draw, at each vertex of a drawn edge, an arrow along its tangent \
                              and a tick toward each side with a surface (the toolbar's Edge \
                              vertex annotations, on at launch). Off, a drawn edge keeps its \
-                             marks and lines.",
+                             marks and lines, and the focused edge item its arrows and \
+                             ticks too.",
                         ),
                     ),
                     ("intrinsics", crate::mcp::display::intrinsics_schema()),
