@@ -87,7 +87,9 @@ fn row_fields(
     let mut fields = fields(node, row, result, endpoints, detail);
     if detail == Detail::Whole {
         let line = distance::scale_comparison(rows, &readings.distance, index);
-        fields.own.insert("median".into(), median(line, row));
+        fields
+            .own
+            .insert("median".into(), scale_comparison_json(line, row));
     }
     StoredFields {
         row_text: distance::row_text(DistanceRef::new(node.id, index), row, resolved, unit),
@@ -122,7 +124,9 @@ pub(super) fn item(node: &SceneNode, item: &EditableMeasurement) -> Fields {
         &row,
         &reading.resolved,
     );
-    fields.own.insert("median".into(), median(line, &row));
+    fields
+        .own
+        .insert("median".into(), scale_comparison_json(line, &row));
     fields
 }
 
@@ -164,7 +168,7 @@ fn fields(
 }
 
 /// The header's comparison line, `null` with fewer than two readings.
-fn median(line: Option<ScaleComparison>, row: &DistanceRow) -> Value {
+fn scale_comparison_json(line: Option<ScaleComparison>, row: &DistanceRow) -> Value {
     json!(line.map(|line| {
         json!({
             "count": line.count,
