@@ -260,7 +260,7 @@ the two record variance ratios `null`, not measured, with
 `colour_test` `null`: no colour test stored, which is what a calibration
 that read none stores. Apart from the two camera models below, nothing else
 changes, and every other value reads as stored. A read followed by a write
-rewrites it at version 21 with
+rewrites it at the current version with
 all six `null`, and a new `content_xxh128`; the photographs the test is
 read from are not in the file, so neither a reader nor `sfm ws upgrade`
 can supply it, and a file gets a test when its colour model is calibrated
