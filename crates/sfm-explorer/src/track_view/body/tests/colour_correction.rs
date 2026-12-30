@@ -40,9 +40,9 @@ use super::region_reads::{frame, Uploaded};
 use super::{at_pointer, menu_entry_pos, painted, pool};
 use crate::scene::{PointRef, ReconId};
 use crate::state::edits::colour_model_tests::{
-    calibrated_demo, colour_state_of, with_images_not_calibrated, with_response, SHOULDER,
+    calibrated_demo, colour_state_of, the_calibration, with_images_not_calibrated, with_response,
+    SHOULDER,
 };
-use crate::state::edits::ColourCalibrationKind;
 use crate::state::AppState;
 
 /// `recon`, a value of the demo scene, in a state with the scene's exposed
@@ -840,9 +840,7 @@ fn the_mapped_tiles_follow_the_box_and_the_colour_model() {
 
     let same_track = |state: &AppState| Arc::ptr_eq(&self::track(state, id, &label), &track);
     // A joint calibration: every row through its new record, none as before.
-    state
-        .start_calibrate_colour_model(id, ColourCalibrationKind::Joint)
-        .expect("not refused");
+    state.start_op(id, &the_calibration()).expect("not refused");
     state.finish_background_tasks();
     assert!(same_track(&state));
     frames(&mut panel, &ctx, &state, &mut uploaded);
@@ -1002,9 +1000,7 @@ fn the_frame_that_ticks_the_box_draws_the_current_model() {
     click(&mut panel, &state, &mut uploaded);
     assert!(!panel.colour_correction, "the click clears the box");
 
-    state
-        .start_calibrate_colour_model(id, ColourCalibrationKind::Joint)
-        .expect("not refused");
+    state.start_op(id, &the_calibration()).expect("not refused");
     state.finish_background_tasks();
     assert!(Arc::ptr_eq(&self::track(&state, id, &label), &track));
 

@@ -1600,40 +1600,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
             ],
         },
-        ToolSpec {
-            name: "calibrate_colour_model",
-            description: "Calibrate one reconstruction's colour model jointly, as one version \
-                          that replaces the model it holds: every image's exposure offset and \
-                          channel offsets and every camera's vignetting and response are \
-                          fitted together, \
-                          with how bright each point's patch is from each side, \
-                          from the colours each point's patch has in the photographs, at the \
-                          calibration's default settings, as sfm xform \
-                          --calibrate-colour-model does. An image the data do not determine is \
-                          left not calibrated. Reads the photograph of every image some point \
-                          observes; one that cannot be read refuses the run. No point moves \
-                          and every point keeps its index unless a point edit is pending, as \
-                          for convert_to_patch_surfaces. On a worker thread, replying as \
-                          convert_to_patch_surfaces does, with the Action Log's sentence as \
-                          report: the images calibrated, the held-out leftover per channel in \
-                          stops (also in the version's label) and in stored levels, the \
-                          points, observations and rounds it was fitted from, how many points \
-                          have a view-direction term, which cameras \
-                          keep a vignetting curve and why the others do not, and which \
-                          cameras' responses were calibrated and why the others were not. A \
-                          run that leaves the model as it was \
-                          pushes no version and replies changed: false. Refused on a \
-                          reconstruction with no inline keypoints, no patch frames or no posed \
-                          image. get_scene's colour_model and get_camera_image's \
-                          colour_calibrated read the result.",
-            kind: Write,
-            category: ToolCategory::Editing,
-            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
-            examples: vec![example(
-                "Calibrate the colour model from the reconstruction's own tracks",
-                json!({ "reconstruction_label": DINO }),
-            )],
-        },
+        op_tool(
+            &sfmtool_ops::CalibrateColourModel,
+            vec![
+                example(
+                    "Calibrate the colour model from the reconstruction's own tracks",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Fit each view's gain on three quarters of its texels, those that agree best",
+                    json!({ "reconstruction_label": DINO, "trim_share": 0.75 }),
+                ),
+            ],
+        ),
         ToolSpec {
             name: "calibrate_uncalibrated_images",
             description: "Calibrate the images of one reconstruction's colour model that are \
@@ -1643,13 +1622,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           joint calibration in every channel; every calibrated record and \
                           every camera's vignetting and response stay as they are. As sfm xform \
                           --calibrate-colour-model images=uncalibrated does, at the default \
-                          settings. Reads the photographs and replies as \
-                          calibrate_colour_model does; the report counts the images newly \
+                          settings. Reads the photograph of every image some point \
+                          observes; one that cannot be read refuses the run. Runs on a \
+                          worker thread, so one still going after 200 ms replies with \
+                          running: true and an operation_id instead of the version. The \
+                          report, the Action Log's sentence, counts the images newly \
                           calibrated, the images left not calibrated with the reasons the \
                           calibration gives (no view that can be compared with calibrated \
                           views, or a standard error not below the leftover) and the images \
                           calibrated already. A run that calibrates no image pushes no version \
-                          and replies changed: false. Refused as calibrate_colour_model is, on \
+                          and replies changed: false. Refused on a reconstruction with no inline \
+                          keypoints, no patch frames or no posed image, on \
                           a colour model with no calibrated image (calibrate_colour_model \
                           first) and on one whose every image is calibrated.",
             kind: Write,

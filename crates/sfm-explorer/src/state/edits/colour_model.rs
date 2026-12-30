@@ -1,25 +1,24 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `Calibrate Colour Model` and `Calibrate Images Not Calibrated`, the two edits
-//! that calibrate a node's colour model, and what the menu says of the model.
-//! `Drop Colour Model` is an op, which `AppState::start_op` runs.
+//! `Calibrate Images Not Calibrated`, the edit that calibrates the images a
+//! node's colour model holds as not calibrated, and what the menu says of the
+//! model. `Calibrate Colour Model` and `Drop Colour Model` are ops, which
+//! `AppState::start_op` runs.
 //!
-//! Each calibration is a bulk edit through one `SfmrReconstruction` operation,
-//! [`calibrate_colour_model`](SfmrReconstruction::calibrate_colour_model) or
+//! The calibration is a bulk edit through one `SfmrReconstruction` operation,
 //! [`calibrate_uncalibrated_images`](SfmrReconstruction::calibrate_uncalibrated_images),
-//! run on a worker. They read the
+//! run on a worker. It reads the
 //! photographs of the images the points observe through the photograph cache,
-//! as Refit All Points does, and share its gate. Every point keeps its index,
+//! as Refit All Points does, and shares its gate. Every point keeps its index,
 //! so the row map is the identity, and the bench is carried along. See
 //! `specs/gui/edits/calibrate-colour-model.md` and
 //! `specs/core/reconstruction/colour-model.md`.
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::reconstruction::colour_model::{
-    ColourCalibration, ColourCalibrationError, ColourCalibrationOptions, ImageCalibrationOutcome,
-    StoredColourModel, UncalibratedImageCalibration, UncalibratedImageReason,
-    UncalibratedResponseReason, VignettingNotKeptReason,
+    ColourCalibrationError, ColourCalibrationOptions, ImageCalibrationOutcome, StoredColourModel,
+    UncalibratedImageCalibration, UncalibratedImageReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -33,49 +32,20 @@ use crate::state::{AppState, NOT_LOADED};
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// Which of the two calibrations a run is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ColourCalibrationKind {
-    /// `Calibrate Colour Model`: every image's record and every camera's
-    /// vignetting and response fitted together, replacing the model.
-    Joint,
-    /// `Calibrate Images Not Calibrated`: only the images the model holds as
-    /// not calibrated, against its calibrated records.
-    ImagesNotCalibrated,
-}
-
-impl ColourCalibrationKind {
-    /// The operation a run of this kind goes to the worker as.
-    fn operation(self) -> Operation {
-        match self {
-            Self::Joint => Operation::CALIBRATE_COLOUR_MODEL,
-            Self::ImagesNotCalibrated => Operation::CALIBRATE_IMAGES_NOT_CALIBRATED,
-        }
-    }
-
-    /// The words a refusal of this kind opens with, before ` of <label>`.
-    fn verb(self) -> &'static str {
-        match self {
-            Self::Joint => "Calibrate colour model",
-            Self::ImagesNotCalibrated => "Calibrate images not calibrated",
-        }
-    }
-}
-
-/// Why the colour model of `node` cannot be calibrated jointly, or `None`
-/// when it can.
+/// Why the images of `node` that are not calibrated cannot be calibrated, or
+/// `None` when they can.
 ///
-/// The reasons and their order are Refit All Points' (`busy`, with an open
+/// The first reasons and their order are Refit All Points' (`busy`, with an open
 /// camera model proposal's sentence folded in, observations with no inline
 /// keypoint, points with no patch frame, no posed image), asked through the
 /// gate the whole-value runs that read photographs share, in sentences that
-/// name what a calibration does. The keypoint reason is the core
-/// calibration's own refusal asked before the gesture; the other two refuse a
-/// run with no patch to render or no pose to render it at, which the core
-/// would answer with no image calibrated. Whether every photograph can be read is
-/// not asked here, because it reads files and the menu asks this every frame
-/// it is open; the job refuses it on the worker.
-pub(crate) fn calibrate_colour_model_refusal(
+/// name what a calibration does. Then the core operation's own refusal before it
+/// reads anything (`SfmrReconstruction::can_calibrate_uncalibrated_images`, a
+/// model with no calibrated image), in its words, then a model with every image
+/// calibrated already, which leaves nothing to calibrate. Whether every
+/// photograph can be read is not asked here, because it reads files and the menu
+/// asks this every frame it is open; the job refuses it on the worker.
+pub(crate) fn calibrate_images_not_calibrated_refusal(
     node: &SceneNode,
     busy: Option<&str>,
 ) -> Option<String> {
@@ -88,19 +58,7 @@ pub(crate) fn calibrate_colour_model_refusal(
         "This reconstruction's points carry no patch frame, and a colour calibration \
          renders each point's patch in every image that sees it.",
     )
-}
-
-/// Why the images of `node` that are not calibrated cannot be calibrated, or
-/// `None` when they can: [`calibrate_colour_model_refusal`]'s reasons, then
-/// the core operation's own refusal before it reads anything
-/// (`SfmrReconstruction::can_calibrate_uncalibrated_images`, a model with no
-/// calibrated image), in its words, then a model with every image calibrated
-/// already, which leaves nothing to calibrate.
-pub(crate) fn calibrate_images_not_calibrated_refusal(
-    node: &SceneNode,
-    busy: Option<&str>,
-) -> Option<String> {
-    calibrate_colour_model_refusal(node, busy).or_else(|| {
+    .or_else(|| {
         let recon = node.recon();
         if let Err(e) = recon.can_calibrate_uncalibrated_images() {
             return Some(crate::measurement_scale_prompt::sentence(e));
@@ -157,253 +115,12 @@ pub(crate) fn stops(values: [f32; 3]) -> String {
     format!("R {r:.3}, G {g:.3}, B {b:.3} stops")
 }
 
-/// Three per-channel figures in stored levels, as `R 3.1, G 2.5, B 3.2
-/// stored levels`, the form `sfm xform --calibrate-colour-model` prints them
-/// in.
-fn levels(values: [f32; 3]) -> String {
-    let [r, g, b] = values;
-    format!("R {r:.1}, G {g:.1}, B {b:.1} stored levels")
-}
-
 /// `was` for one, `were` for any other count.
 fn was(n: usize) -> &'static str {
     if n == 1 {
         "was"
     } else {
         "were"
-    }
-}
-
-/// The version label of a joint calibration of `label`: how many of its
-/// images `calibration` calibrated, with the held-out leftover it measured
-/// where it calibrated any.
-pub(crate) fn joint_label(label: &str, calibration: &ColourCalibration) -> String {
-    let images = calibration.model.images().len();
-    let calibrated = calibrated_count(calibration);
-    if calibrated == 0 {
-        format!("Calibrated the colour model of {label}: no image calibrated")
-    } else {
-        format!(
-            "Calibrated the colour model of {label}: {calibrated} of {}, held-out leftover {}",
-            counted(images, "image", "images"),
-            stops(calibration.held_out_leftover_stops_rgb)
-        )
-    }
-}
-
-/// How many images a joint calibration calibrated.
-fn calibrated_count(calibration: &ColourCalibration) -> usize {
-    (calibration.model.images().iter())
-        .filter(|record| record.calibrated)
-        .count()
-}
-
-/// What a joint calibration did, as the Action Log says it: the version
-/// label, then the held-out leftover in stored levels, the points,
-/// observations and rounds it was fitted from, with the words of
-/// `sfm xform --calibrate-colour-model` where the fit on every point ended
-/// on the most rounds allowed without meeting its tolerance, the points with
-/// a view-direction term, the vignetting
-/// and the response of each camera in the words of
-/// `sfm xform --calibrate-colour-model`'s `Vignetting kept`, `Vignetting not
-/// kept`, `Response calibrated` and `Response not calibrated` lines, and the images
-/// it left not calibrated. Where it calibrated no image it says the model is the
-/// identity model, with no leftover and no response.
-pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String {
-    let images = calibration.model.images().len();
-    let left = images - calibrated_count(calibration);
-    let fitted_from = format!(
-        "from {} and {} in {}{}",
-        counted(calibration.point_count, "point", "points"),
-        counted(calibration.observation_count, "observation", "observations"),
-        counted(calibration.rounds, "round", "rounds"),
-        if calibration.converged {
-            ""
-        } else {
-            ", the most allowed, without meeting the tolerance"
-        },
-    );
-    if left == images {
-        return format!(
-            "{}, {fitted_from}; the colour model is the identity model",
-            joint_label(label, calibration)
-        );
-    }
-    let mut text = format!(
-        "{} and {}, {fitted_from}; view-direction terms: {}; vignetting kept: {}",
-        joint_label(label, calibration),
-        levels(calibration.held_out_leftover_levels_rgb),
-        view_direction_terms(calibration),
-        vignetting_kept(calibration),
-    );
-    if let Some(not_kept) = vignetting_not_kept(calibration) {
-        text.push_str(&format!("; vignetting not kept: {not_kept}"));
-    }
-    text.push_str(&format!(
-        "; response calibrated: {}",
-        responses_calibrated(calibration)
-    ));
-    if let Some(not_calibrated) = responses_not_calibrated(calibration) {
-        text.push_str(&format!("; response not calibrated: {not_calibrated}"));
-    }
-    if left > 0 {
-        text.push_str(&format!(
-            "; {} left not calibrated",
-            counted(left, "image", "images")
-        ));
-    }
-    text
-}
-
-/// How many of the points a joint calibration used have a view-direction
-/// term, with the leftover with the terms and without them, as `at 114 of 253
-/// points, leftover 0.055 stops with them and 0.082 without`, or `at no
-/// point`.
-fn view_direction_terms(calibration: &ColourCalibration) -> String {
-    match &calibration.view_direction_term {
-        None => "at no point".to_string(),
-        Some(figures) => format!(
-            "at {} of {}, leftover {:.3} stops with them and {:.3} without",
-            figures.point_count,
-            counted(calibration.point_count, "point", "points"),
-            figures.leftover_stops,
-            figures.leftover_without_term_stops
-        ),
-    }
-}
-
-/// The cameras whose vignetting a joint calibration kept, each with the
-/// radius its curve was fitted to, as `camera 0 to radius 0.83`, or `by no
-/// camera`.
-fn vignetting_kept(calibration: &ColourCalibration) -> String {
-    let kept: Vec<String> = (calibration.model.vignetting().iter().enumerate())
-        .filter(|(_, vignetting)| !vignetting.is_zero())
-        .map(|(camera, vignetting)| {
-            format!("camera {camera} to radius {:.2}", vignetting.covered_radius)
-        })
-        .collect();
-    if kept.is_empty() {
-        "by no camera".to_string()
-    } else {
-        kept.join(", ")
-    }
-}
-
-/// The cameras with data whose vignetting a joint calibration did not keep,
-/// each with why, as `camera 0 (not determined: …)`, or `None` where there
-/// is none. A camera with no data had nothing to fit, so it is left out, as
-/// the command's summary leaves it out.
-fn vignetting_not_kept(calibration: &ColourCalibration) -> Option<String> {
-    let not_kept: Vec<String> = (calibration.camera_vignetting_reasons.iter().enumerate())
-        .filter_map(|(camera, reason)| {
-            let why = vignetting_reason(reason.as_ref()?)?;
-            Some(format!("camera {camera} ({why})"))
-        })
-        .collect();
-    (!not_kept.is_empty()).then(|| not_kept.join(", "))
-}
-
-/// Why a camera's vignetting was not kept, as a phrase in the command's
-/// words, or `None` for a camera with no data.
-fn vignetting_reason(reason: &VignettingNotKeptReason) -> Option<String> {
-    // The match names every reason, so a reason added to the core does not
-    // compile until the entry has words for it.
-    match *reason {
-        VignettingNotKeptReason::NoData => None,
-        VignettingNotKeptReason::NotConverged => Some(
-            "not converged: a fit of its curve did not meet the tolerance in the rounds allowed"
-                .to_string(),
-        ),
-        // Infinite standard errors are those of a camera whose photographs
-        // fall in too few of the jackknife's groups to read them from.
-        VignettingNotKeptReason::NotDetermined {
-            standard_errors_stops_rgb,
-            ..
-        } if standard_errors_stops_rgb[0] == f32::INFINITY => Some(
-            "not determined: its views are in fewer than four groups of photographs, too few \
-             to tell a curve from none"
-                .to_string(),
-        ),
-        VignettingNotKeptReason::NotDetermined { p, max_p, .. } => Some(format!(
-            "not determined: its curve is not told from none, p {p:.3}, not under the {max_p} \
-             needed"
-        )),
-    }
-}
-
-/// The cameras whose response a joint calibration calibrated, each with the
-/// stored level its curve was fitted to and its `log2 w` there, as
-/// `camera 0 to stored level 236, -1.28 stops there`, or `by no camera`.
-fn responses_calibrated(calibration: &ColourCalibration) -> String {
-    let calibrated: Vec<String> = (calibration.model.response().iter().enumerate())
-        .filter(|(_, response)| response.calibrated)
-        .map(|(camera, response)| {
-            format!(
-                "camera {camera} to stored level {:.0}, {:.2} stops there",
-                response.covered_level,
-                response.log2_gain(response.covered_level)
-            )
-        })
-        .collect();
-    if calibrated.is_empty() {
-        "by no camera".to_string()
-    } else {
-        calibrated.join(", ")
-    }
-}
-
-/// The cameras with data for a response whose response a joint calibration
-/// left not calibrated, each with why, as `camera 0 (not better: …)`, or
-/// `None` where there is none. A camera with no data had nothing to fit, so
-/// it is left out, as the command's summary leaves it out.
-fn responses_not_calibrated(calibration: &ColourCalibration) -> Option<String> {
-    let not_calibrated: Vec<String> = (calibration.camera_response_reasons.iter().enumerate())
-        .filter_map(|(camera, reason)| {
-            let why = response_reason(reason.as_ref()?)?;
-            Some(format!("camera {camera} ({why})"))
-        })
-        .collect();
-    (!not_calibrated.is_empty()).then(|| not_calibrated.join(", "))
-}
-
-/// Why a camera's response was left not calibrated, as a phrase in the
-/// command's words, or `None` for a camera with no data.
-fn response_reason(reason: &UncalibratedResponseReason) -> Option<String> {
-    // The match names every reason, so a reason added to the core does not
-    // compile until the entry has words for it.
-    match *reason {
-        UncalibratedResponseReason::NoData => None,
-        UncalibratedResponseReason::NotConverged => Some(
-            "not converged: a fit of its response did not meet the tolerance in the rounds \
-             allowed"
-                .to_string(),
-        ),
-        UncalibratedResponseReason::NotIncreasing => Some(
-            "not increasing: the curve of a fit of its response is not strictly increasing, \
-             so two stored levels would stand for one light"
-                .to_string(),
-        ),
-        UncalibratedResponseReason::NotBetter {
-            levels_without,
-            levels_with,
-        } => Some(format!(
-            "not better: held-out leftover {levels_with:.2} stored levels with the response, \
-             not below {levels_without:.2} without"
-        )),
-        // An infinite standard error is that of a camera whose photographs
-        // fall in too few of the jackknife's groups to read one from.
-        UncalibratedResponseReason::NotDetermined {
-            coefficient_standard_error,
-            ..
-        } if coefficient_standard_error == f32::INFINITY => Some(
-            "not determined: its views are in fewer than three groups of photographs, too few \
-             for a standard error"
-                .to_string(),
-        ),
-        UncalibratedResponseReason::NotDetermined { z, min_z, .. } => Some(format!(
-            "not determined: its coefficient is {z:.2} standard errors from zero, under the \
-             {min_z} needed"
-        )),
     }
 }
 
@@ -487,40 +204,30 @@ pub(crate) fn images_not_calibrated_text(
 }
 
 impl AppState {
-    /// Why calibrating `id`'s colour model as `kind` is refused right now, or
-    /// `None`: the menu entry's gate asked of a node this state holds, which
-    /// is the form the wire and the job want.
-    pub(crate) fn calibrate_colour_model_refusal(
-        &self,
-        id: ReconId,
-        kind: ColourCalibrationKind,
-    ) -> Option<String> {
+    /// Why calibrating the images of `id` that are not calibrated is refused
+    /// right now, or `None`: the menu entry's gate asked of a node this state
+    /// holds, which is the form the wire and the job want.
+    pub(crate) fn calibrate_images_not_calibrated_refusal(&self, id: ReconId) -> Option<String> {
         let Some(node) = self.node(id) else {
             return Some(NOT_LOADED.to_string());
         };
-        let busy = self.edit_refusal(id);
-        match kind {
-            ColourCalibrationKind::Joint => calibrate_colour_model_refusal(node, busy.as_deref()),
-            ColourCalibrationKind::ImagesNotCalibrated => {
-                calibrate_images_not_calibrated_refusal(node, busy.as_deref())
-            }
-        }
+        calibrate_images_not_calibrated_refusal(node, self.edit_refusal(id).as_deref())
     }
 
-    /// Start a calibration of `id`'s colour model as `kind`, as the node's
-    /// next version, on a worker, at the calibration's default settings.
+    /// Start a calibration of the images of `id` that are not calibrated, as the
+    /// node's next version, on a worker, at the calibration's default settings.
     ///
     /// Returns as soon as the worker is running, and the outcome's entry is
     /// written when it lands, as for Refit All Points. An `Err` is a refusal
     /// to begin, logged here.
-    pub(crate) fn start_calibrate_colour_model(
+    pub(crate) fn start_calibrate_images_not_calibrated(
         &mut self,
         id: ReconId,
-        kind: ColourCalibrationKind,
     ) -> Result<Option<u64>, String> {
+        let operation = Operation::CALIBRATE_IMAGES_NOT_CALIBRATED;
         let outcome = self
-            .calibrate_colour_model_job(id, kind)
-            .and_then(|job| self.start_background_task(kind.operation(), id, job))
+            .calibrate_images_not_calibrated_job(id)
+            .and_then(|job| self.start_background_task(operation, id, job))
             .map(Some);
         if let Err(message) = &outcome {
             self.action_log.fail(Kind::Edit, message.clone());
@@ -540,23 +247,18 @@ impl AppState {
     /// observes is given no view, which leaves it not calibrated, as it is in
     /// a calibration given its photograph. A run whose stored colour model is
     /// the one the value held pushes no version.
-    pub(crate) fn calibrate_colour_model_job(
-        &self,
-        id: ReconId,
-        kind: ColourCalibrationKind,
-    ) -> Result<Job, String> {
+    pub(crate) fn calibrate_images_not_calibrated_job(&self, id: ReconId) -> Result<Job, String> {
         let label = self
             .node(id)
             .map(|node| node.label.clone())
             .ok_or_else(|| NOT_LOADED.to_string())?;
         let refuse = {
             let label = label.clone();
-            let verb = kind.verb();
-            move |why: String| format!("{verb} of {label} refused: {why}")
+            move |why: String| format!("Calibrate images not calibrated of {label} refused: {why}")
         };
         // The gate is the menu entry's own, so the entry and the edit cannot
         // disagree about when the calibration can run.
-        if let Some(why) = self.calibrate_colour_model_refusal(id, kind) {
+        if let Some(why) = self.calibrate_images_not_calibrated_refusal(id) {
             return Err(refuse(why));
         }
         let edited = self
@@ -593,31 +295,17 @@ impl AppState {
             let views = decoded.available_views();
             let pool = RegionPool::for_kernel_call();
             let options = ColourCalibrationOptions::default();
-            let calibrated = match kind {
-                ColourCalibrationKind::Joint => source
-                    .calibrate_colour_model(&views, None, &pool, &options, &p_calibrate)
-                    .map(|(value, calibration)| {
-                        let text = joint_text(&label, &calibration);
-                        (value, joint_label(&label, &calibration), text)
-                    }),
-                ColourCalibrationKind::ImagesNotCalibrated => source
-                    .calibrate_uncalibrated_images(&views, &pool, &options, &p_calibrate)
-                    .map(|(value, report)| {
-                        let newly =
-                            outcome_count(&report, ImageCalibrationOutcome::NewlyCalibrated);
-                        (
-                            value,
-                            images_not_calibrated_label(&label, newly),
-                            images_not_calibrated_text(&label, &report),
-                        )
-                    }),
-            };
+            let calibrated =
+                source.calibrate_uncalibrated_images(&views, &pool, &options, &p_calibrate);
             super::note_region_reads(&p_calibrate, &pool);
-            let (value, version_label, text) = match calibrated {
+            let (value, report) = match calibrated {
                 Ok(calibrated) => calibrated,
                 Err(ColourCalibrationError::Cancelled) => return Finished::Cancelled,
                 Err(e) => return Finished::Failed(refuse(e.to_string())),
             };
+            let newly = outcome_count(&report, ImageCalibrationOutcome::NewlyCalibrated);
+            let version_label = images_not_calibrated_label(&label, newly);
+            let text = images_not_calibrated_text(&label, &report);
             let held: StoredColourModel = source.image_set.colour_model_in_step().into_owned();
             if value.colour_model() == &held {
                 // A calibration that leaves the model as it was has run and
@@ -636,7 +324,7 @@ impl AppState {
 }
 
 /// The identity, stated, after the fold of a pending overlay where there was
-/// one: each calibration keeps every point at its index.
+/// one: the calibration keeps every point at its index.
 fn identity_after(folded: Option<PointMap>) -> PointMap {
     let mut steps = Vec::new();
     steps.extend(folded);

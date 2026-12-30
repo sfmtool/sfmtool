@@ -442,7 +442,7 @@ impl ExpandTrackViewsReport {
                 ExpandTrackViewsOutcome::Skipped { why } => report.skipped.add(why),
             }
         }
-        report.points = PerPoint::of_every_point(points);
+        report.points = PerPoint::of_every_element(points);
         report
     }
 

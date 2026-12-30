@@ -3163,8 +3163,9 @@ const COLOUR_CORRECTION_AT_CLUSTER: &str = "At the cluster stage a row's tile is
 
 /// Why *Colour Correction* is greyed where no image is calibrated.
 const COLOUR_CORRECTION_NONE_CALIBRATED: &str = "No image of this reconstruction is \
-    calibrated in its colour model, so every tile would be drawn as rendered. Calibrate \
-    Colour Model, on the reconstruction's context menu in the Scene tree, calibrates it.";
+    calibrated in its colour model, so every tile would be drawn as rendered. To \
+    calibrate it, choose Calibrate Colour Model... in the reconstruction's context menu in the \
+    Scene tree.";
 
 /// Why *Colour Correction* is greyed where the track has no reference
 /// observation.

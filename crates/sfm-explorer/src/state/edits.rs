@@ -760,10 +760,7 @@ mod switch_camera_model;
 pub(crate) use bundle_adjust_passes::AdjustedPasses;
 #[cfg(test)]
 pub(crate) use colour_model::tests as colour_model_tests;
-pub(crate) use colour_model::{
-    calibrate_colour_model_refusal, calibrate_images_not_calibrated_refusal, colour_model_state,
-    stops, ColourCalibrationKind,
-};
+pub(crate) use colour_model::{calibrate_images_not_calibrated_refusal, colour_model_state, stops};
 pub(crate) use inconsistent_colour::{
     clear_inconsistent_colour_refusal, CLEAR_INCONSISTENT_COLOUR,
     CLEAR_INCONSISTENT_COLOUR_OPERATION,

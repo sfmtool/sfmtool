@@ -20,6 +20,7 @@ from sfmtool.cli import main
 from sfmtool.fileio import write_image_rgb
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool.xform import (
+    CalibrateColourModelTransform,
     DropColourModelTransform,
     DropPatchSurfacesTransform,
     FillSurfaceGapsTransform,
@@ -60,6 +61,10 @@ OWN_TRANSFORMS = {
     "drop_patch_surfaces": ("--drop-patch-surfaces", DropPatchSurfacesTransform),
     "drop_colour_model": ("--drop-colour-model", DropColourModelTransform),
     "fill_surface_gaps": ("--fill-surface-gaps", FillSurfaceGapsTransform),
+    "calibrate_colour_model": (
+        "--calibrate-colour-model",
+        CalibrateColourModelTransform,
+    ),
 }
 OWN_TRANSFORM = (
     "its option prints other lines, and where the op refuses or goes on without a "
@@ -70,6 +75,9 @@ NOT_IN_XFORM = {
     "masked_plane_normal": ONE_TRACK,
     "resect_image": "it takes one image, and no `sfm xform` option edits one image",
     **{op_id: OWN_TRANSFORM for op_id in OWN_TRANSFORMS},
+    "calibrate_colour_model": (
+        "its option also takes images=uncalibrated, a calibration that is no op"
+    ),
 }
 
 

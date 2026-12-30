@@ -772,9 +772,6 @@ pub(crate) fn parse(
         "convert_to_embedded_patches" => Command::ConvertToEmbeddedPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "calibrate_colour_model" => Command::CalibrateColourModel {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
         "calibrate_uncalibrated_images" => Command::CalibrateUncalibratedImages {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
@@ -816,7 +813,13 @@ pub(crate) fn parse(
         "get_op_values" => Command::GetOpValues {
             reconstruction_label: args.required_string("reconstruction_label")?,
             serial: args.optional_string("serial")?,
-            points: args.optional_points("points", super::read::MAX_LIMIT)?,
+            asked: super::op_values::ElementQueries {
+                points: args.optional_points("points", super::read::MAX_LIMIT)?,
+                camera_images: args
+                    .optional_camera_images("camera_images", super::read::MAX_LIMIT)?,
+                camera_intrinsics_indexes: args
+                    .optional_indexes("camera_intrinsics_indexes", super::read::MAX_LIMIT)?,
+            },
         },
         "get_bench" => Command::GetBench {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -2410,6 +2413,46 @@ impl Args<'_> {
     /// where the call gives no `key`.
     fn optional_points(&self, key: &str, most: usize) -> Result<Vec<PointQuery>, ToolError> {
         let expected = "an array of point indexes and point ids";
+        self.optional_list(key, most, expected, |element| match element {
+            Value::String(text) => parse_point_query(text).map(Some).map_err(ToolError),
+            other => Ok(other
+                .as_u64()
+                .map(|index| PointQuery::Index(index as usize))),
+        })
+    }
+
+    /// At most `most` camera images, each an index or a name; none where the
+    /// call gives no `key`.
+    fn optional_camera_images(
+        &self,
+        key: &str,
+        most: usize,
+    ) -> Result<Vec<CameraImageSel>, ToolError> {
+        let expected = "an array of image indexes and image names";
+        self.optional_list(key, most, expected, |element| {
+            Ok(match element {
+                Value::String(name) => Some(CameraImageSel::Name(name.clone())),
+                other => (other.as_u64()).map(|index| CameraImageSel::Index(index as usize)),
+            })
+        })
+    }
+
+    /// At most `most` indexes; none where the call gives no `key`.
+    fn optional_indexes(&self, key: &str, most: usize) -> Result<Vec<usize>, ToolError> {
+        self.optional_list(key, most, "an array of indexes", |element| {
+            Ok(element.as_u64().map(|index| index as usize))
+        })
+    }
+
+    /// At most `most` elements, each as `read` reads it, which gives `None` for
+    /// one that is not what `expected` says; none where the call gives no `key`.
+    fn optional_list<T>(
+        &self,
+        key: &str,
+        most: usize,
+        expected: &str,
+        read: impl Fn(&Value) -> Result<Option<T>, ToolError>,
+    ) -> Result<Vec<T>, ToolError> {
         let value = match self.map.get(key) {
             None | Some(Value::Null) => return Ok(Vec::new()),
             Some(value) => value,
@@ -2425,13 +2468,7 @@ impl Args<'_> {
         }
         array
             .iter()
-            .map(|element| match element {
-                Value::String(text) => parse_point_query(text).map_err(ToolError),
-                other => other
-                    .as_u64()
-                    .map(|index| PointQuery::Index(index as usize))
-                    .ok_or_else(|| self.wrong_type(key, expected, value)),
-            })
+            .map(|element| read(element)?.ok_or_else(|| self.wrong_type(key, expected, value)))
             .collect()
     }
 

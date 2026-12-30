@@ -221,6 +221,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "drop_patch_surfaces",
             "drop_colour_model",
             "fill_surface_gaps",
+            "calibrate_colour_model",
         ]
     );
     for id in &ids {

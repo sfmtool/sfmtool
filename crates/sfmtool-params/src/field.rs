@@ -13,7 +13,7 @@ use crate::schema::{Constraints, FieldType, FloatWidth, Limit, Range, Schema};
 /// field that a settings field and a value field share.
 ///
 /// Implemented here for `bool`, the integer types, `f32`, `f64`, `String`,
-/// `&str`, `Option<T>`, `Vec<T>`, `Box<T>`, `[T; N]` and `PerPoint<T>`, by
+/// `&str`, `Option<T>`, `Vec<T>`, `Box<T>`, `[T; N]` and `PerElement<E, T>`, by
 /// `#[derive(Params)]` for a settings struct or enum, and by
 /// `#[derive(Values)]` for a type a run reports. A settings field's Rust type
 /// also implements [`ParamField`], which reads and checks a value; a value
@@ -33,9 +33,9 @@ pub trait ValueField {
     const HAS_KIND_FIELD: bool = false;
 
     /// Whether this type is a struct with a field whose wire name is `index`,
-    /// which the derives set. [`PerPoint`](crate::PerPoint) refuses such a
-    /// struct as its entry, where that field would overwrite the index of the
-    /// point.
+    /// which the derives set. [`PerElement`](crate::PerElement) refuses such
+    /// a struct as its entry, where that field would overwrite the index of the
+    /// element.
     #[doc(hidden)]
     const HAS_INDEX_FIELD: bool = false;
 

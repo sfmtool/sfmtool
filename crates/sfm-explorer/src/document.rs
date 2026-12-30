@@ -149,12 +149,12 @@ pub(crate) struct Version {
     /// same bytes.
     pub(crate) document_serial: VersionSerial,
     /// What the op run that made this version reported, or `None` for a
-    /// version that no op run made. Its records per point go with the value
+    /// version that no op run made. Its records per element go with the value
     /// when the budget releases the version.
     pub(crate) op_run: Option<OpRun>,
     /// What this version holds that its predecessor did not, as the budget
     /// counts it: the unshared half of the value, the items of the bench its
-    /// predecessor's bench does not share, and the records per point of the op
+    /// predecessor's bench does not share, and the records per element of the op
     /// run that made it.
     pub(crate) unshared_bytes: u64,
 }
@@ -861,7 +861,7 @@ impl History {
     /// Release the oldest values until the unshared bytes held fit
     /// [`HISTORY_BUDGET_BYTES`].
     ///
-    /// Values and, with each, the records per point of the op run that made
+    /// Values and, with each, the records per element of the op run that made
     /// the version: the maps and the version rows stay, so the history still
     /// says what happened and an index can still be followed through a version
     /// the viewer can no longer return to. The version at the cursor is never

@@ -461,7 +461,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
     };
     assert!(matches!(
         recon.calibrate_colour_model(&views, None, test_pool(), &bad, &Progress::none()),
-        Err(ColourCalibrationError::Options(_))
+        Err(ColourCalibrationError::Options { .. })
     ));
     let flag = AtomicBool::new(true);
     let cancelled = Progress::none().cancelled_by(&flag);

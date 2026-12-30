@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `get_op_values`: the values of the run that made a version, the records of
-//! the points asked about under the indexes the call gives them, and the
-//! refusals. What a run keeps with its version is tested in
+//! the points, images and cameras asked about under the indexes the call gives
+//! them, and the refusals. What a run keeps with its version is tested in
 //! `state/edits/run_op/`.
 
 use super::*;
 use crate::document::{PointMap, HISTORY_BUDGET_BYTES};
+use crate::mcp::CameraImageSel;
 use crate::normal_step::NormalStep;
 use crate::scene::{PointRef, ReconId};
 use crate::state::edits::{expand_state, ConfiguredOp};
+use sfmtool_params::ElementType;
 
 /// A node with four versions: as loaded, the expansion of six points, the
 /// deletion of point 0, and a refinement of the normals, which renumbers the
@@ -49,7 +51,11 @@ fn a_run_s_records_are_read_under_the_indexes_of_the_version_it_made() {
     let (mut state, mut viewer, id) = expanded_and_refined();
     let run = |state: &AppState, at: usize, index: u32| {
         let run = state.scene[0].history.versions()[at].op_run.as_ref();
-        Value::Object(run.expect("a run").records_of(index).expect("held"))
+        Value::Object(
+            run.expect("a run")
+                .records_of(ElementType::Point, index)
+                .expect("held"),
+        )
     };
 
     let newest = values(&mut state, &mut viewer, json!({ "points": [3] }));
@@ -144,6 +150,99 @@ fn a_released_version_s_run_has_its_values_and_no_records() {
     );
 }
 
+/// The records of a value per image are read for an image named or given by its
+/// index at the cursor, which is found in the run's version by its name though a
+/// later deletion moved it, and those of a value per camera by the camera's index
+/// in the run's version. One that is not there is answered with why.
+#[test]
+fn a_run_s_records_are_read_per_image_and_per_camera() {
+    use crate::state::edits::colour_model_tests::{colour_state, the_calibration};
+    let (mut state, id) = colour_state();
+    state.start_op(id, &the_calibration()).expect("it can run");
+    state.finish_background_tasks();
+    let names: Vec<String> = (state.scene[0].recon().image_set.images.iter())
+        .map(|image| image.name.clone())
+        .collect();
+    let removed = crate::scene::ImageRef::new(id, 1);
+    state.delete_image(removed).expect("an image");
+    let records = |state: &AppState, element: ElementType, index: u32| {
+        let run = state.scene[0].history.versions()[1].op_run.as_ref();
+        let records = run.expect("a run").records_of(element, index);
+        Value::Object(records.expect("held"))
+    };
+    let mut viewer = Viewer3D::new();
+    let asked = json!({
+        "camera_images": [1, names[1], 9, "none.jpg"],
+        "camera_intrinsics_indexes": [0, 7],
+    });
+    let reply = values(&mut state, &mut viewer, asked);
+    assert_eq!(reply["op"], json!("calibrate_colour_model"));
+    assert_eq!(reply["points"], json!([]));
+
+    let images = reply["camera_images"].as_array().expect("a list");
+    assert_eq!(images.len(), 4);
+    // The image at 1 now was at 2 when the run made its version.
+    for (entry, index) in [(&images[0], 2), (&images[1], 1)] {
+        assert_eq!(entry["index"], json!(index), "{reply}");
+        assert_eq!(entry["records"], records(&state, ElementType::Image, index));
+        assert_eq!(entry["refused"], Value::Null);
+    }
+    assert_eq!(images[1]["camera_image"], json!(names[1]));
+    let per_image: Vec<&String> = images[0]["records"].as_object().unwrap().keys().collect();
+    assert_eq!(per_image.len(), 3, "{reply}");
+    let used = &images[0]["records"]["image_observation_counts"]["value"];
+    assert!(used.as_u64().expect("a count") > 0, "{reply}");
+    for (entry, says) in [(&images[2], "9"), (&images[3], "none.jpg")] {
+        assert_eq!(entry["index"], Value::Null, "{reply}");
+        assert_eq!(entry["records"], Value::Null, "{reply}");
+        let why = entry["refused"].as_str().expect("a reason");
+        assert!(why.contains(says), "{why}");
+    }
+
+    let cameras = reply["camera_intrinsics"].as_array().expect("a list");
+    assert_eq!(
+        cameras[0]["records"],
+        records(&state, ElementType::Camera, 0)
+    );
+    let f = &cameras[0]["records"]["camera_vignetting_f_values"]["value"];
+    assert!(f.is_number(), "{reply}");
+    let why = cameras[1]["refused"].as_str().expect("a reason");
+    assert!(why.contains("index 7 is out of range"), "{why}");
+}
+
+/// Images are indexes and names, cameras indexes, and each list holds at most a
+/// page.
+#[test]
+fn images_are_indexes_and_names_and_cameras_indexes() {
+    let parse = |key: &str, asked: Value| {
+        let arguments = json!({ "reconstruction_label": "demo", key: asked });
+        tools::parse("get_op_values", arguments.as_object())
+    };
+    let taken = parse("camera_images", json!([4, "a.jpg"])).expect("taken");
+    let Command::GetOpValues { asked, .. } = taken else {
+        panic!("parsed as another command");
+    };
+    let expected = [
+        CameraImageSel::Index(4),
+        CameraImageSel::Name("a.jpg".into()),
+    ];
+    assert_eq!(asked.camera_images, expected);
+    let taken = parse("camera_intrinsics_indexes", json!([1, 0])).expect("taken");
+    let Command::GetOpValues { asked, .. } = taken else {
+        panic!("parsed as another command");
+    };
+    assert_eq!(asked.camera_intrinsics_indexes, [1, 0]);
+    let many = vec![0; super::super::read::MAX_LIMIT + 1];
+    for key in ["camera_images", "camera_intrinsics_indexes"] {
+        for wrong in [json!([-1]), json!(3), json!([{ "index": 3 }]), json!(many)] {
+            let refused = parse(key, wrong).expect_err("not a list of them");
+            assert!(refused.0.contains(key), "{refused}");
+        }
+    }
+    let refused = parse("camera_intrinsics_indexes", json!(["OPENCV"])).expect_err("not an index");
+    assert!(refused.0.contains("camera_intrinsics_indexes"), "{refused}");
+}
+
 /// `points` takes indexes and ids, at most a page of them.
 #[test]
 fn points_are_indexes_and_ids_and_at_most_a_page() {
@@ -152,10 +251,10 @@ fn points_are_indexes_and_ids_and_at_most_a_page() {
         tools::parse("get_op_values", arguments.as_object())
     };
     let taken = parse(json!([4, "pt3d_0123abcd_7"])).expect("taken");
-    let Command::GetOpValues { points, .. } = taken else {
+    let Command::GetOpValues { asked, .. } = taken else {
         panic!("parsed as another command");
     };
-    assert_eq!(points.len(), 2);
+    assert_eq!(asked.points.len(), 2);
     let many = vec![0; super::super::read::MAX_LIMIT + 1];
     for wrong in [json!([-1]), json!(3), json!([{ "point": 3 }]), json!(many)] {
         let refused = parse(wrong).expect_err("not a list of points");
