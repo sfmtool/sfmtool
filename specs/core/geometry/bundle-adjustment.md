@@ -4474,8 +4474,9 @@ validation, and outputs are unchanged.
   observation with no valid projection costs as one `1e6` px off and steers
   nothing, and the guard sets a far-off observation aside for a whole solve.
   [`../../drafts/bundle-adjustment-observation-cost-cap-amendment.md`](../../drafts/bundle-adjustment-observation-cost-cap-amendment.md)
-  proposes one bound on every observation's cost in their place, with its
-  measurements.
+  records one bound on every observation's cost in their place, which was
+  measured and not adopted, because it judges an observation only by its
+  residual.
 - **The per-image prior's floor and passes.** The floor of `0.001` on a derived
   width is provisional, and so is whether deriving once, between the solve's
   two rounds, is enough or the final round should run once more under widths

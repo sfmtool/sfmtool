@@ -37,9 +37,8 @@ pub(crate) struct RanOp {
     /// input's points to its own; `None` for a run that left its input
     /// unchanged.
     pub(crate) next: Option<(sfmtool_core::SfmrReconstruction, PointMap)>,
-    /// The version's label, as the Edit History panel lists it: the op's for a
-    /// run that changed something, and the whole sentence for one that changed
-    /// nothing, so that the row says so.
+    /// The version's label, as the Edit History panel lists it: that of the
+    /// run's text, which says so where the run changed nothing.
     pub(crate) version_label: String,
     /// The Action Log sentence, up to the serials.
     pub(crate) text: String,
@@ -144,8 +143,8 @@ fn sentence_about(error: &OpError, label: &str) -> String {
     }
 }
 
-/// What the sentence of a run that changed nothing ends in where the node had
-/// pending edits, since its version is then another reconstruction.
+/// What the label and the sentence of a run that changed nothing end in where the
+/// node had pending edits, since its version is then another reconstruction.
 const MERGED: &str = "; pending edits merged";
 
 /// What a finished `run` of `op` on the node called `label` gives the frame
@@ -156,6 +155,7 @@ const MERGED: &str = "; pending edits merged";
 /// [`OpError::UnexpectedOutput`] for a run that gave anything but the next
 /// version of the node's reconstruction, or that it is unchanged.
 fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Result<Finished, OpError> {
+    let mut version_label = run.text.label.with_name(label);
     let mut text = run.text.sentence(label);
     let output = replaced_reconstruction(op, run.outputs)?;
     let changed_nothing = output.changed_nothing();
@@ -164,17 +164,13 @@ fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Result<Finished, 
         // base comes out without a copy.
         Replaced::Next { object, maps, .. } => {
             if changed_nothing {
+                version_label.push_str(MERGED);
                 text.push_str(MERGED);
             }
             let base = Arc::unwrap_or_clone(object).base;
             Some((Arc::unwrap_or_clone(base), maps.points))
         }
         Replaced::Unchanged => None,
-    };
-    let version_label = if changed_nothing {
-        text.clone()
-    } else {
-        run.text.label.with_name(label)
     };
     Ok(Finished::RanOp(Box::new(RanOp {
         next,

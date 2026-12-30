@@ -67,7 +67,7 @@ calibration, which its hover text explains.
 **With no image calibrated**, as in the identity model every reconstruction
 starts with, the header is `No image is calibrated.`, followed by the count of
 cameras with a calibrated response where the model holds one. A line under it
-says how to calibrate, naming *Calibrate Colour Model*, and there is no section.
+says how to calibrate, naming the entry *Calibrate Colour Model...*, and there is no section.
 
 ## Images
 
@@ -313,7 +313,8 @@ What the section shows under its heading:
 
 So after an edit the section names the version its answer is of, and an undo to
 that version shows it again. A bench step keeps the document serial and so
-keeps the answer. A run that lands after the version has moved is kept for the
+keeps the answer, as does a run of an op that leaves the reconstruction
+unchanged. A run that lands after the version has moved is kept for the
 version it read, unlike a *Find points*, since it has read every photograph and
 is right for that version. A second request for a version whose run is under way
 starts none.

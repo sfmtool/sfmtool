@@ -597,3 +597,50 @@ fn a_save_and_a_load_keep_the_terms_and_their_figures() {
     let record = read.colour_model().calibration().unwrap();
     assert_eq!(record.view_direction_term, None);
 }
+
+/// Coefficients that `float16` does not hold are other `f32` values after a save
+/// and a load, and store the same. A coefficient that rounds to another
+/// `float16`, a term dropped, other figures and no terms do not.
+#[test]
+fn a_model_stores_the_same_after_a_save_and_a_load() {
+    let mut recon = termed(8);
+    let mut columns = recon.point_set.view_direction_term_columns();
+    columns.coefficients.mapv_inplace(|b| b * 1.0001);
+    recon.set_view_direction_terms(&columns).unwrap();
+    let read = saved_and_read(&recon);
+    assert_ne!(
+        read.point_set.view_direction_terms,
+        recon.point_set.view_direction_terms
+    );
+    assert!(recon.stores_same_colour_model(&read));
+    assert!(read.stores_same_colour_model(&recon));
+
+    let with_first_term = |term| {
+        let mut other = recon.clone();
+        other.point_set.view_direction_terms.as_mut().unwrap()[0] = term;
+        other
+    };
+    let [u, v, n] = recon.point_set.view_direction_term(0).unwrap();
+    assert!(!recon.stores_same_colour_model(&with_first_term(Some([u * 1.01, v, n]))));
+    assert!(!recon.stores_same_colour_model(&with_first_term(None)));
+
+    let mut figures = recon.clone();
+    let mut other = test_figures();
+    other.leftover_stops = 0.03125;
+    let model = (recon
+        .colour_model()
+        .with_view_direction_figures(Some(other)))
+    .unwrap();
+    figures.set_colour_model(model).unwrap();
+    figures.set_view_direction_terms(&columns).unwrap();
+    assert!(!recon.stores_same_colour_model(&figures));
+
+    // Figures that no point has a term for are not stored, so they are no
+    // difference.
+    let mut cleared = recon.clone();
+    cleared.point_set.view_direction_terms = None;
+    assert!(!recon.stores_same_colour_model(&cleared));
+    let read = saved_and_read(&cleared);
+    assert_ne!(read.colour_model(), cleared.colour_model());
+    assert!(cleared.stores_same_colour_model(&read));
+}

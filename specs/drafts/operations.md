@@ -35,7 +35,8 @@ the general shape of what a run returns on each output port, `Replaced<T>` and
 op's own declaration, with one description of a task made from it or from a
 `background::Operation` constant not converted yet; and
 Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
-with no settings, and Fill Surface Gaps, which has some, from `sfmtool.ops.run`, the
+with no settings, and Fill Surface Gaps and
+Calibrate Colour Model, which have some, from `sfmtool.ops.run`, the
 viewer and MCP by the same code; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
@@ -718,25 +719,23 @@ Points, has values only.
 
 A value can be keyed by the index of an object's elements: per image, per
 camera or per point, for example `residual: PerPoint<f32>` or
-`turn_deg: PerPoint<f64>`. Reports hold such arrays today without saying what
-they are keyed by: `ColourCalibration::image_record_standard_errors_stops_rgb`
-is one entry per image, and `ReprojectionNoise::per_camera_sigma_px`
+`turn_deg: PerPoint<f64>`. Reports that no op returns yet hold such arrays without saying what
+they are keyed by: `ReprojectionNoise::per_camera_sigma_px`
 ([`analysis/reprojection_noise.rs`](../../crates/sfmtool-core/src/analysis/reprojection_noise.rs))
-one per camera. A value per point is built as `PerPoint<T>`
-([params.md § A value per point](../params.md#a-value-per-point)), whose entries
-carry the index of their point, and `RefineNormalsReport::points` and
-`ExpandTrackViewsReport::points` are such values. One per image, per camera or
-per face has no field type yet.
+is one entry per camera. A value per point, per image or per camera is built as
+`PerElement<E, T>` ([params.md § A value per
+element](../params.md#a-value-per-element)), whose entries
+carry the index of their element. One per face, or per element of any other object
+type, has no element type yet.
 
 In general a value keyed to elements names two things in its schema: a **port**
 of the op and an **element type** of that port's object type ([Index
 maps](#index-maps)), such as the faces of the `mesh` port. The field type is
-`PerElement { port, element, item }`, and `PerPoint<T>` is the case whose
-element is a point of a reconstruction. `PerPoint` names no port today, since
-each op that reports one has one output, and its indexes name the points of the
+`PerElement { port, element, item }`, of which `element` and `item` are built. It
+names no port today, since each op that reports one has one output, and its indexes name the elements of the
 reconstruction the run returned ([ops.md](../ops.md#why-it-is-shaped-this-way)).
 A schema may go on leaving the port out where exactly one of the op's ports fits
-by the rule below, so the reports in core that hold a `PerPoint` need no port's
+by the rule below, so the reports in core that hold one need no port's
 name. Where several fit, the field names one, as `#[value(port = "mesh")]`. A
 registration test would check that the port exists and that its object type has
 the element type.
@@ -745,22 +744,40 @@ The port says which version the indexes name:
 
 - a **`Replaces`** port: the object the run returned on it, which is the next
   version, or the input as it was given where the output is unchanged. This is
-  the rule `PerPoint` follows today;
+  the rule every such value follows today. A field that declares the input names the
+  input instead, as described below;
 - a **`New`** port: the new object as the run returned it, which is the first
   version of its history;
 - an **input** port that no output replaces: the input as it was given. An op
   with values only, such as Find Points, has no other port to name, and an op
   that makes a mesh can report on the images it read.
 
-A value cannot name an input that an output replaces, since its indexes would
-name another version than those of the other values. What became of an element
-that the run removed is therefore in the map and in the counts, not in a value
-keyed to it ([Open questions](#open-questions)). As for `PerPoint`, each entry
-carries its element's index, and there is one entry for each live element.
+A value can also name an input that an output replaces, for what the run found
+of the elements it removed. This is decided by the maintainer and not built. The
+field declares that its indexes name the input as it was given, pending edits
+included, and without that declaration they name the object the run returned:
+
+- **The schema says which version the indexes name**, for every keyed value, and
+  not only for one that names the input. A caller reads it on every surface: in
+  `Schema::to_json` and in the doc of an entry's `index`, in
+  the reply of `get_op_values`, in the viewer, and in Python, whose `op_info` gives the
+  settings of an op and nothing of its values, and gains their schema with this. A caller
+  that has only a record's index cannot tell an input's index from a result's, since both are
+  whole numbers from 0.
+- **The viewer keeps the records with the version the run made**, as it keeps
+  those that name the result. It selects no point in the result by them, since
+  the index there is another point's, or no point's. A caller finds a surviving
+  element of the result through the map of the output.
+- **A value has one version**: a run that reports on the result and on the input
+  holds two values.
+
+Each entry carries its element's index, and there is one entry
+for each live element of the object the indexes name.
 
 What each surface does with a keyed value:
 
-- **The viewer** would show a per-image value as an Image Browser column and
+- **The viewer** keeps the entries with the version the run made. It would show a
+  per-image value as an Image Browser column and
   a per-point value as a Track Table column, and scalars in a read-only
   property sheet under the Action Log entry, built by the same sheet model as
   the params. Today the Image Browser is a strip of thumbnails with no
@@ -772,10 +789,9 @@ What each surface does with a keyed value:
   [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md) § "Non-goals"
   rules out colouring the cloud by a track table column, so that part waits
   on the maintainer ([Open questions](#open-questions)).
-- **MCP** gets a structured result with an output schema. A large per-point
-  array is summarised in the reply, with a handle to read the whole array,
-  as `get_fill_surface_gaps_report` reads back the report of a Fill Surface
-  Gaps run today.
+- **MCP** gives the count of entries in the reply, and `get_op_values` reads the
+  entries of the points, images and cameras a call names. An output schema is not
+  built.
 - **Python** gets a typed result object, with per-element values as numpy
   arrays.
 - **A pipeline** can bind a later step to it ([Pipelines](#pipelines)).
@@ -1066,12 +1082,14 @@ fitted, too few compared texels`: the floors are in the report and not
 printed. A narrative built from the values gives the floors and the test's
 source.
 
-**Calibrate Colour Model.** Its output `Replaces` the reconstruction, and
+**Calibrate Colour Model.** It is an op ([ops.md](../ops.md#the-ops)). Its output
+`Replaces` the reconstruction, and
 the fitted model with its calibration record, the stored colour test
 included, is object state. Its report is `ColourCalibration`
 ([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs)),
-and one of its fields is not a value: `model`, the fitted model, is the
-object state of the output. `StoredColourModel::from_calibration`
+and two of its fields are not values, being object state of the output:
+`point_view_direction_terms`, the points' terms, and `model`, the fitted model.
+`StoredColourModel::from_calibration`
 ([`colour_model/stored.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/stored.rs))
 stores it, or the identity model where `state` says no image was
 calibrated.
@@ -1093,7 +1111,7 @@ Every other field is a value:
   `judged_fit_returned`, `rounds`, `converged`), and `options`, the
   settings the calibration ran with;
 - per image: `image_connected_sets`, `image_observation_counts` and
-  `image_record_standard_errors_stops_rgb`;
+  `image_record_standard_errors`;
 - per camera: the vignetting at the covered radius,
   `camera_vignetting_log2_gains_at_covered_radii_rgb`, with
   `camera_vignetting_standard_errors_stops_rgb`,
@@ -1109,9 +1127,8 @@ the held-out leftovers and the options. Those copies are object state of
 the output, which later ops read, as Calibrate Images Not Calibrated reads
 the connected sets and the held-out leftover; the report's fields are the
 values of this run. No field describes the edit: whether the output
-differs from the input is found by comparing its model with the input's,
-as the viewer does before it pushes a version (`Finished::NoChange` in
-[`state/edits/colour_model.rs`](../../crates/sfm-explorer/src/state/edits/colour_model.rs)).
+differs from the input is found by comparing its model and terms with the input's,
+as the op does before it returns.
 
 One value is proposed:
 `colour_test`, the test the run read and stored, in the form Clear
@@ -1535,7 +1552,7 @@ that name is left.
 
 ### The struct's fields
 
-Built for the ten constants whose tasks run a registered op: their facts are in the
+Built for the eleven constants whose tasks run a registered op: their facts are in the
 op's declaration, by the rules below, and the constants are gone. The rest of the
 constants stay until their tasks are ops ([Every constant as an
 op](#every-constant-as-an-op)). Either gives the `TaskDescription` that the queues,
@@ -1572,7 +1589,7 @@ the panel, the lock and the cancel work from
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that. No declaration of it is built, since the rule gives the kind
-    and the lock of each of the ten ops, and an op with no output has no description
+    and the lock of each of the eleven ops, and an op with no output has no description
     until then.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
     new tracks on the bench and commit them into the reconstruction. Find
@@ -1610,16 +1627,16 @@ report beside the value (`BundleAdjusted`, `Retriangulated`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
 output objects, each handled by its port role, the index map, and its values
 with the narrative built from them ([Values](#values)), so the nine
-`*_job` methods left of the whole-reconstruction edits (the two calibrations
-share one), and the job builders of the other tasks, are removed.
+`*_job` methods left of the whole-reconstruction edits, and the job builders of the other
+tasks, are removed.
 
 ### Every constant as an op
 
-There have been 36 `Operation` constants, listed in `Operation::ALL`. Ten are gone, since
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Eleven are gone, since
 their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
 Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
-to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps. The
-other 26 are left. The table lists all 36:
+to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model, Fill Surface Gaps and Calibrate
+Colour Model. The other 25 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -1879,11 +1896,6 @@ does not change.
 - **Observations as elements.** Whether an observation of a reconstruction is an
   element type, named by its point and its place in the track, or a value per
   observation stays inside a value per point.
-- **Values about removed elements.** Whether a value may be keyed to an input
-  that an output replaces, for what a run found of the elements it removed.
-  Clear Inconsistent Colour's report has one entry per point of its input today
-  ([The colour steps' values](#the-colour-steps-values)), and under the rule for
-  `Replaces` ports the points it dropped would have none.
 - **Links between the objects of a run.** Whether a value may hold references to
   elements of an input, with the version the run read, and how the viewer learns
   which input a new object shares its frame with
@@ -2036,7 +2048,7 @@ left out `min_observations`, and the viewer's one entry ran the defaults only.
 
 ### Settled choices
 
-Part 1 of step 4 built these, and [ops.md](../ops.md#why-it-is-shaped-this-way)
+Part 1 of step 4 built these, except where an entry says otherwise, and [ops.md](../ops.md#why-it-is-shaped-this-way)
 gives the reasons:
 
 - **Where the index map lives, and how a run says it changed nothing**: both in
@@ -2056,11 +2068,26 @@ gives the reasons:
   no version where they change nothing leave the edits pending until step 7 makes
   them ops.
 - **Which field type marks a value per point, and what its indexes name**,
-  decided by the maintainer: `PerPoint<T>` is a field type of the values schema,
+  decided by the maintainer: `PerPoint<T>`, now one case of `PerElement`, is a field type
+  of the values schema,
   which a surface treats by the schema and not by an op's field names. Its
   indexes name the points of the reconstruction the run returned, which for a run
-  that says "unchanged" is the input itself. Built in step 5
-  ([params.md](../params.md#a-value-per-point)).
+  that says "unchanged" is the input itself. Built in step 5, and for images and cameras
+  in step 6 ([params.md](../params.md#a-value-per-element)).
+- **How an op reports on elements that it removed**, decided by the maintainer:
+  the records are kept. A value keyed to elements can declare that its indexes name
+  the input as it was given, instead of the version the run returned. The viewer
+  keeps those records with the version, and does not use them to select points in
+  the result. Reporting only counts for removed elements was the alternative, and
+  was turned down. Not built; the first op that needs it is Clear Inconsistent
+  Colour ([Values keyed to an object's elements](#values-keyed-to-an-objects-elements)).
+- **Every `sfm xform` option whose edit is an op is to run through `OpTransform`**,
+  decided by the maintainer: `sfm xform` converts fully to the ops over time. Changed
+  output lines, and changed descriptions in the output's record, are accepted as the
+  cost of it. So the transforms of their own that `--to-patch-surfaces`,
+  `--drop-patch-surfaces`, `--drop-colour-model`, `--fill-surface-gaps` and
+  `--calibrate-colour-model` have are to go, one step at a time. Not built for these
+  five.
 - **Whether Refine All Normals says "unchanged"**, decided by the maintainer: it
   does, on every surface, where the run wrote no point.
   A run that turned no normal but discarded a measured patch surface wrote those
@@ -2068,13 +2095,14 @@ gives the reasons:
 - **Whether a run that changes nothing makes a version in the viewer**, decided by
   the maintainer: it does, for every op, so that applying an op and undoing it is
   predictable. The version shares the reconstruction of the one before it, or has its
-  pending edits merged, and is labelled with the run's sentence; a cancelled, failed
-  or refused run makes none
+  pending edits merged, and its label says that nothing changed: it is the run's
+  sentence, or, for Calibrate Colour Model, whose sentence is too long for a label, the
+  short label and a clause; a cancelled, failed or refused run makes none
   ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
   through `start_op`, push no version where they change nothing until step 7 makes
   them ops.
 - **What MCP returns**: the sentence and the values that are not per point, with
-  the count of entries of each that is, by the field type `PerPoint`; and on request
+  the count of entries of each that is, by its field type; and on request
   the entries of the points a call names, for the run that made a version, by the
   one tool `get_op_values` ([gui/mcp-server.md](../gui/mcp-server.md)). Built in
   step 5.
@@ -2263,8 +2291,7 @@ One op at a time, each step leaving every surface working:
    names the op and the port.
 
    The rest comes with the first op that needs it: the image and camera maps
-   with the first op that renumbers images, `PerElement` with the first op that
-   has values per image or per camera, which Calibrate Colour Model has, and the
+   with the first op that renumbers images, and the
    undo step that spans nodes with the first op that replaces an object of one
    node and adds another node, which none of the constants does.
 
@@ -2282,26 +2309,37 @@ One op at a time, each step leaving every surface working:
    The first three constants converted after that are Convert to Patch Surfaces, Drop
    Patch Surfaces and Drop Colour Model ([ops.md](../ops.md#the-ops)), which have no
    settings. Each refuses a reconstruction on which it has nothing to do, as the edit
-   did, so none says "unchanged". Their `sfm xform` options keep transforms of their
-   own, since `OpTransform` would change what the options print and what they do where
-   there is nothing to drop or a photograph is missing.
+   did, so none says "unchanged". Their `sfm xform` options still have transforms of
+   their own, which are to go ([Settled choices](#settled-choices)). With `OpTransform`
+   the options print other lines, refuse where there is nothing to drop, and
+   `--drop-patch-surfaces` goes on where a photograph is missing.
 
    The fourth is Fill Surface Gaps. Its report lists the sites, each between two
    points, so the list is keyed to no element: it is a plain list marked `advanced`, of
    which a reply gives the count ([ops.md](../ops.md#the-surfaces)). Its
-   `sfm xform` option keeps a transform of its own, for the settings and the file it
-   takes beside the op's.
+   `sfm xform` option still has a transform of its own, which is to go too. What
+   `OpTransform` lacks for it is a place for the option's `report`, a file, and
+   `colour_reading`, which is no setting of the op.
+
+   The fifth is Calibrate Colour Model, the first op with values per image and per
+   camera ([params.md § A value per element](../params.md#a-value-per-element)). Its
+   figures do not say that a run changed nothing, so an op can write the text of such a
+   run itself (`Op::unchanged_text`, [ops.md](../ops.md)). Its `sfm xform` option still
+   has a transform of its own, which is to go too
+   ([Settled choices](#settled-choices)). What `OpTransform` lacks for it is an op to
+   run for the option's `images=uncalibrated`, which is Calibrate Images Not
+   Calibrated, still a constant.
 
    Clear Inconsistent Colour stays a constant, since its report needs what the op layer
    does not have. It has values per image (`images`), which are a `PerElement`, and
    values keyed to the points and observations of the input (`points`, `observations`,
-   `reference_changes`), which holds elements that the run removed, and an op's values
-   are keyed to the reconstruction it returns ([Values](#values)). What becomes of
-   values about removed elements is an [open question](#open-questions). Until it is an
-   op, a run of it that changes nothing pushes no version and leaves the pending edits
+   `reference_changes`), which holds elements that the run removed. The declaration that a value's
+   indexes name the input is decided and not built
+   ([Values keyed to an object's elements](#values-keyed-to-an-objects-elements)).
+   Until it is an op, a run of it that changes nothing pushes no version and leaves the pending edits
    of its node pending.
 
-   Left of this step: the other 26 constants, converted one at a time, each with
+   Left of this step: the other 25 constants, converted one at a time, each with
    its job builder and the `Finished` variant that only it uses; the declaration of a
    kind for an op with values alone; a run whose output is kept as a preview; and
    internal ops. The adapter and `background::Operation` are removed with the last

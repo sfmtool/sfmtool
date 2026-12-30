@@ -1,6 +1,9 @@
 # A bounded cost for each observation in bundle adjustment (amendment)
 
-**Status:** Draft
+**Status:** Draft. Decided (2026-12-29): not adopted. The cap was built in the
+kernel and failed its confirmation there; see
+[Why it is not adopted](#why-it-is-not-adopted). The rest is the proposal as it
+was made, but for the note on the guard under "What it removes".
 
 Amends [`../core/geometry/bundle-adjustment.md`](../core/geometry/bundle-adjustment.md)
 § "The kernel", § "The plain solve", § "The passes" and § "The solve". Bundle
@@ -12,6 +15,56 @@ steers nothing, and counts in full again once it fits. The bound replaces two
 things the solve has now: the cost of `1e6` px for an observation with no valid
 projection, and the guard that sets far-off observations aside at the start of
 a solve.
+
+## Why it is not adopted
+
+The cap was built in the Rust kernel. The form confirmed there differs from
+the one below in two ways, and did better than it in the trials before the
+confirmation:
+
+- An observation's cap radius is also no lower than the median residual of its
+  own image and of its own point. Each of these two floors is read at the
+  start and can only fall, and both are dropped once no step lowers the cost.
+- The normal equations take the loss's gradient weight alone, without its
+  second-order term.
+
+Against the solve as it is now, on cases of which only a few were in those
+trials:
+
+| case | now | the cap |
+|---|---|---|
+| 320 synthetic draws of a new image that growth force-accepts, starting 4° to 12° off: brought within 0.1°, its good observations within 1 px / kept 1° or more off | 268 / 0 | 160 / 19 |
+| a group of images turned 10°, 30° or 60° as a whole, 12 starts on two versions of one early-stage capture: brought back, its camera centres within 0.05 of the capture's spread | 11 of 12 | 6 of 12 |
+
+Every draw the cap loses is among the 240 where the new image has 12 wrong
+observations beside 10 good ones; on the 80 with 4 wrong ones the two are
+level, at 70. At 60° the cap brings none of the four groups back. In 9 of 10
+runs on large sets the cap leaves more images over 5° from the reference, and
+two long solves end with an image 31° and 115° off.
+
+It does hold up elsewhere. Growth on 270 new draws, 7,260 images, poses 6,646
+within 5° and 453 further off, against 6,580 and 525 now. The passes on the 93
+`test-data` starts below end with 4,009 of 4,032 images within 5°, against
+3,939. The median error on the large sets falls to 0.16–0.23° in long solves
+and 0.38–0.68° in the passes, from 0.74–1.48° and 0.66–1.26°.
+
+The cause is that the cap judges an observation only by its residual. When an
+image or a group of images is out of place, its correct observations fit as
+badly as wrong ones, so the cap leaves out the evidence that would bring it
+back. Growth meets this with an image it has to force-accept, and an
+early-stage reconstruction with a group of images that is misaligned with the
+rest.
+
+The problems the next section describes stay open. What is planned in the
+cap's place is a confidence for each point and observation, read from evidence
+other than the residual, such as how well its patches match, how many images
+see it, and whether a person verified it. A trusted observation then keeps
+pulling however badly it fits, one whose point is behind its camera included,
+and a doubtful one is left alone. A first part of that rule was measured:
+with the observations a person verified exempt from the cap wherever they have
+a valid projection, the cap brings 10 of the 12 turned groups back.
+[`sharper-patch-bitmap.md`](sharper-patch-bitmap.md) describes one part of such
+a confidence, the covariance of an observation's keypoint.
 
 ## What is wrong with the two it replaces
 
@@ -83,8 +136,9 @@ it.
 - The guard: `BundleSolveOptions::guard_sigmas`, `guard_spared`,
   `BaInputError::GuardSigmas`, the first round's guard test in the kernel, and
   the `guard_sigmas` and `guard_spared` the passes hand each solve. A caller
-  that spared a newly posed image from the guard needs nothing in its place,
-  since no observation is set aside.
+  that spares a newly posed image from the guard needs something in its place:
+  the cap leaves out that image's observations while they fit badly, and they
+  are the evidence that would move the image into place.
 - The degenerate exit counts the included observations that have a valid
   projection at the start, in place of those the guard keeps.
 
@@ -97,8 +151,8 @@ inside it.
 
 Measured in a numpy copy of the plain solve with inverse-depth free points,
 lens and per-image adjustments held, whose cost trace matches the kernel's to
-`2e-12` on three synthetic problems. Nothing here is measured on the Rust
-kernel yet.
+`2e-12` on three synthetic problems. The measurements on the Rust kernel are
+in [Why it is not adopted](#why-it-is-not-adopted).
 
 **The four `test-data` captures.** Starts are each ground truth and each solve
 file with poses turned 2° or 5°, with and without 10% or 30% of keypoints
@@ -190,6 +244,7 @@ built. Until it is, the cap gives up this rescue.
 
 ## Not measured
 
-The Rust kernel; fisheye models (`kerry_park` was run as a pinhole); solves
-with a lens or per-image adjustments released; moved keypoints on the large
-sets; a rig.
+In the numpy copy: fisheye models (`kerry_park` was run as a pinhole) and solves
+with a lens or per-image adjustments released. The Rust kernel ran both on the
+`test-data` starts, and the cap gained images within 5° in each. In neither:
+moved keypoints on the large sets; a rig.

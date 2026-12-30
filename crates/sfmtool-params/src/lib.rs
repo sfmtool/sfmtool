@@ -51,11 +51,12 @@ extern crate self as sfmtool_params;
 
 mod disclose;
 mod doc_text;
+pub mod element;
 mod error;
 mod field;
 mod json;
 mod op_choice;
-mod per_point;
+mod per_element;
 mod schema;
 mod sheet;
 #[cfg(test)]
@@ -65,10 +66,11 @@ mod values;
 
 pub use disclose::choice_settings;
 pub use doc_text::{first_sentence, plain_text};
+pub use element::ElementType;
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 pub use field::{FloatField, NumericField, ParamField, Params, ValueField, Values};
 pub use op_choice::{OpChoice, OpFamily};
-pub use per_point::PerPoint;
+pub use per_element::{PerCamera, PerElement, PerImage, PerPoint};
 pub use schema::{
     Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceMember, OpChoiceType, Range, Schema,
     ShowIf, Variant,
@@ -161,7 +163,7 @@ pub mod __private {
     /// The fields of a values variant with one unnamed field: that field's
     /// struct fields, or a single field `value` where it is not a struct.
     pub fn newtype_fields<T: ValueField + ?Sized>() -> Schema {
-        crate::per_point::struct_or_value(T::field_type())
+        crate::per_element::struct_or_value(T::field_type())
     }
 
     /// Writes into `map` the value of a values variant with one unnamed

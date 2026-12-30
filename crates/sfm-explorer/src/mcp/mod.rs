@@ -611,12 +611,12 @@ pub(crate) enum Command {
         op: crate::state::edits::ConfiguredOp,
     },
     /// What the op run that made one version of a node reported, with the
-    /// records of `points` in its values per point.
+    /// records of the elements `asked` names in its values per element.
     GetOpValues {
         reconstruction_label: String,
         /// The version, as `"v12"`; the newest an op run made where `None`.
         serial: Option<String>,
-        points: Vec<crate::goto_point::PointQuery>,
+        asked: op_values::ElementQueries,
     },
     DeleteCameraImage {
         reconstruction_label: String,
@@ -725,11 +725,6 @@ pub(crate) enum Command {
     /// `embedded_patches`, then render bitmaps from readable photographs
     /// without photometric adaptation.
     ConvertToEmbeddedPatches {
-        reconstruction_label: String,
-    },
-    /// Calibrate one node's colour model jointly from its photographs, as one
-    /// version.
-    CalibrateColourModel {
         reconstruction_label: String,
     },
     /// Calibrate the images of one node's colour model that are not
@@ -2294,12 +2289,12 @@ pub(crate) fn apply_with_window(
         Command::GetOpValues {
             reconstruction_label,
             serial,
-            points,
+            asked,
         } => done(op_values::get_op_values(
             state,
             &reconstruction_label,
             serial.as_deref(),
-            &points,
+            &asked,
         )),
         // Camera view follows its photograph to the index the deletion gives
         // it, or ends where the photograph deleted was the one looked through.
@@ -2427,20 +2422,9 @@ pub(crate) fn apply_with_window(
         Command::ConvertToEmbeddedPatches {
             reconstruction_label,
         } => edit::convert_to_embedded_patches(state, &reconstruction_label),
-        Command::CalibrateColourModel {
-            reconstruction_label,
-        } => edit::calibrate_colour_model(
-            state,
-            &reconstruction_label,
-            crate::state::edits::ColourCalibrationKind::Joint,
-        ),
         Command::CalibrateUncalibratedImages {
             reconstruction_label,
-        } => edit::calibrate_colour_model(
-            state,
-            &reconstruction_label,
-            crate::state::edits::ColourCalibrationKind::ImagesNotCalibrated,
-        ),
+        } => edit::calibrate_uncalibrated_images(state, &reconstruction_label),
         Command::ClearInconsistentColour {
             reconstruction_label,
         } => edit::clear_inconsistent_colour(state, &reconstruction_label),

@@ -29,7 +29,8 @@ pub struct DynRun {
     pub outputs: Vec<OutputValue>,
     /// The run's values.
     pub values: Value,
-    /// [`Op::text`] of the run.
+    /// [`Op::text`] of the run, or [`Op::unchanged_text`] of one that changed
+    /// nothing.
     pub text: OpText,
 }
 
@@ -104,6 +105,17 @@ fn read<T: Op>(inputs: &[ObjectValue], params: &Value) -> Result<(T::Inputs, T::
     Ok((inputs, params))
 }
 
+/// Whether every one of `outputs`, and there is one, replaces an input and
+/// changed nothing in it.
+fn changed_nothing(outputs: &[OutputValue]) -> bool {
+    let unchanged = |output: &OutputValue| match output {
+        OutputValue::Unchanged => true,
+        OutputValue::Next { only_merged, .. } => *only_merged,
+        OutputValue::New(_) => false,
+    };
+    !outputs.is_empty() && outputs.iter().all(unchanged)
+}
+
 impl<T: Op> DynOp for T {
     fn id(&self) -> &'static str {
         T::ID
@@ -150,8 +162,13 @@ impl<T: Op> DynOp for T {
         let (outputs, values) = T::run(typed, &params, ctx, progress)?;
         let outputs = outputs.into_values();
         refuse_pending_edits(self, inputs, &outputs)?;
+        let text = if changed_nothing(&outputs) {
+            T::unchanged_text(&params, &values)
+        } else {
+            T::text(&params, &values)
+        };
         Ok(DynRun {
-            text: T::text(&params, &values),
+            text,
             outputs,
             values: values.to_value(),
         })

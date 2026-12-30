@@ -7,6 +7,7 @@
 //! [`crate::property_sheet`], and what every settings dialog does
 //! ([`crate::settings_prompt`]) in the tests of the normal steps' dialog.
 
+mod calibrate_colour_model;
 mod expand_all_track_views;
 mod fill_surface_gaps;
 

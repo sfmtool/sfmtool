@@ -33,6 +33,7 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{ExpandAllTrackViews, Op};
 use sfmtool_params::serde_json::{json, Value};
+use sfmtool_params::ElementType;
 
 use super::{newest, versions, ConfiguredOp};
 use crate::background::Finished;
@@ -435,7 +436,7 @@ fn a_run_reads_the_index_s_rows_by_image_name() {
         let run = version.op_run.as_ref().expect("an op run made it");
         let points = state.scene[0].recon().point_count() as u32;
         let records: Vec<_> = (0..points)
-            .map(|p| run.records_of(p).expect("held"))
+            .map(|p| run.records_of(ElementType::Point, p).expect("held"))
             .collect();
         let report = (run.summary().clone(), records);
         state.undo(id).expect("the run is a version");
@@ -721,7 +722,7 @@ fn a_run_s_values_are_kept_with_the_version_it_made() {
     let summary = run.summary();
     assert_eq!(summary["points"], json!({ "count": POINTS }));
     let outcome = |p: usize| {
-        let records = run.records_of(p as u32).expect("held");
+        let records = run.records_of(ElementType::Point, p as u32).expect("held");
         assert_eq!(records.keys().collect::<Vec<_>>(), ["points"]);
         records["points"]["outcome"].clone()
     };
@@ -740,7 +741,8 @@ fn a_run_s_values_are_kept_with_the_version_it_made() {
         .count();
     assert!(given_back > 0, "no status names the image given back");
     assert_eq!(
-        run.records_of(POINTS as u32).expect("held")["points"],
+        run.records_of(ElementType::Point, POINTS as u32)
+            .expect("held")["points"],
         Value::Null
     );
 }

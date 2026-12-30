@@ -81,9 +81,20 @@ impl<F: OpFamily> OpChoice<F> {
     pub fn given(&self) -> &Value;  // those the value had
 }
 
-pub struct PerPoint<T> { /* one entry per point, in the order of the points */ }
-impl<T> PerPoint<T> { // Default: no entry
-    pub fn of_every_point(entries: Vec<T>) -> Self; // entries[i] is point i's
+#[non_exhaustive]
+pub enum ElementType { Point, Image, Camera }
+impl ElementType { pub fn name(self) -> &'static str; } // "point", "image", "camera"
+pub mod element { // a type that stands for each element type, with no value
+    pub trait Element { const TYPE: ElementType; }
+    pub enum Point {} // and Image, Camera
+}
+
+pub struct PerElement<E, T> { /* one entry per element, in the order of the elements */ }
+pub type PerPoint<T> = PerElement<element::Point, T>;
+pub type PerImage<T> = PerElement<element::Image, T>;
+pub type PerCamera<T> = PerElement<element::Camera, T>;
+impl<E, T> PerElement<E, T> { // Default: no entry
+    pub fn of_every_element(entries: Vec<T>) -> Self; // entries[i] is element i's
     pub fn get(&self, index: u32) -> Option<&T>;
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (u32, &T)>;
     pub fn len(&self) -> usize;
@@ -145,7 +156,7 @@ pub enum FieldType {
     Struct(Schema),
     Optional(Box<FieldType>),
     List(Box<FieldType>),
-    PerPoint(Box<FieldType>), // in a values schema only
+    PerElement { element: ElementType, item: Box<FieldType> }, // in a values schema only
     TaggedVariant { variants: Vec<Variant> },
     OpChoice(OpChoiceType),
 }
@@ -214,7 +225,7 @@ value. `ParamField` adds reading the value back, a default to read it onto,
 and the range check. A report's fields implement `ValueField` only, since a
 report is never read back from JSON and has no meaningful default; besides
 every `ParamField` type, `ValueField` is implemented by `&str`, `Box<T>`,
-`[T; N]` (a list) and `PerPoint<T>`, which reports hold, and by any type that
+`[T; N]` (a list) and `PerElement<E, T>`, which reports hold, and by any type that
 derives `Values`. A type outside the crate whose JSON form is not its Rust form
 implements `ValueField` by hand: core's `NormalError` is a string, its
 sentence.
@@ -228,7 +239,7 @@ an `Option`, `null` on the wire, and a list whose entries can be missing is a
 list of optional values. `Schema::check_values` checks a value against such a
 schema: every field present, with no key the schema lacks, each of its field
 type, an enum or variant name one of the schema's, `null` only in an
-optional field, and the indexes of a value per point ascending, none twice. A
+optional field, and the indexes of a value per element ascending, none twice. A
 test of a report calls it on what the report writes, as a
 test of settings calls `check_defaults`.
 
@@ -347,7 +358,7 @@ is stored as the Rust type holds it. The field types and their JSON form:
 | `Struct(schema)` | a struct deriving `Params` | an object, one key per field |
 | `Optional(item)` | `Option<T>` | `null`, or the item |
 | `List(item)` | `Vec<T>` | a list |
-| `PerPoint(item)` | `PerPoint<T>`, in a report only | a list with one object per point: `{ "index": <the point>, …the item's fields }`, or `{ "index": <the point>, "value": <the item> }` where the item is no struct |
+| `PerElement { element, item }` | `PerPoint<T>`, `PerImage<T>` and `PerCamera<T>`, in a report only | a list with one object per element: `{ "index": <the element>, …the item's fields }`, or `{ "index": <the element>, "value": <the item> }` where the item is no struct |
 | `TaggedVariant { variants }` | an enum deriving `Params` with a variant that carries named fields, or deriving `Values` with a variant that carries data | `{ "kind": <variant wire name>, …fields }` |
 | `OpChoice(choice)` | `OpChoice<F>` | `{ "op": <member id>, "params": { …the member's params } }` |
 
@@ -388,10 +399,12 @@ that variant's field defaults, since such an enum need not implement
 An op choice's default is the family's default member with that member's
 defaults.
 
-### A value per point
+### A value per element
 
-`PerPoint<T>` is a value with one entry per point of a reconstruction, such as
-what a step did to each point:
+`PerPoint<T>`, `PerImage<T>` and `PerCamera<T>` are values with one entry per
+point, per image and per camera of a reconstruction, such as
+what a step did to each point. They are one type, `PerElement<E, T>`, whose `E` names the
+element type:
 
 ```rust
 #[derive(Values)]
@@ -399,28 +412,35 @@ struct Turned { turn_deg: f64 }
 #[derive(Values)]
 struct Report { points: PerPoint<Turned>, turned: usize }
 
-let points = PerPoint::of_every_point(vec![Turned { turn_deg: 1.5 }, Turned { turn_deg: 0.0 }]);
+let points = PerPoint::of_every_element(vec![Turned { turn_deg: 1.5 }, Turned { turn_deg: 0.0 }]);
 let report = Report { points, turned: 1 };
 // { "points": [{ "index": 0, "turn_deg": 1.5 }, { "index": 1, "turn_deg": 0.0 }], "turned": 1 }
 ```
 
 It is a field type of its own, and not a list of structs with a field `index`,
-so that a surface can tell from the schema alone which values are per point: a
+so that a surface can tell from the schema alone which values are per element, and by
+which element type: a
 property sheet, a reply that leaves the long values out, or a table column need
 no name of an op's field. Which reconstruction the indexes name is the rule of
 the op that reports it: the one the run returned
 ([ops.md](ops.md#why-it-is-shaped-this-way)).
 
-The entries of a `PerPoint` are those of points 0, 1, 2 and so on, without gaps: the
+A value whose indexes name the input as it was given, for what a run found of the
+elements it removed, is in [drafts/operations.md § Values keyed to an object's
+elements](drafts/operations.md#values-keyed-to-an-objects-elements).
+
+The entries of a `PerElement` are those of elements 0, 1, 2 and so on, without gaps: the
 reconstruction that a run returns has no pending edits. An entry is written with its
-index so that it still names its point when a caller sorts or filters the list. The
+index so that it still names its element when a caller sorts or filters the list. The
 entries ascend by index and no index is there twice, which `check_values` checks. A
 struct with a field whose wire
-name is `index` cannot be an entry, since it would overwrite the point's index;
+name is `index` cannot be an entry, since it would overwrite the element's index;
 it does not compile, by a const assertion that reads a hidden const of
 `ValueField`, as for `kind` in a variant ([Attributes](#attributes)).
 
-`Schema::to_json` writes the type as `{ "type": "per_point", "item": … }`. The
+`Schema::to_json` writes the type as
+`{ "type": "per_element", "element": "point", "item": … }`. The doc of an entry's `index`
+says which element of which reconstruction it is. The
 JSON Schema, a property sheet and the text form treat it as the list it is on
 the wire.
 
@@ -1021,10 +1041,11 @@ and checks the JSON it writes (`null` for a missing measurement, `"nan"` for
 a NaN), its schema (no default, no range, the `with` field's field type), and
 `check_values` on what it writes and on values that do not fit, each refused
 by path; it checks which structs have a field `kind`, and a `compile_fail`
-example in the derive's docs shows one refused in a variant. For `PerPoint` it
+example in the derive's docs shows one refused in a variant. For
+`PerElement` it
 checks the JSON of struct entries and of plain ones, that the schema tells such
-a value from the rest, that an entry is read by the index of its point,
-and that `check_values` refuses an entry with no index, two of one index and
+a value from the rest and names its element type, that an entry is read by the index of
+its element, and that `check_values` refuses an entry with no index, two of one index and
 entries out of order, by path; the type's docs show an entry struct with a field
 `index` refused by the compiler. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
 holds a family of two members in a settings struct and checks the schema,

@@ -108,9 +108,10 @@ fn refuse_unless_runnable(op: &dyn DynOp) -> PyResult<()> {
 ///   ``reconstruction``, or to ``None`` for a deleted point and one the run
 ///   dropped. Where not ``changed`` it leads every index to itself.
 /// - ``values``: what the op measured, a dict. A value with one entry per point,
-///   such as ``values["points"]`` of ``refine_all_normals``, is a list of dicts,
-///   one per point of ``reconstruction``, whose ``index`` is the point's
-///   index there, counted from 0 without gaps.
+///   per image or per camera, such as ``values["points"]`` of
+///   ``refine_all_normals``, is a list of dicts, one per such element of
+///   ``reconstruction``, whose ``index`` is the element's index there, counted
+///   from 0 without gaps.
 /// - ``outcome``: what the run did, a sentence that starts in lower case and
 ///   has no full stop.
 ///
@@ -136,7 +137,8 @@ impl PyOpRun {
     }
 
     /// The label of the version the run made, with ``name``, the name of what
-    /// it ran on, in its place: ``"Pruned covered observations in bull"``.
+    /// it ran on, in its place: ``"Pruned covered observations in bull"``. That of
+    /// a run that changed nothing says so.
     fn label(&self, name: &str) -> String {
         self.text.label.with_name(name)
     }

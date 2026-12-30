@@ -50,11 +50,12 @@ FUNCTIONS = [op_id for op_id in ops.OPS if hasattr(ops, op_id)]
 
 # The ops that take the reconstruction of `few_points` with no setting and no built
 # file. Resect Image needs both and has a test module of its own, and so have Fill
-# Surface Gaps and the ops with no settings, which take other reconstructions.
+# Surface Gaps, Calibrate Colour Model and the ops with no settings, which are run on
+# other reconstructions.
 RUN_AT_DEFAULTS = [
     op_id
     for op_id in FUNCTIONS
-    if op_id not in ("resect_image", "fill_surface_gaps")
+    if op_id not in ("resect_image", "fill_surface_gaps", "calibrate_colour_model")
     and ops.op_info(op_id)["defaults"]
 ]
 
@@ -140,8 +141,9 @@ def _names(defaults):
     """The name of each setting, those in a group included."""
     for name, default in defaults.items():
         yield name
-        # An op choice's settings are its op's.
-        if isinstance(default, dict) and "op" not in default:
+        # An op choice's settings are its op's, and those of one alternative of a
+        # setting, as the sampler rule's threshold is, are in the setting's own item.
+        if isinstance(default, dict) and not {"op", "kind"} & set(default):
             yield from _names(default)
 
 

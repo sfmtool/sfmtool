@@ -1717,7 +1717,7 @@ fn invalid_options_and_views_are_errors() {
         assert!(
             matches!(
                 run(options, &views),
-                Err(ColourCalibrationError::Options(_))
+                Err(ColourCalibrationError::Options { .. })
             ),
             "{options:?}"
         );
@@ -2941,7 +2941,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
     };
     assert!(matches!(
         run(&model, &[0; 5], [0.1; 2], bad, &views),
-        Err(ColourCalibrationError::Options(_))
+        Err(ColourCalibrationError::Options { .. })
     ));
     assert_eq!(
         run(&model, &[0; 5], [0.1; 2], default, &views[..4]),

@@ -2551,6 +2551,26 @@ fn the_colour_model_tools_calibrate_and_drop() {
         "{scene}"
     );
     assert_eq!(calibrated_0(&mut state, &mut viewer), json!(true));
+    assert_eq!(reply["changed"], json!(true), "{reply}");
+    // The values of the whole run, and of a value per image or per camera the count.
+    let values = &reply["values"];
+    assert_eq!(values["state"], json!("calibrated"), "{reply}");
+    assert_eq!(values["image_observation_counts"], json!({ "count": 5 }));
+    assert_eq!(
+        values["camera_response_reasons"],
+        json!({ "count": cameras })
+    );
+
+    // A second run finds the same model: a version that holds it, and a reply that
+    // says so.
+    let (reply, _) = deferred_call_on(&mut state, &mut viewer, "calibrate_colour_model", "demo");
+    assert_eq!(version_count(&state), 5);
+    assert_eq!(reply["changed"], json!(false), "{reply}");
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.contains("; the colour model is unchanged"),
+        "{report}"
+    );
 }
 
 /// `clear_inconsistent_colour` runs on a worker and answers with the version
