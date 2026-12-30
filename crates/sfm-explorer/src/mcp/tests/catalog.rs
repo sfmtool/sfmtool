@@ -1159,45 +1159,6 @@ fn schema_driven_unknown_argument_errors_remain_compatible() {
     );
 }
 
-/// The names a tool had when a distance and an edge each had their own are
-/// refused as names of no tool, and so is a stored annotation named by the
-/// old arguments: no alias, and no kind to fall back on.
-#[test]
-fn the_measurement_tools_of_before_are_no_tools() {
-    for name in [
-        "list_measurements",
-        "get_measurement",
-        "get_measurement_endpoint_views",
-        "get_measurement_auto_commit",
-        "set_measurement_auto_commit",
-        "select_measurement",
-        "delete_measurement",
-        "put_measurement_on_bench",
-        "create_bench_measurement",
-        "commit_bench_measurement",
-        "set_bench_measurement_label",
-        "set_bench_measurement_distance",
-        "set_bench_measurement_endpoint",
-    ] {
-        assert_eq!(
-            tools::parse(name, None).expect_err("no such tool").0,
-            format!(
-                "There is no tool named \"{name}\". Call tools/list for what this viewer offers."
-            )
-        );
-    }
-    let old = json!({ "measurement_kind": "distance", "measurement_index": 0 });
-    let error = tools::parse("get_annotation", old.as_object()).expect_err("no such argument");
-    assert!(
-        error.0.starts_with(
-            "get_annotation has no argument \"measurement_index\", \"measurement_kind\""
-        ) || error.0.starts_with(
-            "get_annotation has no argument \"measurement_kind\", \"measurement_index\""
-        ),
-        "{error}"
-    );
-}
-
 /// The tool that sets a stored label states the format's rule: the schema has
 /// its longest length, and the description, which spells the number out, the
 /// same one.

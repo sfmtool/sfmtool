@@ -4,7 +4,7 @@
 //! The JSON the read tools emit, and the blocks the write tools echo back.
 //!
 //! Every shape an agent sees is built here, once. Several tools return the same
-//! block — all seven selection tools return [`selection`], `get_scene` and
+//! block — all six selection tools return [`selection`], `get_scene` and
 //! `open_reconstruction` both return a [`reconstruction`] entry — and a block
 //! that two tools rendered separately would eventually disagree with itself
 //! about a field name, which is the drift the wire vocabulary exists to
@@ -210,7 +210,7 @@ fn tint_name(node: &SceneNode) -> Option<String> {
     }
 }
 
-/// The `selection` block, which all seven selection tools return and `get_scene`
+/// The `selection` block, which all six selection tools return and `get_scene`
 /// embeds.
 ///
 /// Each of the three finer selections is rendered whole rather than as a bare

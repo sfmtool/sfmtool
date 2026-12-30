@@ -1831,8 +1831,9 @@ selections:
   intrinsics of the item's own reconstruction, the origin, and
   `clear_selection` keep it focused ([track-view.md](track-view.md)
   § "Transitions"). While an annotation item is
-  focused, `select_annotation` of any stored row but the item's origin unfocuses it in the same way, a row of the other kind
-  included ([bench.md](bench.md) § "The focused item"). An agent that selects
+  focused, `select_annotation` of any stored row but the item's origin
+  unfocuses it in the same way, a row of the other kind included
+  ([bench.md](bench.md) § "The focused item"). An agent that selects
   points while working on a track names the track on every bench call, which
   the bench tools allow.
 - While a camera is held for Move Camera, `select_reconstruction`,
@@ -8581,7 +8582,7 @@ above, and `window_min_size` in `ui_basic`). The fixture seeds
 where a test hands no host over.
 
 - **Every command against that scene**: the JSON shape, the ids, and the
-  `selection` block each of the seven selection tools returns.
+  `selection` block each of the six selection tools returns.
 - **A camera's per-image values**: `get_camera_intrinsics`' `per_image_statistics`
   is `null` for a camera that varies nothing and otherwise the statistics of
   each varied parameter in its stored unit, with the panel's unit and scale,

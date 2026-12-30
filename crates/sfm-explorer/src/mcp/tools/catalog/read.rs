@@ -634,9 +634,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "get_annotation",
             description: "One annotation whole, as Annotation View shows it: list_annotations' \
-                          fields, with more in each of its vertices. A distance's endpoint has \
-                          resolution (chosen, an index into candidates; each candidate's point and \
-                          point_id, observation, patch_coords (s, t), position or, at infinity, \
+                          fields, with more in each of its vertices. A distance's endpoint has, in \
+                          place of resolved, resolution (chosen, an index into candidates; each \
+                          candidate's point and point_id, observation, patch_coords (s, t), position or, at infinity, \
                           direction, depth, standing alone, ranked or excluded, exclusion, and a \
                           ranked candidate's cost factors) or refusal (the sentence naming the \
                           remedy, and its short form), the other null, and position_unit; and beside \
