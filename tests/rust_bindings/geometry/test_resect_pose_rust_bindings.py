@@ -93,10 +93,11 @@ def test_equals_the_calls_composed_by_hand(recon, on_consensus):
         # Not bit for bit: `refine_absolute_pose` normalises the quaternion it
         # is handed, which the one call does not do, so the two refinements
         # start a last bit apart, and the trimmed refinement can enlarge that
-        # difference. On these images the poses agree within 1e-10; the bound
-        # is for this data, not for every image.
-        np.testing.assert_allclose(out["quaternion_wxyz"], q, rtol=0, atol=1e-10)
-        np.testing.assert_allclose(out["translation"], t, rtol=0, atol=1e-10)
+        # difference. Over a sample of these two files' images, moving the start
+        # by a last bit moves the refined pose by up to 9e-9, so the bound is
+        # ten times that.
+        np.testing.assert_allclose(out["quaternion_wxyz"], q, rtol=0, atol=1e-7)
+        np.testing.assert_allclose(out["translation"], t, rtol=0, atol=1e-7)
         assert out["inlier_fraction"] == fraction
         np.testing.assert_array_equal(out["consensus"], mask)
         # The moved pixels are outside the consensus and the rest mostly in it.
