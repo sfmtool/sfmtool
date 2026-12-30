@@ -378,6 +378,35 @@ fn a_shift_by_whole_texels_moves_the_codes_and_the_bits_with_it() {
     assert_eq!(carried(&old, &row, &lifted).1, expected);
 }
 
+/// A surface of two pieces, the centre texels as an island in a hole of the
+/// other, is carried as any other: each texel moves with its own old one and
+/// nothing between the pieces is included.
+#[test]
+fn a_shift_carries_the_centre_island_and_the_piece_around_it() {
+    let old = square();
+    let row = row_of(|y, x| {
+        let ring = y.min(x) < 2 || y.max(x) >= 6;
+        let island = (3..5).contains(&y) && (3..5).contains(&x);
+        if island {
+            0
+        } else if ring {
+            (y * 3 + x) as i8
+        } else {
+            PATCH_HEIGHT_EXCLUDED
+        }
+    });
+    let (carry, heights) = carried(&old, &row, &shifted(old, 1.0));
+    assert!(matches!(carry, PatchSurfaceCarry::Resample { .. }));
+    let expected = row_of(|y, x| {
+        if x + 1 < R {
+            row[y * R + x + 1]
+        } else {
+            PATCH_HEIGHT_EXCLUDED
+        }
+    });
+    assert_eq!(heights, expected);
+}
+
 /// A plane tilted by `φ` in the old frame, read from a frame turned by `θ`
 /// toward it, has the heights `tan(φ − θ) · s` of the new frame, to within
 /// one code step.

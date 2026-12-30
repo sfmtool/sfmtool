@@ -26,13 +26,15 @@
 //! (the rounds and the kept fraction of the batch-resection primitive's
 //! refinement), then refit once on every pair within the inlier bound.
 
-use nalgebra::{Matrix6, Point3, UnitQuaternion, Vector3, Vector6};
+use nalgebra::{Matrix6, Point3, Vector3, Vector6};
 
 use crate::camera::report::angle_between;
 use crate::camera::CameraIntrinsics;
 use crate::geometry::absolute_pose::p3p_solve;
 use crate::geometry::damping::damp_pose;
-use crate::geometry::pose_refine::{compose_pose_jacobian, project_with_jac, INVALID_RESIDUAL};
+use crate::geometry::pose_refine::{
+    compose_pose_jacobian, project_with_jac, step_pose, INVALID_RESIDUAL,
+};
 use crate::geometry::pose_residual::{in_front, residual_norm};
 use crate::numeric::{quantile, splitmix64};
 
@@ -303,7 +305,7 @@ pub(super) fn residual_px(camera: &CameraIntrinsics, ppr: f64, pair: &Pair, pose
 }
 
 /// One Jacobian row of the pose fit: a residual component and its derivative
-/// with respect to `[δθ, δt]`, the rotation perturbed on the left.
+/// with respect to the step `[δθ, δt]` of [`step_pose`].
 type Row = (f64, [f64; 6]);
 
 /// The residual components of one pair, with their Jacobian rows.
@@ -323,8 +325,7 @@ fn rows(
     let (rotation, translation) = pose;
     match pair.world {
         World::Point(x) => {
-            let rotated = rotation * Vector3::new(x[0], x[1], x[2]);
-            let local = rotated + translation;
+            let local = rotation * Vector3::new(x[0], x[1], x[2]) + translation;
             let projected = if in_front(camera, Some(&pair.ray), &local) {
                 project_with_jac(camera, local, analytic)
             } else {
@@ -332,7 +333,7 @@ fn rows(
             };
             match projected {
                 Some(((u, v), jp)) => {
-                    let j = compose_pose_jacobian(&jp, &rotated);
+                    let j = compose_pose_jacobian(&jp, &local);
                     let [du, dv] = camera.pixel_offset(pair.uv, [u, v]);
                     out.push((du, j[0]));
                     out.push((dv, j[1]));
@@ -407,10 +408,7 @@ fn refit(camera: &CameraIntrinsics, ppr: f64, pairs: &[Pair], idx: &[usize], pos
                 lambda *= 4.0;
                 continue;
             };
-            let r_candidate =
-                UnitQuaternion::from_scaled_axis(Vector3::new(delta[0], delta[1], delta[2]))
-                    * rotation;
-            let t_candidate = translation + Vector3::new(delta[3], delta[4], delta[5]);
+            let (r_candidate, t_candidate) = step_pose(&rotation, &translation, &delta);
             let next = cost(camera, ppr, pairs, idx, &(r_candidate, t_candidate));
             if next < previous {
                 rotation = r_candidate;

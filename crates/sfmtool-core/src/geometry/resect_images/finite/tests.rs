@@ -1,8 +1,11 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The least-squares refit over pairs: the same pose in every scene unit, and
-//! over bearings alone, whose translation block is all zeros.
+//! The least-squares refit over pairs: the same pose in every scene unit, the
+//! same camera wherever the scene's origin is, and a fit over bearings alone,
+//! whose translation block is all zeros.
+
+use nalgebra::UnitQuaternion;
 
 use super::*;
 use crate::camera::CameraModel;
@@ -49,6 +52,10 @@ fn truth() -> Pose {
     )
 }
 
+fn centre((rotation, translation): &Pose) -> Vector3<f64> {
+    -(rotation.inverse() * translation)
+}
+
 fn start(truth: &Pose) -> Pose {
     (
         UnitQuaternion::from_scaled_axis(Vector3::new(0.03, -0.02, 0.04)) * truth.0,
@@ -81,8 +88,41 @@ fn a_refit_gives_the_same_pose_in_every_scene_unit() {
     }
 }
 
+/// An offset of 10⁶ units, whole so that adding it to a coordinate and taking
+/// it off again leaves the coordinate as the addition rounded it.
+const FAR_ORIGIN: [f64; 3] = [480_000.0, -600_000.0, 640_000.0];
+
+/// A hundred times the relative rounding of an `f64` at that distance, in
+/// units and, over scenes a few units across, in radians. A camera-frame place
+/// `R·X + t` there carries a few such roundings.
+const FAR_ROUNDING: f64 = 100.0 * 1e6 * f64::EPSILON;
+
 #[test]
-fn a_refit_over_bearings_alone_leaves_the_translation() {
+fn a_refit_gives_the_same_camera_far_from_the_scene_origin() {
+    let camera = camera();
+    let truth = truth();
+    let offset = Vector3::from(FAR_ORIGIN);
+    let pairs: Vec<Pair> = locals()
+        .into_iter()
+        .map(|local| {
+            let x = truth.0.inverse() * (local - truth.1) + offset;
+            pair(&camera, local, World::Point(x.into()))
+        })
+        .collect();
+    let idx: Vec<usize> = (0..pairs.len()).collect();
+    let from = start(&truth);
+    let far = (from.0, -(from.0 * (centre(&from) + offset)));
+    let found = refit(&camera, 500.0, &pairs, &idx, far);
+    let turn = found.0.angle_to(&truth.0);
+    let shift = (centre(&found) - offset - centre(&truth)).norm();
+    assert!(
+        turn < FAR_ROUNDING && shift < FAR_ROUNDING,
+        "{turn:e} rad and {shift:e} units off"
+    );
+}
+
+#[test]
+fn a_refit_over_bearings_alone_leaves_the_camera_centre() {
     let camera = camera();
     let truth = truth();
     let pairs: Vec<Pair> = locals()
@@ -94,8 +134,8 @@ fn a_refit_over_bearings_alone_leaves_the_translation() {
         .collect();
     let idx: Vec<usize> = (0..pairs.len()).collect();
     let from = start(&truth);
-    let (rotation, translation) = refit(&camera, 500.0, &pairs, &idx, from);
+    let found = refit(&camera, 500.0, &pairs, &idx, from);
     assert!(from.0.angle_to(&truth.0) > 0.05);
-    assert!(rotation.angle_to(&truth.0) < 1e-6);
-    assert_eq!(translation, from.1);
+    assert!(found.0.angle_to(&truth.0) < 1e-6);
+    assert!((centre(&found) - centre(&from)).norm() < 1e-12);
 }

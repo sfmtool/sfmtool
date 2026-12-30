@@ -467,3 +467,36 @@ fn a_refinement_gives_the_same_pose_in_every_scene_unit() {
         assert_eq!(refine_at(2f64.powi(power)), one, "at a unit of 2^{power}");
     }
 }
+
+// ── The scene's origin ─────────────────────────────────────────────────────
+
+/// An offset of 10⁶ units, whole so that adding it to a coordinate and taking
+/// it off again leaves the coordinate as the addition rounded it.
+const FAR_ORIGIN: [f64; 3] = [480_000.0, -600_000.0, 640_000.0];
+
+/// A hundred times the relative rounding of an `f64` at that distance, in
+/// units and, over scenes a few units across, in radians. A camera-frame place
+/// `R·X + t` there carries a few such roundings.
+const FAR_ROUNDING: f64 = 100.0 * 1e6 * f64::EPSILON;
+
+#[test]
+fn a_refinement_gives_the_same_camera_far_from_the_scene_origin() {
+    let (cam, r_true, t_true, points, uv) = make_scene();
+    let centre = |r: &UnitQuaternion<f64>, t: &Vector3<f64>| -(r.inverse() * t);
+    let r0 = UnitQuaternion::from_scaled_axis(Vector3::new(0.08, -0.06, 0.04)) * r_true;
+    let c0 = centre(&r_true, &t_true) + Vector3::new(0.1, -0.08, 0.12);
+    let offset = Vector3::from(FAR_ORIGIN);
+    let points: Vec<[f64; 3]> = points
+        .iter()
+        .map(|x| (Vector3::from(*x) + offset).into())
+        .collect();
+    let out = refine_absolute_pose(&cam, &uv, &points, &r0, &-(r0 * (c0 + offset)), 5, 0.6, 3.0);
+    let turn = out.rotation.angle_to(&r_true);
+    let shift =
+        (centre(&out.rotation, &out.translation) - offset - centre(&r_true, &t_true)).norm();
+    assert!(
+        turn < FAR_ROUNDING && shift < FAR_ROUNDING,
+        "{turn:e} rad and {shift:e} units off"
+    );
+    assert_eq!(out.inlier_fraction, 1.0);
+}

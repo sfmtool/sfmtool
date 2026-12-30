@@ -659,6 +659,11 @@ does not decode, whether a single-frame `.zst` entry or one block of a
 the entry or the block, as an entry that does not decode is an error for the
 other formats' verifiers
 ([python-bindings.md § Format errors](../python-bindings.md#format-errors)).
+Memory running out during the decode is an `IoPath` error too, but of kind
+`OutOfMemory`, since it says nothing about the file. A damaged frame is of kind
+`InvalidData` even when the buffer for it could not be reserved: a refused frame is
+decoded again as a stream, which needs no such buffer, and in that case its error is
+the one given.
 A `.zst` entry, or a block of a `.frames` corpus entry, that is not exactly
 one frame can still decode, but it breaks the container's one-frame rule, so
 it is an `InvalidFormat` failure, which `verify_kdf` returns as a verdict.

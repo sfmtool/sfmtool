@@ -129,7 +129,7 @@ def _write(
             rig_attributes=rig_attributes,
             zstd_level=zstd_level,
         )
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, MemoryError) as e:
         raise CamrigCpError(f"could not write {output}: {e}") from None
 
 

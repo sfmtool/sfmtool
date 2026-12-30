@@ -13,6 +13,11 @@ video's file was written by a development build whose colour model the reader
 does not accept, so it was read from a copy with its colour model removed;
 the refinement and the adjuster do not read the colour model.
 
+The refinement's step then turned the camera about the world origin, with its
+translation held. It now turns the camera
+[about its own centre](absolute-pose.md#the-step-of-a-pose), so its iteration
+counts, rows and times differ from the ones below.
+
 ## The setup
 
 Each capture's reference poses were perturbed with three seeds, each image's

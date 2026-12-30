@@ -21,7 +21,9 @@
 
 use nalgebra::{Matrix3, Matrix6, Point3, UnitQuaternion, Vector3, Vector6};
 
+use crate::geometry::damping::{length_floor, UNITLESS_FLOOR};
 use crate::geometry::polynomial::{polish_cubic_root, solve_cubic, solve_quadratic};
+use crate::geometry::pose_refine::step_pose;
 use crate::numeric::splitmix64;
 
 /// A world-to-camera pose: rotation and translation with `x_cam = R·X + t`.
@@ -39,6 +41,17 @@ const SCALE_DENOM_EPS: f64 = 1e-12;
 /// direction is fixed by the determinant correction instead.
 const KABSCH_RANK_EPS: f64 = 1e-9;
 
+/// A point whose distance from the camera centre is at or below this fraction
+/// of the length of the pose's translation is taken to lie on the centre: that
+/// distance is the rounding of `R·X + t`, so the point has no predicted
+/// direction.
+const AT_CENTRE_EPS: f64 = 1e-15;
+
+/// [`refine_pose`] stops when its step turns the camera by less than this many
+/// radians and its translation step is less than this fraction of the distance
+/// to the nearest point.
+const REFINE_STEP_EPS: f64 = 1e-12;
+
 /// Up to four world-to-camera poses from three bearing/point correspondences.
 ///
 /// `bearings[i]` is the observed unit ray of point `points[i]` in the canonical
@@ -46,6 +59,11 @@ const KABSCH_RANK_EPS: f64 = 1e-9;
 /// `x_cam = R·X + t`; degenerate inputs (collinear points, coincident or
 /// antipodal bearings, non-finite values) return an empty vector rather than a
 /// NaN pose. Pure and deterministic.
+///
+/// The solve does not depend on the scene's unit: it runs on the points divided
+/// by a power of two of their own size (`triple_unit`), and points stated in a
+/// unit that is a power of two times another give the same rotations to the bit
+/// and the translations times that power.
 pub fn p3p_solve(bearings: &[Vector3<f64>; 3], points: &[Point3<f64>; 3]) -> Vec<Pose> {
     let mut out: Vec<Pose> = Vec::with_capacity(4);
 
@@ -69,6 +87,20 @@ pub fn p3p_solve(bearings: &[Vector3<f64>; 3], points: &[Point3<f64>; 3]) -> Vec
             return out;
         }
         y[i] = bearings[i] / n;
+    }
+
+    // State the triple in a unit of its own size, so that every constant below
+    // compares a number without a length.
+    let unit = triple_unit(points);
+    if unit == 0.0 {
+        return out; // coincident world points
+    }
+    let points = &points.map(|p| p / unit);
+    if !points
+        .iter()
+        .all(|p| p.coords.iter().all(|v| v.is_finite()))
+    {
+        return out;
     }
 
     // Pairwise bearing cosines and squared world distances.
@@ -166,7 +198,25 @@ pub fn p3p_solve(bearings: &[Vector3<f64>; 3], points: &[Point3<f64>; 3]) -> Vec
         }
     }
 
+    for (_, translation) in &mut out {
+        *translation *= unit;
+    }
+    // The product can pass the largest `f64` where the points are near it.
+    out.retain(|(_, translation)| translation.iter().all(|v| v.is_finite()));
     out
+}
+
+/// The unit [`p3p_solve`] states `points` in: the largest power of two at or
+/// below the largest coordinate difference between two of them, or zero for
+/// three points that coincide or differ by a subnormal number. A power of two
+/// divides a coordinate without rounding it.
+fn triple_unit(points: &[Point3<f64>; 3]) -> f64 {
+    const EXPONENT_BITS: u64 = 0x7ff0_0000_0000_0000;
+    let largest = (points[0] - points[1])
+        .amax()
+        .max((points[0] - points[2]).amax())
+        .max((points[1] - points[2]).amax());
+    f64::from_bits(largest.to_bits() & EXPONENT_BITS)
 }
 
 /// The ≤ 2 directions on a plane where it meets the quadric `D1 = 0`, from the
@@ -298,7 +348,8 @@ fn kabsch(world: &[Point3<f64>; 3], cam: &[Point3<f64>; 3]) -> Option<Pose> {
 }
 
 /// Append a pose unless a near-identical one is already present (guards against
-/// coincident roots producing the same solution twice).
+/// coincident roots producing the same solution twice). The translations are in
+/// the unit of [`triple_unit`].
 fn push_unique(out: &mut Vec<Pose>, pose: Pose) {
     for (r, t) in out.iter() {
         if (r.angle_to(&pose.0) < 1e-9) && ((t - pose.1).norm() < 1e-9) {
@@ -357,11 +408,18 @@ pub struct AbsolutePoseEstimate {
     pub iterations: u32,
 }
 
+/// Whether a point at `x_cam = R·X + t` lies on the camera centre to within
+/// rounding, by [`AT_CENTRE_EPS`].
+fn at_centre(x_cam: &Vector3<f64>, t: &Vector3<f64>) -> bool {
+    x_cam.norm_squared() <= AT_CENTRE_EPS * AT_CENTRE_EPS * t.norm_squared()
+}
+
 /// Predicted unit direction `normalize(R·X + t)` in the canonical frame.
+/// `None` for a point on the camera centre.
 fn predict_dir(r: &UnitQuaternion<f64>, t: &Vector3<f64>, x: &Point3<f64>) -> Option<Vector3<f64>> {
     let g = r * x.coords + t;
     let n = g.norm();
-    if n < 1e-15 || !n.is_finite() {
+    if at_centre(&g, t) || !n.is_finite() {
         return None;
     }
     Some(g / n)
@@ -543,9 +601,14 @@ fn angular_cost(
 }
 
 /// Gauss-Newton refinement of a pose minimizing `Σ sin²θ_i` over `inliers`
-/// (the residual is `(I − b·bᵀ)·d`, whose squared norm is `sin²θ`), with a
-/// local `SO(3) × R³` parameterization (left-composed rotation-vector
-/// increments).
+/// (the residual is `(I − b·bᵀ)·d`, whose squared norm is `sin²θ`), over the
+/// local `SO(3) × R³` parameters of [`step_pose`].
+///
+/// The ridge of the normal equations is the floor of
+/// [`crate::geometry::damping`], so the refit gives the same pose in every
+/// scene unit: a unit that is a power of two times another scales the
+/// translation's rows and columns by a power of two, which the Cholesky
+/// factorization carries through without rounding.
 fn refine_pose(
     mut r: UnitQuaternion<f64>,
     mut t: Vector3<f64>,
@@ -558,22 +621,23 @@ fn refine_pose(
         let rot = r.to_rotation_matrix();
         let mut h = Matrix6::<f64>::zeros();
         let mut g = Vector6::<f64>::zeros();
-        let mut any = false;
+        // The distance to the nearest point used, which a step is compared with.
+        let mut nearest = f64::INFINITY;
         for &i in inliers {
-            let rot_x = rot * points[i].coords;
-            let gv = rot_x + t;
+            let gv = rot * points[i].coords + t;
             let ng = gv.norm();
-            if ng < 1e-15 {
+            if at_centre(&gv, &t) {
                 continue;
             }
+            nearest = nearest.min(ng);
             let d = gv / ng;
             let b = bearings[i];
             // r = (I − b·bᵀ)·d ; ∂r/∂d = (I − b·bᵀ) ; ∂d/∂g = (I − d·dᵀ)/‖g‖.
             let pb = Matrix3::identity() - b * b.transpose();
             let pd = Matrix3::identity() - d * d.transpose();
             let jr_g = pb * pd / ng;
-            // ∂g/∂δ (rotation) = −[rot·X]_× ; ∂g/∂t = I.
-            let jrot = jr_g * (-skew(&rot_x)); // 3×3, columns 0..3
+            // ∂g/∂δ (rotation) = −[g]_× ; ∂g/∂t = I.
+            let jrot = jr_g * (-skew(&gv)); // 3×3, columns 0..3
             let jt = jr_g; // 3×3, columns 3..6 (since ∂g/∂t = I)
             let resid = pb * d; // 3-vector
                                 // Stacked 3×6 Jacobian J = [jrot | jt]; accumulate H += Jᵀ·J and
@@ -596,22 +660,25 @@ fn refine_pose(
                     }
                 }
             }
-            any = true;
         }
-        if !any {
-            break;
+        if nearest == f64::INFINITY {
+            break; // no point has a direction
         }
         // Small ridge for conditioning, then solve H·δ = −g.
+        let translation_ridge = length_floor([h[(3, 3)], h[(4, 4)], h[(5, 5)]]);
         for k in 0..6 {
-            h[(k, k)] += 1e-12;
+            h[(k, k)] += if k < 3 {
+                UNITLESS_FLOOR
+            } else {
+                translation_ridge
+            };
         }
-        let Some(hi) = h.try_inverse() else { break };
-        let delta = -(hi * g);
+        let Some(cholesky) = h.cholesky() else { break };
+        let delta = -cholesky.solve(&g);
         let drot = Vector3::new(delta[0], delta[1], delta[2]);
         let dt = Vector3::new(delta[3], delta[4], delta[5]);
-        r = UnitQuaternion::from_scaled_axis(drot) * r;
-        t += dt;
-        if drot.norm() < 1e-12 && dt.norm() < 1e-12 {
+        (r, t) = step_pose(&r, &t, &delta);
+        if drot.norm() < REFINE_STEP_EPS && dt.norm() < REFINE_STEP_EPS * nearest {
             break;
         }
     }

@@ -154,7 +154,8 @@ It exits with status 0 only when every input was aligned.
 
 Only those failures, which come from the inputs, are reported this way. Any other exception
 raised during an alignment is a fault in the code: it is not caught, and the command stops with
-its traceback.
+its traceback. Memory running out (`MemoryError`), in an alignment or in a read or save of a
+file, is neither: the command stops with the error's message and status 1.
 
 ## Usage Examples
 

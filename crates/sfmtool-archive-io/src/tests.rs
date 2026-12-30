@@ -711,6 +711,55 @@ fn corrupt_zst_payload_is_an_invalid_format_error() {
     );
 }
 
+#[test]
+fn a_failed_compression_is_an_io_error_of_the_same_kind() {
+    // zstd clamps a level out of its range and accepts any bytes, so no input
+    // makes `zstd_compress` fail; the error it would return is made here.
+    for (kind, reason) in [
+        (std::io::ErrorKind::OutOfMemory, "out of memory"),
+        (std::io::ErrorKind::Other, "other error"),
+    ] {
+        let err = compression_error(&kind.into());
+        assert!(
+            matches!(&err, ArchiveIoError::Io(e) if e.kind() == kind),
+            "unexpected: {err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            format!("I/O error: zstd compression failed: {reason}")
+        );
+    }
+}
+
+#[test]
+fn only_memory_running_out_makes_a_failed_decompression_an_io_error() {
+    let err = decompression_error("a.zst", &std::io::ErrorKind::OutOfMemory.into());
+    assert!(
+        matches!(&err, ArchiveIoError::Io(e) if e.kind() == std::io::ErrorKind::OutOfMemory),
+        "unexpected: {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "I/O error: zstd decompression failed for a.zst: out of memory"
+    );
+
+    // zstd's own errors for damaged bytes: a frame cut short, and one whose
+    // block header, after a 4-byte magic number, a descriptor byte and a
+    // one-byte content size, has the reserved block type.
+    let frame = zstd_compress(b"payload", LEVEL).unwrap();
+    let truncated = &frame[..frame.len() - 1];
+    let mut damaged = frame.clone();
+    damaged[6] |= 0b110;
+    for stored in [truncated, &damaged[..]] {
+        let err = decode_zst("a.zst", stored, None).unwrap_err();
+        assert!(
+            matches!(&err, ArchiveIoError::InvalidFormat(m)
+                if m.starts_with("zstd decompression failed for a.zst: ")),
+            "unexpected: {err:?}"
+        );
+    }
+}
+
 // ── One-call decoding ───────────────────────────────────────────────────
 
 /// An archive of one stored entry whose bytes are `stored`, as they are.

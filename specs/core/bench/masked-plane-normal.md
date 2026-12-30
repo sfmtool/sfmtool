@@ -1187,7 +1187,9 @@ colours are not consistent, and the colour model is what makes them so.
   differ from the others in colour, they have no colour in common and do
   not show one surface. With two views, a texel the test flags in either
   is not a member. Where no view was compared at any texel, the measured
-  texels are the members.
+  texels are the members. Which of the members are the surface, and whether
+  they give one, is then decided as at any other point: a point whose main
+  piece lies to one side of the centre is not measured.
 - **A view over the limit.** This rule belongs to the colour reading: with
   the setting off no view is left out of the fit, and a view the colour
   test flags over the limit has its flagged texels cleared by the colour
@@ -1214,13 +1216,13 @@ colours are not consistent, and the colour model is what makes them so.
   also at a point read by ZNCC because another of its views is not
   calibrated.
 - **A pass that measures no surface**, under the setting (the masked fit
-  found too few member cells, the surface has no centre texel, or the value
-  holds no patch surface), reads the colour test once on the flat square
-  of the frame it turned the patch to, against `MAX_FLAGGED_SHARE_FLAT`,
-  the limit that step has for a flat point, and leaves the views over it
-  out of the next pass. So a view that shows something else is found also
-  where it kept the pass from measuring a surface, as a reference view
-  under a wide highlight does.
+  found too few member cells, the surface has no centre texel or lies to one
+  side of the centre, or the value holds no patch surface), reads the colour
+  test once on the flat square of the frame it turned the patch to, against
+  `MAX_FLAGGED_SHARE_FLAT`, the limit that step has for a flat point, and
+  leaves the views over it out of the next pass. So a view that shows something
+  else is found also where it kept the pass from measuring a surface, as a
+  reference view under a wide highlight does.
 - **What still reads ZNCC at such a point.** The Grown Plane stage, which
   runs before the masked fit, fits its plane by ZNCC
   ([grown-plane-normal.md](grown-plane-normal.md)); the reading the step
@@ -1278,10 +1280,10 @@ All Normals ▸ Masked Plane*, the wire's `refine_all_normals`,
 default op, over a whole
 reconstruction. `MaskedPlaneFit::surface` says what the step measured
 (`MaskedPlaneSurface`: `Measured` with its included texels, `NoCellReading`,
-`NoCentreTexel`, `NoIncludedTexel` or `TooFewCells`), `None` over a
-reconstruction that holds none, and the report's sentence ends with it: `with
-a measured patch surface of 512 texels`, or `with no measured patch surface,
-as the masked fit found too few member cells`.
+`NoCentreTexel`, `NoIncludedTexel`, `CentreNotSurrounded` or `TooFewCells`),
+`None` over a reconstruction that holds none, and the report's sentence ends
+with it: `with a measured patch surface of 512 texels`, or `with no measured
+patch surface, as the masked fit found too few member cells`.
 
 The cells-to-rows rules are in
 [masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs).
@@ -1388,8 +1390,9 @@ singular, and:
 
 The turn is the bench's tilt with its cap, and the step reads the track back
 as every normal step ends, at the turned frame. Where the surface then has no
-included centre texel, the patch is turned to the masked fit's answer instead
-and stored unmeasured.
+included centre texel, or its main piece lies to one side of the centre
+(§ "Which texels are the surface"), the patch is turned to the masked fit's
+answer instead and stored unmeasured.
 
 ### Texels
 
@@ -1483,40 +1486,77 @@ there, in the frame the texels are read in:
    differ there no more than at nearly every texel where they agree). The
    second clause keeps a texel with no texture, where nothing can disagree,
    and a texel the views agree on with too little texture for `F` to show
-   it. A texel is left out only where the views differ there by more than at
-   all but 0.27% of the texels where they agree, and share no more structure
-   than scrambled views do: the views see different things. Where no texel
-   is read, or the views agree at none, the reading says nothing, and the
-   measured texels are the members.
-4. **Anchoring.** The measured centre texels are members, and a centre texel
-   that was not measured never is. A member is kept where its nearest
-   measured member, by 4-steps through members, lies in the measured
-   component that holds the centre. So a texel brought back by agreement
-   cannot join a measured piece cut off from the centre to the surface:
-   that piece, and what lies nearer it, stays out. The kept members are then
-   the 4-component of the centre.
+   it. A texel read is left out only where the views differ there by more
+   than at all but 0.27% of the texels where they agree, and share no more
+   structure than scrambled views do: the views see different things. Where
+   no texel is read, or the views agree at none, the reading says nothing,
+   and the measured texels are the members.
+4. **Anchoring and the main piece.** The measured centre texels count as
+   members, and a centre texel that was not measured never does. A member is
+   anchored where its nearest measured member, by 4-steps through members,
+   lies in the measured component that holds the centre. So a texel brought
+   back by agreement cannot join a measured piece cut off from the centre to
+   the surface: that piece, and what lies nearer it, stays out. The surface
+   is the **main piece** of the anchored members: their largest 4-component,
+   of two of equal size the one that holds a centre texel, and otherwise the
+   first in texel order.
 5. **Necks.** Links narrower than `R / NECK_SQUARE_FRACTION` texels (at
-   least 2; a link one texel wide at `R = 24`) are cut by an opening by
-   reconstruction: the union of the squares of that side that lie inside the
-   kept texels, its piece that holds a centre texel, and every kept texel
-   within half that side of it by 4-steps through the kept texels, which
-   keeps the rim and the corners. The width is a share of the patch, so the
-   cut is the same at every `R`. Where no such square holds a centre texel
-   nothing is cut. A measured centre texel is kept through the cut, also
-   where it meets the rest only at a corner or by a link one texel wide, so
-   that the stored centre texels keep the heights whose mean is `0`.
-6. **Small holes.** An excluded region that touches no edge of the patch
+   least 2; a link one texel wide at `R = 24`) are cut from the main piece by
+   an opening by reconstruction: the union of the squares of that side that
+   lie inside the piece, the largest part of that union, and every texel of
+   the piece within half that side of the part by 4-steps through the piece,
+   which keeps the rim and the corners. The largest part is chosen by the rule
+   of step 4, a tie going to the one that holds a centre texel. The width is a
+   share of the patch, so the cut is the same at every `R`. The centre has no
+   say here but in a tie: a small part around the centre that only a thin link
+   joins to the rest is cut away, and so is the centre where it lies on such a
+   link and no square inside the piece holds a centre texel. Kept for the
+   centre's sake, either would put a few texels, or a surface that reaches the
+   point only through a link the step otherwise cuts, in place of the piece
+   the views agree on. Where no such square lies inside the piece at all,
+   nothing is cut: the piece is thin everywhere, and there is no wider part to
+   cut it from.
+6. **The centre.** Where the neck cut leaves a centre texel, every measured
+   centre texel is kept, also where it meets the rest only at a corner or by
+   a link one texel wide, so that the stored centre texels keep the heights
+   whose mean is `0`. Where it leaves none, whether or not the main piece held
+   one, what it leaves must surround the patch centre: the directions from the
+   centre to its texel centres leave no gap of half a turn or more, a gap of
+   exactly half a turn being too wide. Then the patch lies on a surface
+   measured all around the point, and the measured centre texels are kept as an
+   **island**, since the format needs an included centre texel and the height
+   at the centre is `0`. Otherwise the views agree only on something to one
+   side of the point, and the point has no measured surface
+   (`CentreNotSurrounded` in the run's report).
+7. **Small holes.** An excluded region that touches no edge of the patch
    square and holds no centre texel is included where it holds at most
    `SMALL_HOLE_TEXELS_AT_24` (4) texels at `R = 24`, scaled by `R²`: at that
    size the views' split over a hole is the residual's own noise over one
-   window, so size decides rather than the views.
+   window, so size decides rather than the views. The hole around an island
+   is read as one region with the island in it, so it holds a centre texel
+   and stays excluded whatever its size: the views were read there and
+   differ, or do not see it.
 
 A measured texel kept keeps its height. A texel brought back takes the
 extended cell surface's height where it has one, and is otherwise filled by
 the membrane from the kept texels with a height, within the kept texels; a
-fill is a mean of heights the codes hold, so it is one they hold too. No
+fill is a mean of heights the codes hold, so it is one they hold too. A piece
+around an island that holds no texel with a height keeps the candidate
+surface's heights, at which the views were found to agree there. No
 view measures a height at a texel with no texture, so its fill is not a
 measurement of the surface there.
+
+The stored surface can therefore be two pieces, or more where the centre
+texels of an island do not touch each other. No reader takes the included
+texels to be one piece. A render, a march, the visibility bits, a score over a
+tile and the resample that carries a surface into a new frame each decide
+sample by sample, from the inclusion of the texels around the sample. But a
+patch whose point moves within it, so that every texel at the new centre lies
+in the hole, becomes unmeasured by the rule every surface is carried by, where
+one joined at the centre would be resampled; at an even `R` that takes a move
+of a texel and a half
+([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md)
+§ "Resampling a moved patch").
 
 Bringing a texel back changes which views see the others, so the visibility
 bits are read on the surface the step stores, not on the candidate surface.
@@ -2194,12 +2234,26 @@ texel reaches unset; a block joined to the body by a link one texel wide is
 cut and one joined by a link two wide is not, the link's first texel staying;
 a surface too thin for the square is left as it is; a measured piece cut off
 from the centre stays out with the members nearer it, while members nearer
-the centre's component are kept; an enclosed hole of 4 texels is filled
-while one of 5, or one on the square's edge, is not; a measured centre
-texel that meets the rest only at a corner, or by a spur one texel wide, is
-kept through the neck cut; by colour, a texel one of three compared views
-is flagged at is a member, one two of three are flagged at is not, one a
-single view reads is not, a view the test does not judge counts for
+the centre's component are kept; at `R` of 12, 13, 24 and 25, a main piece
+around an unjoined centre is kept with the centre texels as an island and no
+texel between them included, for a wide hole and for the least one, whose
+excluded texels beside the island would each be a small hole of their own; a
+main piece to one side gives no surface, nor does one that leaves a gap of
+exactly half a turn, while one more texel past the half turn gives one; of two
+equal pieces the one that holds the centre is kept, one texel more on the
+other gives no surface and one fewer drops it; the neck cut of a main piece
+without the centre keeps its largest part, and one that closes around the
+centre only by a link one texel wide gives no surface; a large main piece
+joined to a small part around the centre by a link one texel wide is kept with
+the centre texels as an island where it surrounds the centre, and gives no
+surface where it lies to one side, also with the centre on the link itself; of
+two equal parts joined by such a link the one that holds the centre is kept; a
+kept piece with no held height keeps the candidate's; an enclosed hole of 4
+texels is filled while one of 5, or one on the square's edge, is not; a
+measured centre texel that meets the rest only at a corner, or by a spur one
+texel wide, is kept through the neck cut; by colour, a texel one of three
+compared views is flagged at is a member, one two of three are flagged at is
+not, one a single view reads is not, a view the test does not judge counts for
 nothing, two views that differ at a texel leave it out, and with no view
 compared anywhere the measured texels are the members; a view flagged at
 193 of 576 compared texels is named as over the limit of a measured
@@ -2221,21 +2275,28 @@ corner over which each view sees the texture shifted by its own amount, and a
 band with no texture, is measured with the corner left out (under 30% of its
 texels included, the window of a texel at its inner edge reaching onto the
 surface the views agree on), more than 90% of the band kept, which the cells
-alone leave out in part, and more than 95% of the rest included; and a roof of 15°
-faces through the point, with each of its four observations as the stored
-bitmap's reference, is turned to within 7.5° of the ridge's bisector, its
-heights falling away from the ridge at 0.8 to 1.2 of the true slope, and its
-reference sees every included texel. On the bench, the roof's measured track,
-fitted or slid 0.9 half-extents, starts its next masked fit from its own
-frame with the Grown Plane stage skipped for the measured surface, while
-slid 1.1 half-extents, tilted 2° or put on the bench unmeasured it runs the
-stage; tilted 20°, committed and put on the bench again, it continues from
-the turned frame. Each run there is over a value given
-patch surfaces, every point unmeasured. A masked fit made to end with too few
-member cells measures no surface and turns the patch to the masked fit's
-answer, both before its first step (a per-cell state that selects no cell)
-and after a step (one that selects every cell, with a bar on a height's σ
-that no later round's cell clears)
+alone leave out in part, and more than 95% of the rest included; a textured
+plane with a square around the point the views disagree over is measured as the
+piece around it with the four centre texels as an island, in a file the
+format's verifier accepts; a roof the views agree on only to one side of the
+point is not measured, says why, and is turned to the masked fit's answer, on
+the bench and in a run alike, and so are two points of the `seoul_bull` ground
+truth, one of which would else be turned 12.9° away to the normal of the cells
+([test_refine_all_normals_rust_bindings.py](../../../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py));
+and a roof of 15° faces through the point, with each of its four observations
+as the stored bitmap's reference, is turned to within 7.5° of the ridge's
+bisector, its heights falling away from the ridge at 0.8 to 1.2 of the true
+slope, and its reference sees every included texel. On the bench, the
+roof's measured track, fitted or slid 0.9 half-extents, starts its next masked
+fit from its own frame with the Grown Plane stage skipped for the measured
+surface, while slid 1.1 half-extents, tilted 2° or put on the bench unmeasured
+it runs the stage; tilted 20°, committed and put on the bench again, it
+continues from the turned frame. Each run there is over a value given patch
+surfaces, every point unmeasured. A masked fit made to end with too few member
+cells measures no surface and turns the patch to the masked fit's answer, both
+before its first step (a per-cell state that selects no cell) and after a step
+(one that selects every cell, with a bar on a height's σ that
+no later round's cell clears)
 ([bench/tests/refine_normals.rs](../../../crates/sfmtool-core/src/bench/tests/refine_normals.rs)).
 On the bench, in the same file as the run's: the step on the roof's track,
 committed, stores exactly the status, height codes, visibility bits and patch

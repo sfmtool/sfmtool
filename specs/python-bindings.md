@@ -972,6 +972,7 @@ who is at fault:
 | Error | On a read or verify | On a write |
 |-------|---------------------|------------|
 | A filesystem call failed (`Io`, `IoPath`) | `OSError`, as the subclass for its kind: `FileNotFoundError` for a missing file, `PermissionError`, `FileExistsError`, `NotADirectoryError`, … | the same |
+| Memory ran out (`Io`, `IoPath` of kind `OutOfMemory`), as when an entry is compressed or decompressed | `MemoryError`, which is not an `OSError` | the same |
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata` and its `OtherExtraction`, for a file that is not the one a reconstruction was built from, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give, or passes an option out of range (`.kdf`'s `InvalidQuery`, `InvalidOptions` and `ScalarType`) | `ValueError` | `ValueError` |
@@ -994,8 +995,8 @@ reader ignores a metadata key the format does not define, but raises
 `InvalidMetadata`, as `OSError`, for a file whose `image_to_gray` or readings
 break the format's rules
 ([sift-file-format.md § "Implementations"](formats/sift-file-format.md#implementations)). The `.kdf`
-bindings add three classes of their own: `MemoryError` for a budget that
-cannot hold what was asked for, `FileNotFoundError` for a missing SIFT source,
+bindings raise three classes for errors only they have: `MemoryError` for a
+budget that cannot hold what was asked for, `FileNotFoundError` for a missing SIFT source,
 and `InterruptedError` for a cancelled write
 ([lazy-kdforest-query.md](core/features/lazy-kdforest-query.md)). A check a
 binding makes on its arguments before it calls the format crate raises

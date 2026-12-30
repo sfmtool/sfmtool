@@ -184,6 +184,7 @@ pub enum MaskedPlaneSurface {
     NoCellReading,
     NoCentreTexel,
     NoIncludedTexel,
+    CentreNotSurrounded,
     TooFewCells,
 }
 
@@ -381,8 +382,10 @@ keeps its surface with every other column.
     `MaskedPlaneSurface::Measured` with the surface's included texels, or why
     it measured none, `NoCellReading` (the masked fit fitted no round, or its
     reference does not see the plane it ends on), `NoCentreTexel`,
-    `NoIncludedTexel` or `TooFewCells` (the masked fit ended with too few
-    member cells, so no surface is read at its plane).
+    `NoIncludedTexel`, `CentreNotSurrounded` (the largest piece of the
+    surface lies to one side of the patch centre) or `TooFewCells` (the
+    masked fit ended with too few member cells, so no surface is read at its
+    plane).
 - `LeftUnchanged(NoneJoined)`: no view joined the plane, or the reference-view
   rule found no reference, so there is no plane and no agreement. The point
   keeps every column it had, unless its measured patch surface was discarded

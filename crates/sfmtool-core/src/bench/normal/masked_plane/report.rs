@@ -270,6 +270,11 @@ pub enum MaskedPlaneSurface {
     NoCentreTexel,
     /// The surface has no included texel.
     NoIncludedTexel,
+    /// The largest piece of the texels the views agree on, once its thin
+    /// links are cut, lies to one side of the patch centre: it neither holds a
+    /// centre texel nor surrounds the centre, so it says nothing of the surface
+    /// at the point.
+    CentreNotSurrounded,
     /// The masked fit ended with too few member cells
     /// ([`MaskedPlaneOutcome::TooFewCells`]), so its plane was not fitted to
     /// the cells a surface would be read from; the patch is turned to the
@@ -279,13 +284,14 @@ pub enum MaskedPlaneSurface {
 
 impl MaskedPlaneSurface {
     /// The word for it: `measured`, `no_cell_reading`, `no_centre_texel`,
-    /// `no_included_texel` or `too_few_cells`.
+    /// `no_included_texel`, `centre_not_surrounded` or `too_few_cells`.
     pub fn name(&self) -> &'static str {
         match self {
             MaskedPlaneSurface::Measured { .. } => "measured",
             MaskedPlaneSurface::NoCellReading => "no_cell_reading",
             MaskedPlaneSurface::NoCentreTexel => "no_centre_texel",
             MaskedPlaneSurface::NoIncludedTexel => "no_included_texel",
+            MaskedPlaneSurface::CentreNotSurrounded => "centre_not_surrounded",
             MaskedPlaneSurface::TooFewCells => "too_few_cells",
         }
     }
@@ -298,6 +304,9 @@ impl MaskedPlaneSurface {
             MaskedPlaneSurface::NoCellReading => Some("no cells were read"),
             MaskedPlaneSurface::NoCentreTexel => Some("no centre texel is included"),
             MaskedPlaneSurface::NoIncludedTexel => Some("no texel is included"),
+            MaskedPlaneSurface::CentreNotSurrounded => {
+                Some("the surface's largest piece lies to one side of the centre")
+            }
             MaskedPlaneSurface::TooFewCells => Some("the masked fit found too few member cells"),
         }
     }
