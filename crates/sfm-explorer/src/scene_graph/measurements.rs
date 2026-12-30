@@ -85,7 +85,7 @@ pub(super) fn show_measurements_group(
                 response,
             );
             if response.clicked() {
-                out.response.select_measurement = Some(measurement);
+                out.response.select_annotation = Some(measurement.into());
                 out.response.click = Click::now(ui);
             }
             if response.double_clicked() && !Click::now(ui).toggles() {

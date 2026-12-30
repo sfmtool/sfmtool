@@ -125,8 +125,8 @@ pub(crate) enum Kind {
     ///
     /// A kind of its own rather than an [`Kind::Edit`] because nothing here
     /// touches the file: the bench step that does is the commit, and its row
-    /// is an `Edit` like any other, as is the row of a step on a measurement
-    /// or annotation item that Auto-Commit commits with it.
+    /// is an `Edit` like any other, as is the row of a step on an
+    /// annotation item that Auto-Commit commits with it.
     Bench,
     /// Where the 3D camera is looking.
     View,

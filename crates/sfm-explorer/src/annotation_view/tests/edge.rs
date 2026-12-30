@@ -13,6 +13,7 @@ use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
 use super::super::edge::ANNOTATION_RENAME_NAME;
 use super::super::*;
 use crate::annotations::fixture::{edges, editable_edged_state, measured_and_edged_state};
+use crate::annotations::EdgeRef;
 use crate::bench::annotation::AnnotationStep;
 use crate::test_support::FormDriver;
 
@@ -103,8 +104,8 @@ impl Driver {
 
 const SIZE: egui::Vec2 = egui::vec2(420.0, 700.0);
 
-fn edge(id: ReconId, index: usize) -> AnnotationRef {
-    AnnotationRef::edge(id, index)
+fn edge(id: ReconId, index: usize) -> EdgeRef {
+    EdgeRef::new(id, index)
 }
 
 /// Node `id`'s one stored edge, replaced by hand with one the test makes.
@@ -151,7 +152,7 @@ fn the_empty_state_lists_the_edges_and_a_link_selects_one() {
     for text in [
         NOTHING_SELECTED,
         "The measurements measured stores:",
-        "The annotations measured stores:",
+        "The edges measured stores:",
         "Edge #0  ridge  3 vertices in 3 images",
         "Edge #2  eave  3 vertices in 2 images",
     ] {
@@ -169,20 +170,19 @@ fn the_empty_state_lists_the_edges_and_a_link_selects_one() {
         1,
     );
     assert_eq!(clicked[0].select_annotation, None);
-    assert_eq!(clicked[1].select_annotation, Some(edge(id, 1)));
+    assert_eq!(clicked[1].select_annotation, Some(edge(id, 1).into()));
     assert_eq!(clicked[1].click, Click::Toggle);
-    assert_eq!(clicked[1].select_measurement, None);
 
     let (mut state, id) = editable_edged_state();
     for _ in 0..3 {
         let driver = Driver::new(&state, SIZE);
-        assert!(!driver.paints("edged stores no measurements and no annotations."));
+        assert!(!driver.paints("edged stores no annotations."));
         assert!(!driver.paints("The measurements edged stores:"));
         state.delete_annotation(edge(id, 0)).unwrap();
     }
     let driver = Driver::new(&state, SIZE);
-    assert!(driver.paints("edged stores no measurements and no annotations."));
-    assert!(!driver.paints("The annotations edged stores:"));
+    assert!(driver.paints("edged stores no annotations."));
+    assert!(!driver.paints("The edges edged stores:"));
 }
 
 /// A selected edge draws its title, its label, its count line and a row per
@@ -625,8 +625,8 @@ fn an_annotation_items_discard_and_rename_name_the_item() {
     }
 }
 
-/// A click on a vertex row reports its image, its pixel and the click, a
-/// double-click also reports the look through the image, a Ctrl double-click
+/// A click on a vertex row reports the edge, its vertex and the click, a
+/// double-click also reports the look through the vertex's image at its pixel, a Ctrl double-click
 /// does not, a secondary click reports nothing, and the pointer over a row
 /// hovers its image.
 #[test]
@@ -640,7 +640,8 @@ fn a_vertex_rows_gestures_are_an_endpoint_blocks() {
     );
     assert_eq!(quiet.hovered_image, None);
     let at = driver.row(1).center();
-    let vertex = Some((ImageRef::new(id, 2), [14.0, 20.0]));
+    let vertex = Some((AnnotationRef::Edge(edge(id, 1)), 1));
+    let place = Some((ImageRef::new(id, 2), [14.0, 20.0]));
     let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
 
     let plain = driver.click_at(&state, at, primary, none, 2);
@@ -652,7 +653,7 @@ fn a_vertex_rows_gestures_are_an_endpoint_blocks() {
     );
     assert_eq!(plain[1].look_through_vertex, None);
     assert_eq!(plain[2].select_vertex, vertex);
-    assert_eq!(plain[2].look_through_vertex, vertex);
+    assert_eq!(plain[2].look_through_vertex, place);
 
     let mut driver = Driver::new(&state, SIZE);
     let toggled = driver.click_at(&state, at, primary, egui::Modifiers::COMMAND, 2);
@@ -670,9 +671,10 @@ fn a_vertex_rows_gestures_are_an_endpoint_blocks() {
     assert!(!egui::Popup::is_any_open(&driver.form.ctx));
 }
 
-/// A click on a row of the item reports its vertex instead, and so does a
+/// A click on a row of the item reports the item's vertex, and so does a
 /// double-click beside the look through the image; and the selected vertex's
-/// row, and no other, is drawn with the selection's outline.
+/// row, and no other, is drawn with the selection's outline, of the item and
+/// of a stored edge.
 #[test]
 fn an_items_vertex_row_selects_its_vertex_and_shows_the_selected_one() {
     let (mut state, id) = editable_edged_state();
@@ -720,6 +722,11 @@ fn an_items_vertex_row_selects_its_vertex_and_shows_the_selected_one() {
     assert_eq!(outlined(&mut driver, &state), [false, false]);
     state.click_item_vertex(id, 1, Click::Select);
     assert_eq!(outlined(&mut driver, &state), [false, true]);
+
+    state.select_annotation(edge(id, 0));
+    assert_eq!(outlined(&mut driver, &state), [false, false]);
+    state.click_vertex(edge(id, 0), 0, Click::Select);
+    assert_eq!(outlined(&mut driver, &state), [true, false]);
 }
 
 /// A vertex in an image past the image set, as a value built by hand can
@@ -887,7 +894,7 @@ fn the_empty_states_lists_scroll_to_the_last_edge() {
     assert!(last(&driver).bottom() <= SIZE.y, "{:?}", last(&driver));
     let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
     let clicked = driver.click_at(&state, last(&driver).center(), primary, none, 1);
-    assert_eq!(clicked[1].select_annotation, Some(edge(id, 59)));
+    assert_eq!(clicked[1].select_annotation, Some(edge(id, 59).into()));
 }
 
 /// The own label takes one line whatever it holds: a line break is drawn as
@@ -961,10 +968,9 @@ fn a_long_edge_draws_only_the_rows_in_view_and_scrolls_to_the_last() {
     let at = driver.row(COUNT - 1).center();
     let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
     let clicked = driver.click_at(&state, at, primary, none, 1);
-    let image = ImageRef::new(id, (COUNT - 1) % 8);
     assert_eq!(
-        clicked[1].select_vertex.map(|(image, _)| image),
-        Some(image)
+        clicked[1].select_vertex,
+        Some((edge(id, 0).into(), COUNT - 1))
     );
 }
 

@@ -27,7 +27,8 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
-use crate::annotations::AnnotationRef;
+use crate::annotations::EdgeRef;
+use crate::bench::annotation::{SelectedVertex, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::measurements::{self, EndpointSide, MeasurementRef};
@@ -134,9 +135,9 @@ pub(crate) struct DrawnMeasurement {
     pub(crate) color: Color32,
     /// Its line's width.
     pub(crate) width: f32,
-    /// The endpoint drawn larger: the selected endpoint, on the item while
-    /// one is focused and on the selected measurement otherwise.
-    pub(crate) selected_endpoint: Option<EndpointSide>,
+    /// The endpoint drawn larger, by its index: the selected vertex, where it
+    /// is one of this measurement's.
+    pub(crate) selected_vertex: Option<usize>,
     /// Whether its marks in Image Detail are handles: the focused item, on a
     /// bench that takes steps.
     pub(crate) handles: bool,
@@ -186,7 +187,7 @@ impl MeasurementLayer {
 pub(crate) struct MeasurementLayerKey {
     show_all: bool,
     selected: Option<MeasurementRef>,
-    selected_endpoint: Option<EndpointSide>,
+    selected_vertex: Option<SelectedVertex>,
     item: Option<ItemKey>,
     /// Every visible node and the focused item's, in scene order.
     nodes: Vec<NodeKey>,
@@ -232,7 +233,7 @@ impl PartialEq for MeasurementLayerKey {
     fn eq(&self, other: &Self) -> bool {
         self.show_all == other.show_all
             && self.selected == other.selected
-            && self.selected_endpoint == other.selected_endpoint
+            && self.selected_vertex == other.selected_vertex
             && self.item == other.item
             && self.nodes == other.nodes
     }
@@ -316,7 +317,7 @@ impl AppState {
         MeasurementLayerKey {
             show_all,
             selected: self.selected_measurement(),
-            selected_endpoint: self.selected_endpoint,
+            selected_vertex: self.selected_vertex_and_owner(),
             item,
             nodes,
         }
@@ -334,9 +335,7 @@ impl AppState {
     /// View), each finite position put through the
     /// node's display transform.
     pub(crate) fn measurement_layer(&self, show_all: bool) -> MeasurementLayer {
-        let item_focused = self
-            .focused_item()
-            .is_some_and(|f| self.focused_measurement_label(f.node).is_some());
+        let selected_vertex = self.selected_vertex_and_owner();
         let mut others = Vec::new();
         let mut selected = Vec::new();
         for node in &self.scene {
@@ -391,9 +390,9 @@ impl AppState {
                     endpoints,
                     color,
                     width,
-                    selected_endpoint: self
-                        .selected_endpoint
-                        .filter(|_| is_selected && !item_focused),
+                    selected_vertex: selected_vertex
+                        .filter(|v| v.of == VertexOwner::Stored(measurement.into()))
+                        .map(|v| v.vertex),
                     handles: false,
                 };
                 if is_selected {
@@ -444,7 +443,7 @@ impl AppState {
             endpoints,
             color: crate::bench::verdict_color(sfmtool_core::bench::Verdict::In),
             width: ITEM_LINE_WIDTH,
-            selected_endpoint: self.selected_endpoint,
+            selected_vertex: self.selected_item_vertex(id),
             handles: self
                 .bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit)
                 .is_none(),
@@ -548,7 +547,7 @@ pub(crate) enum Target {
     /// An edge drawn in Image Detail.
     Edge {
         /// The stored edge, or `None` for the focused edge item.
-        edge: Option<AnnotationRef>,
+        edge: Option<EdgeRef>,
         /// The vertex whose mark or arrow tip it is, or `None` on a line.
         vertex: Option<VertexTarget>,
     },
@@ -795,7 +794,7 @@ pub(crate) fn paint_mark(
 
 /// The radius `drawn`'s mark on `side` is drawn at.
 pub(crate) fn mark_radius(drawn: &DrawnMeasurement, side: EndpointSide) -> f32 {
-    if drawn.selected_endpoint == Some(side) {
+    if drawn.selected_vertex == Some(side.index()) {
         MARK_RADIUS * SELECTED_MARK_SCALE
     } else {
         MARK_RADIUS
@@ -985,17 +984,17 @@ pub(crate) enum MeasurementGesture {
     /// A released drag of the focused item's handle in Image Detail: the
     /// *Set an endpoint's image and pixel* step.
     SetEndpoint(crate::bench::measurement::EndpointSet),
-    /// A click on a stored edge's mark or line: select the edge.
-    SelectEdge(AnnotationRef, Click),
-    /// A click on a vertex's mark or arrow tip of the edge item focused on
-    /// this node: select the vertex, as a click on its row in Annotation View
-    /// does.
-    SelectVertex(VertexTarget, Click),
+    /// A click on a stored edge's line: select the edge.
+    SelectEdge(EdgeRef, Click),
+    /// A click on a vertex's mark of a stored edge, or on a vertex's mark or
+    /// arrow tip of the focused edge item (`None`): select the vertex, as a
+    /// click on its row in Annotation View does.
+    SelectVertex(Option<EdgeRef>, VertexTarget, Click),
     /// A double-click on an edge's mark, or on an arrow's tip of the focused
-    /// item: select the stored edge, or the vertex of the focused item
-    /// (`None`), which stays focused, and do what a double-click on the
-    /// vertex's row in Annotation View does, with its image and pixel.
-    LookThroughVertex(Option<AnnotationRef>, VertexTarget),
+    /// item (`None`), which stays focused: select the vertex, and do what a
+    /// double-click on its row in Annotation View does, with its image and
+    /// pixel.
+    LookThroughVertex(Option<EdgeRef>, VertexTarget),
     /// A released drag of a vertex's mark or arrow tip of the focused edge
     /// item: one step on it.
     EditEdge {
@@ -1030,10 +1029,11 @@ pub(crate) fn click_gesture(
             Some(MeasurementGesture::LookThroughVertex(*edge, *vertex))
         }
         Target::Edge {
-            edge: Some(edge), ..
-        } => Some(MeasurementGesture::SelectEdge(*edge, click)),
-        Target::Edge { edge: None, vertex } => {
-            vertex.map(|vertex| MeasurementGesture::SelectVertex(vertex, click))
+            edge,
+            vertex: Some(vertex),
+        } => Some(MeasurementGesture::SelectVertex(*edge, *vertex, click)),
+        Target::Edge { edge, vertex: None } => {
+            edge.map(|edge| MeasurementGesture::SelectEdge(edge, click))
         }
         Target::Indicator => None,
     }

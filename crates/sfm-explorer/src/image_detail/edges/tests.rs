@@ -150,7 +150,7 @@ fn drawn_in(layer: &EdgeLayer, at: &Placement) -> Vec<(Option<usize>, Role)> {
         .in_image(at)
         .iter()
         .map(|e| &layer.drawn[e.drawn])
-        .map(|d| (d.stored.map(AnnotationRef::index), d.role))
+        .map(|d| (d.stored.map(EdgeRef::index), d.role))
         .collect()
 }
 
@@ -161,7 +161,7 @@ fn drawn_in(layer: &EdgeLayer, at: &Placement) -> Vec<(Option<usize>, Role)> {
 #[test]
 fn a_line_joins_consecutive_vertices_in_the_image_shown() {
     let (mut state, id) = state_with_edges();
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     let (layer, at) = built(&state, false);
     let drawn = painted(&layer, &at, false);
     let p = |x: f64, y: f64| at.to_panel([x, y]);
@@ -199,7 +199,7 @@ fn a_line_joins_consecutive_vertices_in_the_image_shown() {
 #[test]
 fn ticks_are_on_a_drivers_side_under_zoom_and_pan() {
     let (mut state, id) = state_with_edges();
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     let (layer, fitted) = built(&state, false);
     let mut detail = super::super::ImageDetail::new();
     detail.zoom = 2.0;
@@ -249,7 +249,7 @@ fn ticks_are_on_a_drivers_side_under_zoom_and_pan() {
 #[test]
 fn edge_vertex_annotations_hides_the_arrows_and_ticks_alone() {
     let (mut state, id) = state_with_edges();
-    state.select_annotation(AnnotationRef::edge(id, 1));
+    state.select_annotation(EdgeRef::new(id, 1));
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let color = Color32::from_rgb(STORED_RGB[0], STORED_RGB[1], STORED_RGB[2]);
@@ -293,10 +293,10 @@ fn show_all_edges_draws_the_stored_edges_of_a_visible_node() {
         drawn_in(&layer, &at),
         vec![(Some(0), Role::Other), (Some(1), Role::Other)]
     );
-    state.select_annotation(AnnotationRef::edge(id, 2));
+    state.select_annotation(EdgeRef::new(id, 2));
     assert_eq!(drawn_in(&built(&state, false).0, &at), vec![]);
 
-    let edge = AnnotationRef::edge(id, 0);
+    let edge = EdgeRef::new(id, 0);
     state.select_annotation(edge);
     assert_eq!(
         drawn_in(&built(&state, false).0, &at),
@@ -308,7 +308,7 @@ fn show_all_edges_draws_the_stored_edges_of_a_visible_node() {
         vec![(Some(1), Role::Other), (Some(0), Role::Selected)]
     );
     let of = |index: usize| {
-        let edge = Some(AnnotationRef::edge(id, index));
+        let edge = Some(EdgeRef::new(id, index));
         layer.drawn.iter().find(|d| d.stored == edge).unwrap()
     };
     assert_eq!((of(0).width, of(1).width), (3.5, 2.0));
@@ -330,36 +330,38 @@ fn show_all_edges_draws_the_stored_edges_of_a_visible_node() {
     );
 }
 
-/// A press on a stored edge is the edge's (G7): a click on its mark or line
-/// asks to select it and leaves the points alone, a Ctrl-click carries its
-/// click, a double-click on a mark asks to look through that vertex's image
+/// A press on a stored edge is the edge's (G7): a click on its mark asks to
+/// select that vertex and one on its line to select the edge, each leaving the
+/// points alone, a Ctrl-click carries its click, a double-click on a mark asks to look through that vertex's image
 /// and one on a line does not, and a drag from it pans nothing.
 #[test]
 fn a_stored_edge_takes_its_press() {
     let (mut state, id) = state_with_edges();
-    let edge = AnnotationRef::edge(id, 1);
+    let edge = EdgeRef::new(id, 1);
     state.feature_display.show_all_edges = true;
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let at = placement(&state, &detail);
     let mark = at.to_panel([500.0, 100.0]);
     let line = at.to_panel([500.0, 200.0]);
+    let vertex = VertexTarget {
+        index: 0,
+        image: at.image,
+        pixel: [500.0, 100.0],
+        tip: false,
+    };
     for (pos, times, want) in [
-        (mark, 1, MeasurementGesture::SelectEdge(edge, Click::Select)),
+        (
+            mark,
+            1,
+            MeasurementGesture::SelectVertex(Some(edge), vertex, Click::Select),
+        ),
         (line, 1, MeasurementGesture::SelectEdge(edge, Click::Select)),
         (line, 2, MeasurementGesture::SelectEdge(edge, Click::Select)),
         (
             mark,
             2,
-            MeasurementGesture::LookThroughVertex(
-                Some(edge),
-                VertexTarget {
-                    index: 0,
-                    image: at.image,
-                    pixel: [500.0, 100.0],
-                    tip: false,
-                },
-            ),
+            MeasurementGesture::LookThroughVertex(Some(edge), vertex),
         ),
     ] {
         let responses = click(&mut detail, &ctx, &state, &photograph, pos, times);
@@ -372,7 +374,11 @@ fn a_stored_edge_takes_its_press() {
     let target = detail.edges.layer().mark_target(&at, mark).unwrap();
     assert_eq!(
         measurement_marks::click_gesture(&target, true, Click::Toggle),
-        Some(MeasurementGesture::SelectEdge(edge, Click::Toggle))
+        Some(MeasurementGesture::SelectVertex(
+            Some(edge),
+            vertex,
+            Click::Toggle
+        ))
     );
     let responses = drag(
         &mut detail,
@@ -411,7 +417,7 @@ const ON_NOTHING: [f32; 2] = [600.0, 30.0];
 /// Two stored edges whose vertices in image 0 are at the same places, one on a
 /// tracked feature and one on nothing, with *Show all edges* on. The first is
 /// selected.
-fn state_with_an_edge_under_another() -> (AppState, AnnotationRef, AnnotationRef) {
+fn state_with_an_edge_under_another() -> (AppState, EdgeRef, EdgeRef) {
     let row = |label: &str| EdgeAnnotationRow {
         vertices: vec![
             vertex(0, on_feature(), [1.0, 0.0], (true, false)),
@@ -421,9 +427,9 @@ fn state_with_an_edge_under_another() -> (AppState, AnnotationRef, AnnotationRef
     };
     let (mut state, id) = state_storing(&[row("sill"), row("under")]);
     state.feature_display.show_all_edges = true;
-    let edge = AnnotationRef::edge(id, 0);
+    let edge = EdgeRef::new(id, 0);
     state.select_annotation(edge);
-    (state, edge, AnnotationRef::edge(id, 1))
+    (state, edge, EdgeRef::new(id, 1))
 }
 
 /// `count` clicks on `pixel` of image 0 in a fresh panel on `state`: the
@@ -514,7 +520,8 @@ fn a_click_on_the_item_does_not_select_the_edge_under_it() {
     state.put_annotation_on_bench(edge).unwrap();
     let [a, b] = [on_feature(), ON_NOTHING];
     let on_line = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-    let mark = |pixel| MeasurementGesture::SelectVertex(items_mark(&state, pixel), Click::Select);
+    let mark =
+        |pixel| MeasurementGesture::SelectVertex(None, items_mark(&state, pixel), Click::Select);
     for (pixel, want) in [(a, vec![mark(a)]), (b, vec![mark(b)]), (on_line, vec![])] {
         let (gestures, asked, _) = clicks_at(&state, pixel, 1);
         assert_eq!(gestures, want, "{pixel:?}");
@@ -523,12 +530,15 @@ fn a_click_on_the_item_does_not_select_the_edge_under_it() {
 
     let (mut state, _, under) = state_with_an_edge_under_another();
     state.select_annotation(under);
-    for pixel in [a, on_line] {
-        assert_eq!(
-            clicks_at(&state, pixel, 1).0,
-            vec![MeasurementGesture::SelectEdge(under, Click::Select)]
-        );
-    }
+    let on_mark = clicks_at(&state, a, 1).0;
+    assert!(
+        matches!(on_mark[..], [MeasurementGesture::SelectVertex(Some(e), _, Click::Select)] if e == under),
+        "{on_mark:?}"
+    );
+    assert_eq!(
+        clicks_at(&state, on_line, 1).0,
+        vec![MeasurementGesture::SelectEdge(under, Click::Select)]
+    );
 }
 
 /// Another stored edge's mark under the focused item's line is taken before the
@@ -547,15 +557,12 @@ fn another_edges_mark_is_taken_before_the_items_line() {
         row(&[[300.0, 30.0], [300.0, 200.0]]),
     ]);
     state.feature_display.show_all_edges = true;
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
-    assert_eq!(
-        clicks_at(&state, [300.0, 30.0], 1).0,
-        vec![MeasurementGesture::SelectEdge(
-            AnnotationRef::edge(id, 1),
-            Click::Select
-        )]
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
+    let on_mark = clicks_at(&state, [300.0, 30.0], 1).0;
+    let other = EdgeRef::new(id, 1);
+    assert!(
+        matches!(on_mark[..], [MeasurementGesture::SelectVertex(Some(e), v, Click::Select)] if e == other && v.index == 0),
+        "{on_mark:?}"
     );
     assert_eq!(clicks_at(&state, [250.0, 30.0], 1).0, vec![]);
 }
@@ -598,6 +605,7 @@ fn the_items_mark_is_a_handle_and_leaves_a_right_click_to_the_photograph() {
         assert_eq!(
             measurement_marks::click_gesture(&target, double, Click::Toggle),
             Some(MeasurementGesture::SelectVertex(
+                None,
                 items_mark(&state, on_feature()),
                 Click::Toggle
             ))
@@ -651,7 +659,7 @@ fn a_mark_is_tried_before_a_line_of_either_kind() {
         ],
         label: "sill".into(),
     }]);
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     state.feature_display.show_all_edges = true;
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -661,7 +669,10 @@ fn a_mark_is_tried_before_a_line_of_either_kind() {
         gestures(click(&mut detail, &ctx, &state, &photograph, pos, 1)).remove(0)
     };
     assert!(matches!(first(a), MeasurementGesture::SelectEndpoint(..)));
-    assert!(matches!(first(middle), MeasurementGesture::SelectEdge(..)));
+    assert!(matches!(
+        first(middle),
+        MeasurementGesture::SelectVertex(..)
+    ));
     // A quarter of the way along, both lines and no mark.
     let quarter = [a[0] * 0.5 + middle[0] * 0.5, a[1] * 0.5 + middle[1] * 0.5];
     assert!(matches!(first(quarter), MeasurementGesture::Select(..)));
@@ -683,7 +694,7 @@ fn the_layer_is_built_only_when_what_it_reads_changes() {
     updated(&state, true, 2, "the option");
     state.select_image(Some(ImageRef::new(id, 1)));
     updated(&state, true, 2, "another image");
-    let edge = AnnotationRef::edge(id, 0);
+    let edge = EdgeRef::new(id, 0);
     state.select_annotation(edge);
     updated(&state, true, 3, "the selection");
     state.set_measurement_auto_commit(false);
@@ -733,7 +744,7 @@ fn degenerate_vertices_do_not_panic() {
     let along = [1.0, 0.0];
     layer.push(
         DrawnEdge {
-            stored: Some(AnnotationRef::edge(id, 0)),
+            stored: Some(EdgeRef::new(id, 0)),
             role: Role::Other,
             hover: String::new(),
             color: Color32::WHITE,

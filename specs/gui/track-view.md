@@ -282,9 +282,9 @@ drawn above it in either mode.
 **The box shows the focused item, not an independent setting.** It is checked
 if and only if the focused item is a track on the selected node's bench
 (`AppState::focused_track_label`, [`bench.md`](bench.md) § "The focused item").
-A focused measurement leaves it clear: Annotation View's own *Edit* box is
+A focused annotation leaves it clear: Annotation View's own *Edit* box is
 ticked for that ([annotation-view.md](annotation-view.md) § "The Edit box"),
-and focusing either kind unfocuses the other, there being one focused item.
+and focusing an annotation unfocuses a track and the reverse, there being one focused item.
 Every way the focused item can change therefore moves the box on the next frame
 with no code keeping the two in step: a Scene tree double-click, a step that
 puts an item on the bench, a wire call, and an Undo or Redo that lands on a
@@ -449,15 +449,14 @@ To the right of the *Edit* box, on the same row, the panel draws the items most
 recently focused, most recent first, leaving out the focused item
 ([recent.rs](../../crates/sfm-explorer/src/track_view/recent.rs)). They are the
 entries of the recent list (§ "Transitions") whose item is on its node's bench
-at the cursor, from any loaded node, measurement and annotation items beside tracks. The strip
+at the cursor, from any loaded node, annotation items beside tracks. The strip
 is drawn in both modes and in the empty state, so after the box is cleared its
 first chip is the item just left.
 
 **What a chip shows.** The item's patch at 24 points square, the same picture
 the header's patch slot draws for that item (the patch bitmap at the track
 stage, the template at the cluster stage, an empty frame when there is neither,
-through `body::track_patch_image`, and an empty frame for a measurement or an
-annotation item),
+through `body::track_patch_image`, and an empty frame for an annotation item),
 drawn with nearest filtering, and the label
 beside it, shortened by a cut out of the middle so that the start and the end
 both survive (`pt3d_…_1207`, `IMG_0…@142,198`), by the same middle elision the

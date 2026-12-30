@@ -23,8 +23,10 @@ use sfmtool_core::EdgeAnnotationRow;
 
 use super::measurements::insert_auto_commit;
 use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
-use crate::annotations::{self, AnnotationKind, AnnotationRef};
-use crate::bench::annotation::{not_an_annotation, AnnotationCommitted, AnnotationStep};
+use crate::annotations::{self, AnnotationKind, AnnotationRef, EdgeRef};
+use crate::bench::annotation::{
+    a_measurement_not_an_edge, a_track_not_an_annotation, AnnotationCommitted, AnnotationStep,
+};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -37,7 +39,7 @@ pub(super) fn list_annotations(state: &AppState, reconstruction_label: Option<&s
     let listed: Vec<Value> = annotations::edge_rows(stored)
         .iter()
         .enumerate()
-        .map(|(index, row)| summary(AnnotationRef::edge(id, index), row))
+        .map(|(index, row)| summary(EdgeRef::new(id, index), row))
         .collect();
     Ok(json!({
         "reconstruction_label": node.label,
@@ -101,17 +103,42 @@ pub(super) fn get_annotation(
     Ok(out)
 }
 
-/// `select_annotation`: select a stored annotation as a click on its Scene
-/// tree row does, which replaces a selected measurement.
+/// `select_annotation`: select a stored edge as a click on its Scene tree row
+/// does, or, naming a vertex, that vertex as a click on its row in Annotation
+/// View does, including the reveal of its pixel in Image Detail.
 pub(super) fn select_annotation(
     state: &mut AppState,
     reconstruction_label: Option<&str>,
     kind: AnnotationKind,
     index: usize,
+    vertex: Option<usize>,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, reconstruction_label)?;
     let annotation = resolve_annotation(state, id, kind, index)?;
-    state.select_annotation(annotation);
+    select(state, annotation.into(), vertex)
+}
+
+/// Select `annotation`, of either kind, or its vertex `vertex` where one is
+/// named, and answer the `selection` block. A vertex it does not have is
+/// refused and selects nothing.
+pub(super) fn select(
+    state: &mut AppState,
+    annotation: AnnotationRef,
+    vertex: Option<usize>,
+) -> JsonReply {
+    match vertex {
+        Some(vertex) => {
+            let count = state.vertex_count(annotation).unwrap_or(0);
+            if vertex >= count {
+                return Err(ToolError::new(format!(
+                    "{} has {count} vertices, so there is no vertex {vertex}",
+                    annotation.lower_title()
+                )));
+            }
+            state.select_vertex(annotation, vertex);
+        }
+        None => state.select_annotation(annotation),
+    }
     render::selection_reply(state)
 }
 
@@ -122,7 +149,7 @@ fn resolve_annotation(
     id: ReconId,
     kind: AnnotationKind,
     index: usize,
-) -> Result<AnnotationRef, ToolError> {
+) -> Result<EdgeRef, ToolError> {
     let node = state.node(id).expect("resolved by the caller");
     let count = kind.count(node.edited().annotations());
     if index >= count {
@@ -134,7 +161,7 @@ fn resolve_annotation(
         )));
     }
     Ok(match kind {
-        AnnotationKind::Edge => AnnotationRef::edge(id, index),
+        AnnotationKind::Edge => EdgeRef::new(id, index),
     })
 }
 
@@ -148,10 +175,8 @@ fn bench_annotation<'a>(
     let node = state.node(id).expect("resolved by the caller");
     match node.history.current_bench().get(item) {
         Some(BenchItem::Annotation(annotation)) => Ok(annotation),
-        Some(BenchItem::Track(_)) => Err(ToolError::new(not_an_annotation(item, "track"))),
-        Some(BenchItem::Measurement(_)) => {
-            Err(ToolError::new(not_an_annotation(item, "measurement")))
-        }
+        Some(BenchItem::Track(_)) => Err(ToolError::new(a_track_not_an_annotation(item))),
+        Some(BenchItem::Measurement(_)) => Err(ToolError::new(a_measurement_not_an_edge(item))),
         None => Err(ToolError::new(format!(
             "Nothing on {}'s bench is called {item}.",
             node.label
@@ -477,7 +502,7 @@ pub(super) fn commit_bench_annotation(
 /// index, and whether it was replaced rather than appended.
 pub(super) fn committed_row(committed: &AnnotationCommitted) -> Value {
     json!({
-        "annotation_kind": committed.annotation.kind.name(),
+        "annotation_kind": committed.annotation.kind().name(),
         "annotation_index": committed.annotation.index(),
         "replaced": committed.replaced,
     })
@@ -511,9 +536,9 @@ pub(super) fn counts(edited: &sfmtool_core::EditedReconstruction) -> Value {
 /// One edge as `list_annotations` lists it: its kind and index, its label,
 /// the Scene tree row's text, and how many vertices it has in how many
 /// images.
-fn summary(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> Value {
+fn summary(annotation: EdgeRef, row: &EdgeAnnotationRow) -> Value {
     json!({
-        "annotation_kind": annotation.kind.name(),
+        "annotation_kind": annotation.kind().name(),
         "annotation_index": annotation.index(),
         "label": row.label,
         "row_text": annotations::row_text(annotation, row),

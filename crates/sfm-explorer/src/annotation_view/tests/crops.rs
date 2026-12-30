@@ -92,7 +92,7 @@ fn on_disk(dir: &std::path::Path, budget_bytes: u64) -> (AppState, ReconId, Task
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    state.select_measurement(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
     (state, id, queue)
 }
 
@@ -191,7 +191,7 @@ fn an_endpoint_whose_photograph_cannot_be_read_says_so() {
     let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
     let (requests, queue) = PhotographRequests::queued();
     state.photograph_requests = requests;
-    state.select_measurement(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
     let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     let texts = painted(&mut panel, &ctx, &state);
@@ -222,7 +222,7 @@ fn an_unreadable_crop_is_drawn_once_its_photograph_arrives() {
     let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
     let (requests, queue) = PhotographRequests::queued();
     state.photograph_requests = requests;
-    state.select_measurement(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
     let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     painted(&mut panel, &ctx, &state);
@@ -291,7 +291,7 @@ fn out_of_core_on_disk(
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    state.select_measurement(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
     (state, queue, paths)
 }
 

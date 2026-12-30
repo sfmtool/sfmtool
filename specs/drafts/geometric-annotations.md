@@ -25,7 +25,7 @@ text is in
 [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Beside those steps, the one selection of a
-stored measurement or annotation is built (panel step P1, below),
+stored annotation, a measurement or an edge, is built (panel step P1, below),
 SfM Explorer's Measurement View panel is renamed Annotation View (panel
 step P2), that panel shows an edge, stored or on the bench (panel step
 P3), and its Auto-Commit and its **Label** field cover an edge on the bench
@@ -49,7 +49,7 @@ the pull requests it adds
 (§ "[The panel steps](#the-panel-steps)"). They change choices the built
 parts of step 4 made: two separate selections, no panel for an edge, and an
 edge committed only on request. The first of those pull requests, panel step
-P1, is built: a stored measurement and a stored annotation share one
+P1, is built: a stored measurement and a stored edge share one
 selection, and the tool `select_annotation` selects an edge
 ([gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
 [gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)).
@@ -64,11 +64,17 @@ the edge's label
 ([gui/annotation-view.md § "Auto-Commit"](../gui/annotation-view.md#auto-commit)).
 The maintainer has since answered the four questions that section asked
 (§ "[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"):
-Annotation View is the panel's name and nothing else is renamed, with a
+Annotation View is the panel's name, with a
 better name for the panel welcome and none proposed; the panel's old wire
 name `measurement_view` is refused, with no alias; one Auto-Commit setting
 covers both kinds; and the order of the panel steps is left to whoever
 builds them. The rest of that section stays this draft's proposal.
+Decided by the maintainer on 2026-12-29, replacing the earlier rule that a
+measurement is not spoken of as an annotation: a measurement is a type of
+annotation, and the selected endpoint of a distance and the selected vertex of an
+edge are one selected vertex of the selected annotation
+(§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
+The viewer's state and the `selection` block are built that way (panel step P5).
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -2443,10 +2449,8 @@ Each is taken up where its subject is, and what the maintainer's words do
 not reach is written there as this draft's proposal:
 
 1. **The word *annotation* in the viewer (question 12).** Annotation View is
-   the panel's name, and nothing else is renamed. *Annotation* stays the
-   word of the `annotations/` section and its kinds, and a measurement is
-   not spoken of as an annotation in the Scene tree's groups, the tools or
-   the fields of `selection`
+   the panel's name. On whether a measurement is spoken of as an annotation
+   the maintainer has since decided, on 2026-12-29: it is one
    (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
    The maintainer is open to a better name for the panel, and this draft
    proposes none. That is the one part of the question still open.
@@ -2806,8 +2810,10 @@ where the item has two or more vertices, as a measurement item's does.
 
 ### The one selection
 
-Each paragraph below is a proposal. Panel step P1 built them, but for the
-edge's link and the vertex row, which panel step P3 built; P1's entry under
+Each paragraph below is a proposal, but for the two that name the decision of
+2026-12-29. Panel step P1 built them, but for the
+edge's link and the vertex row, which panel step P3 built, and for those two,
+which panel step P5 built; P1's entry under
 § "[The panel steps](#the-panel-steps)" says what it took for each point left
 open here. Where a paragraph says "today", it means the code before P1.
 
@@ -2815,23 +2821,27 @@ open here. Where a paragraph says "today", it means the code before P1.
 
 ```rust
 /// What Annotation View shows with its Edit box clear: one stored
-/// measurement or one stored annotation of the selected reconstruction.
-pub(crate) enum MeasurementOrAnnotationRef {
+/// annotation of the selected reconstruction, of either kind.
+pub(crate) enum AnnotationRef {
     Measurement(MeasurementRef),
-    Annotation(AnnotationRef),
+    Edge(EdgeRef),
 }
 
-// on AppState, in place of selected_measurement and selected_annotation
-pub(crate) selected_measurement_or_annotation: Option<MeasurementOrAnnotationRef>,
-pub(crate) selected_endpoint: Option<EndpointSide>, // only with a measurement selected
+// on AppState, in place of a field per kind
+pub(crate) selected_annotation: Option<AnnotationRef>,
+pub(crate) selected_vertex: Option<SelectedVertex>,
 ```
 
-`AppState::selected_measurement()` and `AppState::selected_annotation()`
-read the value as the two fields are read today, so the code that draws a
-row as selected, the measurement layers and the wire need no other change.
-The type's and the field's names here say only what they hold, and they
-are proposals like the rest. They name both kinds because a measurement is
-not spoken of as an annotation (question 12).
+`AppState::selected_measurement()` and `AppState::selected_edge()`
+read the value where only one kind is wanted, so the code that draws a
+row as selected and the measurement layers need no other change.
+
+**One selected vertex, for both kinds.** The decision of 2026-12-29: the
+selected endpoint of a distance and the selected vertex of an edge are one
+state, an index into the annotation's vertices, with one set of rules. A
+distance's endpoint a is its vertex 0 and b its vertex 1. The vertex is of the
+focused annotation item, or of the selected annotation where none is focused
+([gui/bench.md § "The selected vertex"](../gui/bench.md#the-selected-vertex)).
 
 **Selecting one replaces the other.** `select_measurement` and
 `select_annotation` each set the one value, so selecting a measurement
@@ -2891,14 +2901,12 @@ A focused track is not changed by this. It keeps the selected point with
 it, and the selection of a measurement or an edge is left alone while a
 track is focused, as the selected measurement is today.
 
-**`get_scene`'s `selection` keeps its three fields**, `measurement`,
-`measurement_endpoint` and `annotation`, with their contents as they are.
-What changes is that at most one of `measurement` and `annotation` is not
-null. A caller reads which. No field is renamed or removed, so a caller
-written against the block today reads it unchanged. One field holding
-either kind was considered and is not proposed: it would be a rename on the
-wire for no gain to a caller, and no one word names both kinds, since a
-measurement is not spoken of as an annotation (question 12).
+**`get_scene`'s `selection` names the one selected annotation once**, as
+`annotation`, with its `annotation_kind` (`distance` or `edge`) and its
+`annotation_index` within that kind, and the selected vertex of either kind as
+`vertex`, its index. This follows from the decision of 2026-12-29. It replaces the
+block P1 left, whose `measurement`, `measurement_endpoint` and `annotation`
+kept the two kinds apart.
 
 **The Action Log's texts stay**: `Selected distance #2 in dino`, `Selected
 edge #2 in dino`, `Deselected measurement`, `Deselected endpoint`,
@@ -2950,17 +2958,18 @@ of its own. It changes what these rows of
   `EditableAnnotation` stay two kinds of item with their own steps and
   commits, and the bench's item kinds stay `measurement` and `annotation`.
 - **The row maps.** A version keeps its measurement map and its annotation
-  map apart, and a `MeasurementRef` and an `AnnotationRef` each still name a
-  kind and a row within that kind.
+  map apart, and a `MeasurementRef` and an `EdgeRef` each still name a
+  row within its kind.
 - **The Scene tree's groups.** Measurements and Annotations stay two
   groups, and Bench Measurements and Bench Annotations two. The tree lists
   what the file holds, section by section, and its groups' names are the
-  sections'. One panel does not mean one group: the answer to question 12
-  renames the panel and nothing else.
+  sections'. Whether the decision of 2026-12-29 makes them one group is left to
+  a later step.
 - **The MCP tools' names and arguments**, the measurement tools and the
-  annotation tools both, but for the panel's name in `panel_name` and the
+  annotation tools both, but for the panel's name in `panel_name`, the
   additions above (`select_annotation`, and the Auto-Commit fields in the
-  replies of the edge's step tools).
+  replies of the edge's step tools), and the `vertex` argument of the two
+  selection tools (panel step P5).
 - **The Python API.** `SfmrReconstruction.measurements` and `.annotations`,
   the counts, the `sfmtool.bench` functions and `sfmtool.fileio`'s keys are
   untouched: none of them knows of a panel or a selection.
@@ -2969,18 +2978,31 @@ of its own. It changes what these rows of
 
 ### The word *annotation* in the viewer
 
-The draft and the glossary use *annotation* for what the `annotations/`
-section holds and *measurement* for what `measurements/` holds, and they
-give the difference as the reason for two sections: an annotation "states
-no quantity" (§ 1,
-[GLOSSARY.md § "Annotations"](../GLOSSARY.md#annotations)). The word
-already has a second use that the MCP catalog has to keep apart, a tool's
-annotations (§ 1). A panel titled Annotation View that shows distance
-measurements raises a further question: whether the viewer's wording now
-speaks of a measurement as a kind of annotation. The maintainer's sentence
-names the panel Annotation View and speaks of "annotations and
-measurements"; it does not say which is meant. The options that were put to
-the maintainer as question 12:
+**Decided by the maintainer, 2026-12-29**: "I think we should define a
+measurement as a type of annotation, so we don't need the "or" everywhere.
+Then, maybe use annotation vertex selection for both the endpoint in a distance
+measurement and the poly line vertex in an edge annotation".
+
+An **annotation** is something a person marks in the photographs of a
+reconstruction. It has a **kind**, *distance* or *edge* so far. A
+**measurement** is an annotation whose kind states a quantity; the distance is
+the only one so far. An annotation has **vertices**: an edge has one or more in
+order, and a distance has exactly two, which may still be called its endpoints
+where the text is about distances alone
+([GLOSSARY.md § "Annotations"](../GLOSSARY.md#annotations)).
+
+This replaces the earlier rule, that Annotation View is the panel's name and a
+measurement is not spoken of as an annotation. The viewer's selection and its
+spec text follow it, and so does the `selection` block of `get_scene` (panel step
+P5). Not yet changed: the MCP tools that come in a pair, one for each kind,
+the Scene tree's two groups, the names of the viewer's modules and files, the `.sfmr`
+format's two sections and the Python names. The format's `annotations/` section
+still holds the edges and not the distances, so the names that follow the
+section, `AnnotationsData` or `list_annotations` for instance, cover the edges
+alone. The word has another use that the MCP catalog has to keep apart, a tool's
+annotations (§ 1).
+
+The options that were put to the maintainer as question 12, before that decision:
 
 1. *The panel's title is a name and defines nothing.* *Annotation* keeps
    its one meaning, the section's. The panel is named for one of the two
@@ -2997,16 +3019,10 @@ the maintainer as question 12:
    match. This is the largest change, it renames tools on the wire, and it
    sets the viewer's words against the file's sections, which stay two.
 
-**Decided:** option 1. The maintainer: "Annotation view is the panel. Maybe
-you find a better name." Annotation View is the panel's name, and nothing
-else is renamed. *Annotation* stays the word of the `annotations/` section
-and its kinds. A measurement is not spoken of as an annotation. It follows
-that the Scene tree's groups, the tools and the fields of the `selection`
-block keep their names. The answer does not name
-`get_measurement_auto_commit` and `set_measurement_auto_commit`, which set
-a box that also governs edges; they keep their names because nothing but
-the panel is renamed. The rest
-of this section is written in those words.
+The answer then was "Annotation view is the panel. Maybe you find a better
+name.", which this draft took as option 1. The decision of 2026-12-29 is the wider
+sense of options 2 and 3. How far the renaming of option 3 goes, for the tools
+and the groups, is left to the steps that make it.
 
 The maintainer is open to a better name for the panel, and this draft
 proposes none. That is the one part of question 12 still open.
@@ -3192,10 +3208,9 @@ proposes none. That is the one part of question 12 still open.
     nothing, or a measurement is, in the viewer's wording, a kind of
     annotation, with the Scene tree's groups, the tools and the `selection`
     block's fields renamed to follow. Decided: Annotation View is the
-    panel's name and nothing else is renamed; *annotation* stays the
-    `annotations/` section's word, and a measurement is not spoken of as an
-    annotation in the groups, the tools or the `selection` fields
-    ("[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)").
+    panel's name, and, by the maintainer on 2026-12-29, a measurement is a
+    type of annotation. The `selection` fields follow; the groups and the
+    tools do not yet.
     Open: a better name for the panel, which the maintainer is open to and
     this draft does not propose.
 13. The panel's old wire name (§ 9, "The panel"). Decided: `annotation_view`
@@ -4025,7 +4040,8 @@ can carry the edges.
      fill and outline. Selecting it in the photograph does not scroll the row
      into view.
    - *What ends a selected vertex.* Its removal, another selected image and
-     another focused item. It follows its vertex through every step and through
+     another annotation (since panel step P5 the vertex goes between a stored edge and
+     its own item, and a stored edge's vertex can be selected with no item). It follows its vertex through every step and through
      one undo or redo, and a jump over several versions clears it unless the
      edge has the same vertices.
    - *The one flag that is set.* Its toggle is greyed, rather than taking a
@@ -4035,8 +4051,8 @@ can carry the edges.
      Vertices*, rather than a menu entry.
    - *The removal's entry.* *Remove Vertex N*, with the vertex's index, in a group
      of its own before *Save Patch...*.
-   - *Over MCP.* `get_scene` reports the selected vertex as `edge_vertex`. No tool
-     selects one, since each step tool names its vertex.
+   - *Over MCP.* `get_scene` reports the selected vertex as `vertex`, and since panel
+     step P5 the two selection tools select one.
 6. **The endpoint rule past a flat square.** The limit as a field of
    `MeasurementEndpointOptions`, `(s, t)` past the border, what a
    candidate and a refusal report, the reworded refusal, the Python
@@ -4149,9 +4165,8 @@ position in its row, and the framing of an edge on a double-click.
   of the type and the field are the draft's proposal and can be changed
   later without a change on the wire.
 
-  *Built: the one selection.* `AppState` holds
-  `selected_measurement_or_annotation`, and a stored measurement and a
-  stored annotation are never both selected. Its text is
+  *Built: the one selection.* `AppState` holds one value for either kind,
+  so a stored measurement and a stored edge are never both selected. Its text is
   [gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
   [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
   [gui/bench.md § "The focused item"](../gui/bench.md#the-focused-item),
@@ -4169,17 +4184,13 @@ position in its row, and the framing of an edge on a double-click.
   That there is one selection from the union is the maintainer's decision. Each point below is this step's choice, taken from § 9's proposal
   where it has one, and stays the maintainer's to change:
 
-  - *The state's names.* As § 9 proposes them: the type
-    `MeasurementOrAnnotationRef` and the field
-    `selected_measurement_or_annotation`, read through
-    `AppState::selected_measurement()` and `AppState::selected_annotation()`.
-    `selected_endpoint` stays a field of its own.
+  - *The state's names.* Those of this step named both kinds; panel step P5
+    has replaced them with the ones § 9 gives.
   - *The selected endpoint.* § 9 says only that it is kept "only with a
     measurement selected". Built: selecting an annotation clears it, and so
     does focusing an annotation item, with the measurement. It is still set
     for an endpoint of a focused measurement item that has no stored row, as
-    before, so it is never set while an annotation is selected and can be
-    set while nothing is.
+    before. Panel step P5 has since made it the one selected vertex.
   - *The Action Log.* As § 9 proposes: a selection that replaces one of the
     other kind writes its own `Selected …` row and no `Deselected …` row.
     No text changed.
@@ -4198,10 +4209,8 @@ position in its row, and the framing of an edge on a double-click.
     a measurement or an annotation item is focused and the one selection was
     its origin before the move (or both were none), the selection after the
     move is its origin at the version landed on.
-  - *The row maps.* Two, unchanged. `follow_measurement_rows`,
-    `follow_measurement_step` and `prune_measurement_selection` act only
-    while a measurement is selected, and the three for an annotation only
-    while an annotation is. An image sort moves the selection of neither
+  - *The row maps.* Two, unchanged. The selection follows the map of its own
+    kind (`AppState::follow_annotation_step`). An image sort moves the selection of neither
     kind, as before.
   - *`select_annotation`.* Takes `reconstruction_label` (the selected
     reconstruction where it names none), `annotation_kind` (default `edge`)
@@ -4216,9 +4225,8 @@ position in its row, and the framing of an edge on a double-click.
   - *A background task.* The draft does not say. `select_annotation` is
     taken while a task holds the node, as `select_measurement` and every
     other selection tool is: a selection pushes no version.
-  - *The wire's `selection` block.* Its three fields unchanged, as § 9
-    proposes; at most one of `measurement` and `annotation` is not null, and
-    `measurement_endpoint` is null whenever `measurement` is.
+  - *The wire's `selection` block.* This step left it as it was; panel step P5
+    has since given it one `annotation` and one `vertex`.
   - *The interaction rules.* Of the rows § 9 lists, this step changed G1's
     opening sentence and the sentence of G1's "A stored annotation" row that
     said the selected measurement stays. P2 has since changed the panel's
@@ -4333,8 +4341,8 @@ position in its row, and the framing of an edge on a double-click.
     *Commit* while the row holds the item.
   - *The edge's own label.* In the header of both states, read-only. § 9
     gives an item's label a field, which P4 has added.
-  - *The empty state.* Its line covers both kinds, `No measurement or
-    annotation selected`, and the measurements and the annotations are two
+  - *The empty state.* Its line covers both kinds, `No annotation
+    selected`, and the measurements and the edges are two
     lists with a heading each, in the Scene tree's order. A kind with nothing
     stored has no list. The two scroll together, where the measurements' list
     had no scroll area of its own.
@@ -4402,6 +4410,30 @@ position in its row, and the framing of an edge on a double-click.
   - *The **Label** field.* A measurement's label field, with the text being
     typed dropped when another item is focused, also one of the same label on
     another node's bench.
+
+- **P5. A measurement is an annotation.** The maintainer's decision of
+  2026-12-29 (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)"),
+  in the glossary, the viewer's selection and the `selection` block. *Built:*
+  `AnnotationRef` names a stored annotation of either kind and
+  `AppState::selected_annotation` holds the selected one;
+  `AppState::selected_vertex` holds the selected vertex of either kind, with one set of
+  rules in
+  [`bench/annotation/selected_vertex.rs`](../../crates/sfm-explorer/src/bench/annotation/selected_vertex.rs),
+  specified in
+  [gui/bench.md § "The selected vertex"](../gui/bench.md#the-selected-vertex). Each
+  point below is this step's choice, the maintainer's to change:
+
+  - *Where the two sets of rules differed.* A distance's endpoint could be selected
+    on the stored row and an edge's vertex only on the item, so the vertex of a stored edge
+    can now be selected too, by a click on its row or mark. An edge's vertex was
+    cleared when its item was unfocused and a distance's endpoint was not, so both are now
+    kept while the row and the item hold the same vertices.
+  - *The wire.* `annotation` with `annotation_kind` `distance` or `edge`, and
+    `vertex`, an index. `select_measurement` and `select_annotation` take `vertex` too.
+  - *The panel's list of edges* is headed `The edges X stores:`.
+  - *Not built in this step:* one tool in place of each pair, one group in the
+    Scene tree, the module and file names, and anything of the `.sfmr` format or the
+    Python names.
 
 Step 5 then adds what it adds today, and three things to the panel: the
 crop of each vertex with its arrow and ticks, the raise of the panel by the

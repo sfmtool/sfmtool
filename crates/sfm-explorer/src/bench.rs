@@ -50,12 +50,13 @@ use sfmtool_ops::{OpContext, OpError, TrackInputs};
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
+use crate::bench::annotation::VertexMove;
 use crate::click::{Click, RowClick};
 use crate::normal_step::NormalStep;
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, refusal_sentence, version_before, DECODE_AND_STEP};
-use crate::state::{AppState, MeasurementOrAnnotationRef};
+use crate::state::AppState;
 
 pub(crate) mod annotation;
 pub(crate) mod geometry;
@@ -404,8 +405,7 @@ fn clamp_note(clamped_from: Option<[f64; 2]>, landed: [f64; 2]) -> String {
     }
 }
 
-/// What Track View (a track) or Annotation View (a measurement or an
-/// annotation) shows while its *Edit* box is ticked: one item on one node's
+/// What Track View (a track) or Annotation View (an annotation) shows while its *Edit* box is ticked: one item on one node's
 /// bench, held in [`AppState::focused_item`].
 ///
 /// At most one in the viewer, and not part of any version: focusing and
@@ -638,24 +638,18 @@ impl AppState {
         if self.selected_recon != Some(focused.node) {
             self.select_recon(focused.node);
         }
-        // A measurement item or an annotation item selects its origin, the
-        // stored measurement or annotation, or clears the one selection of
-        // the two, whichever kind was selected, and leaves the point
-        // selection alone.
+        // An annotation item, of either kind, selects its origin, the stored
+        // annotation, or clears the annotation selection, whichever kind was
+        // selected, and leaves the point selection alone.
         match self.focused_item_kind() {
             Some(
                 sfmtool_core::bench::ItemKind::Measurement
                 | sfmtool_core::bench::ItemKind::Annotation,
-            ) => match self.focused_measurement_or_annotation_origin() {
-                Some(MeasurementOrAnnotationRef::Measurement(origin)) => {
-                    self.select_measurement(origin)
-                }
-                Some(MeasurementOrAnnotationRef::Annotation(origin)) => {
-                    self.select_annotation(origin)
-                }
+            ) => match self.focused_annotation_origin() {
+                Some(origin) => self.select_annotation(origin),
                 None => {
-                    self.selected_measurement_or_annotation = None;
-                    self.selected_endpoint = None;
+                    self.selected_annotation = None;
+                    self.settle_selected_vertex();
                 }
             },
             Some(sfmtool_core::bench::ItemKind::Track) | None => match self.focused_origin() {
@@ -691,10 +685,10 @@ impl AppState {
         self.most_recent_item(|held| held == kind)
     }
 
-    /// The most recently focused item that is a measurement or an annotation,
-    /// found as [`Self::most_recent_item_of`] finds one of a kind: what
-    /// ticking Annotation View's *Edit* box with neither selected focuses.
-    pub(crate) fn most_recent_measurement_or_annotation_item(&self) -> Option<(ReconId, String)> {
+    /// The most recently focused annotation item, of either kind, found as
+    /// [`Self::most_recent_item_of`] finds one of a kind: what ticking
+    /// Annotation View's *Edit* box with no annotation selected focuses.
+    pub(crate) fn most_recent_annotation_item(&self) -> Option<(ReconId, String)> {
         use sfmtool_core::bench::ItemKind;
         self.most_recent_item(|held| matches!(held, ItemKind::Measurement | ItemKind::Annotation))
     }
@@ -729,15 +723,18 @@ impl AppState {
         }
     }
 
-    /// The one place the focused item changes, so the selected observations
-    /// and the selected vertex go with it: they are indexes into the item that
-    /// was focused. A newly focused item moves to the front of
+    /// The one place the focused item changes, so the selected observations go
+    /// with it: they are indexes into the item that was focused. So does the
+    /// selected vertex, unless the change is between a stored annotation and
+    /// the item that has it for its origin, and the two hold the same vertices
+    /// ([`AppState::follow_selected_vertex`]). A newly focused item moves to the front of
     /// [`AppState::recent_items`].
     pub(crate) fn set_focused_item(&mut self, next: Option<FocusedItem>) {
         if self.focused_item != next {
+            let vertex = self.held_vertex();
             self.focused_item = next;
             self.bench_rows = None;
-            self.selected_vertex = None;
+            self.follow_selected_vertex(vertex, VertexMove::Other);
         }
         if let Some(next) = next {
             self.recent_items.retain(|recent| *recent != next);
@@ -2155,7 +2152,7 @@ impl AppState {
 
     /// Focus the item at `position` on `id`'s bench, which selects the node it
     /// is on, and raise the panel that edits it on it, Track View for a track
-    /// and Annotation View for a measurement or an annotation: a Scene tree
+    /// and Annotation View for an annotation: a Scene tree
     /// double-click on a Bench row.
     ///
     /// An item already focused writes no row: the gesture asked for the panel,
@@ -3391,7 +3388,8 @@ impl AppState {
     /// Push one bench step as the node's next version and write its row.
     ///
     /// The focused item is unfocused when the step took it off the bench
-    /// ([`Self::settle_focused_item`]).
+    /// ([`Self::settle_focused_item`]), and a vertex selected in it goes to the
+    /// stored annotation it came from, as an unfocus takes it.
     fn push_bench_step(&mut self, index: usize, bench: Bench, text: String) {
         self.push_bench_step_reported(index, bench, text, None);
     }
@@ -3405,6 +3403,7 @@ impl AppState {
         text: String,
         report: Option<(Instant, Vec<Detail>)>,
     ) {
+        let vertex = self.held_vertex();
         let node = &mut self.scene[index];
         let id = node.id;
         let serial = node.history.push_bench(Arc::new(bench), text.clone());
@@ -3418,6 +3417,7 @@ impl AppState {
             None => self.action_log.record(Kind::Bench, text),
         }
         self.settle_focused_item(id);
+        self.follow_selected_vertex(vertex, VertexMove::Other);
     }
 
     /// The node, its bench and the track a step on one item acts on.
@@ -3434,9 +3434,7 @@ impl AppState {
         let track = match bench.get(label) {
             Some(BenchItem::Track(track)) => Arc::clone(track),
             Some(BenchItem::Measurement(_)) => return Err(measurement::not_a_track(label)),
-            Some(BenchItem::Annotation(_)) => {
-                return Err(measurement::an_annotation_not(label, "track"))
-            }
+            Some(BenchItem::Annotation(_)) => return Err(measurement::an_edge_not_a_track(label)),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         Ok((index, bench, track))

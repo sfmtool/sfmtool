@@ -241,23 +241,16 @@ pub(super) fn selection(state: &AppState) -> Value {
                 .node(point.recon)
                 .map(|node| scene::point_id(node, point.index())),
         })),
-        "measurement": state.selected_measurement().map(|measurement| json!({
-            "reconstruction_label": label_of(state, measurement.recon),
-            "measurement_kind": measurement.kind.name(),
-            "measurement_index": measurement.index(),
-        })),
-        // `a` or `b`, the endpoint of the selected measurement a click on its
-        // block selected, or null.
-        "measurement_endpoint": state.selected_endpoint.map(|side| side.wire_name()),
-        "annotation": state.selected_annotation().map(|annotation| json!({
-            "reconstruction_label": label_of(state, annotation.recon),
-            "annotation_kind": annotation.kind.name(),
+        // The selected stored annotation, of either kind: the distance or edge
+        // at that index within its kind's rows.
+        "annotation": state.selected_annotation.map(|annotation| json!({
+            "reconstruction_label": label_of(state, annotation.recon()),
+            "annotation_kind": annotation.kind_name(),
             "annotation_index": annotation.index(),
         })),
-        // The index of the focused edge item's selected vertex, or null.
-        "edge_vertex": state
-            .focused_item()
-            .and_then(|focused| state.selected_edge_vertex(focused.node)),
+        // The selected vertex of the focused annotation item, or of
+        // `annotation` where none is focused; a distance's are 0 and 1.
+        "vertex": state.selected_annotation_vertex(),
     })
 }
 

@@ -875,18 +875,15 @@ fn opening_a_measurement_never_covers_the_scene_tree() {
 /// task holds the node is one failed row and raises nothing.
 #[test]
 fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
-    use crate::annotations::AnnotationRef;
+    use crate::annotations::EdgeRef;
     use crate::background::{Finished, Operation};
     use crate::dock::Tab;
     let (mut state, id) = crate::annotations::fixture::editable_edged_state();
     state.hide_panel(Tab::AnnotationView);
     assert!(!state.is_panel_open(Tab::AnnotationView));
-    super::apply_annotation_open(&mut state, AnnotationRef::edge(id, 1));
-    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
-    assert_eq!(
-        state.selected_annotation(),
-        Some(AnnotationRef::edge(id, 1))
-    );
+    super::apply_annotation_open(&mut state, EdgeRef::new(id, 1));
+    assert_eq!(state.focused_edge_label(id), Some("edge #1"));
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert!(state.panel_is_in_front(Tab::AnnotationView));
 
     state.hide_panel(Tab::AnnotationView);
@@ -898,7 +895,7 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
         )
         .expect("nothing else is running");
     let rows = state.action_log.entries().count();
-    super::apply_annotation_open(&mut state, AnnotationRef::edge(id, 0));
+    super::apply_annotation_open(&mut state, EdgeRef::new(id, 0));
     assert!(!state.is_panel_open(Tab::AnnotationView));
     assert_eq!(state.bench_annotation(id, "edge #0"), None);
     let last = state.action_log.entries().last().expect("a row");
@@ -912,13 +909,13 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
 /// there while the edge goes on the bench.
 #[test]
 fn opening_an_annotation_never_covers_the_scene_tree() {
-    use crate::annotations::AnnotationRef;
+    use crate::annotations::EdgeRef;
     use crate::dock::Tab;
     let (mut state, id) = crate::annotations::fixture::editable_edged_state();
     crate::test_support::dock_behind_the_scene_tree(&mut state, Tab::AnnotationView);
     assert_eq!(state.focused_item(), None);
-    super::apply_annotation_open(&mut state, AnnotationRef::edge(id, 1));
-    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    super::apply_annotation_open(&mut state, EdgeRef::new(id, 1));
+    assert_eq!(state.focused_edge_label(id), Some("edge #1"));
     assert!(state.panel_is_in_front(Tab::SceneGraph));
     assert!(!state.panel_is_in_front(Tab::AnnotationView));
 }

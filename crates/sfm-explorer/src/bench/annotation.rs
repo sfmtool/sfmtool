@@ -20,8 +20,9 @@ use sfmtool_core::bench::{
 };
 
 use crate::action_log::{version_step_text, Kind};
-use crate::annotations::AnnotationRef;
+use crate::annotations::EdgeRef;
 use crate::bench::measurement::{lower_first, AutoCommit};
+use crate::bench::FocusedItem;
 use crate::bench::ViewOnlyStep;
 use crate::document::AnnotationMap;
 use crate::scene::{ReconId, SceneNode};
@@ -30,7 +31,7 @@ use crate::state::AppState;
 
 mod selected_vertex;
 
-pub(crate) use selected_vertex::SelectedVertex;
+pub(crate) use selected_vertex::{SelectedVertex, VertexMove, VertexOwner};
 
 #[cfg(test)]
 mod tests;
@@ -52,7 +53,7 @@ pub(crate) struct PutAnnotation {
 pub(crate) struct AnnotationCommitted {
     /// The row written, or the row that already held the item where the
     /// commit wrote nothing.
-    pub(crate) annotation: AnnotationRef,
+    pub(crate) annotation: EdgeRef,
     /// Whether a stored row was replaced, rather than one appended.
     pub(crate) replaced: bool,
     /// Whether a version was pushed.
@@ -192,16 +193,22 @@ fn commit_refused(label: &str, refusal: &bench::AnnotationCommitRefusal) -> Stri
     format!("Cannot commit {label}: {refusal}.")
 }
 
-/// The sentence a step asked for an annotation names a track or a measurement
-/// item with (`held`, the kind of item the label names).
-pub(crate) fn not_an_annotation(label: &str, held: &str) -> String {
-    format!("{label} is a {held}, not an annotation.")
+/// The sentence a step asked for an edge names a track with.
+pub(crate) fn a_track_not_an_annotation(label: &str) -> String {
+    format!("{label} is a track, not an annotation.")
+}
+
+/// The sentence a step asked for an edge names a measurement item with: both
+/// are annotations, and the measurement tools are the ones that take a
+/// distance.
+pub(crate) fn a_measurement_not_an_edge(label: &str) -> String {
+    format!("{label} is a measurement, not an edge: the measurement tools take it.")
 }
 
 impl AppState {
     /// The label the focused item carries on `id`'s bench when it is an
     /// annotation, or `None`: what Annotation View shows with its toolbar.
-    pub(crate) fn focused_annotation_label(&self, id: ReconId) -> Option<&str> {
+    pub(crate) fn focused_edge_label(&self, id: ReconId) -> Option<&str> {
         let label = self.focused_item_label(id)?;
         self.bench(id)?.annotation(label).map(|_| label)
     }
@@ -249,15 +256,14 @@ impl AppState {
     ///
     /// While an annotation item is focused, the selected annotation is this
     /// or none.
-    pub(crate) fn focused_annotation_origin(&self) -> Option<AnnotationRef> {
+    pub(crate) fn focused_edge_origin(&self) -> Option<EdgeRef> {
         let focused = *self.focused_item()?;
         let node = self.node(focused.node)?;
         let bench = node.history.current_bench();
         let item = bench.annotation(bench.label_of(focused.item)?)?;
         let index = self.resolved_annotation_origin(node, item)?;
-        Some(AnnotationRef {
+        Some(EdgeRef {
             recon: focused.node,
-            kind: item.kind(),
             index,
         })
     }
@@ -265,7 +271,7 @@ impl AppState {
     /// The label of the item on `annotation`'s node's bench that came from
     /// that stored annotation: its origin, followed to the cursor, is that
     /// row. `None` when no item did.
-    pub(crate) fn bench_item_from_annotation(&self, annotation: AnnotationRef) -> Option<String> {
+    pub(crate) fn bench_item_from_annotation(&self, annotation: EdgeRef) -> Option<String> {
         let node = self.node(annotation.recon)?;
         node.history
             .current_bench()
@@ -273,7 +279,7 @@ impl AppState {
             .iter()
             .find(|entry| match &entry.item {
                 BenchItem::Annotation(item) => {
-                    item.kind() == annotation.kind
+                    item.kind() == annotation.kind()
                         && self.resolved_annotation_origin(node, item) == Some(annotation.index)
                 }
                 BenchItem::Track(_) | BenchItem::Measurement(_) => false,
@@ -296,16 +302,16 @@ impl AppState {
     /// Allowed on a view-only bench, as putting a measurement on one is.
     pub(crate) fn put_annotation_on_bench(
         &mut self,
-        annotation: AnnotationRef,
+        annotation: EdgeRef,
     ) -> Result<PutAnnotation, String> {
         let index = self.node_index(annotation.recon)?;
         if !self.holds_annotation(annotation) {
             let node = &self.scene[index];
-            let count = annotation.kind.count(node.edited().annotations());
+            let count = annotation.kind().count(node.edited().annotations());
             return Err(format!(
                 "{} stores {count} {} annotation{}, so there is no {}.",
                 node.label,
-                annotation.kind.name(),
+                annotation.kind().name(),
                 if count == 1 { "" } else { "s" },
                 annotation.lower_title()
             ));
@@ -323,7 +329,7 @@ impl AppState {
         let (next, label) = bench::put_annotation(
             node.history.current_bench(),
             node.edited(),
-            annotation.kind,
+            annotation.kind(),
             annotation.index,
             serial.as_u64(),
         )
@@ -433,9 +439,8 @@ impl AppState {
             }
         };
         let done = AnnotationCommitted {
-            annotation: AnnotationRef {
+            annotation: EdgeRef {
                 recon: id,
-                kind: commit.kind,
                 index: commit.index,
             },
             replaced: commit.replaced,
@@ -572,8 +577,8 @@ impl AppState {
         let bench = Arc::clone(node.history.current_bench());
         let item = match bench.get(label) {
             Some(BenchItem::Annotation(item)) => Arc::clone(item),
-            Some(BenchItem::Track(_)) => return Err(not_an_annotation(label, "track")),
-            Some(BenchItem::Measurement(_)) => return Err(not_an_annotation(label, "measurement")),
+            Some(BenchItem::Track(_)) => return Err(a_track_not_an_annotation(label)),
+            Some(BenchItem::Measurement(_)) => return Err(a_measurement_not_an_edge(label)),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         let edited = node.edited();
@@ -732,17 +737,29 @@ impl AppState {
         let next_bench = bench
             .replace(label, BenchItem::Annotation(Arc::new(next)))
             .map_err(|e| format!("Cannot install that step: {e}"))?;
-        // Where the step puts the selected vertex, which is of the focused
-        // item and so may be of another.
-        let selected = self
-            .selected_vertex_item()
-            .filter(|(_, s)| s.item.node == id && bench.id(label) == Some(s.item.item));
+        // The selected vertex follows the step where it is of this item, or
+        // of the stored row the item came from, where that holds the item's
+        // vertices and the step is committed to it.
+        let vertex = self.held_vertex();
+        let of_item = bench.id(label).is_some_and(|item| {
+            let item = FocusedItem { node: id, item };
+            vertex.as_ref().is_some_and(|held| held.is_of_item(item))
+        });
+        let of_row = self
+            .resolved_annotation_origin(&self.scene[index], &item)
+            .is_some_and(|row| {
+                let row = EdgeRef::new(id, row as usize);
+                vertex
+                    .as_ref()
+                    .is_some_and(|held| held.is_of_row(row, &item))
+            });
         done.commit = self.push_annotation_version(index, next_bench, label, text)?;
-        if let Some((_, selected)) = selected {
-            self.selected_vertex =
-                selected_vertex::after_step(step, item.vertex_count(), selected.vertex)
-                    .map(|vertex| SelectedVertex { vertex, ..selected });
-        }
+        let change = if of_item || (of_row && done.commit.committed().is_some()) {
+            VertexMove::Step(step)
+        } else {
+            VertexMove::Other
+        };
+        self.follow_selected_vertex(vertex, change);
         if let Some(committed) = done.commit.committed() {
             self.select_annotation(committed.annotation);
         }
@@ -843,8 +860,8 @@ impl AppState {
         let bench = Arc::clone(node.history.current_bench());
         let item = match bench.get(label) {
             Some(BenchItem::Annotation(item)) => Arc::clone(item),
-            Some(BenchItem::Track(_)) => return Err(not_an_annotation(label, "track")),
-            Some(BenchItem::Measurement(_)) => return Err(not_an_annotation(label, "measurement")),
+            Some(BenchItem::Track(_)) => return Err(a_track_not_an_annotation(label)),
+            Some(BenchItem::Measurement(_)) => return Err(a_measurement_not_an_edge(label)),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         let origin = self.resolved_annotation_origin(node, &item);
@@ -852,20 +869,21 @@ impl AppState {
         let commit = bench::commit_annotation(node.edited(), &item, origin)
             .map_err(|e| commit_refused(label, &e))?;
         let done = AnnotationCommitted {
-            annotation: AnnotationRef {
+            annotation: EdgeRef {
                 recon: id,
-                kind: commit.kind,
                 index: commit.index,
             },
             replaced: commit.replaced,
             changed: commit.wrote,
         };
         let text = commit.label(&node_label);
+        let vertex = self.held_vertex();
         if commit.wrote {
             self.push_annotation_commit(index, &bench, label, &item, commit, text)?;
         } else {
             self.no_effect(text);
         }
+        self.follow_selected_vertex(vertex, VertexMove::Other);
         self.select_annotation(done.annotation);
         Ok(done)
     }
@@ -883,14 +901,14 @@ impl AppState {
     /// through the version graph. An item whose origin was the deleted row
     /// stays on the bench with no row to replace, so committing it adds the
     /// annotation back.
-    pub(crate) fn delete_annotation(&mut self, annotation: AnnotationRef) -> Result<(), String> {
+    pub(crate) fn delete_annotation(&mut self, annotation: EdgeRef) -> Result<(), String> {
         let index = self.node_index(annotation.recon)?;
         if let Some(why) = self.edit_refusal(annotation.recon) {
             return Err(why);
         }
         let node = &self.scene[index];
         let (value, rows) =
-            bench::delete_annotation(node.edited(), annotation.kind, annotation.index)
+            bench::delete_annotation(node.edited(), annotation.kind(), annotation.index)
                 .map_err(|e| format!("Cannot delete that annotation: {e}"))?;
         let text = format!("Deleted {} in {}", annotation.lower_title(), node.label);
         let node = &mut self.scene[index];
@@ -900,12 +918,12 @@ impl AppState {
             bench,
             None,
             crate::document::PointMap::Removed(Vec::new()),
-            AnnotationMap::of(annotation.kind, rows.clone()).into(),
+            AnnotationMap::of(annotation.kind(), rows).into(),
             text.clone(),
             None,
         );
         let parent = version_before(node, serial);
-        self.follow_annotation_rows(annotation.recon, &rows);
+        self.follow_annotation_step(annotation.recon, serial, false);
         self.action_log
             .record(Kind::Edit, version_step_text(&text, parent, serial));
         Ok(())

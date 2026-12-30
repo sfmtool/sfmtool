@@ -1,22 +1,25 @@
 # Annotation View
 
-A measurement in an `.sfmr` file is a real-world quantity tied to places in the
-photographs. A distance measurement is a length, such as one taken with a tape
-measure, between two **endpoints**, each a pixel in one image. SfM Explorer
+An **annotation** is something a person marks in the photographs of a
+reconstruction. It has a **kind**, *distance* or *edge*, and **vertices**, the
+places marked ([GLOSSARY.md § "Annotations"](../GLOSSARY.md#annotations)). The
+**Annotation View** panel shows one, stored or on the bench.
+
+A measurement is an annotation whose kind states a real-world quantity. A distance measurement is a length, such as one taken with a tape
+measure, between its two vertices, the **endpoints**, each a pixel in one image. SfM Explorer
 shows these measurements so a person can see whether the reconstruction agrees
 with them. If the reconstruction has a physical unit, the question is how far
 off its distance is. If it has none, the question is what scale the
 measurement would give it. The Scene tree lists a reconstruction's
-measurements, one row each, and the **Annotation View** panel shows one of
+measurements, one row each, and the panel shows one of
 them: where each endpoint sits in its photograph, which point of the
 reconstruction it lands on and how that was decided, and what the
 reconstruction makes of the length between them. The 3D position of an
 endpoint comes from
 [core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md).
 
-The panel also shows a stored annotation, which states no quantity and says
-only where something is. The one kind is the **edge**, a polyline along an edge
-of the scene, each of its **vertices** a pixel in one image. The panel lists
+An **edge** states no quantity and says only where something is: a polyline along an edge
+of the scene, each of its vertices a pixel in one image. The panel lists
 its vertices, and sets the label of, commits, renames or discards one that is
 on the bench (§ "The edge"). Image Detail draws the selected edge and the one
 being edited on the photograph, with the direction of the edge at each vertex
@@ -92,30 +95,32 @@ pub(crate) struct MeasurementRef {
 
 pub(crate) enum EndpointSide { A, B } // endpoint 0 and 1 of the format
 
-/// A stored measurement or a stored annotation: what the one selection of
-/// the two holds (state.rs).
-pub(crate) enum MeasurementOrAnnotationRef {
+/// A stored annotation of either kind (annotations.rs). `From` takes each
+/// kind's own reference, which the calls below accept as `impl Into`.
+pub(crate) enum AnnotationRef {
     Measurement(MeasurementRef),
-    Annotation(AnnotationRef),
+    Edge(EdgeRef), // the node and the row
 }
 
 // on AppState, beside selected_point
-pub(crate) selected_measurement_or_annotation: Option<MeasurementOrAnnotationRef>,
-pub(crate) selected_endpoint: Option<EndpointSide>, // never with an annotation selected
+pub(crate) selected_annotation: Option<AnnotationRef>,
+pub(crate) selected_vertex: Option<SelectedVertex>, // bench.md § "The selected vertex"
 
 impl AppState {
-    /// The selected measurement, or None where none or an annotation is.
+    /// The selected annotation where it is a measurement, and where it is an
+    /// edge.
     pub(crate) fn selected_measurement(&self) -> Option<MeasurementRef>;
-    pub(crate) fn select_measurement(&mut self, measurement: MeasurementRef);
-    pub(crate) fn select_endpoint(&mut self, measurement: MeasurementRef, side: EndpointSide);
-    /// A click (G1): `select_measurement`, or on the one selected a
-    /// Ctrl-click deselects it and its endpoint.
-    pub(crate) fn click_measurement(&mut self, measurement: MeasurementRef, click: Click);
-    /// A click (G1): `select_endpoint`, or on the one selected a Ctrl-click
-    /// deselects the endpoint alone.
-    pub(crate) fn click_endpoint(&mut self, measurement: MeasurementRef, side: EndpointSide,
-                                 click: Click);
-    pub(crate) fn prune_measurement_selection(&mut self);
+    pub(crate) fn selected_edge(&self) -> Option<EdgeRef>;
+    pub(crate) fn select_annotation(&mut self, annotation: impl Into<AnnotationRef>);
+    pub(crate) fn select_vertex(&mut self, annotation: impl Into<AnnotationRef>, vertex: usize);
+    /// A click (G1): `select_annotation`, or on the one selected a Ctrl-click
+    /// deselects it and its vertex.
+    pub(crate) fn click_annotation(&mut self, annotation: impl Into<AnnotationRef>, click: Click);
+    /// A click (G1): `select_vertex`, or on the one selected a Ctrl-click
+    /// deselects the vertex alone.
+    pub(crate) fn click_vertex(&mut self, annotation: impl Into<AnnotationRef>, vertex: usize,
+                               click: Click);
+    pub(crate) fn prune_selected_annotation(&mut self);
 
     // The bench (bench.md § "Measurement items").
     pub(crate) fn put_measurement_on_bench(&mut self, measurement: MeasurementRef)
@@ -134,7 +139,7 @@ impl AppState {
     /// Why the 3D view's entry is greyed, by node.
     pub(crate) fn measurement_start(&self) -> MeasurementStart;
     /// The panel's Edit box (§ "The Edit box").
-    pub(crate) fn set_measurement_or_annotation_editing(&mut self, id: ReconId, on: bool)
+    pub(crate) fn set_annotation_editing(&mut self, id: ReconId, on: bool)
         -> Result<(), String>;
     pub(crate) fn commit_bench_measurement(&mut self, id: ReconId, label: &str)
         -> Result<MeasurementCommitted, String>;
@@ -170,14 +175,13 @@ impl AppState {
     pub(crate) fn endpoint_target(&self) -> Option<EndpointTarget>;
     pub(crate) fn delete_measurement(&mut self, measurement: MeasurementRef)
         -> Result<(), String>;
-    /// Select endpoint `side` of the focused item, as `select_endpoint` does
-    /// for a stored row.
-    pub(crate) fn select_item_endpoint(&mut self, id: ReconId, side: EndpointSide);
-    /// A click on an endpoint block or mark of the focused item (G1):
-    /// `select_item_endpoint`, or on the one selected a Ctrl-click deselects
-    /// the endpoint alone.
-    pub(crate) fn click_item_endpoint(&mut self, id: ReconId, side: EndpointSide,
-                                      click: Click);
+    /// Select vertex `vertex` of the focused annotation item, as
+    /// `select_vertex` does for a stored row.
+    pub(crate) fn select_item_vertex(&mut self, id: ReconId, vertex: usize);
+    /// A click on a block, a row or a mark of the focused item (G1):
+    /// `select_item_vertex`, or on the one selected a Ctrl-click deselects
+    /// the vertex alone.
+    pub(crate) fn click_item_vertex(&mut self, id: ReconId, vertex: usize, click: Click);
 }
 
 /// The readings of the version a node shows, resolved once per version.
@@ -288,11 +292,10 @@ pub(crate) enum MeasurementGesture {
     LookThrough(DrawnId, EndpointSide),
     SetEndpoint(EndpointSet),
     // On an edge drawn in Image Detail.
-    SelectEdge(AnnotationRef, Click),
-    // A vertex of the focused edge item.
-    SelectVertex(VertexTarget, Click),
-    // The stored edge to select, or `None` for the focused edge item.
-    LookThroughVertex(Option<AnnotationRef>, VertexTarget),
+    SelectEdge(EdgeRef, Click),
+    // A vertex of the stored edge, or, with `None`, of the focused edge item.
+    SelectVertex(Option<EdgeRef>, VertexTarget, Click),
+    LookThroughVertex(Option<EdgeRef>, VertexTarget),
     // A released drag of a mark or a tip of the focused edge item.
     EditEdge { node: ReconId, item: String, step: AnnotationStep },
 }
@@ -336,11 +339,11 @@ disagree (G8):
 MeasurementGesture::SelectEndpoint(DrawnId::Stored(MeasurementRef::distance(id, 2)),
                                    EndpointSide::B, Click::Select)
 // applied as
-state.click_endpoint(MeasurementRef::distance(id, 2), EndpointSide::B, Click::Select);
+state.click_vertex(MeasurementRef::distance(id, 2), EndpointSide::B.index(), Click::Select);
 ```
 
 On the focused item a mark's click is applied through
-`AppState::click_item_endpoint`, as the click on the item's endpoint block is,
+`AppState::click_item_vertex`, as the click on the item's endpoint block is,
 and a click on the item's line asks for nothing.
 
 The reference pixel and the spot's pixel are in
@@ -353,85 +356,83 @@ core's `texel_pixel`, the one `endpoint_views` offers its views through.
 The reference carries the kind because each kind's rows are numbered within
 their own subsection of the file, and a later kind would otherwise reuse the
 same indexes. A click on a Scene tree row or on a link in the panel's empty
-state goes through `AppState::click_measurement`, and a click on an endpoint
-block through `AppState::click_endpoint`, the G1 path that tells a Ctrl-click
-from a click. Their click, and the `select_measurement` tool without and with
-its `endpoint` argument, select through `AppState::select_measurement` and
-`AppState::select_endpoint`, so the gestures and the wire cannot disagree:
+state goes through `AppState::click_annotation`, and a click on an endpoint
+block or a vertex row through `AppState::click_vertex`, the G1 path that tells a Ctrl-click
+from a click. Their click, and the `select_measurement` and `select_annotation`
+tools without and with their `vertex` argument, select through
+`AppState::select_annotation` and `AppState::select_vertex`, so the gestures and the wire cannot disagree:
 
 ```rust
 // A row click.
-state.click_measurement(MeasurementRef::distance(id, 2), Click::Select);
+state.click_annotation(MeasurementRef::distance(id, 2), Click::Select);
 // A click on endpoint A's block.
-state.click_endpoint(MeasurementRef::distance(id, 2), EndpointSide::A, Click::Select);
-// The select_measurement tool with endpoint "A".
-state.select_endpoint(MeasurementRef::distance(id, 2), EndpointSide::A);
+state.click_vertex(MeasurementRef::distance(id, 2), EndpointSide::A.index(), Click::Select);
+// The select_measurement tool with vertex 0, which is endpoint A.
+state.select_vertex(MeasurementRef::distance(id, 2), 0);
 ```
 
 ## The selection
 
-A measurement is selected the way a point is: one selected measurement in the
-whole viewer, inside the selected reconstruction.
-
-**A stored measurement and a stored annotation share one selection.** At most
-one of them is selected at a time: `AppState::selected_measurement_or_annotation`
-holds either a `MeasurementRef` or an `AnnotationRef`
-([scene-graph.md](scene-graph.md) § "Tree rows", the Annotations group), and
-`AppState::selected_measurement()` reads it as the selected measurement, or
-none where an annotation is selected. Selecting a measurement deselects a
-selected annotation, and selecting an annotation deselects the selected
-measurement and its endpoint, by every gesture, step and tool that selects
-either: a click on a row, on a link in the panel's empty state or on a
-measurement's line in a view, `select_measurement` and `select_annotation`, a
+An annotation is selected the way a point is: one selected annotation in the
+whole viewer, of either kind, inside the selected reconstruction.
+`AppState::selected_annotation` holds it as an `AnnotationRef`, and
+`AppState::selected_measurement()` and `AppState::selected_edge()` read it where
+only one kind is wanted. Selecting an annotation replaces the selected one and
+clears the selected vertex, by every gesture, step and tool that selects
+one: a click on a row, on a link in the panel's empty state or on its
+line in a view, `select_measurement` and `select_annotation`, a
 put on the bench, a commit, which selects the row it wrote, and focusing an
 item. The Action Log takes the one `Selected …` row of the new selection and
 no `Deselected …` row for the one it replaced, as selecting a point while
 another point is selected does. So with *Show all measurements* off, selecting
-an annotation stops the views drawing the measurement that was selected
+an edge stops the views drawing the measurement that was selected
 (§ "Drawing measurements").
 
-**Selecting a measurement selects it and its reconstruction, and nothing
+**Selecting an annotation selects it and its reconstruction, and nothing
 more.** Selecting the reconstruction keeps the other selections inside it, as
-selecting a reconstruction does. Neither endpoint's image nor its point is
+selecting a reconstruction does. No vertex's image nor its point is
 selected, so the 3D view and Image Detail stay where they are.
-It clears `selected_endpoint`. A measurement the version on screen does not
+An annotation the version on screen does not
 hold selects nothing.
 
-**Selecting an endpoint is selecting an observation.** An endpoint is a pixel
-in one photograph, as an observation is, so a click on its block does what a
-click on a Track View row does: it selects the measurement, then the endpoint's
+**Selecting a vertex is selecting an observation.** A vertex, an endpoint of a
+distance or a vertex of an edge, is a pixel
+in one photograph, as an observation is, so a click on its block or row does what a
+click on a Track View row does: it selects the annotation, then the vertex's
 image with its pixel for Image Detail to reveal (`AppState::reveal_in_image`),
-then the endpoint. The 3D viewer, the Image Browser and Image Detail follow the
-image, and the selected point is left alone. Selecting another image clears the
-endpoint.
+then the vertex. The 3D viewer, the Image Browser and Image Detail follow the
+image, and the selected point is left alone. An endpoint that is not placed is
+selected with no image. One vertex is selected at a time, of the focused
+annotation item or else of the selected annotation, and
+[bench.md](bench.md) § "The selected vertex" says what keeps, moves and clears it.
 
 **The selection follows the version.** Measurements are never renumbered by a
 point edit. Deleting an image drops the measurements with an endpoint in it and
 renumbers the rows after them, as `SfmrReconstruction::subset_by_image_indices`
 does, and deleting a measurement drops its row and renumbers the rows after
 it; the selection moves with its measurement, or is cleared where its
-measurement was dropped (`AppState::follow_measurement_rows`). Each such
+measurement was dropped. Each such
 version keeps that renumbering as its measurement map
 ([document-model.md](document-model.md)), and **an undo or a redo carries the
-selection across it** (`AppState::follow_measurement_step`): an undo of the
+selection across it** (`AppState::follow_annotation_step`): an undo of the
 delete puts the selection back on the measurement that was selected, at the
 row it holds again, and a redo moves it down once more. A row the step being
 redone drops clears the selection. When the move ends, and again every frame
-before the panels draw, `AppState::prune_measurement_selection` clears a
+before the panels draw, `AppState::prune_selected_annotation` clears a
 selection whose row the version on screen does not hold, such as one on a row
 an undone commit had appended. A cleared selection stays cleared when a later
-step brings the row back, except while a measurement item is focused and its
+step brings the row back, except while an annotation item is focused and its
 origin was the selection (or both were none, its row gone) before the move:
-the selected measurement is then the item's origin at the cursor, so an undo
+the selected annotation is then the item's origin at the cursor, so an undo
 or a redo that brings the origin's row back selects it again, with no Action
 Log row beside the move's own. A selection the person cleared while the item
 stayed focused stays cleared across an undo or a redo.
 
-The selection follows the measurement map only while it is a measurement. An
-edit that renumbers the annotations' rows and not the measurements', such as
-deleting an annotation, leaves a selected measurement on its row, and an
-image delete, which renumbers both kinds, moves a selected measurement by its
-measurement rows and a selected annotation by its annotation rows.
+An edge is followed in the same way, each kind by the row map of its own. An
+edit that renumbers the edges' rows and not the measurements', such as
+deleting an edge, leaves a selected measurement on its row, and an
+image delete, which renumbers both kinds, moves a selected measurement by the
+measurement rows and a selected edge by the annotation rows.
 
 ## The readings
 
@@ -564,17 +565,17 @@ exclude each other:
 | The state | The panel shows |
 |---|---|
 | A measurement item focused, the box ticked | The item with the controls that edit it (§ "The edited mode") |
-| An annotation item focused, the box ticked | The item's toolbar, header and vertices (§ "The edge") |
+| An edge item focused, the box ticked | The item's toolbar, header and vertices (§ "The edge") |
 | A stored measurement selected, the box clear | The header, then the body for its kind, read-only, as below |
 | A stored edge selected, the box clear | Its header and its vertices, read-only (§ "The edge") |
-| Neither selected | `No measurement or annotation selected`, then the lists below |
+| No annotation selected | `No annotation selected`, then the lists below |
 
-**Neither selected**: the reconstruction's measurements, then its annotations,
+**No annotation selected**: the reconstruction's measurements, then its edges,
 each listed as the Scene tree lists it, as a link that selects it, so the panel
 is usable without the tree. A click on a link is a click on the tree's row
 (G1). A kind the reconstruction stores none of has no list, and where it stores
 neither, one line says so. The lists scroll together, so a long list of
-measurements does not put the annotations out of reach.
+measurements does not put the edges out of reach.
 
 ### The header
 
@@ -729,7 +730,7 @@ endpoint's letter beside the image drop-down takes their place in the target.
   (§ "Switching an endpoint's image").
 
 In the edited mode a click on a block selects the endpoint and its image with a
-reveal of the item's pixel (`AppState::click_item_endpoint`), and a
+reveal of the item's pixel (`AppState::click_item_vertex`), and a
 double-click enters camera view toward it, as for a stored row.
 
 ## The edge
@@ -754,7 +755,7 @@ what the file stores.
   `surface on the left and right`; `annotations::sides_words`). Its hover text
   gives the whole name and the numbers unrounded.
 
-**An annotation item**, with the **Edit** box ticked, has the same count line
+**An edge item**, with the **Edit** box ticked, has the same count line
 and rows, read from the item, under:
 
 - **The toolbar**, a measurement item's: **Auto-Commit**, the one setting for
@@ -792,14 +793,11 @@ either way is on the panel's next frame.
 **A vertex row's gestures** are an endpoint block's (§ "Endpoint gestures"),
 under the same rules. The whole row is the target.
 
-- **Click** (G1, G5): select the vertex's image and reveal its pixel in Image
-  Detail. On a row of the item it also selects the vertex
-  (`AppState::click_item_vertex`), whose row is drawn with the selection's fill
+- **Click** (G1, G5): select the vertex and its image, and reveal its pixel in Image
+  Detail, on a row of a stored edge (`AppState::click_vertex`) and of the item
+  (`AppState::click_item_vertex`). The selected vertex's row is drawn with the selection's fill
   and outline, as a selected endpoint's block is, and a Ctrl-click on that row
-  deselects the vertex alone ([bench.md](bench.md) § "The selected vertex"). A
-  stored edge has no selected vertex, so its row's click is the image's
-  (`AppState::click_image`) and a Ctrl-click on a row of the selected image
-  clears the image, as one on a Track View row in Viewed mode does. A vertex
+  deselects the vertex alone ([bench.md](bench.md) § "The selected vertex"). A vertex
   selected in Image Detail does not scroll its row into view.
 - **Double-click** (G2): the click, then camera view through the image, turned
   toward the pixel (`Viewer3D::look_through_toward_feature`).
@@ -822,14 +820,14 @@ kept to one line in the same way, a line break in it drawn as a space.
 ## The Edit box
 
 Track View's **Edit** box, with the same meaning: it is ticked exactly when the
-focused item is a measurement or an annotation on the selected node's bench
-(`AppState::focused_measurement_label`, `AppState::focused_annotation_label`).
+focused item is an annotation, of either kind, on the selected node's bench
+(`AppState::focused_measurement_label`, `AppState::focused_edge_label`).
 Track View and Annotation View each tick their box only for their own kinds of
-item, so with a measurement or an annotation focused Track View's box is clear,
+item, so with an annotation focused Track View's box is clear,
 and the reverse.
 
-- **Ticking it with a measurement or an annotation selected** puts that one on
-  the bench and focuses it (`AppState::set_measurement_or_annotation_editing`,
+- **Ticking it with an annotation selected** puts that one on
+  the bench and focuses it (`AppState::set_annotation_editing`,
   which calls `put_measurement_on_bench` or `put_annotation_on_bench`): one
   version, `Put distance #2 on the bench` or `Put edge #2 on the bench`, the
   item labelled by its kind and row. Where an item on the
@@ -837,13 +835,17 @@ and the reverse.
   item is focused instead and no version is pushed. Only the put is refused
   while a background task holds the node, and the box is greyed with the
   node's sentence then.
-- **Ticking it with neither selected** focuses the most recently focused
-  measurement or annotation item still on a bench
-  (`AppState::most_recent_measurement_or_annotation_item`), and with
+- **Ticking it with none selected** focuses the most recently focused
+  annotation item, of either kind, still on a bench
+  (`AppState::most_recent_annotation_item`), and with
   none of those the box is greyed, naming the gestures that put one on the
   bench.
-- **Clearing it** unfocuses the item, which stays on the bench; the selection
-  is left as it is.
+- **Clearing it** unfocuses the item, which stays on the bench; the selected
+  annotation is left as it is.
+
+The selected vertex stays selected through a tick and a clearing where the stored
+row and the item hold the same vertices ([bench.md](bench.md) § "The selected
+vertex").
 
 A double-click on a Measurements or an Annotations row and *Edit on Bench* in
 its menu do what a tick does, and raise the panel. On a `sift_files` reconstruction the
@@ -851,11 +853,11 @@ measurement goes on the bench and is viewed as on any other, and its commit is
 refused with the view-only sentence, ending *then commit the measurement
 again.* ([bench.md](bench.md) § "A view-only bench").
 
-**While a measurement item is focused**, the selected measurement is its origin
+**While an annotation item is focused**, the selected annotation is its origin
 followed to the cursor, or none where its row is gone or the person cleared the
 selection, and the selected point is left alone: selecting a point on the same
 node keeps the item focused, and
-selecting any other measurement, any stored annotation, or anything on
+selecting any other annotation, or anything on
 another node, unfocuses it
 ([bench.md](bench.md) § "The focused item").
 
@@ -1643,10 +1645,12 @@ image shown.
 
 **Hover and click.** Hovering a mark or a line shows the edge's row text, the
 Scene tree row's for a stored edge and, for the item, its label on the bench
-with its own label and its counts. A click on a stored edge's mark or line
-selects the edge, a Ctrl-click clears it (G1), and a double-click on a mark
-selects the edge and enters camera view through the vertex's image, turned
-toward its pixel, as a double-click on the vertex's row does (G2).
+with its own label and its counts. A click on a stored edge's line
+selects the edge and a Ctrl-click clears it (G1). A click on its mark selects
+the edge and that vertex, as a click on the vertex's row does, a Ctrl-click on the
+selected one deselects the vertex alone, and a double-click on a mark also
+enters camera view through the vertex's image, turned
+toward its pixel (G2).
 
 **The focused item's handles.** The marks of the focused edge item and the tips
 of its arrows are handles, on the model of an endpoint's (§ "Drawing
@@ -1675,8 +1679,8 @@ view-only) there are no handles and a drag changes nothing.
 
 - **A click** on a mark or a tip selects the vertex and a Ctrl-click on the
   selected one deselects it (G1; [bench.md](bench.md) § "The selected vertex").
-  The selected vertex's mark is drawn 1.6 times as large as the others, as a
-  selected endpoint's is.
+  The selected vertex's mark is drawn 1.6 times as large as the others, on a
+  stored edge too, as a selected endpoint's is.
 - **A double-click** on either enters camera view through the vertex's image as
   one on a stored edge's mark does, and leaves the item focused.
 - **A right-click** on a mark puts *Remove Vertex N* in the photograph's menu
@@ -1751,11 +1755,10 @@ edge #2 to left`.
 The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
 
 - `get_scene` gives each reconstruction a `measurement_counts` block, by kind,
-  and its `selection` block carries `measurement` (its reconstruction label,
-  `measurement_kind` and `measurement_index`) and `measurement_endpoint` (`a`,
-  `b` or null). Both are null while an annotation is selected, which the
-  block's `annotation` then names. `edge_vertex` is the focused edge item's
-  selected vertex, or null.
+  and its `selection` block carries `annotation`, the selected annotation of
+  either kind (its reconstruction label, `annotation_kind`, `distance` or `edge`,
+  and `annotation_index`), and `vertex`, the selected vertex's index, or null:
+  for a distance 0 is endpoint A and 1 endpoint B.
 - `list_measurements` lists every measurement of a reconstruction with the
   reading its Scene tree row shows and the result's numbers.
 - `get_measurement` gives one measurement whole: each endpoint's resolution
@@ -1771,7 +1774,7 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   one; `delete_measurement` is *Delete*.
 - `get_measurement_auto_commit` and `set_measurement_auto_commit` read and set
   *Auto-Commit*, the set through the checkbox's own call, so a tick commits
-  what the focused item, a measurement or an annotation, holds uncommitted.
+  what the focused annotation item holds uncommitted.
   `create_bench_measurement`, the three `set_bench_measurement_*` tools,
   `create_bench_edge` and the edge item's eight step tools follow it, and each
   reply carries
@@ -1869,7 +1872,7 @@ at-infinity case is covered by the Rust tests.
   flagging the bad measurement and absent with one reading; the readings
   resolved once per version (the same `Arc` twice, a new one after an edit).
 - **The selection** (`measurements/tests.rs`): selecting a measurement selects
-  nothing else and clears the endpoint; selecting an endpoint selects its image
+  nothing else and clears the selected vertex; selecting an endpoint selects its image
   with a reveal of its pixel and keeps the selected point, and another image
   clears it; deleting an image moves the selection with its measurement or
   clears it; undo and redo keep or clear it as § "The selection" says.
@@ -1892,8 +1895,9 @@ at-infinity case is covered by the Rust tests.
   dropped when another item is focused, and its width;
   *Commit*, *Discard* and *Rename* naming the item, and *Discard* and *Rename*
   greyed while a task holds the node; a vertex row's click,
-  Ctrl-click, double-click, Ctrl double-click, right-click and hover; an item's
-  row asking for its vertex, and the selected vertex's row drawn as selected; a vertex
+  Ctrl-click, double-click, Ctrl double-click, right-click and hover; a stored
+  edge's and an item's row each asking for its vertex, and the selected vertex's row
+  drawn as selected on both; a vertex
   of an image past the image set taking none of them; an empty, blank, very
   long or two-line label taking one line; an edge of 600 vertices drawing only
   the rows in view, and its last row clicked after a scroll; a row's text
@@ -1903,7 +1907,7 @@ at-infinity case is covered by the Rust tests.
   kind; and the
   **Edit** box's state, hover text and greying. `annotation_view/tests/layout.rs`
   covers an edge with long names at every width, `dock/tests.rs` the vertex
-  row's effect on the image and the camera and the edge's requests reaching
+  row's effect on the vertex, the image and the camera and the edge's requests reaching
   their steps, and `bench/annotation/tests.rs` the box's steps and *Commit*'s
   refusals.
 - **Edges in Image Detail** (`image_detail/edges/tests.rs`): a mark at each

@@ -956,7 +956,7 @@ fn an_annotation_items_chip_says_its_kind_and_vertex_count() {
     use sfmtool_core::bench::EdgeSides;
     let (mut state, id) = crate::annotations::fixture::editable_edged_state();
     state
-        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 0))
+        .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .expect("the put runs");
     let sides = EdgeSides {
         left: true,

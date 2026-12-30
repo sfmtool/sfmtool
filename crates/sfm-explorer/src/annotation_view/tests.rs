@@ -97,7 +97,7 @@ fn settled(state: &AppState) -> (AnnotationView, egui::Context) {
     (panel, ctx)
 }
 
-/// With no measurement or annotation selected the panel says so and lists the
+/// With no annotation selected the panel says so and lists the
 /// reconstruction's measurements as the Scene tree does, and a click on one
 /// selects it.
 #[test]
@@ -123,8 +123,8 @@ fn the_empty_state_lists_the_measurements_and_a_link_selects_one() {
         1,
     );
     assert_eq!(
-        responses.last().unwrap().select_measurement,
-        Some(MeasurementRef::distance(id, 3))
+        responses.last().unwrap().select_annotation,
+        Some(MeasurementRef::distance(id, 3).into())
     );
 }
 
@@ -133,7 +133,7 @@ fn the_empty_state_lists_the_measurements_and_a_link_selects_one() {
 #[test]
 fn a_selected_measurement_draws_its_header_endpoints_and_result() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
     for expected in [
@@ -206,7 +206,7 @@ fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
         (None, "Reconstructed: 1.500 su"),
     ] {
         let (mut state, id) = state_with(unit);
-        state.select_measurement(MeasurementRef::distance(id, 0));
+        state.select_annotation(MeasurementRef::distance(id, 0));
         let (mut panel, ctx) = settled(&state);
         let texts = painted(&mut panel, &ctx, &state);
         for expected in ["No stated distance", reading] {
@@ -223,7 +223,7 @@ fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
         );
     }
     let (mut state, id) = state_with(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 1));
+    state.select_annotation(MeasurementRef::distance(id, 1));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
     for expected in [
@@ -244,7 +244,7 @@ fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
 #[test]
 fn a_refused_endpoint_says_why_in_its_block() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 2));
+    state.select_annotation(MeasurementRef::distance(id, 2));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
     assert!(
@@ -262,7 +262,7 @@ fn a_refused_endpoint_says_why_in_its_block() {
 fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     let (mut state, id) = measured_state(Some("m"));
     let measurement = MeasurementRef::distance(id, 1);
-    state.select_measurement(measurement);
+    state.select_annotation(measurement);
     let (mut panel, ctx) = settled(&state);
     let at = panel
         .name_rect(EndpointSide::B)
@@ -288,8 +288,8 @@ fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     );
     let clicked = once.last().unwrap();
     assert_eq!(
-        clicked.select_endpoint,
-        Some((measurement, EndpointSide::B))
+        clicked.select_vertex,
+        Some((measurement.into(), EndpointSide::B.index()))
     );
     assert_eq!(clicked.look_through, None);
 
@@ -329,19 +329,19 @@ fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     assert!(
         right
             .iter()
-            .all(|r| r.select_endpoint.is_none() && r.look_through.is_none()),
+            .all(|r| r.select_vertex.is_none() && r.look_through.is_none()),
         "a right click selected something"
     );
 }
 
 /// A Ctrl-click on an endpoint block reports the endpoint with the Ctrl-click
-/// (G1), which the dock hands to `AppState::click_endpoint`, and a Ctrl
+/// (G1), which the dock hands to `AppState::click_vertex`, and a Ctrl
 /// double-click, two Ctrl-clicks, asks for no camera view.
 #[test]
 fn a_ctrl_click_on_an_endpoint_block_reports_the_ctrl_click() {
     let (mut state, id) = measured_state(Some("m"));
     let measurement = MeasurementRef::distance(id, 1);
-    state.select_measurement(measurement);
+    state.select_annotation(measurement);
     let (mut panel, ctx) = settled(&state);
     let at = panel
         .name_rect(EndpointSide::B)
@@ -362,15 +362,12 @@ fn a_ctrl_click_on_an_endpoint_block_reports_the_ctrl_click() {
         egui::PointerButton::Primary,
         2,
     );
-    let clicked: Vec<_> = twice
-        .iter()
-        .filter(|r| r.select_endpoint.is_some())
-        .collect();
+    let clicked: Vec<_> = twice.iter().filter(|r| r.select_vertex.is_some()).collect();
     assert!(!clicked.is_empty(), "no click was reported");
     for response in clicked {
         assert_eq!(
-            response.select_endpoint,
-            Some((measurement, EndpointSide::B))
+            response.select_vertex,
+            Some((measurement.into(), EndpointSide::B.index()))
         );
         assert_eq!(response.click, Click::Toggle);
     }
@@ -387,7 +384,7 @@ fn a_ctrl_click_on_an_endpoint_block_reports_the_ctrl_click() {
 #[test]
 fn ticking_the_edit_box_asks_to_edit_the_selected_measurement() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 0));
+    state.select_annotation(MeasurementRef::distance(id, 0));
     let (mut panel, ctx) = settled(&state);
     assert!(panel.toolbar().is_empty());
     let texts = painted(&mut panel, &ctx, &state);
@@ -842,7 +839,7 @@ fn run_narrow(panel: &mut AnnotationView, ctx: &egui::Context, state: &AppState,
 #[test]
 fn the_endpoint_blocks_never_overlap() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 1));
+    state.select_annotation(MeasurementRef::distance(id, 1));
     for editing in [false, true] {
         if editing {
             state
@@ -882,7 +879,7 @@ fn the_endpoint_blocks_never_overlap() {
 #[test]
 fn switch_image_is_greyed_where_there_is_nothing_to_offer() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_measurement(MeasurementRef::distance(id, 2));
+    state.select_annotation(MeasurementRef::distance(id, 2));
     let (panel, _ctx) = settled(&state);
     assert!(panel.switch_button(EndpointSide::A).is_none());
 
@@ -952,7 +949,7 @@ fn the_switch_popup_opens_from_the_menu_and_a_row_asks_for_the_switch() {
     assert!(
         right
             .iter()
-            .all(|r| r.select_item_endpoint.is_none() && r.look_through_item.is_none()),
+            .all(|r| r.select_item_vertex.is_none() && r.look_through_item.is_none()),
         "a right click selected something"
     );
     let texts = painted(&mut panel, &ctx, &state);

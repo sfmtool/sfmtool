@@ -194,10 +194,9 @@ drops one row. The two maps of a step are one `StoredRowMaps`, each a
 `KindRowMap` of its own kind (`MeasurementMap`, `AnnotationMap`), the identity
 unless the step pushed one. `follow_annotation` walks the annotation maps,
 which is how an annotation item's origin is followed to the cursor, and an
-undo or a redo carries the selected annotation through each step's map. A
-stored measurement and a stored annotation share one selection, and it
-follows the map of its own kind: the measurement map while a measurement is
-selected and the annotation map while an annotation is
+undo or a redo carries the selected annotation through each step's map. The
+selected annotation follows the map of its own kind: the measurement map while it
+is a measurement and the annotation map while it is an edge
 ([bench.md](bench.md) § "Annotation items",
 [scene-graph.md](scene-graph.md) § "Tree rows").
 

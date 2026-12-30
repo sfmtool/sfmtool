@@ -264,19 +264,21 @@ pub(crate) enum Command {
     SelectPoint {
         point: crate::goto_point::PointQuery,
     },
-    /// Select a measurement, or one of its endpoints, as a click on its row or
-    /// its block does.
+    /// Select a stored measurement, or one of its endpoints as a vertex, as a
+    /// click on its row or its block does.
     SelectMeasurement {
         reconstruction_label: Option<String>,
         measurement_kind: crate::measurements::MeasurementKind,
         measurement_index: usize,
-        endpoint: Option<crate::measurements::EndpointSide>,
+        vertex: Option<usize>,
     },
-    /// Select a stored annotation, as a click on its row does.
+    /// Select a stored edge, or one of its vertices, as a click on its row in
+    /// the Scene tree or on the vertex's in Annotation View does.
     SelectAnnotation {
         reconstruction_label: Option<String>,
         annotation_kind: crate::annotations::AnnotationKind,
         annotation_index: usize,
+        vertex: Option<usize>,
     },
     ClearSelection {
         scope: SelectionScope,
@@ -1889,23 +1891,25 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             measurement_kind,
             measurement_index,
-            endpoint,
+            vertex,
         } => done(measurements::select_measurement(
             state,
             reconstruction_label.as_deref(),
             measurement_kind,
             measurement_index,
-            endpoint,
+            vertex,
         )),
         Command::SelectAnnotation {
             reconstruction_label,
             annotation_kind,
             annotation_index,
+            vertex,
         } => done(annotations::select_annotation(
             state,
             reconstruction_label.as_deref(),
             annotation_kind,
             annotation_index,
+            vertex,
         )),
         Command::ClearSelection { scope } => done(write::clear_selection(state, scope)),
         Command::SetReconstructionDisplay {

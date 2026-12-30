@@ -177,7 +177,7 @@ fn the_read_only_panel_fits_every_width() {
     let (mut state, id) = long_named_state();
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "with nothing selected: {faults:#?}");
-    state.select_measurement(MeasurementRef::distance(id, 1));
+    state.select_annotation(MeasurementRef::distance(id, 1));
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "{faults:#?}");
 }
@@ -211,7 +211,7 @@ fn an_unplaced_endpoint_fits_every_width() {
 /// is wider than the panel at any width.
 #[test]
 fn an_edge_fits_every_width() {
-    use crate::annotations::AnnotationRef;
+    use crate::annotations::EdgeRef;
     let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
     let mut rows = crate::annotations::fixture::edges_in_three_images();
     rows[0].label = "ridge_of_the_roof".repeat(40);
@@ -219,16 +219,14 @@ fn an_edge_fits_every_width() {
     let (mut state, id) = long_named(recon);
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "with nothing selected: {faults:#?}");
-    state.select_annotation(AnnotationRef::edge(id, 0));
+    state.select_annotation(EdgeRef::new(id, 0));
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "stored: {faults:#?}");
-    state
-        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
-        .unwrap();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     state
         .rename_bench_item(id, "edge #0", &"a long name of my own ".repeat(8))
         .unwrap();
-    assert!(state.focused_annotation_label(id).is_some());
+    assert!(state.focused_edge_label(id).is_some());
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "on the bench: {faults:#?}");
 }
@@ -241,7 +239,7 @@ fn an_edge_fits_every_width() {
 #[test]
 fn the_first_frame_at_a_new_width_fits_it() {
     let (mut state, id) = long_named_state();
-    state.select_measurement(MeasurementRef::distance(id, 1));
+    state.select_annotation(MeasurementRef::distance(id, 1));
     for editing in [false, true] {
         if editing {
             state

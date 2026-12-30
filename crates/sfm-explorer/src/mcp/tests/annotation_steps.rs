@@ -985,7 +985,13 @@ fn the_step_tools_refuse_what_they_cannot_do() {
         json!({ "point": 0 }),
     );
     let track = track["item"].as_str().unwrap().to_string();
-    for (other, kind) in [(measurement, "measurement"), (track, "track")] {
+    for (other, sentence) in [
+        (
+            measurement,
+            "is a measurement, not an edge: the measurement tools take it.",
+        ),
+        (track, "is a track, not an annotation."),
+    ] {
         for (tool, arguments) in [
             ("reverse_bench_edge", json!({})),
             ("remove_bench_edge_vertex", json!({ "vertex": 0 })),
@@ -998,11 +1004,7 @@ fn the_step_tools_refuse_what_they_cannot_do() {
             let mut arguments = arguments;
             arguments["item"] = json!(other);
             let error = refused_step(&mut state, &mut viewer, tool, arguments);
-            assert_eq!(
-                error,
-                format!("{other} is a {kind}, not an annotation."),
-                "{tool}"
-            );
+            assert_eq!(error, format!("{other} {sentence}"), "{tool}");
         }
     }
     let made = step(

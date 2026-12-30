@@ -20,7 +20,7 @@ use eframe::egui;
 
 use super::measurements::EDIT_ON_BENCH_LABEL;
 use super::{row_id, NodeContext, TreeOutput, ROW_HEIGHT};
-use crate::annotations::{self, AnnotationRef};
+use crate::annotations::{self, EdgeRef};
 use crate::click::Click;
 use crate::scene::SceneNode;
 
@@ -66,9 +66,9 @@ pub(super) fn show_annotations_group(
     });
     header.body(|ui| {
         for (index, row) in rows.iter().enumerate() {
-            let annotation = AnnotationRef::edge(id, index);
+            let annotation = EdgeRef::new(id, index);
             let text = annotations::row_text(annotation, row);
-            let selected = ctx.selected_annotation == Some(annotation);
+            let selected = ctx.selected_edge == Some(annotation);
             let response = ui
                 .push_id(("annotation", index), |ui| {
                     ui.add(egui::Button::selectable(selected, text))
@@ -77,7 +77,7 @@ pub(super) fn show_annotations_group(
                 .on_hover_text(row_hover(node.recon(), row));
             let response = out.hit(row_id(id, &format!("annotation_edge_{index}")), response);
             if response.clicked() {
-                out.response.select_annotation = Some(annotation);
+                out.response.select_annotation = Some(annotation.into());
                 out.response.click = Click::now(ui);
             }
             // A Ctrl double-click is two Ctrl-clicks, and opens nothing (G1).

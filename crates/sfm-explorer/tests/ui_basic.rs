@@ -2972,7 +2972,7 @@ fn annotation_view_opens_from_the_panels_menu() {
         json!({ "panel_name": "annotation_view" }),
         "Annotation View never drew its empty state",
         |listing| {
-            (find_widget(listing, "label", "No measurement or annotation selected").is_some()
+            (find_widget(listing, "label", "No annotation selected").is_some()
                 && entries(listing).iter().any(|widget| {
                     widget["name"]
                         .as_str()
@@ -3017,11 +3017,11 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
 
     let scene = viewer.ok("get_scene", json!({}));
     assert_eq!(
-        scene["selection"]["measurement"],
+        scene["selection"]["annotation"],
         json!({
             "reconstruction_label": label,
-            "measurement_kind": "distance",
-            "measurement_index": 0,
+            "annotation_kind": "distance",
+            "annotation_index": 0,
         }),
         "{scene}"
     );
@@ -3073,7 +3073,7 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     wait_for_measurements(&viewer, 2);
     let scene = viewer.ok("get_scene", json!({}));
     assert_eq!(
-        scene["selection"]["measurement"]["measurement_index"], 1,
+        scene["selection"]["annotation"]["annotation_index"], 1,
         "{scene}"
     );
     let item = viewer.ok(
@@ -3872,7 +3872,7 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     let at_px = [mark[0].round(), mark[1].round()];
     viewer.click(json!({ "panel_name": "image_detail", "at_px": at_px }));
     let scene = viewer.ok("get_scene", json!({}));
-    assert_eq!(scene["selection"]["edge_vertex"], 1, "{scene}");
+    assert_eq!(scene["selection"]["vertex"], 1, "{scene}");
     let toggle = viewer.wait_for(
         json!({ "panel_name": "image_detail" }),
         "Surface on right stayed greyed",
@@ -3905,7 +3905,7 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
         assert_eq!(log.matches(row).count(), 1, "{row}: {log}");
     }
     let scene = viewer.ok("get_scene", json!({}));
-    assert_eq!(scene["selection"]["edge_vertex"], Value::Null, "{scene}");
+    assert_eq!(scene["selection"]["vertex"], Value::Null, "{scene}");
 }
 
 /// The focused measurement item's endpoints are handles in Image Detail: a
