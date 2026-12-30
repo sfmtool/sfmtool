@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
-    fill_surface_gaps as core_fill_surface_gaps, FillInDrop, FillOutcome, FillSurfaceGapsOptions,
+    fill_surface_gaps as core_fill_surface_gaps, FillOutcome, FillSurfaceGapsOptions,
     FillSurfaceGapsReport, MaskedPlaneNormalOptions,
 };
 use sfmtool_core::camera::sampler::RegionPool;
@@ -200,21 +200,15 @@ fn report_dict<'py>(
     d.set_item("candidate_pairs", report.candidate_pairs)?;
     d.set_item("colour_test", report.colour_test.map(|c| c.name()))?;
     let refusals = PyDict::new(py);
-    let r = &report.refusals;
-    refusals.set_item("dissimilar_size", r.dissimilar_size)?;
-    refusals.set_item("too_close", r.too_close)?;
-    refusals.set_item("too_few_shared_images", r.too_few_shared_images)?;
-    refusals.set_item("too_few_edge_texels", r.too_few_edge_texels)?;
-    refusals.set_item("depth_edge", r.depth_edge)?;
-    refusals.set_item("crease", r.crease)?;
-    refusals.set_item("covered", r.covered)?;
-    refusals.set_item("next_to_site", r.next_to_site)?;
+    for (name, count) in report.refusals.named() {
+        refusals.set_item(name, count)?;
+    }
     d.set_item("refusals", refusals)?;
-    d.set_item("accepted", report.accepted())?;
-    d.set_item("dropped", report.dropped())?;
+    d.set_item("accepted", report.accepted)?;
+    d.set_item("dropped", report.dropped)?;
     let drops = PyDict::new(py);
-    for name in FillInDrop::NAMES {
-        drops.set_item(name, report.dropped_as(name))?;
+    for (name, count) in report.drops.named() {
+        drops.set_item(name, count)?;
     }
     d.set_item("drops", drops)?;
     let sites = PyList::empty(py);

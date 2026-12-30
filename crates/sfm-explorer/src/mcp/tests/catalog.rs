@@ -1353,7 +1353,7 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
 
 /// Every registered op has a tool, or is the choice of one: the tool of an op
 /// `AppState::start_op` takes is named by its id and gives the op's doc and its
-/// settings. Resect Image's is `resect_camera_image`. Five tools have a description
+/// settings. Resect Image's is `resect_camera_image`. Six tools have a description
 /// written for them, and
 /// `refine_all_normals` takes a normal step in place of its op's settings
 /// (`specs/ops.md` § "The surfaces").
@@ -1370,6 +1370,7 @@ fn every_op_has_a_tool() {
         "convert_to_patch_surfaces",
         "drop_patch_surfaces",
         "drop_colour_model",
+        "fill_surface_gaps",
     ];
     for op in registry::OPS {
         let id = op.id();

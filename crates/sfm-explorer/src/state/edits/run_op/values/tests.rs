@@ -20,6 +20,12 @@ struct Stage {
 }
 
 #[derive(Values)]
+struct Pair {
+    points: [u32; 2],
+    gap: f32,
+}
+
+#[derive(Values)]
 enum Fit {
     #[allow(dead_code)]
     Skipped,
@@ -29,12 +35,14 @@ enum Fit {
     },
 }
 
-/// A list of objects with an `index` that is not per point, beside values per
-/// point at the top, in an option, in a list and in a variant.
+/// A short list and a long one, beside values per point at the top, in an
+/// option, in a list and in a variant.
 #[derive(Values)]
 struct Report {
     read: usize,
     images: Vec<u32>,
+    #[value(advanced)]
+    pairs: Vec<Pair>,
     points: PerPoint<Status>,
     stage: Option<Stage>,
     stages: Vec<Stage>,
@@ -48,6 +56,16 @@ fn report() -> Report {
     Report {
         read: 3,
         images: vec![7, 8],
+        pairs: vec![
+            Pair {
+                points: [0, 1],
+                gap: 0.1,
+            },
+            Pair {
+                points: [1, 4],
+                gap: 2.5,
+            },
+        ],
         points: PerPoint::of_every_point(vec![Status { turned: true }, Status { turned: false }]),
         stage: Some(stage(&[0.75, 0.5])),
         stages: vec![stage(&[]), stage(&[1.5, 2.5])],
@@ -67,12 +85,13 @@ fn run() -> OpRun {
 }
 
 #[test]
-fn each_value_per_point_is_replaced_by_its_count() {
+fn each_value_per_point_and_long_list_is_replaced_by_its_count() {
     assert_eq!(
         run().summary(),
         &json!({
             "read": 3,
             "images": [7, 8],
+            "pairs": { "count": 2 },
             "points": { "count": 2 },
             "stage": { "offsets": { "count": 2 } },
             "stages": [{ "offsets": { "count": 0 } }, { "offsets": { "count": 2 } }],
@@ -99,8 +118,17 @@ fn a_point_s_records_are_given_by_the_path_of_the_value() {
     assert_eq!(of(2)["points"], Value::Null);
 }
 
+/// A long list is given by its path, and a short one is in the summary alone.
+#[test]
+fn a_long_list_is_given_by_its_path() {
+    let run = run();
+    let pairs = json!([{ "points": [0, 1], "gap": 0.1 }, { "points": [1, 4], "gap": 2.5 }]);
+    assert_eq!(run.list("pairs").map(Value::Array), Some(pairs));
+    assert_eq!(run.list("images"), None);
+}
+
 /// The budget counts the records, and a release drops them and keeps the
-/// summary.
+/// summary and the long lists.
 #[test]
 fn a_released_run_keeps_its_summary_and_no_record() {
     let mut run = run();
@@ -109,5 +137,6 @@ fn a_released_run_keeps_its_summary_and_no_record() {
     run.release();
     assert_eq!(run.bytes(), 0);
     assert_eq!(run.summary(), &summary);
+    assert_eq!(run.list("pairs").expect("kept").len(), 2);
     assert!(run.records_of(0).is_none());
 }

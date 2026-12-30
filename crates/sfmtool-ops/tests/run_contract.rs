@@ -17,9 +17,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use sfmtool_core::bench::{
     ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
-    ExpandTrackViewsSkipCounts, MaskedPlaneColourTest, MaskedPlaneOutcome, MaskedPlaneSurface,
-    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOutcome,
-    RefineNormalsReport, RefinedNormal,
+    ExpandTrackViewsSkipCounts, FillSurfaceGapsError, MaskedPlaneColourTest, MaskedPlaneOutcome,
+    MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
+    RefineNormalsOutcome, RefineNormalsReport, RefinedNormal,
 };
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -37,9 +37,9 @@ use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
     edits_one_reconstruction, registry, replaced_reconstruction, ConvertToPatchSurfaces,
     DropColourModel, DropColourModelReport, DropPatchSurfaces, DropPatchSurfacesReport, DynOp,
-    DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, PhotographScope,
-    PruneCoveredObservations, ReconstructionInput, RefineAllNormals, RefineAllNormalsOptions,
-    Replaced, ResectImage, SiftIndexAbsent,
+    DynRun, ExpandAllTrackViews, FillSurfaceGaps, ObjectType, ObjectValue, Op, OpContext, OpError,
+    PhotographScope, PruneCoveredObservations, ReconstructionInput, RefineAllNormals,
+    RefineAllNormalsOptions, Replaced, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -121,6 +121,7 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
             "convert_to_patch_surfaces",
             "drop_patch_surfaces",
             "drop_colour_model",
+            "fill_surface_gaps",
         ]
     );
     ops
@@ -185,10 +186,10 @@ static COLOURED: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
 });
 
 /// A reconstruction that `op` takes: the solve file, or one that holds what the
-/// op drops.
+/// op drops or reads.
 fn taken_by(op: &dyn DynOp) -> EditedReconstruction {
     EditedReconstruction::new(Arc::clone(match op.id() {
-        DropPatchSurfaces::ID => &SURFACED,
+        DropPatchSurfaces::ID | FillSurfaceGaps::ID => &SURFACED,
         DropColourModel::ID => &COLOURED,
         _ => &SOLVE,
     }))
@@ -234,6 +235,7 @@ fn run_refusal_of(id: &str, edited: &EditedReconstruction, params: &Value) -> Op
         ConvertToPatchSurfaces::ID => run_refusal::<ConvertToPatchSurfaces>(edited, params),
         DropPatchSurfaces::ID => run_refusal::<DropPatchSurfaces>(edited, params),
         DropColourModel::ID => run_refusal::<DropColourModel>(edited, params),
+        FillSurfaceGaps::ID => run_refusal::<FillSurfaceGaps>(edited, params),
         other => panic!("no typed run of {other} here; add it"),
     }
 }
@@ -357,6 +359,11 @@ fn the_check_refuses_each_input_the_run_refuses() {
         ),
         (DropPatchSurfaces::ID, &solve(), OpError::NoPatchSurfaces),
         (DropColourModel::ID, &solve(), OpError::IdentityColourModel),
+        (
+            FillSurfaceGaps::ID,
+            &solve(),
+            OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchSurfaces),
+        ),
     ] {
         let op = registry::op(id).unwrap();
         let refused = op.check(&[ObjectValue::new(input.clone())], &json!({}));
@@ -494,7 +501,9 @@ fn a_context_that_holds_only_the_cache_serves_every_op() {
             &Progress::to(&sink),
         );
         let loads: &[&str] = match op.id() {
-            RefineAllNormals::ID | DropPatchSurfaces::ID => &["decode images"],
+            RefineAllNormals::ID | DropPatchSurfaces::ID | FillSurfaceGaps::ID => {
+                &["decode images"]
+            }
             ExpandAllTrackViews::ID => &["find the SIFT index", "decode images"],
             // It ends without the cluster patches, which this cache does not build.
             ResectImage::ID => &["find the cluster patches"],
@@ -962,6 +971,8 @@ fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
         })),
         // No observation is a billion times finer than another.
         PruneCoveredObservations::ID => Some(json!({ "ratio": 1e9 })),
+        // One finite point has a measured surface, and a pair takes two.
+        FillSurfaceGaps::ID => Some(json!({})),
         ConvertToPatchSurfaces::ID | DropPatchSurfaces::ID | DropColourModel::ID => None,
         other => panic!(
             "no settings here under which {other} changes nothing; add them, or `None` if it \

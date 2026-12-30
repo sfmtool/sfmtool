@@ -20,10 +20,14 @@ use sfmtool_params::Schema;
 
 mod context;
 mod expand_all_track_views;
+mod fill_surface_gaps;
 mod patch_surfaces;
 mod refine_all_normals;
 
 pub(crate) use expand_all_track_views::expand_state;
+pub(crate) use fill_surface_gaps::gap_state;
+#[cfg(feature = "mcp")]
+pub(crate) use fill_surface_gaps::{filled_state, mixed_report};
 #[cfg(feature = "mcp")]
 pub(crate) use refine_all_normals::unturnable_state;
 

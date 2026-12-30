@@ -1878,7 +1878,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Retriangulate All Points", true),
             ("Refit All Points", true),
             ("Refine All Normals", true),
-            ("Fill Surface Gaps", false),
+            ("Fill Surface Gaps...", false),
             ("Expand All Track Views...", true),
             ("Prune Covered Observations...", true),
             ("Add Images...", true),

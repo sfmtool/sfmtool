@@ -1024,12 +1024,14 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reconstruction reported, with its record of each point asked about: \
                           for a version made by refine_all_normals, expand_all_track_views, \
                           prune_covered_observations, resect_camera_image, \
-                          convert_to_patch_surfaces, drop_patch_surfaces or \
-                          drop_colour_model, or by the menu \
+                          convert_to_patch_surfaces, drop_patch_surfaces, \
+                          drop_colour_model or fill_surface_gaps, or by the menu \
                           entry for one of them. serial is the version the run made, op the operation, label the \
                           version's label and cursor the version the viewer shows. values is \
                           what the run's own reply carried: the values of the whole run, with \
-                          only the count of entries of each value that has one per point. points \
+                          only the count of entries of each value that has one per point, and of \
+                          the sites of fill_surface_gaps, which get_fill_surface_gaps_report \
+                          reads. points \
                           has one entry per point asked about, in the order asked: point as it \
                           was given, index, the point's index in the run's version, and records, \
                           its record in each value per point, by the value's name, null where \
@@ -1091,7 +1093,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "get_fill_surface_gaps_report",
             description: "The report of the latest fill_surface_gaps run (or Scene panel Fill \
-                          Surface Gaps) that made the version one reconstruction is at or a \
+                          Surface Gaps...) that made the version one reconstruction is at or a \
                           version it descends from: how to find the points the run added, \
                           which carry no mark in the reconstruction. version is the version \
                           the run made and cursor the one the viewer shows. The counts are \

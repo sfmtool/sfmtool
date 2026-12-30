@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The values of a finished op run, kept with the version the run made: the
-//! values that describe the whole run, and the ones with an entry per point
-//! apart from them, so that a reply can carry the first and give only the
-//! count of the second. Which is which is the values schema's to say
-//! ([`FieldType::PerPoint`]).
+//! values that describe the whole run, and apart from them the ones with an
+//! entry per point and the long lists, so that a reply can carry the first and
+//! give only the count of the others. Which is which is the values schema's to
+//! say: a value per point is a [`FieldType::PerPoint`], and a long list is a
+//! [`FieldType::List`] whose field is `advanced`.
 //!
 //! See `specs/ops.md` § "The values of a run".
 
@@ -21,8 +22,13 @@ pub(crate) struct OpRun {
     /// The op that ran.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) op: &'static dyn DynOp,
-    /// The values, with `{ "count": n }` in the place of each value per point.
+    /// The values, with `{ "count": n }` in the place of each value per point
+    /// and each long list.
     summary: Value,
+    /// Each long list by its path, as JSON text. The history's budget neither
+    /// counts nor releases one: it has far fewer entries than there are points.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    lists: Vec<(String, String)>,
     /// The values per point, or `None` once the history's budget has released
     /// the version.
     per_point: Option<Vec<PerPointRecords>>,
@@ -36,24 +42,33 @@ impl OpRun {
     }
 
     fn of_schema(op: &'static dyn DynOp, schema: Schema, values: Value) -> Self {
-        let mut per_point = Vec::new();
+        let mut apart = Apart::default();
         let summary = summarised(
             &FieldType::Struct(schema),
             values,
             &ParamPath::root(),
-            &mut per_point,
+            &mut apart,
         );
         Self {
             op,
             summary,
-            per_point: Some(per_point),
+            lists: apart.lists,
+            per_point: Some(apart.per_point),
         }
     }
 
-    /// The values that are not per point, and the count of entries of each
-    /// that is.
+    /// The values that are neither per point nor a long list, and the count of
+    /// entries of each that is.
     pub(crate) fn summary(&self) -> &Value {
         &self.summary
+    }
+
+    /// The entries of the long list at `path`, a value's name, or a dotted path
+    /// where it is inside a group; `None` where the run reported no such list.
+    #[cfg(any(test, feature = "mcp"))]
+    pub(crate) fn list(&self, path: &str) -> Option<Vec<Value>> {
+        let (_, text) = self.lists.iter().find(|(at, _)| at == path)?;
+        sfmtool_params::serde_json::from_str(text).ok()
     }
 
     /// What the point at `index` in the version the run made has in each value
@@ -78,7 +93,7 @@ impl OpRun {
     }
 
     /// Drop the records per point, as the history's budget releases the
-    /// version's reconstruction. The summary stays.
+    /// version's reconstruction. The summary and the long lists stay.
     pub(crate) fn release(&mut self) {
         self.per_point = None;
     }
@@ -136,33 +151,36 @@ impl PerPointRecords {
     }
 }
 
-/// `value`, of `field_type`, with each value per point in it replaced by its
-/// count and added to `per_point` under its path.
-fn summarised(
-    field_type: &FieldType,
-    value: Value,
-    path: &ParamPath,
-    per_point: &mut Vec<PerPointRecords>,
-) -> Value {
+/// What [`summarised`] takes out of a run's values, each under its path.
+#[derive(Default)]
+struct Apart {
+    per_point: Vec<PerPointRecords>,
+    lists: Vec<(String, String)>,
+}
+
+/// `value`, of `field_type`, with each value per point and each long list in it
+/// replaced by its count and added to `apart`.
+fn summarised(field_type: &FieldType, value: Value, path: &ParamPath, apart: &mut Apart) -> Value {
     match (field_type, value) {
         (FieldType::PerPoint(_), Value::Array(entries)) => {
             let count = entries.len();
-            per_point.push(PerPointRecords::new(path.to_string(), entries));
+            let records = PerPointRecords::new(path.to_string(), entries);
+            apart.per_point.push(records);
             json!({ "count": count })
         }
         (FieldType::Struct(schema), Value::Object(fields)) => {
-            summarised_fields(schema, fields, path, per_point)
+            summarised_fields(schema, fields, path, apart)
         }
         (FieldType::TaggedVariant { variants }, Value::Object(fields)) => {
             let kind = fields.get("kind").and_then(Value::as_str);
             match variants.iter().find(|variant| kind == Some(variant.name)) {
-                Some(variant) => summarised_fields(&variant.fields, fields, path, per_point),
+                Some(variant) => summarised_fields(&variant.fields, fields, path, apart),
                 None => Value::Object(fields),
             }
         }
-        (FieldType::Optional(item), value) => summarised(item, value, path, per_point),
+        (FieldType::Optional(item), value) => summarised(item, value, path, apart),
         (FieldType::List(item), Value::Array(elements)) => (elements.into_iter().enumerate())
-            .map(|(i, element)| summarised(item, element, &path.index(i), per_point))
+            .map(|(i, element)| summarised(item, element, &path.index(i), apart))
             .collect(),
         (_, value) => value,
     }
@@ -173,12 +191,20 @@ fn summarised_fields(
     schema: &Schema,
     fields: Map<String, Value>,
     path: &ParamPath,
-    per_point: &mut Vec<PerPointRecords>,
+    apart: &mut Apart,
 ) -> Value {
     let fields = fields.into_iter().map(|(key, value)| {
-        let value = match schema.field(&key) {
-            Some(field) => summarised(&field.field_type, value, &path.key(&key), per_point),
-            None => value,
+        let value = match (schema.field(&key), value) {
+            (Some(field), Value::Array(entries))
+                if field.advanced && matches!(field.field_type, FieldType::List(_)) =>
+            {
+                let count = entries.len();
+                let text = Value::Array(entries).to_string();
+                apart.lists.push((path.key(&key).to_string(), text));
+                json!({ "count": count })
+            }
+            (Some(field), value) => summarised(&field.field_type, value, &path.key(&key), apart),
+            (None, value) => value,
         };
         (key, value)
     });

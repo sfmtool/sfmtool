@@ -22,6 +22,7 @@ from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool.xform import (
     DropColourModelTransform,
     DropPatchSurfacesTransform,
+    FillSurfaceGapsTransform,
     OpTransform,
     ToPatchSurfacesTransform,
 )
@@ -52,14 +53,16 @@ ONE_TRACK = (
     "--refine-normals runs it on every point"
 )
 # The ops whose option has a transform of its own, on the method of
-# `SfmrReconstruction` that the op calls in core too.
+# `SfmrReconstruction`, or the function of `sfmtool.bench`, that calls what the op
+# calls in core.
 OWN_TRANSFORMS = {
     "convert_to_patch_surfaces": ("--to-patch-surfaces", ToPatchSurfacesTransform),
     "drop_patch_surfaces": ("--drop-patch-surfaces", DropPatchSurfacesTransform),
     "drop_colour_model": ("--drop-colour-model", DropColourModelTransform),
+    "fill_surface_gaps": ("--fill-surface-gaps", FillSurfaceGapsTransform),
 }
 OWN_TRANSFORM = (
-    "its option prints another line, and where the op refuses or goes on without a "
+    "its option prints other lines, and where the op refuses or goes on without a "
     "photograph it does something else"
 )
 NOT_IN_XFORM = {

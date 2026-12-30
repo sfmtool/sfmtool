@@ -195,8 +195,8 @@ A description comes from one of two places
   node where it pushes a version of it, so for each of these but `File`. An op with no
   output has no description, since a run that only measures may be a `Query` or a
   `Display`. The ops are Refine all normals, Expand all track views, Prune covered
-  observations, Resect image, Convert to patch surfaces, Drop patch surfaces and
-  Drop colour model, which `AppState::start_op` runs
+  observations, Resect image, Convert to patch surfaces, Drop patch surfaces,
+  Drop colour model and Fill surface gaps, which `AppState::start_op` runs
   ([../ops.md](../ops.md#the-surfaces)), and the bench's Grown plane normal and
   Masked plane normal.
 - **A constant of `background::Operation`**, for every other operation in the table. The
@@ -1315,7 +1315,8 @@ that cannot be read fails it in its `decode images` phase. A run that adds
 no observation lands as `Finished::RanOp`, as one that adds some does, and makes a
 version of the same reconstruction, with its pending edits merged where it has any.
 
-`Fill surface gaps` reports the same `decode images` and `materialise`, then
+`Fill surface gaps` reports the same `decode images` and `materialise`, all from
+inside its op's run, then
 the core run's `find sites` (which counts the candidate pairs),
 `measure fill-ins` (which counts the sites and sets its fraction),
 `write back` and the same `read regions`
@@ -1324,12 +1325,10 @@ run's `colour test` before `measure fill-ins` over a value whose colour model
 calibrates an image. It polls the flag
 in the same places, the core polling inside
 `sfmtool_core::bench::fill_surface_gaps` in front of each stage and of each
-site's fill-in and inside the steps that measure one, and turns
-`FillSurfaceGapsError::Cancelled` into `Finished::Cancelled`. A photograph
-that cannot be read fails it in its `decode images` phase. It lands as
-`Finished::FilledSurfaceGaps`, which the frame installs as a produced value
-where the run wrote a fill-in and records as no change where it wrote none,
-keeping the run's report with the version in the first case.
+site's fill-in and inside the steps that measure one, and turns the op's
+`OpError::Cancelled` into `Finished::Cancelled`. A photograph
+that cannot be read fails it in its `decode images` phase. A run that writes no
+fill-in lands as `Finished::RanOp`, as one that writes some does.
 
 `Refine all normals` reports the same `decode images` and `materialise`, all from
 inside its op's run, then
@@ -1402,7 +1401,7 @@ nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs), and
 `READ_AND_STEP` in [normal.rs](../../crates/sfmtool-ops/src/normal.rs) for the
 bench's normal steps, whose ops read their own photographs, as those of `Refine all
-normals` and `Expand all track views` do), because a
+normals`, `Fill surface gaps` and `Expand all track views` do), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` splits the half the
 decode leaves again (`READ_AND_FIND` in

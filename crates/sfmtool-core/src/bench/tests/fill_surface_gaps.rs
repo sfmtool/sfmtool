@@ -221,13 +221,9 @@ fn assert_counts_add_up(report: &FillSurfaceGapsReport) {
         report.refusals.total() + report.sites.len(),
         "{report:?}"
     );
-    let dropped: usize = FillInDrop::NAMES
-        .iter()
-        .map(|name| report.dropped_as(name))
-        .sum();
-    assert_eq!(report.dropped(), dropped);
-    assert_eq!(report.sites.len(), report.accepted() + report.dropped());
-    assert_eq!(report.fill_ins().count(), report.accepted());
+    assert_eq!(report.dropped, report.drops.total());
+    assert_eq!(report.sites.len(), report.accepted + report.dropped);
+    assert_eq!(report.fill_ins().count(), report.accepted);
 }
 
 /// Three patches in a row, two half-extents apart: two sites.
@@ -253,7 +249,7 @@ fn a_gap_between_two_patches_on_one_plane_is_filled() {
     let (out, report) = filled_row();
     assert_eq!(report.candidate_pairs, 2, "{report:?}");
     assert_eq!(report.refusals.total(), 0, "{report:?}");
-    assert_eq!(report.accepted(), 2, "{report:?}");
+    assert_eq!(report.accepted, 2, "{report:?}");
     assert_counts_add_up(report);
     assert_eq!(out.point_count(), 5);
 
@@ -317,7 +313,10 @@ fn a_gap_between_two_patches_on_one_plane_is_filled() {
     }
     neighbours.sort_unstable();
     assert_eq!(neighbours, [[0, 1], [1, 2]]);
-    assert_eq!(report.agreeing_with_both(3.0), 2);
+    assert_eq!(
+        (report.agreeing_with_both, report.noise_bar_sigmas),
+        (2, 3.0)
+    );
     out.point_set
         .validate_patch_surface()
         .expect("the surfaces keep the format's rules");
@@ -383,7 +382,7 @@ fn the_run_in_the_point_order_is_the_run_in_site_order() {
             &Progress::none(),
         )
         .expect("the run fills");
-        assert_eq!(report.accepted(), 2, "{report:?}");
+        assert_eq!(report.accepted, 2, "{report:?}");
         format!(
             "{:?} {report:?}",
             value.content_xxh128().expect("hashes").content_xxh128
@@ -439,8 +438,9 @@ fn a_depth_edge_is_refused_at_the_noise_bar() {
         "{behind:?} against {gap}"
     );
     assert_eq!(fill_in.worst_abs_z(), Some(behind.z));
-    assert_eq!(report.agreeing_with_both(1.5), 0);
-    assert_eq!(report.agreeing_with_both(3.0), 1);
+    let agreeing_at =
+        |bar| FillSurfaceGapsReport::of_sites(report.sites.clone(), bar).agreeing_with_both;
+    assert_eq!((agreeing_at(1.5), agreeing_at(3.0)), (0, 1));
 }
 
 /// Two flat patches that meet at the midpoint at an angle are a crease, and
@@ -589,7 +589,7 @@ fn of_two_sites_at_one_place_one_is_filled() {
     assert_eq!(report.refusals.next_to_site, 1, "{report:?}");
     assert_eq!(report.sites.len(), 1, "{report:?}");
     assert_counts_add_up(&report);
-    assert_eq!(out.point_count(), 4 + report.accepted());
+    assert_eq!(out.point_count(), 4 + report.accepted);
 }
 
 /// Points at infinity are skipped and counted: two directions two
@@ -618,7 +618,7 @@ fn points_at_infinity_are_skipped_and_counted() {
     let (out, report) = run(&recon);
     assert_eq!(report.points_at_infinity, 2);
     assert_eq!(report.candidate_pairs, 1);
-    assert_eq!(report.accepted(), 1, "{report:?}");
+    assert_eq!(report.accepted, 1, "{report:?}");
     assert_eq!(report.sites[0].neighbours, [1, 2]);
     assert_eq!(out.point_set.points[0], recon.point_set.points[0]);
     assert_eq!(out.point_set.points[3], recon.point_set.points[3]);
@@ -635,11 +635,11 @@ fn a_fill_in_that_fails_acceptance_is_dropped_with_its_reason() {
     let dropped = |scene: &Scene, options: FillSurfaceGapsOptions| {
         let (out, report) = run_with(scene, &recon, &options);
         assert_eq!(out.point_count(), 2, "{report:?}");
-        assert_eq!((report.sites.len(), report.dropped()), (1, 1));
+        assert_eq!((report.sites.len(), report.dropped), (1, 1));
         assert_counts_add_up(&report);
         match &report.sites[0].outcome {
             FillOutcome::Dropped(drop) => {
-                assert_eq!(report.dropped_as(drop.name()), 1);
+                assert!(report.drops.named().contains(&(drop.name(), 1)));
                 drop.clone()
             }
             other => panic!("{other:?}"),
@@ -712,7 +712,7 @@ fn a_fill_in_that_fails_acceptance_is_dropped_with_its_reason() {
     );
     // At the default share the same fill-in is written.
     let (_, report) = run_with(&quarter, &recon, &FillSurfaceGapsOptions::default());
-    assert_eq!(report.accepted(), 1, "{report:?}");
+    assert_eq!(report.accepted, 1, "{report:?}");
 }
 
 /// A fill-in whose centre needs two fits to settle on its measured surface
@@ -762,7 +762,7 @@ fn a_fill_in_that_settles_in_its_second_fit_is_written() {
     let recon = value_of(&scene, &[behind(-HALF), behind(HALF)]);
 
     let (out, report) = run_with(&scene, &recon, &FillSurfaceGapsOptions::default());
-    assert_eq!(report.accepted(), 1, "{report:?}");
+    assert_eq!(report.accepted, 1, "{report:?}");
     assert_counts_add_up(&report);
     let p = out.point_set.points[2].position - WORLD;
     let off = (p.z + height(p.x, p.y)) / HALF;
@@ -776,7 +776,7 @@ fn a_fill_in_that_settles_in_its_second_fit_is_written() {
             ..FillSurfaceGapsOptions::default()
         },
     );
-    assert_eq!(report.dropped_as("not_converged"), 1, "{report:?}");
+    assert_eq!(report.drops.not_converged, 1, "{report:?}");
 }
 
 /// The run refuses a value it cannot fill, and a setting it does not take.

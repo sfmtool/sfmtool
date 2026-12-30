@@ -48,13 +48,14 @@ RUN_ARGUMENTS = [
 
 FUNCTIONS = [op_id for op_id in ops.OPS if hasattr(ops, op_id)]
 
-# The ops a run of which needs no setting and no built file. Resect Image needs
-# both and has a test module of its own, and so have the ops with no settings,
-# each of which takes another reconstruction.
+# The ops that take the reconstruction of `few_points` with no setting and no built
+# file. Resect Image needs both and has a test module of its own, and so have Fill
+# Surface Gaps and the ops with no settings, which take other reconstructions.
 RUN_AT_DEFAULTS = [
     op_id
     for op_id in FUNCTIONS
-    if op_id != "resect_image" and ops.op_info(op_id)["defaults"]
+    if op_id not in ("resect_image", "fill_surface_gaps")
+    and ops.op_info(op_id)["defaults"]
 ]
 
 

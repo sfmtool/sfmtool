@@ -19,7 +19,9 @@ reconstruction and Track View's *Normal With Settings...* over one bench track
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
 dialog"), and the dialog of an op, such as Expand All Track Views
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
-settings dialog") and Prune Covered Observations
+settings dialog"), Fill Surface Gaps
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md) § "The settings
+dialog") and Prune Covered Observations
 ([edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
 
 ## Interface
@@ -354,7 +356,7 @@ dialogs made of it, in
 which holds the tests of the height, of the buttons' place in every frame and
 of a refused value, and in
 [`op_settings_prompt/tests.rs`](../../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
-and the module beside it, on two ops.
+and the modules beside it, on three ops.
 
 ## Non-goals
 
