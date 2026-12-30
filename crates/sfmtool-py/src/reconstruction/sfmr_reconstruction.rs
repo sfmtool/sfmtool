@@ -530,10 +530,10 @@ impl PySfmrReconstruction {
         crate::colour_model::colour_model_to_py(py, &columns, true)
     }
 
-    /// Number of physical distance measurements (`0` when absent).
+    /// Number of physical distances (`0` when absent).
     #[getter]
-    fn distance_measurement_count(&self) -> usize {
-        self.inner.distance_measurement_count()
+    fn annotation_distance_count(&self) -> usize {
+        self.inner.annotation_distance_count()
     }
 
     /// Number of edges drawn in the photographs (`0` when absent).
@@ -3155,31 +3155,24 @@ impl PySfmrReconstruction {
         }
     }
 
-    /// The measurements as a dict of kinds, or None when there are none.
-    ///
-    /// When present, returns a fresh dict built on each read with a key for
-    /// each kind present. The one kind is ``"distance"``: a dict with
-    /// ``distances`` (``(N,)`` float32), ``units`` (``(N,)`` uint8 canonical
-    /// codes indexing ``sfmtool.fileio.LENGTH_UNIT_NAMES``),
-    /// ``image_indexes`` (``(N, 2)`` uint32), ``endpoints_xy``
-    /// (``(N, 2, 2)`` float32) and ``labels`` (``list[str]`` of length ``N``).
-    /// A kind that is absent has no key. Set or clear with
-    /// ``clone_with_changes(measurements=...)``.
-    #[getter]
-    fn measurements<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        crate::measurements::measurements_to_py(py, &self.inner.image_set.measurements)
-    }
-
     /// The annotations as a dict of kinds, or None when there are none.
     ///
     /// When present, returns a fresh dict built on each read with a key for
-    /// each kind present. The one kind is ``"edge"``: a dict with
+    /// each kind present; a kind that is absent has no key.
+    ///
+    /// ``"distance"`` is a dict with ``distances`` (``(N,)`` float32),
+    /// ``units`` (``(N,)`` uint8 canonical codes indexing
+    /// ``sfmtool.fileio.LENGTH_UNIT_NAMES``), ``image_indexes`` (``(N, 2)``
+    /// uint32), ``endpoints_xy`` (``(N, 2, 2)`` float32) and ``labels``
+    /// (``list[str]`` of length ``N``). ``"edge"`` is a dict with
     /// ``vertex_counts`` (``(N,)`` uint32, the vertices of each edge),
     /// ``image_indexes`` (``(V,)`` uint32), ``vertices_xy`` and
     /// ``vertex_tangents_xy`` (``(V, 2)`` float32),
     /// ``vertex_sides_left_right`` (``(V, 2)`` uint8) and ``labels``
-    /// (``list[str]`` of length ``N``). A kind that is absent has no key. Set
-    /// or clear with ``clone_with_changes(annotations=...)``.
+    /// (``list[str]`` of length ``N``).
+    ///
+    /// Set or clear with ``clone_with_changes(annotations=...)``, which
+    /// replaces every kind: to change one and keep the other, pass both.
     #[getter]
     fn annotations<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         crate::annotations::annotations_to_py(py, &self.inner.image_set.annotations)
@@ -3242,14 +3235,12 @@ impl PySfmrReconstruction {
     /// every other keeps its own),
     /// ``image_names``, ``camera_indexes``, ``cameras``,
     /// ``feature_tool_hashes``, ``sift_content_hashes``, ``thumbnails_y_x_rgb``,
-    /// ``rig_frame_data``, ``measurements`` (a dict with ``distances``,
-    /// ``units``, ``image_indexes``, ``endpoints_xy`` and ``labels``, or
-    /// ``None`` to drop them; validated against the final cameras and image
-    /// camera assignments whether replaced or kept), ``annotations`` (a dict
-    /// of kinds, ``{"edge": {...}}`` with ``vertex_counts``,
-    /// ``image_indexes``, ``vertices_xy``, ``vertex_tangents_xy``,
-    /// ``vertex_sides_left_right`` and ``labels``, or ``None`` to drop them;
-    /// validated in the same way), ``world_space_unit``,
+    /// ``rig_frame_data``, ``annotations`` (a dict of kinds,
+    /// ``{"distance": {...}, "edge": {...}}`` as :attr:`annotations` gives
+    /// it, in place of every kind held, so a kind it does not name is
+    /// dropped, or ``None`` to drop them all; validated against the final
+    /// cameras and image camera assignments whether replaced or kept),
+    /// ``world_space_unit``,
     /// ``feature_source``,
     /// ``keypoints_xy`` (a ``(K, 2)`` float32 array or ``None``),
     /// ``image_file_hashes`` (a ``list[bytes]`` or ``None``),

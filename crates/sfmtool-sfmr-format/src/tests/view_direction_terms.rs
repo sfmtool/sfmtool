@@ -469,9 +469,9 @@ fn the_term_entries_go_with_version_21() {
         }
         assert_refused(&carrying, expected);
 
-        // A version 21 file without it, which a development build wrote: the
-        // refusal names the entry and what to do.
-        let missing = tmp.path().join("v21_missing.sfmr");
+        // A file of a version that defines the term without it, which a
+        // development build wrote at version 21: the refusal names the entry and what to do.
+        let missing = tmp.path().join("missing.sfmr");
         let without: Vec<_> = (entries.iter())
             .filter(|(name, _)| name != entry)
             .cloned()

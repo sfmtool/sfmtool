@@ -24,9 +24,9 @@ pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;
 
-/// The kind of a row of the file's `annotations/` section: core's, which names
-/// the subdirectory its rows are in, so it has the edge and not the distance,
-/// whose rows are in the `measurements/` section.
+/// Core's kind of the bench's editable annotation, which has the edge and not
+/// the distance: a distance is put on the bench as an editable measurement, of
+/// kind [`sfmtool_core::bench::MeasurementKind`].
 pub(crate) use sfmtool_core::bench::AnnotationKind as StoredKind;
 
 /// One edge of one loaded reconstruction: its node, and its row within the

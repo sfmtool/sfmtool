@@ -2296,7 +2296,7 @@ fn an_image_is_posed_only_when_its_whole_pose_is_finite() {
 }
 
 mod annotations;
-mod measurements;
+mod distance_annotations;
 
 /// A bitmap row stores a patch where some texel carries colour: with an alpha
 /// channel, where some alpha is above `0`, whatever the colour bytes of the

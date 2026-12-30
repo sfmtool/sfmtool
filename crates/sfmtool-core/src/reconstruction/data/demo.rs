@@ -209,7 +209,7 @@ impl SfmrReconstruction {
             rig_count: None,
             sensor_count: None,
             frame_count: None,
-            distance_measurement_count: None,
+            annotation_distance_count: None,
             annotation_edge_count: None,
             world_space_unit: None,
             feature_source: FEATURE_SOURCE_SIFT_FILES.to_string(),
@@ -243,7 +243,6 @@ impl SfmrReconstruction {
                 depth_statistics,
                 depth_histogram_counts,
                 rig_frame_data: None,
-                measurements: Default::default(),
                 annotations: Default::default(),
                 colour_model: crate::reconstruction::colour_model::StoredColourModel::identity(
                     num_images, 1,

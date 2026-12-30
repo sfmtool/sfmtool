@@ -84,11 +84,10 @@ where
 ///   image_to_gray (a dict or `None`), sharpness and
 ///   gradient_structure_tensors_xx_yy_xy (numpy arrays),
 ///   rig_frame_data (a dict or `None`), and
-///   measurements (a dict of kinds, `{"distance": {...}}` with the
-///   `distances`, `units`, `image_indexes`, `endpoints_xy` and `labels`
-///   columns, or `None`),
-///   annotations (a dict of kinds, `{"edge": {...}}` with the
-///   `vertex_counts`, `image_indexes`, `vertices_xy`, `vertex_tangents_xy`,
+///   annotations (a dict of kinds, `{"distance": {...}, "edge": {...}}`, a
+///   distance with the `distances`, `units`, `image_indexes`, `endpoints_xy`
+///   and `labels` columns and an edge with the `vertex_counts`,
+///   `image_indexes`, `vertices_xy`, `vertex_tangents_xy`,
 ///   `vertex_sides_left_right` and `labels` columns, or `None`), and
 ///   colour_model (a dict of the ten columns of the file's `colour_model/`
 ///   section, named as the file names them, and `calibration`, the record
@@ -348,12 +347,6 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
         Some(rf) => dict.set_item("rig_frame_data", rig_frame_data_to_py(py, rf)?)?,
         None => dict.set_item("rig_frame_data", py.None())?,
     }
-
-    // Measurements (optional): a dict of kinds, or None
-    dict.set_item(
-        "measurements",
-        crate::measurements::measurements_to_py(py, &data.measurements)?,
-    )?;
 
     // Annotations (optional): a dict of kinds, or None
     dict.set_item(
@@ -760,9 +753,6 @@ pub(crate) fn parse_sfmr_data_from_dict(
     // Extract optional rig/frame data from the dict
     let rig_frame_data = extract_rig_frame_data(py, data)?;
 
-    // Extract optional measurements from the dict
-    let measurements = crate::measurements::extract_measurements(data)?;
-
     // Extract optional annotations from the dict
     let annotations = crate::annotations::extract_annotations(data)?;
 
@@ -803,7 +793,6 @@ pub(crate) fn parse_sfmr_data_from_dict(
             images_xxh128: String::new(),
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
-            measurements_xxh128: None,
             annotations_xxh128: None,
             colour_model_xxh128: None,
             derived_xxh128: String::new(),
@@ -858,7 +847,6 @@ pub(crate) fn parse_sfmr_data_from_dict(
         reference_observations,
         depth_statistics,
         observed_depth_histogram_counts,
-        measurements,
         annotations,
         colour_model,
         view_direction_terms,
@@ -884,11 +872,10 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// included; an unmeasured point holds the default rows, every code `0` and
 /// every bit `1`, and a point with no patch surface, one with a zero `u` or a
 /// degenerate patch frame, is unmeasured and it and its observations hold
-/// zero rows), and optional `measurements` (a dict with one
+/// zero rows), and optional `annotations` (a dict with one
 /// key per kind present: `"distance"`, a dict with `distances`, `units`,
 /// `image_indexes`, `endpoints_xy` and `labels`, where `units` holds canonical
-/// codes indexing `LENGTH_UNIT_NAMES`), and optional `annotations` (a dict with
-/// one key per kind present: `"edge"`, a dict with `vertex_counts` (`(N,)`
+/// codes indexing `LENGTH_UNIT_NAMES`, and `"edge"`, a dict with `vertex_counts` (`(N,)`
 /// uint32), `image_indexes` (`(V,)` uint32), `vertices_xy` and
 /// `vertex_tangents_xy` (`(V, 2)` float32), `vertex_sides_left_right`
 /// (`(V, 2)` uint8) and `labels`, where `V` is the sum of `vertex_counts`).
@@ -964,9 +951,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "POINT_CONSTRAINT_NAMES",
         pyo3::types::PyTuple::new(m.py(), sfmtool_sfmr_format::PointConstraint::NAMES)?,
     )?;
-    // The name of each `measurements/distance/units` code, in canonical code
+    // The name of each `annotations/distance/units` code, in canonical code
     // order (`("mm", "cm", "m", "in", "ft")`), so a consumer can label or
-    // build a `measurements["distance"]["units"]` column without hard-coding
+    // build an `annotations["distance"]["units"]` column without hard-coding
     // the numbering.
     m.add(
         "LENGTH_UNIT_NAMES",

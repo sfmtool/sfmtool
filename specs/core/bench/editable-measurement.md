@@ -46,7 +46,7 @@ impl MeasurementKind {
     pub fn title(self) -> &'static str;               // "Distance"
     pub fn name(self) -> &'static str;                // "distance", the file's subdirectory
     pub fn from_name(name: &str) -> Option<MeasurementKind>;
-    pub fn count(self, measurements: &MeasurementsData) -> usize;
+    pub fn count(self, annotations: &AnnotationsData) -> usize;
 }
 
 /// `distance #2`.
@@ -248,11 +248,12 @@ appends. A row past the rows is refused rather than appended, since it says the
 caller's resolution went wrong.
 
 **The new value shares the base.** The commit and the delete change the
-measurements and nothing else, so each returns
-`base.with_measurements(...)`: the same base `Arc`, the same point overlay, and
-measurements of the value's own
+distances and nothing else, so each returns
+`base.with_annotations(...)`, given the value's edges with the changed
+distances: the same base `Arc`, the same point overlay, and annotations of the
+value's own
 ([`../reconstruction/edited-reconstruction.md`](../reconstruction/edited-reconstruction.md)
-§ "Measurements of the value's own"). No point, track or patch bitmap is
+§ "Annotations of the value's own"). No point, track or patch bitmap is
 copied, and every point index means in the result what it meant before.
 
 **The preconditions are their own function.** A caller greys a commit button
@@ -362,7 +363,7 @@ file will hold), that a stated distance, where one is given, is finite and
 strictly positive as a `float32`, and that `origin_row`, where given, is a row
 of the item's kind. An endpoint not placed and no stated distance do not stop
 it: the row stores them as absent
-([../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)).
+([../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distances-annotationsdistance)).
 Each refusal's `Display` is the sentence a person reads: *"a label must not
 be empty or only white space"*.
 

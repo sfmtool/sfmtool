@@ -636,20 +636,9 @@ impl SfmrReconstruction {
                 })?;
         }
 
-        // Physical distance measurements, checked against the images and
-        // cameras before building the reconstruction: the format reader has
-        // done so for a file, and the raw PyO3 `from_data` builder reaches here
-        // unchecked.
-        if !data.measurements.is_empty() {
-            let image_camera_indexes: Vec<u32> = images.iter().map(|im| im.camera_index).collect();
-            sfmtool_sfmr_format::validate_measurements(
-                &data.measurements,
-                &image_camera_indexes,
-                &data.cameras,
-            )
-            .map_err(SfmrError::InvalidFormat)?;
-        }
-        // The annotations, for the same reason.
+        // The annotations, checked against the images and cameras before
+        // building the reconstruction: the format reader has done so for a
+        // file, and the raw PyO3 `from_data` builder reaches here unchecked.
         if !data.annotations.is_empty() {
             let image_camera_indexes: Vec<u32> = images.iter().map(|im| im.camera_index).collect();
             sfmtool_sfmr_format::validate_annotations(
@@ -680,7 +669,6 @@ impl SfmrReconstruction {
         };
 
         let mut metadata = data.metadata;
-        data.measurements.set_metadata_counts(&mut metadata);
         data.annotations.set_metadata_counts(&mut metadata);
 
         let infinity_point_count = count_points_at_infinity(&points);
@@ -699,7 +687,6 @@ impl SfmrReconstruction {
                 depth_statistics: data.depth_statistics,
                 depth_histogram_counts,
                 rig_frame_data: data.rig_frame_data,
-                measurements: data.measurements,
                 annotations: data.annotations,
                 colour_model,
             },
@@ -819,9 +806,6 @@ impl SfmrReconstruction {
         metadata.point_count = point_count as u32;
         metadata.observation_count = observation_count as u32;
         metadata.infinity_point_count = self.point_set.infinity_point_count as u32;
-        self.image_set
-            .measurements
-            .set_metadata_counts(&mut metadata);
         self.image_set
             .annotations
             .set_metadata_counts(&mut metadata);
@@ -1066,7 +1050,6 @@ impl SfmrReconstruction {
             }),
             depth_statistics: self.image_set.depth_statistics.clone(),
             observed_depth_histogram_counts,
-            measurements: self.image_set.measurements.clone(),
             annotations: self.image_set.annotations.clone(),
             colour_model: Some(colour_model),
             view_direction_terms: Some(self.point_set.view_direction_term_columns()),

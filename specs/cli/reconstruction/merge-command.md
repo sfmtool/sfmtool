@@ -173,9 +173,9 @@ It prints nothing about the colour model otherwise
 ### Distance measurements
 
 The merged file holds the
-[distance measurements](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
+[distances](../../formats/sfmr-file-format.md#distances-annotationsdistance)
 of every input
-([`merge_measurements`](../../core/reconstruction/point-correspondence.md#merging-distance-measurements-merge_measurements)):
+([`merge_distance_annotations`](../../core/reconstruction/point-correspondence.md#merging-distances-merge_distance_annotations)):
 the first input's rows in order, then the rows each later input adds, their
 images those of the merged file. The merge keeps every image of every input,
 so no measurement loses its image. A row of a later input is compared with
@@ -215,7 +215,7 @@ until patches are made for the merged file.
 The merged file holds the
 [edges](../../formats/sfmr-file-format.md#edges-annotationsedge) of every
 input
-([`merge_annotations`](../../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)):
+([`merge_edge_annotations`](../../core/reconstruction/point-correspondence.md#merging-edges-merge_edge_annotations)):
 the first input's edges in order, then the edges each later input adds. Each
 vertex takes the index its image has in the merged file and keeps its pixel,
 its tangent and its side flags, which are stated in that image's own pixel
@@ -239,7 +239,7 @@ left out:
     Left out 1 that an earlier reconstruction also holds
 ```
 
-`merge_annotations` drops a vertex whose image its image mapping leaves out,
+`merge_edge_annotations` drops a vertex whose image its image mapping leaves out,
 and an edge left with fewer than two vertices, as an image subset does. The
 command's mapping names every image, so it drops none; if the counts it gets
 back are not zero, it prints them on a further line:

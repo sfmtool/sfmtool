@@ -320,9 +320,9 @@ def build(
     return out
 
 
-def measurements_dict(measurements: list[Measurement]) -> dict:
-    """The measurements in the form ``clone_with_changes(measurements=...)``
-    takes."""
+def distance_columns(measurements: list[Measurement]) -> dict:
+    """The measurements as the columns of the ``"distance"`` kind of
+    ``clone_with_changes(annotations=...)``."""
     n = len(measurements)
     image_indexes = np.zeros((n, 2), dtype=np.uint32)
     endpoints_xy = np.zeros((n, 2, 2), dtype=np.float32)
@@ -331,13 +331,11 @@ def measurements_dict(measurements: list[Measurement]) -> dict:
             image_indexes[i, k] = end.image
             endpoints_xy[i, k] = end.pixel
     return {
-        "distance": {
-            "distances": np.array([m.stated for m in measurements], dtype=np.float32),
-            "units": np.array([m.unit for m in measurements], dtype=np.uint8),
-            "image_indexes": image_indexes,
-            "endpoints_xy": endpoints_xy,
-            "labels": [m.label for m in measurements],
-        }
+        "distances": np.array([m.stated for m in measurements], dtype=np.float32),
+        "units": np.array([m.unit for m in measurements], dtype=np.uint8),
+        "image_indexes": image_indexes,
+        "endpoints_xy": endpoints_xy,
+        "labels": [m.label for m in measurements],
     }
 
 
@@ -382,7 +380,9 @@ def main(argv: list[str] | None = None) -> int:
 
     recon = SfmrReconstruction.load(args.source)
     measurements = build(recon, args.factor, args.bad_factor)
-    copy = recon.clone_with_changes(measurements=measurements_dict(measurements))
+    # The set replaces the source's distances; the source's edges are kept.
+    annotations = dict(recon.annotations or {}, distance=distance_columns(measurements))
+    copy = recon.clone_with_changes(annotations=annotations)
     workspace = find_workspace_for_path(args.source.resolve())
     write_copy(copy, args.destination, workspace)
     print(f"wrote {args.destination} with {len(measurements)} distance measurements:")

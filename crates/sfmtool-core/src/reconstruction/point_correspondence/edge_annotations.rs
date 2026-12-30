@@ -6,20 +6,18 @@
 use std::collections::HashSet;
 
 use crate::SfmrReconstruction;
-use sfmtool_sfmr_format::{
-    AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EDGE_MIN_VERTEX_COUNT,
-};
+use sfmtool_sfmr_format::{EdgeAnnotationRow, EdgeAnnotationsData, EDGE_MIN_VERTEX_COUNT};
 
 use super::{merged_image_indexes, MergePointsAndTracksError};
 
-/// The annotations of several reconstructions merged into one set, and what
-/// was left out. The value of [`merge_annotations`].
+/// The edges of several reconstructions merged into one set, and what
+/// was left out. The value of [`merge_edge_annotations`].
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MergedAnnotations {
-    /// The merged annotations, their image indexes those of the merged
-    /// images: the first input's edges in order, then each later input's
-    /// edges that were added. No kind is present when no edge is kept.
-    pub annotations: AnnotationsData,
+pub struct MergedEdgeAnnotations {
+    /// The merged edges, their image indexes those of the merged images: the
+    /// first input's edges in order, then each later input's edges that were
+    /// added. `None` when no edge is kept.
+    pub edge: Option<EdgeAnnotationsData>,
     /// Number of edges left out because an earlier input holds the same edge.
     pub repeated: usize,
     /// Number of vertices dropped because their image is in no entry of the
@@ -47,7 +45,7 @@ pub struct MergedAnnotations {
 /// tangent, their `float32` values compared exactly, and the same side flags.
 /// The labels are not compared. An edge of a later input that an earlier
 /// input also holds is left out and counted in
-/// [`MergedAnnotations::repeated`], and the earlier edge keeps its label.
+/// [`MergedEdgeAnnotations::repeated`], and the earlier edge keeps its label.
 /// Every other edge is added, also one that has the vertices of an earlier
 /// edge in the opposite order, or with other tangents or flags, or only some
 /// of them. Edges of one input are never compared with each other.
@@ -57,12 +55,12 @@ pub struct MergedAnnotations {
 /// [`MergePointsAndTracksError::ReconstructionIndexOutOfRange`] and
 /// [`MergePointsAndTracksError::ImageIndexOutOfRange`] when `image_mapping`
 /// names a reconstruction or an image that does not exist.
-pub fn merge_annotations(
+pub fn merge_edge_annotations(
     reconstructions: &[&SfmrReconstruction],
     image_mapping: &[Vec<(usize, u32)>],
-) -> Result<MergedAnnotations, MergePointsAndTracksError> {
+) -> Result<MergedEdgeAnnotations, MergePointsAndTracksError> {
     let merged_images = merged_image_indexes(reconstructions, image_mapping)?;
-    let mut merged = MergedAnnotations::default();
+    let mut merged = MergedEdgeAnnotations::default();
     let mut kept: Vec<EdgeAnnotationRow> = Vec::new();
     let mut earlier: HashSet<Vec<VertexKey>> = HashSet::new();
 
@@ -100,7 +98,7 @@ pub fn merge_annotations(
     }
 
     if !kept.is_empty() {
-        merged.annotations.edge = Some(EdgeAnnotationsData::from_rows(&kept));
+        merged.edge = Some(EdgeAnnotationsData::from_rows(&kept));
     }
     Ok(merged)
 }

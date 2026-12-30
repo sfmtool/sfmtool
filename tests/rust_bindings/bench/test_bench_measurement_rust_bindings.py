@@ -43,7 +43,7 @@ def measured():
         ),
         "labels": ["ruler edge", "plinth"],
     }
-    return recon.clone_with_changes(measurements={"distance": distance})
+    return recon.clone_with_changes(annotations={"distance": distance})
 
 
 @pytest.fixture
@@ -97,14 +97,14 @@ def test_a_commit_with_no_row_appends_one_and_keeps_the_points(edited):
     }
     assert nxt.point_count == edited.point_count
     plain = nxt.materialize()[0]
-    assert plain.distance_measurement_count == 3
-    assert plain.measurements["distance"]["labels"] == [
+    assert plain.annotation_distance_count == 3
+    assert plain.annotations["distance"]["labels"] == [
         "ruler edge",
         "plinth",
         "ruler edge",
     ]
     # The value committed into is unchanged.
-    assert edited.materialize()[0].distance_measurement_count == 2
+    assert edited.materialize()[0].annotation_distance_count == 2
 
 
 def test_a_commit_past_the_rows_is_refused(edited):
@@ -138,7 +138,7 @@ def test_setting_the_label_gives_a_new_item_and_commits(edited):
     assert renamed.origin == item.origin
     nxt, report = commit_measurement(edited, renamed, 0)
     assert report["wrote"] is True
-    labels = nxt.materialize()[0].measurements["distance"]["labels"]
+    labels = nxt.materialize()[0].annotations["distance"]["labels"]
     assert labels == ["tape across the base", "plinth"]
     for label in ["façade 正面 🏠", "é" * 512]:
         assert set_measurement_label(item, label).label == label
@@ -194,7 +194,7 @@ def test_setting_an_endpoint_gives_a_new_item_or_refuses(edited):
     assert moved.label == item.label
     nxt, report = commit_measurement(edited, moved, 0)
     assert report["wrote"] is True
-    stored = nxt.materialize()[0].measurements["distance"]
+    stored = nxt.materialize()[0].annotations["distance"]
     assert stored["image_indexes"][0].tolist() == [0, 5]
     with pytest.raises(ValueError, match=r"endpoint B's pixel \(-1, 3\) is outside"):
         set_measurement_endpoint(edited, item, 1, 5, (-1.0, 3.0))
@@ -229,7 +229,7 @@ def test_a_measurement_with_absent_parts_commits_and_round_trips(edited):
     _, item = start_measurement(Bench(), edited, 3, (141.5, 198.5))
     nxt, report = commit_measurement(edited, item, None)
     assert report["index"] == 2
-    stored = nxt.materialize()[0].measurements["distance"]
+    stored = nxt.materialize()[0].annotations["distance"]
     assert np.isnan(stored["distances"][2])
     assert stored["image_indexes"][2].tolist() == [3, 0xFFFFFFFF]
     assert np.isnan(stored["endpoints_xy"][2, 1]).all()

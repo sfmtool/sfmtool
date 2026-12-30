@@ -1,8 +1,14 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Annotations (`annotations/`, the edge kind under `annotations/edge/`):
-//! the round trip, the hashes, and what write, read and verify refuse.
+//! Annotations (`annotations/`): here the edge kind under `annotations/edge/`,
+//! and the section with both kinds in it; the distance kind is in
+//! [`distance`], and the layout that kept distances in a section of their own
+//! in [`distance_in_measurements`]. The round trip, the hashes, and what
+//! write, read and verify refuse.
+
+pub(super) mod distance;
+mod distance_in_measurements;
 
 use ndarray::{Array1, Array2};
 
@@ -11,6 +17,12 @@ use super::{
     read_json_entry_of, relabel_version, write_restamped,
 };
 use crate::*;
+
+/// The JSON of the `content_hash.json` that `entries` (decompressed) give.
+fn hashes_of(entries: &[(String, Vec<u8>)]) -> serde_json::Value {
+    let hashes = super::restamped_content_hash(entries);
+    serde_json::from_slice(&super::content_hash_json(&hashes)).unwrap()
+}
 
 /// One vertex in `image` at `xy`, its tangent along `+x` and a surface on its
 /// left only.
@@ -83,7 +95,7 @@ fn edges_round_trip_in_both_feature_sources() {
         assert_eq!(data.metadata.annotation_edge_count, Some(2), "{name}");
 
         let loaded = read_sfmr(&path).unwrap();
-        assert_eq!(loaded.metadata.version, ANNOTATIONS_FORMAT_VERSION);
+        assert_eq!(loaded.metadata.version, SFMR_FORMAT_VERSION);
         assert_eq!(loaded.metadata.annotation_edge_count, Some(2));
         assert_eq!(loaded.annotations.edge, Some(sample_edges()), "{name}");
         assert_eq!(loaded.annotations.annotation_edge_count(), 2);
@@ -624,7 +636,7 @@ fn the_section_and_its_keys_are_present_together_or_not_at_all() {
 
     // Write `entries` with `content_hash.json` edited after the restamp.
     let write_with_hash_edit = |entries: &[(String, Vec<u8>)], edit: fn(&mut serde_json::Value)| {
-        let mut hashes = serde_json::to_value(super::restamped_content_hash(entries)).unwrap();
+        let mut hashes = hashes_of(entries);
         edit(&mut hashes);
         use std::io::Write;
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&bad).unwrap());
@@ -661,7 +673,8 @@ fn the_section_and_its_keys_are_present_together_or_not_at_all() {
         !valid
             && errors
                 .iter()
-                .any(|e| e.contains("has no annotations_xxh128, but the annotations/ section")),
+                .any(|e| e
+                    .contains("annotations/ section is present, but content_hash.json.zst has no")),
         "{errors:?}"
     );
 
@@ -771,7 +784,7 @@ fn a_file_of_an_earlier_version_is_refused_with_any_part_of_the_section() {
                 (name, edited)
             })
             .collect();
-        let mut hashes = serde_json::to_value(super::restamped_content_hash(&entries)).unwrap();
+        let mut hashes = hashes_of(&entries);
         if keep_key {
             hashes["annotations_xxh128"] = "0".repeat(32).into();
         }

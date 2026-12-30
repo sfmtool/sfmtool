@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The rule for a stored label: the text a person gives a row of a `.sfmr`
-//! file, such as a distance measurement or an edge annotation.
+//! file, a distance or an edge.
 //!
 //! One check, [`validate_stored_label`], holds for every kind of label the
 //! file stores, so the writer, the reader, the verifier and every step that
@@ -116,7 +116,7 @@ pub fn validate_stored_label(label: &str) -> Result<(), StoredLabelError> {
 }
 
 /// Check the label at `row` of the labels entry `entry`, a path such as
-/// `measurements/distance/labels`. The error names the entry and the row,
+/// `annotations/distance/labels`. The error names the entry and the row,
 /// quotes at most the first [`QUOTED_CHARACTERS`] characters of the label,
 /// escaped, and says which part of the rule it breaks.
 pub(crate) fn validate_label_row(entry: &str, row: usize, label: &str) -> Result<(), String> {

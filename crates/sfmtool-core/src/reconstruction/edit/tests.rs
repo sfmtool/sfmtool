@@ -625,15 +625,13 @@ fn an_image_subset_without_inline_keypoints_keeps_the_stored_errors() {
 fn a_subset_of_measurement_columns_of_different_lengths_does_not_panic() {
     use ndarray::{Array1, Array2, Array3};
     let mut recon = SfmrReconstruction::demo(10);
-    recon.image_set.measurements = crate::MeasurementsData {
-        distance: Some(crate::DistanceMeasurementsData {
-            distances: Array1::from(vec![1.0, 2.0, 3.0]),
-            units: Array1::from(vec![crate::LengthUnit::Inch.code()]),
-            image_indexes: Array2::from_shape_vec((2, 2), vec![0, 2, 3, 4]).unwrap(),
-            endpoints_xy: Array3::from_shape_vec((1, 2, 2), vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
-            labels: vec!["only".into()],
-        }),
-    };
+    recon.image_set.annotations.distance = Some(crate::DistanceAnnotationsData {
+        distances: Array1::from(vec![1.0, 2.0, 3.0]),
+        units: Array1::from(vec![crate::LengthUnit::Inch.code()]),
+        image_indexes: Array2::from_shape_vec((2, 2), vec![0, 2, 3, 4]).unwrap(),
+        endpoints_xy: Array3::from_shape_vec((1, 2, 2), vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
+        labels: vec!["only".into()],
+    });
     let keep: Vec<u32> = (0..recon.image_count() as u32)
         .filter(|&i| i != 1)
         .collect();
@@ -642,7 +640,7 @@ fn a_subset_of_measurement_columns_of_different_lengths_does_not_panic() {
         .expect("the subset runs");
     let m = subset
         .image_set
-        .measurements
+        .annotations
         .distance
         .as_ref()
         .expect("every row survives");
@@ -671,32 +669,30 @@ fn a_subset_of_measurement_columns_of_different_lengths_does_not_panic() {
 /// endpoint in a dropped image still drops the row.
 #[test]
 fn a_subset_keeps_an_absent_endpoint_absent() {
-    use crate::{DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData};
+    use crate::{DistanceAnnotationRow, DistanceAnnotationsData, DistanceEndpoint};
     let mut recon = SfmrReconstruction::demo(10);
-    let row = |endpoints, label: &str| DistanceMeasurementRow {
+    let row = |endpoints, label: &str| DistanceAnnotationRow {
         endpoints,
         distance: None,
         unit: crate::LengthUnit::Metre,
         label: label.into(),
     };
     let at = |image| {
-        Some(DistanceMeasurementEndpoint {
+        Some(DistanceEndpoint {
             image,
             xy: [5.0, 6.0],
         })
     };
-    recon.image_set.measurements = crate::MeasurementsData {
-        distance: Some(DistanceMeasurementsData::from_rows(&[
-            row([None, at(3)], "half"),
-            row([None, None], "bare"),
-            row([at(1), None], "in the dropped image"),
-        ])),
-    };
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData::from_rows(&[
+        row([None, at(3)], "half"),
+        row([None, None], "bare"),
+        row([at(1), None], "in the dropped image"),
+    ]));
     let keep: Vec<u32> = (0..recon.image_count() as u32)
         .filter(|&i| i != 1)
         .collect();
     let subset = recon.subset_by_image_indices(&keep, true).unwrap();
-    let m = subset.image_set.measurements.distance.as_ref().unwrap();
+    let m = subset.image_set.annotations.distance.as_ref().unwrap();
     assert_eq!(
         m.rows(),
         vec![row([None, at(2)], "half"), row([None, None], "bare")]

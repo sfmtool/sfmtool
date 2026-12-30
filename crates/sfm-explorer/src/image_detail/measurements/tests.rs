@@ -916,7 +916,7 @@ pub(in crate::image_detail) fn circle_centres(frame: &Frame) -> Vec<egui::Pos2> 
 #[test]
 fn a_measurement_with_mismatched_columns_and_a_nan_pixel_draws() {
     let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
-    let m = recon.image_set.measurements.distance.as_mut().unwrap();
+    let m = recon.image_set.annotations.distance.as_mut().unwrap();
     m.image_indexes = m.image_indexes.slice(ndarray::s![..4, ..]).to_owned();
     m.units = m.units.slice(ndarray::s![..4]).to_owned();
     m.endpoints_xy[[0, 0, 0]] = f32::NAN;

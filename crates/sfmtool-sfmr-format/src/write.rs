@@ -16,15 +16,14 @@ use sfmtool_archive_io::{
 };
 use sfmtool_progress::Progress;
 
+use crate::annotations::distance::{
+    DistanceAnnotationsData, DistanceAnnotationsMetadata, LengthUnit,
+};
 use crate::annotations::{
     validate_annotations, AnnotationsData, EdgeAnnotationsData, EdgeAnnotationsMetadata,
 };
 use crate::depth_stats::{compute_depth_statistics, DepthStatsResult};
 use crate::entries::{self, ReadingColumn};
-use crate::measurements::{
-    validate_measurements, DistanceMeasurementsData, DistanceMeasurementsMetadata, LengthUnit,
-    MeasurementsData,
-};
 use crate::patch_normals::PatchFrameRows;
 use crate::types::*;
 use crate::{
@@ -510,38 +509,29 @@ fn write_sfmr_into<S: EntrySink>(
         data.rolling_shutter_rates_xyz.as_ref(),
     )
     .map_err(SfmrError::InvalidFormat)?;
-    // Measurements (optional): validated before opening the sink so a
+    // Annotations (optional): validated before opening the sink so a
     // rejected write leaves no file behind.
-    validate_measurements(
-        &data.measurements,
-        &row_major_elements(&data.camera_indexes),
-        &data.cameras,
-    )
-    .map_err(SfmrError::InvalidFormat)?;
-    if let Some(distance) = &data.measurements.distance {
-        let n = distance.len() as u32;
-        if let Some(declared) = data.metadata.distance_measurement_count {
-            if declared != n {
-                return Err(SfmrError::ShapeMismatch(format!(
-                    "metadata.distance_measurement_count ({declared}) != distance measurements \
-                     len ({n})"
-                )));
-            }
-        }
-        data.metadata.distance_measurement_count = Some(n);
-    } else if data.metadata.distance_measurement_count.is_some() {
-        return Err(SfmrError::InvalidFormat(
-            "metadata.distance_measurement_count is set, but measurements.distance is None".into(),
-        ));
-    }
-    // Annotations (optional), validated before the sink is opened as the
-    // measurements are.
     validate_annotations(
         &data.annotations,
         &row_major_elements(&data.camera_indexes),
         &data.cameras,
     )
     .map_err(SfmrError::InvalidFormat)?;
+    if let Some(distance) = &data.annotations.distance {
+        let n = distance.len() as u32;
+        if let Some(declared) = data.metadata.annotation_distance_count {
+            if declared != n {
+                return Err(SfmrError::ShapeMismatch(format!(
+                    "metadata.annotation_distance_count ({declared}) != distances len ({n})"
+                )));
+            }
+        }
+        data.metadata.annotation_distance_count = Some(n);
+    } else if data.metadata.annotation_distance_count.is_some() {
+        return Err(SfmrError::InvalidFormat(
+            "metadata.annotation_distance_count is set, but annotations.distance is None".into(),
+        ));
+    }
     if let Some(edge) = &data.annotations.edge {
         let n = edge.len() as u32;
         if let Some(declared) = data.metadata.annotation_edge_count {
@@ -687,10 +677,6 @@ fn write_sfmr_into<S: EntrySink>(
     section_digests.push(points3d_hash);
     let tracks_hash = write_tracks(&mut sink, data, observation_count, point_count, is_embedded)?;
     section_digests.push(tracks_hash);
-    let measurements_hash = write_measurements(&mut sink, &data.measurements)?;
-    if let Some(hash) = measurements_hash {
-        section_digests.push(hash);
-    }
     let annotations_hash = write_annotations(&mut sink, &data.annotations)?;
     if let Some(hash) = annotations_hash {
         section_digests.push(hash);
@@ -724,7 +710,6 @@ fn write_sfmr_into<S: EntrySink>(
         images_xxh128: format_hash(images_hash),
         points3d_xxh128: format_hash(points3d_hash),
         tracks_xxh128: format_hash(tracks_hash),
-        measurements_xxh128: measurements_hash.map(format_hash),
         annotations_xxh128: annotations_hash.map(format_hash),
         colour_model_xxh128: Some(format_hash(colour_model_hash)),
         derived_xxh128: format_hash(derived_hash),
@@ -1567,25 +1552,6 @@ fn write_colour_model<S: EntrySink>(
     Ok(hasher.digest128())
 }
 
-/// Write the `measurements/` section, every kind present, and return its hash
-/// over all their entries in lexicographic path order; `None` when no kind is
-/// present, so the file has no section.
-fn write_measurements<S: EntrySink>(
-    sink: &mut S,
-    measurements: &MeasurementsData,
-) -> Result<Option<u128>, SfmrError> {
-    if measurements.is_empty() {
-        return Ok(None);
-    }
-    // The kinds are written in the order of their directory names, so one
-    // hasher sees every entry in lexicographic path order.
-    let mut measurements_hasher = Xxh3::new();
-    if let Some(distance) = &measurements.distance {
-        write_distance_measurements(sink, distance, &mut measurements_hasher)?;
-    }
-    Ok(Some(measurements_hasher.digest128()))
-}
-
 /// Write the `annotations/` section, every kind present, and return its hash
 /// over all their entries in lexicographic path order; `None` when no kind is
 /// present, so the file has no section.
@@ -1599,6 +1565,9 @@ fn write_annotations<S: EntrySink>(
     // The kinds are written in the order of their directory names, so one
     // hasher sees every entry in lexicographic path order.
     let mut annotations_hasher = Xxh3::new();
+    if let Some(distance) = &annotations.distance {
+        write_distance_annotations(sink, distance, &mut annotations_hasher)?;
+    }
     if let Some(edge) = &annotations.edge {
         write_edge_annotations(sink, edge, &mut annotations_hasher)?;
     }
@@ -1670,60 +1639,58 @@ fn write_edge_annotations<S: EntrySink>(
     Ok(())
 }
 
-/// Write the distance kind's entries under `measurements/distance/`, in
-/// lexicographic path order, into `measurements_hasher`.
-fn write_distance_measurements<S: EntrySink>(
+/// Write the distance kind's entries under `annotations/distance/`, in
+/// lexicographic path order, into `annotations_hasher`.
+fn write_distance_annotations<S: EntrySink>(
     sink: &mut S,
-    measurements: &DistanceMeasurementsData,
-    measurements_hasher: &mut Xxh3,
+    distances: &DistanceAnnotationsData,
+    annotations_hasher: &mut Xxh3,
 ) -> Result<(), SfmrError> {
-    let n = measurements.len();
+    let names = entries::DistanceNames::CURRENT;
+    let n = distances.len();
 
-    // measurements/distance/distances
+    // annotations/distance/distances
     binary_hashed(
         sink,
-        &entries::distance_measurements_distances(n),
-        &row_major_bytes(&measurements.distances),
-        measurements_hasher,
+        &names.distances(n),
+        &row_major_bytes(&distances.distances),
+        annotations_hasher,
     )?;
 
-    // measurements/distance/endpoints_xy
+    // annotations/distance/endpoints_xy
     binary_hashed(
         sink,
-        &entries::distance_measurements_endpoints_xy(n),
-        &row_major_bytes(&measurements.endpoints_xy),
-        measurements_hasher,
+        &names.endpoints_xy(n),
+        &row_major_bytes(&distances.endpoints_xy),
+        annotations_hasher,
     )?;
 
-    // measurements/distance/image_indexes
+    // annotations/distance/image_indexes
     binary_hashed(
         sink,
-        &entries::distance_measurements_image_indexes(n),
-        &row_major_bytes(&measurements.image_indexes),
-        measurements_hasher,
+        &names.image_indexes(n),
+        &row_major_bytes(&distances.image_indexes),
+        annotations_hasher,
     )?;
 
-    // measurements/distance/labels.json
-    let bytes = sink.write_json(
-        entries::distance_measurements_labels(),
-        &measurements.labels,
-    )?;
-    measurements_hasher.update(&bytes);
+    // annotations/distance/labels.json
+    let bytes = sink.write_json(&names.labels(), &distances.labels)?;
+    annotations_hasher.update(&bytes);
 
-    // measurements/distance/metadata.json
-    let meta = DistanceMeasurementsMetadata {
-        distance_measurement_count: n as u32,
+    // annotations/distance/metadata.json
+    let meta = DistanceAnnotationsMetadata {
+        annotation_distance_count: n as u32,
         unit_names: LengthUnit::NAMES.iter().map(|&s| s.to_string()).collect(),
     };
-    let bytes = sink.write_json(entries::distance_measurements_metadata(), &meta)?;
-    measurements_hasher.update(&bytes);
+    let bytes = sink.write_json(&names.metadata(), &meta)?;
+    annotations_hasher.update(&bytes);
 
-    // measurements/distance/units
+    // annotations/distance/units
     binary_hashed(
         sink,
-        &entries::distance_measurements_units(n),
-        &row_major_bytes(&measurements.units),
-        measurements_hasher,
+        &names.units(n),
+        &row_major_bytes(&distances.units),
+        annotations_hasher,
     )?;
 
     Ok(())

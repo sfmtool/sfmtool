@@ -1095,7 +1095,7 @@ fn a_thousand_measurements_orbited_build_and_upload_nothing() {
         let distance = state.scene[0]
             .recon_mut()
             .image_set
-            .measurements
+            .annotations
             .distance
             .as_mut()
             .expect("the fixture's measurements");

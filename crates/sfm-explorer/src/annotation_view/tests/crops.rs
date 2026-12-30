@@ -78,7 +78,7 @@ fn on_disk(dir: &std::path::Path, budget_bytes: u64) -> (AppState, ReconId, Task
         .save(dir.join(format!("image_{i:03}.png")))
         .unwrap();
     }
-    let measurements = recon.image_set.measurements.distance.as_mut().unwrap();
+    let measurements = recon.image_set.annotations.distance.as_mut().unwrap();
     measurements.endpoints_xy[[TWO_PHOTOGRAPHS, 1, 0]] = B_PIXEL[0];
     measurements.endpoints_xy[[TWO_PHOTOGRAPHS, 1, 1]] = B_PIXEL[1];
     let mut state = AppState::new();
@@ -138,7 +138,7 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
         let recon = node.recon();
         let readings = crate::annotations::distance::MeasurementReadings::of(node.edited());
         let resolved = &readings.distance[TWO_PHOTOGRAPHS];
-        let row = &crate::annotations::distance::distance_rows(&recon.image_set.measurements)
+        let row = &crate::annotations::distance::distance_rows(&recon.image_set.annotations)
             [TWO_PHOTOGRAPHS];
         for side in EndpointSide::BOTH {
             let image = row.image(side);
@@ -276,7 +276,7 @@ fn out_of_core_on_disk(
         .save(path)
         .unwrap();
     }
-    let measurements = recon.image_set.measurements.distance.as_mut().unwrap();
+    let measurements = recon.image_set.annotations.distance.as_mut().unwrap();
     measurements.endpoints_xy[[TWO_PHOTOGRAPHS, 1, 0]] = B_PIXEL[0];
     measurements.endpoints_xy[[TWO_PHOTOGRAPHS, 1, 1]] = B_PIXEL[1];
     let mut state = AppState::new();

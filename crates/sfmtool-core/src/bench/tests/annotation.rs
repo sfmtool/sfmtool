@@ -12,9 +12,7 @@ use sfmtool_sfmr_format::{validate_annotations, SfmrCamera};
 use super::super::*;
 use super::refused_labels;
 use crate::reconstruction::edited::EditedReconstruction;
-use crate::{
-    AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, SfmrReconstruction,
-};
+use crate::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, SfmrReconstruction};
 
 const LEFT: EdgeSides = EdgeSides {
     left: true,
@@ -61,9 +59,7 @@ fn stored_rows() -> Vec<EdgeAnnotationRow> {
 /// two edges of [`stored_rows`].
 fn annotated() -> EditedReconstruction {
     let mut recon = SfmrReconstruction::demo(10);
-    recon.image_set.annotations = AnnotationsData {
-        edge: Some(EdgeAnnotationsData::from_rows(&stored_rows())),
-    };
+    recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&stored_rows()));
     EditedReconstruction::new(Arc::new(recon))
 }
 
@@ -950,7 +946,7 @@ fn a_commit_with_no_row_appends_one_and_materializes() {
 }
 
 #[test]
-fn a_commit_keeps_the_measurements_and_a_measurement_commit_keeps_the_edges() {
+fn a_commit_or_delete_of_one_kind_of_annotation_keeps_the_other() {
     let value = annotated();
     let (bench, label) = start_measurement(
         &Bench::new(),
@@ -967,9 +963,20 @@ fn a_commit_keeps_the_measurements_and_a_measurement_commit_keeps_the_edges() {
     assert_eq!(stored_edges(&measured), stored_rows());
     let item = set_annotation_label(&rim(&measured), "table rim").unwrap();
     let both = commit_annotation(&measured, &item, Some(0)).unwrap().value;
-    assert_eq!(both.measurements(), measured.measurements());
-    assert_eq!(both.measurements().distance_measurement_count(), 1);
+    let distances = measured.annotations().distance.clone();
+    assert_eq!(both.annotations().distance, distances);
+    assert_eq!(both.annotations().annotation_distance_count(), 1);
     assert_eq!(stored_edges(&both)[0].label, "table rim");
+
+    let (no_distance, _) = delete_measurement(&both, MeasurementKind::Distance, 0).unwrap();
+    assert_eq!(no_distance.annotations().distance, None);
+    assert_eq!(stored_edges(&no_distance), stored_edges(&both));
+    let (one_edge, _) = delete_annotation(&both, AnnotationKind::Edge, 0).unwrap();
+    assert_eq!(stored_edges(&one_edge), stored_rows()[1..]);
+    assert_eq!(one_edge.annotations().distance, distances);
+    let (no_edge, _) = delete_annotation(&one_edge, AnnotationKind::Edge, 0).unwrap();
+    assert_eq!(no_edge.annotations().edge, None);
+    assert_eq!(no_edge.annotations().distance, distances);
 }
 
 #[test]

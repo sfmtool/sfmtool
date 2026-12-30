@@ -23,19 +23,19 @@ use std::sync::Arc;
 
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::{
-    validate_stored_label, DistanceMeasurementEndpoint, DistanceMeasurementRow,
-    DistanceMeasurementsData, LengthUnit, MeasurementsData, StoredLabelError,
+    validate_stored_label, AnnotationsData, DistanceAnnotationRow, DistanceAnnotationsData,
+    DistanceEndpoint, LengthUnit, StoredLabelError,
 };
 
 use super::steps::ClusterSeed;
 use super::{image_stem, Bench, BenchItem};
 
 /// The kind of a stored measurement, which names the subdirectory of the
-/// file's `measurements/` section its rows are in. Each kind's rows are
+/// file's `annotations/` section its rows are in. Each kind's rows are
 /// numbered within that kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MeasurementKind {
-    /// A physical length between two endpoints, under `measurements/distance/`.
+    /// A physical length between two endpoints, under `annotations/distance/`.
     Distance,
 }
 
@@ -63,10 +63,10 @@ impl MeasurementKind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
-    /// How many measurements of this kind `measurements` holds.
-    pub fn count(self, measurements: &MeasurementsData) -> usize {
+    /// How many measurements of this kind `annotations` holds.
+    pub fn count(self, annotations: &AnnotationsData) -> usize {
         match self {
-            MeasurementKind::Distance => measurements.distance_measurement_count(),
+            MeasurementKind::Distance => annotations.annotation_distance_count(),
         }
     }
 }
@@ -201,16 +201,16 @@ impl EditableMeasurement {
         index: u32,
         version: u64,
     ) -> Result<Self, NoSuchMeasurement> {
-        let measurements = edited.measurements();
+        let annotations = edited.annotations();
         let missing = || NoSuchMeasurement {
             kind,
             index,
-            count: kind.count(measurements),
+            count: kind.count(annotations),
         };
         let row = index as usize;
         let body = match kind {
             MeasurementKind::Distance => {
-                let m = measurements.distance.as_ref().ok_or_else(missing)?;
+                let m = annotations.distance.as_ref().ok_or_else(missing)?;
                 if row >= m.len() {
                     return Err(missing());
                 }
@@ -233,7 +233,7 @@ impl EditableMeasurement {
                 kind,
                 index,
             }),
-            label: measurements
+            label: annotations
                 .distance
                 .as_ref()
                 .and_then(|m| m.labels.get(row).cloned())
@@ -453,7 +453,7 @@ pub fn start_measurement(
 /// measurement item on `bench` has as its own label.
 pub fn default_measurement_label(bench: &Bench, edited: &EditedReconstruction) -> String {
     let stored = edited
-        .measurements()
+        .annotations()
         .distance
         .as_ref()
         .map_or(&[][..], |m| m.labels.as_slice());
@@ -907,7 +907,7 @@ impl std::error::Error for MeasurementCommitRefusal {}
 pub struct MeasurementCommit {
     /// The reconstruction with the measurement written. Its base is the same
     /// `Arc` as the one committed into, and its point overlay the same edits
-    /// ([`EditedReconstruction::with_measurements`]). Where nothing was
+    /// ([`EditedReconstruction::with_annotations`]). Where nothing was
     /// written it is a clone of the value committed into.
     pub value: EditedReconstruction,
     /// The kind of the row written.
@@ -960,7 +960,7 @@ fn checked_distance(
     base: &EditedReconstruction,
     item: &EditableMeasurement,
     origin_row: Option<u32>,
-) -> Result<DistanceMeasurementRow, MeasurementCommitRefusal> {
+) -> Result<DistanceAnnotationRow, MeasurementCommitRefusal> {
     let EditableMeasurementBody::Distance(distance) = &item.body;
     validate_stored_label(&item.label).map_err(MeasurementCommitRefusal::Label)?;
     for (side, endpoint) in distance.endpoints.iter().enumerate() {
@@ -974,7 +974,7 @@ fn checked_distance(
         }
     }
     if let Some(row) = origin_row {
-        let count = item.kind().count(base.measurements());
+        let count = item.kind().count(base.annotations());
         if row as usize >= count {
             return Err(MeasurementCommitRefusal::NoSuchRow(NoSuchMeasurement {
                 kind: item.kind(),
@@ -983,9 +983,9 @@ fn checked_distance(
             }));
         }
     }
-    Ok(DistanceMeasurementRow {
+    Ok(DistanceAnnotationRow {
         endpoints: distance.endpoints.map(|e| {
-            e.map(|e| DistanceMeasurementEndpoint {
+            e.map(|e| DistanceEndpoint {
                 image: e.image,
                 xy: e.pixel.map(|v| v as f32),
             })
@@ -1001,9 +1001,9 @@ fn checked_distance(
 ///
 /// The caller resolves the item's origin to a row of `base` first, as it
 /// resolves a track's origin to a point. The new value replaces the
-/// measurements and nothing else: it shares `base`'s base and carries its
+/// distances and nothing else: it shares `base`'s base and carries its
 /// point overlay across unchanged, since no point index moves
-/// ([`EditedReconstruction::with_measurements`]).
+/// ([`EditedReconstruction::with_annotations`]).
 ///
 /// A row that already holds exactly what the item holds, as the file stores
 /// it (`float32` pixels and distance), is not written: the commit reports
@@ -1044,9 +1044,9 @@ pub fn commit_measurement(
 ) -> Result<MeasurementCommit, MeasurementCommitRefusal> {
     let row = checked_distance(base, item, origin_row)?;
     let kind = item.kind();
-    let held = base.measurements().distance.as_ref();
-    let mut rows: Vec<DistanceMeasurementRow> =
-        held.map(DistanceMeasurementsData::rows).unwrap_or_default();
+    let held = base.annotations().distance.as_ref();
+    let mut rows: Vec<DistanceAnnotationRow> =
+        held.map(DistanceAnnotationsData::rows).unwrap_or_default();
     let index = match origin_row {
         Some(at) => {
             if rows[at as usize] == row {
@@ -1066,11 +1066,13 @@ pub fn commit_measurement(
             (rows.len() - 1) as u32
         }
     };
-    let measurements = MeasurementsData {
-        distance: Some(DistanceMeasurementsData::from_rows(&rows)),
+    // The other kinds of annotation stay as `base` holds them.
+    let annotations = AnnotationsData {
+        distance: Some(DistanceAnnotationsData::from_rows(&rows)),
+        ..base.annotations().clone()
     };
     Ok(MeasurementCommit {
-        value: base.with_measurements(measurements),
+        value: base.with_annotations(annotations),
         kind,
         index,
         replaced: origin_row.is_some(),
@@ -1083,7 +1085,7 @@ pub fn commit_measurement(
 /// step.
 ///
 /// Gives back the value, which shares `base`'s base and point overlay
-/// ([`EditedReconstruction::with_measurements`]), and the row map of the
+/// ([`EditedReconstruction::with_annotations`]), and the row map of the
 /// kind: entry `i` is where row `i` went, `None` for the deleted row. The rows
 /// after it move down by one. Deleting the last row of a kind leaves the kind
 /// absent, as a file with none of it stores it.
@@ -1092,14 +1094,14 @@ pub fn delete_measurement(
     kind: MeasurementKind,
     index: u32,
 ) -> Result<(EditedReconstruction, Vec<Option<u32>>), NoSuchMeasurement> {
-    let count = kind.count(base.measurements());
+    let count = kind.count(base.annotations());
     if index as usize >= count {
         return Err(NoSuchMeasurement { kind, index, count });
     }
     match kind {
         MeasurementKind::Distance => {
             let held = base
-                .measurements()
+                .annotations()
                 .distance
                 .as_ref()
                 .expect("a count above zero means the kind is present");
@@ -1112,10 +1114,11 @@ pub fn delete_measurement(
                     std::cmp::Ordering::Greater => Some(i - 1),
                 })
                 .collect();
-            let measurements = MeasurementsData {
-                distance: (!rows.is_empty()).then(|| DistanceMeasurementsData::from_rows(&rows)),
+            let annotations = AnnotationsData {
+                distance: (!rows.is_empty()).then(|| DistanceAnnotationsData::from_rows(&rows)),
+                ..base.annotations().clone()
             };
-            Ok((base.with_measurements(measurements), map))
+            Ok((base.with_annotations(annotations), map))
         }
     }
 }

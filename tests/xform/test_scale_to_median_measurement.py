@@ -21,7 +21,7 @@ def _restated(demo, rows):
     false, one whose endpoints are both on the corner pixel of the edge's
     images, where no observation's square holds them.
     """
-    d = demo.measurements["distance"]
+    d = demo.annotations["distance"]
     endpoints = np.stack(
         [
             d["endpoints_xy"][0] if on_edge else np.full((2, 2), 0.5, np.float32)
@@ -29,7 +29,7 @@ def _restated(demo, rows):
         ]
     )
     return demo.clone_with_changes(
-        measurements={
+        annotations={
             "distance": {
                 "distances": np.array([r[0] for r in rows], dtype=np.float32),
                 "units": np.array(
@@ -186,7 +186,7 @@ def test_no_usable_measurement_fails_and_writes_nothing(demo_workspace):
 
 def test_a_file_with_no_measurement_fails_and_writes_nothing(demo_workspace):
     demo = SfmrReconstruction.load(demo_workspace)
-    path = _write(demo_workspace, demo.clone_with_changes(measurements=None))
+    path = _write(demo_workspace, demo.clone_with_changes(annotations=None))
 
     result, output = _xform(path, "--scale-to-median-measurement", "mm")
 

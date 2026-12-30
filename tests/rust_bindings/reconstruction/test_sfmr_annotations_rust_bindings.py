@@ -4,14 +4,14 @@
 """Python bindings for `.sfmr` annotations, the edge kind: the dict
 `read_sfmr` returns and `write_sfmr` and `SfmrReconstruction.from_data` take,
 `clone_with_changes(annotations=...)`, the getter and the two counts, an image
-subset, and `merge_annotations`."""
+subset, and `merge_edge_annotations`."""
 
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from sfmtool.analysis import merge_annotations
+from sfmtool.analysis import merge_edge_annotations
 from sfmtool.fileio import read_sfmr, read_sfmr_metadata, verify_sfmr, write_sfmr
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.reconstruction import SfmrReconstruction
@@ -261,7 +261,7 @@ def test_the_annotations_getter_gives_the_dict_form(seoul_bull_ground_truth_sfmr
     assert recon.annotations is None
 
 
-def test_merge_annotations_maps_drops_and_leaves_out_a_repeat(
+def test_merge_edge_annotations_maps_drops_and_leaves_out_a_repeat(
     seoul_bull_ground_truth_sfmr,
 ):
     """Two inputs with the same images and edges. The mapping names the
@@ -277,10 +277,10 @@ def test_merge_annotations_maps_drops_and_leaves_out_a_repeat(
     mapping["image 7"].append((1, 7))
     mapping["image 5"].append((1, 0))
     mapping["image 0"].append((1, 5))
-    merged = merge_annotations([first, second], mapping)
+    merged = merge_edge_annotations([first, second], mapping)
     assert (merged["repeated"], merged["dropped_vertices"]) == (1, 1)
     assert merged["dropped_edges"] == 0
-    edges = merged["annotations"]["edge"]
+    edges = merged["edge"]
     # The first input's two edges; the second's first edge without its vertex
     # in image 3, its other two in the mapped images; its second edge, both
     # vertices in image 7, is the first input's and is left out.
@@ -291,25 +291,66 @@ def test_merge_annotations_maps_drops_and_leaves_out_a_repeat(
     assert edges["vertex_tangents_xy"][5:].tolist() == [[1.0, 0.0], [0.0, -1.0]]
     assert edges["vertex_sides_left_right"][5:].tolist() == [[1, 0], [1, 1]]
     # The merged dict is the form a clone takes.
-    clone = first.clone_with_changes(annotations=merged["annotations"])
+    clone = first.clone_with_changes(annotations={"edge": merged["edge"]})
     assert (clone.annotation_edge_count, clone.edge_vertex_count) == (3, 7)
 
     # A mapping that names none of the second input's images drops its edges,
     # and one that names no input with edges gives no annotations.
     only_first = {f"image {i}": [(0, i)] for i in range(17)}
-    merged = merge_annotations([first, second], only_first)
-    assert merged["annotations"]["edge"]["labels"] == ["roof ridge", "door — frame"]
+    merged = merge_edge_annotations([first, second], only_first)
+    assert merged["edge"]["labels"] == ["roof ridge", "door — frame"]
     assert (merged["repeated"], merged["dropped_vertices"]) == (0, 5)
     assert merged["dropped_edges"] == 2
-    merged = merge_annotations([recon, recon], only_first)
+    merged = merge_edge_annotations([recon, recon], only_first)
     assert merged == {
-        "annotations": None,
+        "edge": None,
         "repeated": 0,
         "dropped_vertices": 0,
         "dropped_edges": 0,
     }
 
     with pytest.raises(ValueError, match="names reconstruction 2"):
-        merge_annotations([first, second], {"image": [(2, 0)]})
+        merge_edge_annotations([first, second], {"image": [(2, 0)]})
     with pytest.raises(ValueError, match="names image 17 of reconstruction 0"):
-        merge_annotations([first, second], {"image": [(0, 17)]})
+        merge_edge_annotations([first, second], {"image": [(0, 17)]})
+
+
+def test_both_kinds_share_one_annotations_value(tmp_path, seoul_bull_ground_truth_sfmr):
+    """`annotations` holds a kind per key, in one section with one hash, and
+    `clone_with_changes(annotations=...)` replaces every kind at once."""
+    distance = {
+        "distances": np.array([0.42], dtype=np.float32),
+        "units": np.array([2], dtype=np.uint8),
+        "image_indexes": np.array([[0, 3]], dtype=np.uint32),
+        "endpoints_xy": np.array([[[10, 20], [30, 40]]], dtype=np.float32),
+        "labels": ["ruler"],
+    }
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    edges_only = recon.clone_with_changes(annotations={"edge": _sample_edges()})
+    both = edges_only.clone_with_changes(
+        annotations={**edges_only.annotations, "distance": distance}
+    )
+    assert (both.annotation_distance_count, both.annotation_edge_count) == (
+        1,
+        edges_only.annotation_edge_count,
+    )
+    out = tmp_path / "both.sfmr"
+    write_sfmr(
+        out, dict(read_sfmr(seoul_bull_ground_truth_sfmr), annotations=both.annotations)
+    )
+    assert verify_sfmr(out) == (True, [])
+    read = read_sfmr(out)
+    assert list(read["annotations"]) == ["distance", "edge"]
+    _assert_edges_equal({"edge": read["annotations"]["edge"]}, _sample_edges())
+    np.testing.assert_array_equal(
+        read["annotations"]["distance"]["distances"], distance["distances"]
+    )
+    assert read["content_hash"]["annotations_xxh128"] is not None
+    assert "measurements_xxh128" not in read["content_hash"]
+
+    replaced = both.clone_with_changes(annotations={"distance": distance})
+    assert set(replaced.annotations) == {"distance"}
+    assert (replaced.annotation_distance_count, replaced.annotation_edge_count) == (
+        1,
+        0,
+    )

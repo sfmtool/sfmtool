@@ -15,15 +15,16 @@ use ndarray::Array2;
 use xxhash_rust::xxh3::Xxh3;
 use zip::ZipArchive;
 
+use crate::annotations::distance::{
+    read_distance_unit_legend, resolve_distance_units, validate_distances_of_file,
+    DistanceAnnotationsData,
+};
 use crate::annotations::{validate_edge_annotations, EdgeAnnotationsData};
-use crate::entries::{self, ReadingColumn};
+use crate::entries::{self, DistanceNames, ReadingColumn};
 use crate::float16::float16_values;
 use crate::image_readings::{f32_values, image_readings_presence_error};
-use crate::measurements::{
-    read_measurement_unit_legend, resolve_measurement_units, validate_distance_measurements,
-    DistanceMeasurementsData,
-};
 use crate::observation_readings::{observation_reading_options, observation_readings_flagged};
+use crate::read::{annotation_entry_errors, annotation_hash_key_errors, AnnotationSection};
 use crate::types::*;
 use sfmtool_archive_io::{format_hash, raw_to_f64, raw_to_u32, read_zst_entry, with_archive};
 
@@ -62,7 +63,8 @@ fn verify_archive(
 
     // Read stored hashes
     let content_hash_bytes = read_zst_entry(archive, entries::content_hash())?;
-    let stored: ContentHash = serde_json::from_slice(&content_hash_bytes)?;
+    let stored_keys: StoredContentHash = serde_json::from_slice(&content_hash_bytes)?;
+    let stored = &stored_keys.hash;
 
     match metadata.feature_source.as_str() {
         FEATURE_SOURCE_SIFT_FILES | FEATURE_SOURCE_EMBEDDED_PATCHES => {}
@@ -83,8 +85,8 @@ fn verify_archive(
     // The content identity folds only these sections, in canonical order.
     // The derived bytes are verified before images but excluded here.
     let mut section_digests = sfmtool_archive_io::SectionDigests::new();
-    section_digests.push(verify_metadata_section(&metadata_raw, &stored, &mut errors));
-    let (cameras_hash, cameras) = verify_cameras_section(archive, &metadata, &stored, &mut errors)?;
+    section_digests.push(verify_metadata_section(&metadata_raw, stored, &mut errors));
+    let (cameras_hash, cameras) = verify_cameras_section(archive, &metadata, stored, &mut errors)?;
     section_digests.push(cameras_hash);
 
     // An entry of a defined stem under a name other than the one the metadata
@@ -110,7 +112,7 @@ fn verify_archive(
         images_meta: &images_meta,
         points3d_meta: &points3d_meta,
         tracks_meta: &tracks_meta,
-        section_counts: crate::tied_entries::SectionNameCounts::read(archive),
+        section_counts: crate::tied_entries::SectionNameCounts::read(archive, metadata.version),
     };
     let name_errors = context.misnamed_entry_errors(names.iter().map(String::as_str));
     if !name_errors.is_empty() {
@@ -118,11 +120,11 @@ fn verify_archive(
         return Ok((false, errors));
     }
     if archive.index_for_name(entries::rigs_metadata()).is_some() {
-        section_digests.push(verify_rigs_section(archive, &stored, &mut errors)?);
+        section_digests.push(verify_rigs_section(archive, stored, &mut errors)?);
         section_digests.push(verify_frames_section(
             archive,
             &metadata,
-            &stored,
+            stored,
             &mut errors,
         )?);
     } else if crate::read::has_frames_entry(archive)? {
@@ -132,17 +134,16 @@ fn verify_archive(
                 .to_string(),
         );
     }
-    verify_derived_section(archive, &metadata, &stored, &mut errors)?;
+    verify_derived_section(archive, &metadata, stored, &mut errors)?;
     let (images_hash, camera_indexes_raw) =
-        verify_images_section(archive, &metadata, &stored, &cameras, &mut errors)?;
+        verify_images_section(archive, &metadata, stored, &cameras, &mut errors)?;
     section_digests.push(images_hash);
-    let (points3d_hash, points) =
-        verify_points3d_section(archive, &metadata, &stored, &mut errors)?;
+    let (points3d_hash, points) = verify_points3d_section(archive, &metadata, stored, &mut errors)?;
     section_digests.push(points3d_hash);
     let (tracks_hash, tracks) = verify_tracks_section(
         archive,
         &metadata,
-        &stored,
+        stored,
         &camera_indexes_raw,
         &cameras,
         &points,
@@ -152,117 +153,19 @@ fn verify_archive(
     if let Err(e) = check_patch_surface(&metadata, &points, &tracks) {
         errors.push(e);
     }
-    if metadata.version < MEASUREMENTS_FORMAT_VERSION {
-        if crate::read::has_measurements_entry(archive)? {
-            errors.push(format!(
-                "version {} .sfmr file must not carry measurements/ entries (introduced in \
-                 version {MEASUREMENTS_FORMAT_VERSION})",
-                metadata.version
-            ));
-        }
-        if stored.measurements_xxh128.is_some() {
-            errors.push(format!(
-                "version {} .sfmr file must not carry measurements_xxh128 (introduced in \
-                 version {MEASUREMENTS_FORMAT_VERSION})",
-                metadata.version
-            ));
-        }
-    } else {
-        // One hash over every kind's entries in lexicographic path order, so
-        // the kinds are verified in the order of their directory names.
-        let mut measurements_hasher = Xxh3::new();
-        let distance_present = verify_distance_measurements(
-            archive,
-            &metadata,
-            &camera_indexes_raw,
-            &cameras,
-            &mut measurements_hasher,
-            &mut errors,
-        )?;
-        if distance_present {
-            let measurements_hash = measurements_hasher.digest128();
-            match &stored.measurements_xxh128 {
-                Some(stored_meas) => {
-                    if &format_hash(measurements_hash) != stored_meas {
-                        errors.push(format!(
-                            "Measurements hash mismatch: computed {}, stored {}",
-                            format_hash(measurements_hash),
-                            stored_meas
-                        ));
-                    }
-                }
-                None => errors.push(
-                    "content_hash.json.zst has no measurements_xxh128, but the measurements/ \
-                     section is present"
-                        .to_string(),
-                ),
-            }
-            section_digests.push(measurements_hash);
-        } else if stored.measurements_xxh128.is_some() {
-            errors.push(
-                "content_hash.json.zst sets measurements_xxh128, but the file has no \
-                 measurements/ section (no kind of measurement)"
-                    .to_string(),
-            );
-        }
-    }
-
-    if metadata.version < ANNOTATIONS_FORMAT_VERSION {
-        if crate::read::has_annotations_entry(archive)? {
-            errors.push(format!(
-                "version {} .sfmr file must not carry annotations/ entries (introduced in \
-                 version {ANNOTATIONS_FORMAT_VERSION})",
-                metadata.version
-            ));
-        }
-        if stored.annotations_xxh128.is_some() {
-            errors.push(format!(
-                "version {} .sfmr file must not carry annotations_xxh128 (introduced in \
-                 version {ANNOTATIONS_FORMAT_VERSION})",
-                metadata.version
-            ));
-        }
-    } else {
-        // One hash over every kind's entries in lexicographic path order.
-        let mut annotations_hasher = Xxh3::new();
-        let edge_present = verify_edge_annotations(
-            archive,
-            &metadata,
-            &camera_indexes_raw,
-            &cameras,
-            &mut annotations_hasher,
-            &mut errors,
-        )?;
-        if edge_present {
-            let annotations_hash = annotations_hasher.digest128();
-            match &stored.annotations_xxh128 {
-                Some(stored_hash) => {
-                    if &format_hash(annotations_hash) != stored_hash {
-                        errors.push(format!(
-                            "Annotations hash mismatch: computed {}, stored {}",
-                            format_hash(annotations_hash),
-                            stored_hash
-                        ));
-                    }
-                }
-                None => errors.push(
-                    "content_hash.json.zst has no annotations_xxh128, but the annotations/ \
-                     section is present"
-                        .to_string(),
-                ),
-            }
-            section_digests.push(annotations_hash);
-        } else if stored.annotations_xxh128.is_some() {
-            errors.push(
-                "content_hash.json.zst sets annotations_xxh128, but the file has no \
-                 annotations/ section (no kind of annotation)"
-                    .to_string(),
-            );
-        }
+    for hash in verify_annotations(
+        archive,
+        &metadata,
+        &stored_keys,
+        &camera_indexes_raw,
+        &cameras,
+        &mut errors,
+    )? {
+        section_digests.push(hash);
     }
 
     if let Some(hash) =
-        verify_colour_model_section(archive, &metadata, &stored, &points, &mut errors)?
+        verify_colour_model_section(archive, &metadata, stored, &points, &mut errors)?
     {
         section_digests.push(hash);
     }
@@ -1823,72 +1726,122 @@ fn verify_colour_model_section<R: Read + Seek>(
     Ok(Some(hash))
 }
 
-/// Verify the distance kind of the `measurements/` section, feeding its
-/// entries to `measurements_hasher` in lexicographic path order. Returns
-/// whether the kind is present (its `metadata.json` is).
-fn verify_distance_measurements<R: Read + Seek>(
+/// Verify the annotations: the parts the file's version does not define, each
+/// kind it does, and the hash of each section that holds them
+/// ([`AnnotationSection`]). Returns the computed hash of each section the file
+/// has, in the order the content hash folds them in.
+fn verify_annotations<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    metadata: &SfmrMetadata,
+    stored: &StoredContentHash,
+    camera_indexes_raw: &[u8],
+    cameras: &[SfmrCamera],
+    errors: &mut Vec<String>,
+) -> Result<Vec<u128>, SfmrError> {
+    let version = metadata.version;
+    errors.extend(annotation_entry_errors(archive, version)?);
+    errors.extend(annotation_hash_key_errors(version, stored));
+
+    let mut hashes = Vec::new();
+    // Which sections there are does not depend on what the file has, which the
+    // kinds' own checks find.
+    for mut section in AnnotationSection::of_file(version, false, false, stored) {
+        // One hash over the entries of every kind the section holds in
+        // lexicographic path order, so the kinds are verified in the order of
+        // their directory names.
+        let mut hasher = Xxh3::new();
+        if section.holds_distances {
+            section.present |= verify_distance_annotations(
+                archive,
+                metadata,
+                camera_indexes_raw,
+                cameras,
+                &mut hasher,
+                errors,
+            )?;
+        }
+        if section.holds_edges {
+            section.present |= verify_edge_annotations(
+                archive,
+                metadata,
+                camera_indexes_raw,
+                cameras,
+                &mut hasher,
+                errors,
+            )?;
+        }
+        errors.extend(section.presence_error());
+        if section.present {
+            let hash = hasher.digest128();
+            if let Some(stored_hash) = section.stored_hash {
+                if format_hash(hash) != stored_hash {
+                    errors.push(format!(
+                        "{} hash mismatch: computed {}, stored {stored_hash}",
+                        section.title,
+                        format_hash(hash)
+                    ));
+                }
+            }
+            hashes.push(hash);
+        }
+    }
+    Ok(hashes)
+}
+
+/// Verify the distances, under the names the file's version gives them
+/// ([`DistanceNames`]), feeding their entries to `section_hasher`, the hash of
+/// the section that holds them, in lexicographic path order. Returns whether
+/// the kind is present (its `metadata.json` is).
+fn verify_distance_annotations<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     metadata: &SfmrMetadata,
     camera_indexes_raw: &[u8],
     cameras: &[SfmrCamera],
-    measurements_hasher: &mut Xxh3,
+    section_hasher: &mut Xxh3,
     errors: &mut Vec<String>,
 ) -> Result<bool, SfmrError> {
-    if archive
-        .index_for_name(entries::distance_measurements_metadata())
-        .is_none()
-    {
-        if crate::read::has_entry_under(archive, entries::distance_measurements_prefix())? {
-            errors.push(
-                "measurements/distance/ entries are present without \
-                 measurements/distance/metadata.json.zst"
-                    .to_string(),
-            );
+    let names = DistanceNames::of_version(metadata.version);
+    let DistanceNames { prefix, count_key } = names;
+    if archive.index_for_name(&names.metadata()).is_none() {
+        if crate::read::has_entry_under(archive, prefix)? {
+            errors.push(format!(
+                "{prefix} entries are present without {prefix}metadata.json.zst"
+            ));
         }
-        if metadata.distance_measurement_count.is_some() {
-            errors.push(
-                "metadata.json.zst sets distance_measurement_count, but the file has no \
-                 measurements/distance/ entries"
-                    .to_string(),
-            );
+        if metadata.annotation_distance_count.is_some() {
+            errors.push(format!(
+                "metadata.json.zst sets {count_key}, but the file has no {prefix} entries"
+            ));
         }
         return Ok(false);
     }
 
-    let meas_meta_raw = read_zst_entry(archive, entries::distance_measurements_metadata())?;
-    let meas_meta: serde_json::Value = serde_json::from_slice(&meas_meta_raw)?;
-    let Some(section_count) = meas_meta
-        .get("distance_measurement_count")
-        .and_then(|v| v.as_u64())
-        .and_then(|v| u32::try_from(v).ok())
-    else {
-        errors.push(
-            "measurements/distance/metadata.json.zst has no u32 distance_measurement_count"
-                .to_string(),
-        );
-        return Ok(true);
+    let distance_meta_raw = read_zst_entry(archive, &names.metadata())?;
+    let distance_meta: serde_json::Value = serde_json::from_slice(&distance_meta_raw)?;
+    let section_count = match crate::read::distance_annotation_count(&distance_meta, names) {
+        Ok(count) => count,
+        Err(e) => {
+            errors.push(e);
+            return Ok(true);
+        }
     };
     if section_count == 0 {
-        errors.push(
-            "measurements/distance/metadata.json.zst distance_measurement_count must be >= 1"
-                .to_string(),
-        );
+        errors.push(format!(
+            "{prefix}metadata.json.zst {count_key} must be >= 1"
+        ));
     }
-    match metadata.distance_measurement_count {
+    match metadata.annotation_distance_count {
         Some(top_count) if top_count == section_count => {}
         Some(top_count) => errors.push(format!(
-            "measurements/distance/metadata.json.zst distance_measurement_count \
-             ({section_count}) doesn't match top-level metadata distance_measurement_count \
-             ({top_count})"
+            "{prefix}metadata.json.zst {count_key} ({section_count}) doesn't match top-level \
+             metadata {count_key} ({top_count})"
         )),
-        None => errors.push(
-            "measurements/distance/ is present, but metadata.json.zst has no \
-             distance_measurement_count"
-                .to_string(),
-        ),
+        None => errors.push(format!(
+            "{prefix} is present, but metadata.json.zst has no {count_key}"
+        )),
     }
 
-    let unit_legend = match read_measurement_unit_legend(&meas_meta) {
+    let unit_legend = match read_distance_unit_legend(&distance_meta, names) {
         Ok(legend) => Some(legend),
         Err(e) => {
             errors.push(e);
@@ -1897,32 +1850,32 @@ fn verify_distance_measurements<R: Read + Seek>(
     };
 
     let n = section_count as usize;
-    let distances_name = entries::distance_measurements_distances(n);
-    let endpoints_name = entries::distance_measurements_endpoints_xy(n);
-    let image_indexes_name = entries::distance_measurements_image_indexes(n);
-    let labels_name = entries::distance_measurements_labels();
-    let units_name = entries::distance_measurements_units(n);
+    let distances_name = names.distances(n);
+    let endpoints_name = names.endpoints_xy(n);
+    let image_indexes_name = names.image_indexes(n);
+    let labels_name = names.labels();
+    let units_name = names.units(n);
 
     // Hash all six entries in lexicographic path order:
     // distances, endpoints_xy, image_indexes, labels.json, metadata.json, units.
     let distances_raw = read_zst_entry(archive, &distances_name)?;
-    measurements_hasher.update(&distances_raw);
+    section_hasher.update(&distances_raw);
     let endpoints_raw = read_zst_entry(archive, &endpoints_name)?;
-    measurements_hasher.update(&endpoints_raw);
-    let meas_image_indexes_raw = read_zst_entry(archive, &image_indexes_name)?;
-    measurements_hasher.update(&meas_image_indexes_raw);
-    let labels_raw = read_zst_entry(archive, labels_name)?;
-    measurements_hasher.update(&labels_raw);
-    measurements_hasher.update(&meas_meta_raw);
+    section_hasher.update(&endpoints_raw);
+    let distance_image_indexes_raw = read_zst_entry(archive, &image_indexes_name)?;
+    section_hasher.update(&distance_image_indexes_raw);
+    let labels_raw = read_zst_entry(archive, &labels_name)?;
+    section_hasher.update(&labels_raw);
+    section_hasher.update(&distance_meta_raw);
     let units_raw = read_zst_entry(archive, &units_name)?;
-    measurements_hasher.update(&units_raw);
+    section_hasher.update(&units_raw);
 
-    // === Validate measurement columns ===
+    // === Validate the distance columns ===
     let labels: Option<Vec<String>> = match serde_json::from_slice(&labels_raw) {
         Ok(labels) => Some(labels),
         Err(e) => {
             errors.push(format!(
-                "measurements/distance/labels.json.zst does not parse as a list of strings: {e}"
+                "{prefix}labels.json.zst does not parse as a list of strings: {e}"
             ));
             None
         }
@@ -1934,10 +1887,10 @@ fn verify_distance_measurements<R: Read + Seek>(
             let check = (|| -> Result<(), String> {
                 let distances = f32_values(&distances_raw, &distances_name, n)?;
                 let endpoints = f32_values(&endpoints_raw, &endpoints_name, n * 4)?;
-                if meas_image_indexes_raw.len() != n * 2 * 4 {
+                if distance_image_indexes_raw.len() != n * 2 * 4 {
                     return Err(format!(
                         "{image_indexes_name} holds {} bytes, not {}",
-                        meas_image_indexes_raw.len(),
+                        distance_image_indexes_raw.len(),
                         n * 2 * 4
                     ));
                 }
@@ -1954,25 +1907,26 @@ fn verify_distance_measurements<R: Read + Seek>(
                         image_count * 4
                     ));
                 }
-                let resolved_units = resolve_measurement_units(&units_raw, legend)?;
-                let measurements = DistanceMeasurementsData {
+                let resolved_units = resolve_distance_units(&units_raw, legend, names)?;
+                let columns = DistanceAnnotationsData {
                     distances: ndarray::Array1::from_vec(distances),
                     units: ndarray::Array1::from_vec(
                         resolved_units.iter().map(|u| u.code()).collect(),
                     ),
                     image_indexes: ndarray::Array2::from_shape_vec(
                         (n, 2),
-                        raw_to_u32(&meas_image_indexes_raw).into_owned(),
+                        raw_to_u32(&distance_image_indexes_raw).into_owned(),
                     )
                     .expect("byte length checked above"),
                     endpoints_xy: ndarray::Array3::from_shape_vec((n, 2, 2), endpoints)
                         .expect("f32_values checked the length"),
                     labels,
                 };
-                validate_distance_measurements(
-                    &measurements,
+                validate_distances_of_file(
+                    &columns,
                     raw_to_u32(camera_indexes_raw).as_ref(),
                     cameras,
+                    names,
                 )
             })();
             if let Err(e) = check {

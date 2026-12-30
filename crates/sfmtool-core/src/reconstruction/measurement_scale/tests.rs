@@ -18,7 +18,7 @@ use crate::reconstruction::measurement_endpoint::{
 };
 use crate::reconstruction::EditedReconstruction;
 use crate::{
-    DistanceMeasurementsData, LengthUnit, MeasurementsData, LENGTH_UNIT_CM, LENGTH_UNIT_IN,
+    AnnotationsData, DistanceAnnotationsData, LengthUnit, LENGTH_UNIT_CM, LENGTH_UNIT_IN,
     LENGTH_UNIT_M, LENGTH_UNIT_MM,
 };
 
@@ -61,16 +61,17 @@ fn apart(d: f64) -> ResolvedDistanceMeasurement {
 
 /// Stored distance measurements stating `rows`, each a distance and a unit
 /// code; the endpoints are placeholders, since only the readings are read.
-fn stored(rows: &[(f32, u8)]) -> MeasurementsData {
+fn stored(rows: &[(f32, u8)]) -> AnnotationsData {
     let n = rows.len();
-    MeasurementsData {
-        distance: Some(DistanceMeasurementsData {
+    AnnotationsData {
+        distance: Some(DistanceAnnotationsData {
             distances: rows.iter().map(|r| r.0).collect::<Array1<f32>>(),
             units: rows.iter().map(|r| r.1).collect::<Array1<u8>>(),
             image_indexes: Array2::zeros((n, 2)),
             endpoints_xy: Array3::zeros((n, 2, 2)),
             labels: vec![String::new(); n],
         }),
+        edge: None,
     }
 }
 
@@ -502,7 +503,7 @@ fn no_usable_measurement_is_an_error() {
     assert!(text.contains("measurement 1: its endpoints are 0 scene units apart"));
 
     assert_eq!(
-        distance_measurement_scale(&MeasurementsData::default(), &[], LengthUnit::Metre),
+        distance_measurement_scale(&AnnotationsData::default(), &[], LengthUnit::Metre),
         Err(DistanceMeasurementScaleError::NoMeasurements)
     );
     assert_eq!(
@@ -527,7 +528,7 @@ fn the_factor_puts_the_reconstruction_in_the_unit_with_or_without_a_unit() {
     let mut recon = scene(&[pt(1.5, 0.0, 0.0, 0.2), pt(-1.5, 0.0, 0.0, 0.2)]);
     let a = pixel_of_texel(&recon, 0, 0, 0.0, 0.0);
     let b = pixel_of_texel(&recon, 1, 1, 0.0, 0.0);
-    recon.image_set.measurements.distance = Some(DistanceMeasurementsData {
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
         distances: Array1::from(vec![30.0_f32]),
         units: Array1::from(vec![LENGTH_UNIT_CM]),
         image_indexes: Array2::from_shape_vec((1, 2), vec![0_u32, 1]).unwrap(),
@@ -545,7 +546,7 @@ fn the_factor_puts_the_reconstruction_in_the_unit_with_or_without_a_unit() {
         let edited = EditedReconstruction::new(Arc::new(recon.clone()));
         let readings = resolve_distance_measurements(&edited, &opts);
         let scale =
-            distance_measurement_scale(edited.measurements(), &readings, LengthUnit::Millimetre)
+            distance_measurement_scale(edited.annotations(), &readings, LengthUnit::Millimetre)
                 .unwrap();
         // The endpoints are 3 apart to within the f32 pixels.
         assert_close(

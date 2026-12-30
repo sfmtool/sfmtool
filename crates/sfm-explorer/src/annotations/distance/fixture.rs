@@ -25,7 +25,7 @@
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use ndarray::{Array1, Array2, Array3};
 use sfmtool_core::{
-    CameraIntrinsics, CameraModel, DistanceMeasurementsData, ObservationSource, Point3D, SfmrImage,
+    CameraIntrinsics, CameraModel, DistanceAnnotationsData, ObservationSource, Point3D, SfmrImage,
     SfmrReconstruction, TrackObservation, LENGTH_UNIT_CM, LENGTH_UNIT_M,
 };
 
@@ -222,7 +222,7 @@ pub(crate) fn measured_reconstruction(world_space_unit: Option<&str>) -> SfmrRec
             endpoints_xy[[i, k, 1]] = xy[1];
         }
     }
-    recon.image_set.measurements.distance = Some(DistanceMeasurementsData {
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
         distances: Array1::from_iter(rows.iter().map(|r| r.1)),
         units: Array1::from_iter(rows.iter().map(|r| r.2)),
         image_indexes,
@@ -237,7 +237,7 @@ pub(crate) fn measured_reconstruction(world_space_unit: Option<&str>) -> SfmrRec
 pub(crate) fn keeping(mut recon: SfmrReconstruction, keep: &[usize]) -> SfmrReconstruction {
     let m = recon
         .image_set
-        .measurements
+        .annotations
         .distance
         .take()
         .expect("the fixture stores distance measurements");
@@ -252,7 +252,7 @@ pub(crate) fn keeping(mut recon: SfmrReconstruction, keep: &[usize]) -> SfmrReco
             }
         }
     }
-    recon.image_set.measurements.distance = Some(DistanceMeasurementsData {
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
         distances: Array1::from_iter(keep.iter().map(|&i| m.distances[i])),
         units: Array1::from_iter(keep.iter().map(|&i| m.units[i])),
         image_indexes,

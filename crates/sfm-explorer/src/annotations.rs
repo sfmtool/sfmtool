@@ -28,10 +28,9 @@ pub(crate) use edge::EdgeRef;
 /// The kind of an annotation: what the person marked. The kinds in the order
 /// the Scene tree and the listings give them.
 ///
-/// Core has one type per section of the file, [`MeasurementKind`] for the
-/// `measurements/` section and [`edge::StoredKind`] for the `annotations/`
-/// section, and this is the two together, which is how the viewer and the wire
-/// name an annotation.
+/// Core has one type per kind of bench item, [`MeasurementKind`] for a
+/// distance and [`edge::StoredKind`] for an edge, and this is the two
+/// together, which is how the viewer and the wire name an annotation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum AnnotationKind {
     /// Two endpoints and the distance stated between them: a measurement.
@@ -61,7 +60,7 @@ impl AnnotationKind {
     /// How many annotations of this kind `edited` stores.
     pub(crate) fn count(self, edited: &EditedReconstruction) -> usize {
         match self {
-            Self::Distance => MeasurementKind::Distance.count(edited.measurements()),
+            Self::Distance => MeasurementKind::Distance.count(edited.annotations()),
             Self::Edge => edge::StoredKind::Edge.count(edited.annotations()),
         }
     }
@@ -72,8 +71,8 @@ impl AnnotationKind {
 /// selection holds (`AppState::selected_annotation`).
 ///
 /// A measurement is an annotation whose kind states a quantity. The two kinds
-/// are stored in two sections of the file, each with its own rows, so each
-/// keeps the reference its section's code takes.
+/// are stored in two subdirectories of the file's `annotations/` section, each
+/// with its own rows, so each keeps the reference its kind's code takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum AnnotationRef {
     /// A stored distance.

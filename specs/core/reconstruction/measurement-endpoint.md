@@ -2,8 +2,8 @@
 
 A distance measurement in an `.sfmr` file is a real-world distance between two
 **endpoints**, and each endpoint is a pixel in one image of the reconstruction
-rather than a 3D point ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
-§ 10 "Measurements", the distance kind). Comparing the measurement with the
+rather than a 3D point ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distances-annotationsdistance)
+§ 10 "Annotations", the distance kind). Comparing the measurement with the
 reconstruction, which is how its scale is set and how its distortion is
 checked, needs each endpoint as a 3D position, and this operation gives it. An
 observation of a point in a patch-based reconstruction carries a **square**:
@@ -181,7 +181,7 @@ item and the row it came from read alike until one of them changes.
 
 **An endpoint not placed reads as `NotPlaced`.** A stored row may leave an
 endpoint absent, and a bench item may have one that is not placed yet
-([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)).
+([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distances-annotationsdistance)).
 Both distance calls give such an endpoint `Err(EndpointRefusal::NotPlaced)`,
 whose sentence says it is not placed rather than naming an image or a pixel,
 and the measurement no `scene_distance`; the other endpoint is resolved as
@@ -190,8 +190,8 @@ the endpoint has no position, so a caller that reports refusals reports it with
 them. `resolve_measurement_endpoint` is always given an image and a pixel, and
 never gives it.
 
-**Why the whole-file call names the distance kind.** A file's measurements
-come in kinds ([`MeasurementsData`](../../formats/sfmr-file-format.md#10-measurements-optional-version-17)),
+**Why the whole-file call names the distance kind.** A file's annotations
+come in kinds ([`AnnotationsData`](../../formats/sfmr-file-format.md#10-annotations-optional-version-17)),
 and `resolve_distance_measurements` reads only the distance kind and returns
 a distance between its two endpoints, which another kind need not have. One
 endpoint is a pixel whatever kind it belongs to, so
