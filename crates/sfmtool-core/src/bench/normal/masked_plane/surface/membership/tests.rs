@@ -3,7 +3,8 @@
 
 //! The texel-level shaping of a measured surface's membership, on stated
 //! masks with no render: the membrane fill, the anchoring on the measured
-//! centre component, the neck cut and the small holes.
+//! centre component, the main piece and whether it holds or surrounds the
+//! centre, the neck cut and the small holes.
 
 use super::*;
 
@@ -20,10 +21,23 @@ fn or(a: &[bool], b: &[bool]) -> Vec<bool> {
     a.iter().zip(b).map(|(x, y)| *x || *y).collect()
 }
 
-fn centre() -> Vec<usize> {
-    centre_texels(R)
+fn centre_at(r: usize) -> Vec<usize> {
+    centre_texels(r)
         .into_iter()
-        .map(|(y, x)| y * R + x)
+        .map(|(y, x)| y * r + x)
+        .collect()
+}
+
+fn centre() -> Vec<usize> {
+    centre_at(R)
+}
+
+/// The mask of the texels of an `r × r` grid whose centre, in half texels
+/// from the patch centre, `inside` accepts.
+fn mask_of(r: usize, inside: impl Fn(i64, i64) -> bool) -> Vec<bool> {
+    let from_centre = |v: usize| 2 * v as i64 + 1 - r as i64;
+    (0..r * r)
+        .map(|i| inside(from_centre(i % r), from_centre(i / r)))
         .collect()
 }
 
@@ -80,16 +94,22 @@ fn a_surface_too_thin_for_the_square_is_left_as_it_is() {
     assert_eq!(cut_necks(&line, &centre(), R), line);
 }
 
-/// [`keep`] of `member` with `measured` as the measured texels.
-fn kept(member: &[bool], measured: &[bool]) -> Vec<bool> {
-    let label = components(measured, R);
-    let centre = centre();
+/// [`keep`] of `member` with `measured` as the measured texels, on a grid of
+/// `r` texels a side.
+fn kept_at(member: &[bool], measured: &[bool], r: usize) -> Option<Vec<bool>> {
+    let label = components(measured, r);
+    let centre = centre_at(r);
     let centre_labels: Vec<usize> = centre
         .iter()
         .filter(|&&i| measured[i])
         .map(|&i| label[i])
         .collect();
-    keep(member, measured, &label, &centre_labels, &centre, R)
+    keep(member, measured, &label, &centre_labels, &centre, r)
+}
+
+/// [`kept_at`] at [`R`], of texels that give a surface.
+fn kept(member: &[bool], measured: &[bool]) -> Vec<bool> {
+    kept_at(member, measured, R).expect("a main piece that holds the centre")
 }
 
 #[test]
@@ -107,6 +127,148 @@ fn a_measured_piece_cut_off_from_the_centre_stays_out_with_the_members_nearer_it
     assert!(!kept[R + 19]);
     assert!(kept[12 * R + 2]);
     assert!(kept[23 * R + 23]);
+}
+
+/// The views disagree over a region around the centre and agree everywhere
+/// around it: the surface is the piece around it with the measured centre
+/// texels as an island, and no texel between the two is filled in, also where
+/// each excluded texel beside the island would be a small hole of its own.
+#[test]
+fn a_main_piece_around_an_unjoined_centre_is_kept_with_the_centre_as_an_island() {
+    for r in [12, 13, 24, 25] {
+        let everywhere = vec![true; r * r];
+        let centre = mask_of(r, |x, y| {
+            x.abs() <= 1 && y.abs() <= 1 && (r % 2 == 0 || x == 0 && y == 0)
+        });
+        assert_eq!(
+            centre.iter().filter(|&&c| c).count(),
+            centre_at(r).len(),
+            "R {r}"
+        );
+        // A square hole of at least a texel around the centre texels, and the
+        // least hole, the texels that share an edge with a centre texel.
+        let wide = mask_of(r, |x, y| x.abs().max(y.abs()) > 4);
+        let reach = if r % 2 == 0 { 3 } else { 2 };
+        let least = mask_of(r, |x, y| {
+            x.abs() > reach || y.abs() > reach || x.abs().min(y.abs()) > (reach - 1) / 2
+        });
+        for main in [wide, least] {
+            assert!(centre_at(r).iter().all(|&i| !main[i]), "R {r}");
+            let kept = kept_at(&main, &everywhere, r).expect("surrounded");
+            assert_eq!(kept, or(&main, &centre), "R {r}");
+            assert!(kept.iter().any(|k| !k), "R {r}: the hole stays open");
+        }
+    }
+}
+
+/// A main piece to one side of the centre gives no surface, and neither does
+/// one whose texels leave a gap of exactly half a turn around the centre; one
+/// more texel past the half turn closes the gap to less, and gives one.
+#[test]
+fn a_main_piece_that_leaves_half_a_turn_open_gives_no_surface() {
+    for r in [12, 13, 24, 25] {
+        let everywhere = vec![true; r * r];
+        let last = r as i64 - 1;
+        let away = |x: i64, y: i64| x.abs().max(y.abs()) > 4;
+        let left = mask_of(r, |x, _| x < -4);
+        assert_eq!(kept_at(&left, &everywhere, r), None, "R {r}: left");
+        // The texels on one side of the line through opposite corners and on
+        // it: the two ends of the line are exactly half a turn apart.
+        let half = mask_of(r, |x, y| x + y <= 0 && away(x, y));
+        assert!(half[r - 1] && half[(r - 1) * r], "R {r}: both ends");
+        assert_eq!(kept_at(&half, &everywhere, r), None, "R {r}: half a turn");
+        let past = or(&half, &mask_of(r, |x, y| x == last && y == 2 - last));
+        let kept = kept_at(&past, &everywhere, r).expect("less than half a turn open");
+        assert!(past.iter().zip(&kept).all(|(p, k)| !p || *k), "R {r}");
+    }
+    // At an odd resolution also along the centre row.
+    for r in [13, 25] {
+        let everywhere = vec![true; r * r];
+        let last = r as i64 - 1;
+        let half = mask_of(r, |x, y| y <= 0 && x.abs().max(y.abs()) > 4);
+        assert_eq!(kept_at(&half, &everywhere, r), None, "R {r}");
+        let past = or(&half, &mask_of(r, |x, y| x == last && y == 2));
+        assert!(kept_at(&past, &everywhere, r).is_some(), "R {r}");
+    }
+}
+
+#[test]
+fn the_largest_piece_is_kept_and_of_two_equal_ones_the_one_that_holds_the_centre() {
+    for r in [24, 25] {
+        let everywhere = vec![true; r * r];
+        let count = |m: &[bool]| m.iter().filter(|&&b| b).count();
+        let last = r as i64 - 1;
+        // A strip with the centre, and one of the same size to its left, with
+        // columns of non-members between them.
+        let width = if r % 2 == 0 { 3 } else { 2 };
+        let middle = mask_of(r, |x, _| x.abs() <= width);
+        let side = mask_of(r, |x, _| x < -last + 2 * (width + 1));
+        assert_eq!(count(&middle), count(&side), "R {r}");
+        let two = or(&middle, &side);
+        assert_eq!(kept_at(&two, &everywhere, r), Some(middle.clone()), "R {r}");
+        // One texel more on the side makes it the main piece, and it does not
+        // surround the centre.
+        let more = or(
+            &two,
+            &mask_of(r, |x, y| x == -last + 2 * (width + 1) && y == -last),
+        );
+        assert_eq!(kept_at(&more, &everywhere, r), None, "R {r}");
+        // With one texel fewer, a side piece is dropped as before.
+        let fewer: Vec<bool> = (two.iter().zip(mask_of(r, |x, y| x == -last && y == -last)))
+            .map(|(&t, corner)| t && !corner)
+            .collect();
+        assert_eq!(kept_at(&fewer, &everywhere, r), Some(middle), "R {r}");
+    }
+}
+
+/// The neck cut of a main piece that holds no centre texel keeps the largest
+/// piece of the opening, and the centre must be surrounded by what the cut
+/// leaves.
+#[test]
+fn the_neck_cut_of_a_main_piece_without_the_centre_keeps_its_largest_part() {
+    let everywhere = vec![true; R * R];
+    let island = block(11, 13, 11, 13);
+    // A frame three texels wide and, inside it, a block joined to it by a
+    // link one texel wide.
+    let frame: Vec<bool> = block(3, 21, 3, 21).iter().map(|b| !b).collect();
+    let lump = block(5, 8, 5, 8);
+    let main = or(&or(&frame, &lump), &block(3, 5, 6, 7));
+    let kept = kept(&main, &everywhere);
+    // The link's first texel stays: it is within reach of the frame.
+    assert_eq!(kept, or(&or(&frame, &island), &block(3, 4, 6, 7)));
+    // A block to the left of the centre, closed around it only by a link one
+    // texel wide: the link is cut, and what is left lies to one side.
+    let body = block(0, 9, 0, R);
+    let link = or(
+        &or(&block(9, R, 0, 1), &block(9, R, R - 1, R)),
+        &block(R - 1, R, 0, R),
+    );
+    let closed = or(&body, &link);
+    assert!(surrounds_centre(&closed, R));
+    assert_eq!(kept_at(&closed, &everywhere, R), None);
+}
+
+/// A kept piece with no height of its own, which only a piece apart from the
+/// centre can be, keeps the candidate surface's heights; a kept texel beside
+/// a held one is filled from it.
+#[test]
+fn a_kept_piece_with_no_held_height_keeps_the_candidates() {
+    let near = block(10, 14, 10, 14);
+    let apart = block(0, 4, 0, 4);
+    let kept = or(&near, &apart);
+    let mut held = vec![f64::NAN; R * R];
+    held[11 * R + 11] = 0.25;
+    let candidate: Vec<f64> = (0..R * R).map(|i| i as f64 * 1e-3).collect();
+    let filled = fill_kept(held, &kept, &candidate, R);
+    for i in 0..R * R {
+        if near[i] {
+            assert!((filled[i] - 0.25).abs() < 1e-6, "texel {i}: {}", filled[i]);
+        } else if apart[i] {
+            assert_eq!(filled[i], candidate[i], "texel {i}");
+        } else {
+            assert!(filled[i].is_nan(), "texel {i}");
+        }
+    }
 }
 
 #[test]

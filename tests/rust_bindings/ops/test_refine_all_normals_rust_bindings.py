@@ -636,6 +636,40 @@ def test_the_colour_reading_reaches_the_masked_plane_normal():
     assert not np.array_equal(np.asarray(off.normals)[2], np.asarray(on.normals)[2])
 
 
+def test_a_surface_beside_the_centre_is_not_measured_and_one_around_it_is():
+    """In each of seoul_bull v02's points 159, 228 and 255 the views disagree
+    around the point, so the largest piece they agree on does not reach it.
+    At 159 and 255 that piece lies to one side: the point is not measured, and
+    it keeps the normal the run gives it in a reconstruction that holds no
+    patch surfaces. At 228 it lies all around: it is the surface, with the
+    centre texels as an island."""
+    recon = SfmrReconstruction.load(
+        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
+    )
+    images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+    beside, around = [159, 255], 228
+    out, report = refine_all_normals(
+        recon.to_patch_surfaces(), images, point_indexes=[*beside, around]
+    )
+    flat, _ = refine_all_normals(recon, images, point_indexes=beside)
+    for point in beside:
+        measured = report["points"][point]["outcome"]["by"]["surface"]
+        assert measured == {"kind": "centre_not_surrounded"}
+        assert not out.patch_surface_status[point]
+        np.testing.assert_allclose(
+            out.normals[point], flat.normals[point], rtol=0, atol=1e-6
+        )
+    assert out.patch_surface_status[around]
+    included = np.asarray(out.patch_height_codes_y_x)[around] != -128
+    assert report["points"][around]["outcome"]["by"]["surface"] == {
+        "kind": "measured",
+        "included_texels": included.sum(),
+    }
+    assert included.sum() > 400
+    # The centre texels, and around them a ring of which some are left out.
+    assert included[11:13, 11:13].all() and not included[10:14, 10:14].all()
+
+
 def _point_two():
     recon = SfmrReconstruction.load(
         str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")

@@ -451,11 +451,12 @@ impl MaskedPlaneNormalOptions {
 /// call. The view the cells are cut from and the observation the track's
 /// bitmap is rendered from keep every bit the geometry gives them. Where it
 /// measures none (the surface
-/// has no included centre texel, the masked fit ended with too few member
-/// cells, or there are no cells to read), the patch is turned to the masked
-/// fit's answer and its track's surface is unmeasured.
-/// [`MaskedPlaneFit::surface`] says which. In a value that holds no patch
-/// surface it measures none and leaves the track's surface as it was.
+/// has no included centre texel, the largest piece of it lies to one side of
+/// the centre, the masked fit ended with too few member cells, or there are no
+/// cells to read), the patch is turned to the masked fit's answer and its
+/// track's surface is unmeasured. [`MaskedPlaneFit::surface`] says which. In a
+/// value that holds no patch surface it measures none and leaves the track's
+/// surface as it was.
 ///
 /// The report carries the Grown Plane stage's report, the masked fit's
 /// outcome, rounds, σ, member cells, the class shares over the patch's
@@ -525,6 +526,7 @@ pub fn masked_plane_normal(
             },
             Err(surface::NoSurface::CentreExcluded) => MaskedPlaneSurface::NoCentreTexel,
             Err(surface::NoSurface::NothingIncluded) => MaskedPlaneSurface::NoIncludedTexel,
+            Err(surface::NoSurface::CentreNotSurrounded) => MaskedPlaneSurface::CentreNotSurrounded,
             Err(surface::NoSurface::CellsNotRead) => MaskedPlaneSurface::NoCellReading,
             Err(surface::NoSurface::TooFewCells) => MaskedPlaneSurface::TooFewCells,
         };
@@ -1029,7 +1031,7 @@ fn masked_pass(
         _ => turn_to,
     };
     let turn = progress.detail_phase("turn");
-    let (turned, mut report) = turn_and_read(
+    let (mut turned, mut report) = turn_and_read(
         track,
         edited,
         images,
@@ -1052,7 +1054,7 @@ fn masked_pass(
         Some(Ok((cells, cell_surface, heights, reach))) => {
             let test = value_test.read(progress)?;
             let texels = progress.detail_phase("texels");
-            let (rows, over) = cells.rows(
+            let rows = cells.rows(
                 cell_surface,
                 heights,
                 reach,
@@ -1068,8 +1070,33 @@ fn masked_pass(
                 pool,
                 &texels,
             )?;
-            over_limit = over;
-            Some(Ok(rows))
+            drop(texels);
+            match rows {
+                Ok((rows, over)) => {
+                    over_limit = over;
+                    Some(Ok(rows))
+                }
+                // The texels give no surface, so its normal at the centre is
+                // not one to turn to: the patch is turned to the masked
+                // fit's answer, as wherever none is measured.
+                Err(e) => {
+                    if turn_to != answer {
+                        let turn = progress.detail_phase("turn");
+                        (turned, report) = turn_and_read(
+                            track,
+                            edited,
+                            images,
+                            pool,
+                            answer,
+                            report.estimate,
+                            options.resolution,
+                            TurnSurface::Carried,
+                            &turn,
+                        )?;
+                    }
+                    Some(Err(e))
+                }
+            }
         }
     };
     // A pass that measured no surface reads the colour test on the flat

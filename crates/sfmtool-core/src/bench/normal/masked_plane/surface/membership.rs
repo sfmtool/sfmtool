@@ -14,9 +14,11 @@
 //! against each other, or where they differ no more than they do at the
 //! texels where they share it. At a point read by colour the views are read
 //! by the colour test instead, and a texel is a member where it flags fewer
-//! than half of them. The members are then kept joined to the
-//! measured centre, with links one texel wide cut and small enclosed holes
-//! filled.
+//! than half of them. The largest piece of the members is then
+//! kept, with links one texel wide cut and small enclosed holes filled.
+//! Where that piece does not hold the centre it must surround it, and the
+//! measured centre texels are kept beside it as an island; where it lies to
+//! one side of the centre the point has no measured surface.
 //!
 //! The window sums are `f32`, as the texel agreement reading's are; the
 //! heights and the fill are `f64`, as the rest of the surface's are.
@@ -28,7 +30,7 @@ use sfmtool_sfmr_format::{
 };
 
 use super::super::cells::components;
-use super::{CellSurface, MeasuredRows, SurfaceCells, SurfaceHeights};
+use super::{CellSurface, MeasuredRows, NoSurface, SurfaceCells, SurfaceHeights};
 use crate::bench::normal::masked_plane::FlaggedViewPolicy;
 use crate::bench::normal::NormalError;
 use crate::camera::sampler::RegionPool;
@@ -434,6 +436,9 @@ impl SurfaceCells {
     /// over the limit, and a view left out of the fit, has the bits the
     /// geometry gives it: the step does not clear the bits of a view it does
     /// not take as a view of the surface, and retires none.
+    ///
+    /// The inner `Err` is [`NoSurface::CentreNotSurrounded`]: the main piece
+    /// of the members lies to one side of the patch centre ([`keep`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn rows(
         &self,
@@ -445,7 +450,7 @@ impl SurfaceCells {
         colour: RowsColour<'_>,
         pool: &RegionPool,
         progress: &Progress<'_>,
-    ) -> Result<(MeasuredRows, Vec<u32>), NormalError> {
+    ) -> Result<Result<(MeasuredRows, Vec<u32>), NoSurface>, NormalError> {
         let r = heights.r;
         let texels = r * r;
         let patch_frame = heights.patch_frame.clone();
@@ -526,7 +531,9 @@ impl SurfaceCells {
             let rendered: Vec<&ViewRender> = renders.iter().collect();
             (members(&rendered, r, &measured), membership)
         };
-        let kept = keep(&member, &measured, &label, &centre_labels, &centre, r);
+        let Some(kept) = keep(&member, &measured, &label, &centre_labels, &centre, r) else {
+            return Ok(Err(NoSurface::CentreNotSurrounded));
+        };
 
         // The heights: a measured texel kept keeps its own; another takes
         // the cells' height where they measured one, and is filled from its
@@ -535,7 +542,7 @@ impl SurfaceCells {
         let from_cells: Vec<bool> = (0..texels)
             .map(|i| kept[i] && !measured[i] && reach_h[i].is_finite())
             .collect();
-        let mut filled: Vec<f64> = (0..texels)
+        let held: Vec<f64> = (0..texels)
             .map(|i| {
                 if own[i] {
                     measured_h[i]
@@ -546,8 +553,7 @@ impl SurfaceCells {
                 }
             })
             .collect();
-        let held: Vec<bool> = (0..texels).map(|i| own[i] || from_cells[i]).collect();
-        membrane_fill(&mut filled, &held, &kept, r);
+        let filled = fill_kept(held, &kept, &candidate, r);
         let codes: Vec<i8> = (0..texels)
             .map(|i| {
                 if own[i] {
@@ -608,10 +614,10 @@ impl SurfaceCells {
         let flags: Vec<Option<Vec<bool>>> = (flags.into_iter())
             .map(|flags| flags.map(|flags| flags.flag))
             .collect();
-        Ok((
+        Ok(Ok((
             self.bits(surface, finished, &images, views, &flags),
             over_limit,
-        ))
+        )))
     }
 
     /// The renders [`members`] reads: every view of `observations` but those
@@ -665,18 +671,41 @@ impl SurfaceCells {
     }
 }
 
-/// The texels kept of `member`, in order:
+/// The heights of the `kept` texels: `held` where it states one, and
+/// elsewhere the membrane fill from those within the kept texels. A piece of
+/// the kept texels that holds no held height keeps the `candidate` surface's,
+/// which the views were compared at.
+fn fill_kept(held: Vec<f64>, kept: &[bool], candidate: &[f64], r: usize) -> Vec<f64> {
+    let fixed: Vec<bool> = held.iter().map(|h| h.is_finite()).collect();
+    let mut filled = held;
+    membrane_fill(&mut filled, &fixed, kept, r);
+    for (i, h) in filled.iter_mut().enumerate() {
+        if kept[i] && !h.is_finite() {
+            *h = candidate[i];
+        }
+    }
+    filled
+}
+
+/// The texels kept of `member`, or `None` where they give no surface, in
+/// order:
 ///
 /// 1. **Anchoring.** A member is kept where its nearest measured member,
 ///    through members, lies in the measured component that holds the
 ///    centre; the measured centre texels are always members, and a centre
-///    texel that was not measured never is. The members joined to the centre
-///    are then the 4-component of the centre.
-/// 2. **Necks** ([`cut_necks`]), every measured centre texel kept through
-///    the cut.
-/// 3. **Small holes.** An excluded region that touches no edge of the square
+///    texel that was not measured never is.
+/// 2. **The main piece** ([`main_piece`]): the largest 4-component of the
+///    anchored members.
+/// 3. **Necks** ([`cut_necks`]).
+/// 4. **The centre.** A main piece that holds no centre texel must surround
+///    the patch centre after the cut ([`surrounds_centre`]), or there is no
+///    surface. Every measured centre texel is kept, with such a piece as an
+///    island.
+/// 5. **Small holes.** An excluded region that touches no edge of the square
 ///    and holds no centre texel is included where it holds at most
-///    [`SMALL_HOLE_TEXELS_AT_24`] texels at `R = 24`, scaled by `R²`.
+///    [`SMALL_HOLE_TEXELS_AT_24`] texels at `R = 24`, scaled by `R²`. The
+///    hole an island stands in holds its centre texels, so it stays open
+///    whatever its size.
 fn keep(
     member: &[bool],
     measured: &[bool],
@@ -684,7 +713,7 @@ fn keep(
     centre_labels: &[usize],
     centre: &[usize],
     r: usize,
-) -> Vec<bool> {
+) -> Option<Vec<bool>> {
     let texels = r * r;
     let mut m = member.to_vec();
     for &i in centre {
@@ -709,14 +738,24 @@ fn keep(
     let anchored: Vec<bool> = (0..texels)
         .map(|i| m[i] && source[i] != 0 && centre_labels.contains(&source[i]))
         .collect();
-    let mut kept = cut_necks(&component_of(&anchored, centre, r), centre, r);
-    // The cut keeps every measured centre texel, which may meet the rest
-    // only at a corner or by a link one texel wide: the stored surface's
-    // centre texels must keep the heights whose mean is `0`.
-    for &i in centre {
-        if measured[i] {
-            kept[i] = true;
+    let main = main_piece(&anchored, centre, r);
+    let mut kept = cut_necks(&main, centre, r);
+    let island = !centre.iter().any(|&i| main[i]);
+    if island && !surrounds_centre(&kept, r) {
+        return None;
+    }
+    // Every measured centre texel is kept, also where it meets the rest only
+    // at a corner or by a link one texel wide: the stored surface's centre
+    // texels must keep the heights whose mean is `0`. An island is put in
+    // after the holes are filled, so that the hole around it still holds the
+    // centre and is not filled.
+    let keep_centre = |kept: &mut [bool]| {
+        for &i in centre {
+            kept[i] |= measured[i];
         }
+    };
+    if !island {
+        keep_centre(&mut kept);
     }
 
     let side = r as f64 / 24.0;
@@ -745,7 +784,41 @@ fn keep(
             }
         }
     }
-    kept
+    keep_centre(&mut kept);
+    Some(kept)
+}
+
+/// The largest 4-component of `mask`: of those of equal size one that holds a
+/// centre texel, and otherwise the first in texel order. Nothing where `mask`
+/// holds nothing.
+fn main_piece(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
+    let label = components(mask, r);
+    let mut size = vec![0usize; label.iter().max().map_or(0, |&l| l + 1)];
+    for &l in label.iter().filter(|&&l| l != 0) {
+        size[l] += 1;
+    }
+    let main = (1..size.len()).max_by_key(|&l| {
+        let holds_centre = centre.iter().any(|&i| label[i] == l);
+        (size[l], holds_centre, std::cmp::Reverse(l))
+    });
+    label.iter().map(|&l| Some(l) == main).collect()
+}
+
+/// Whether the texels of `piece`, which holds no centre texel, surround the
+/// patch centre: the directions from it to their centres leave no gap of half
+/// a turn or more. That is so where each texel has another less than half a
+/// turn on from it counterclockwise, which the sign of a cross product of
+/// whole numbers says exactly.
+fn surrounds_centre(piece: &[bool], r: usize) -> bool {
+    let doubled = |v: usize| 2 * v as i64 + 1 - r as i64;
+    let at: Vec<[i64; 2]> = (0..r * r)
+        .filter(|&i| piece[i])
+        .map(|i| [doubled(i % r), doubled(i / r)])
+        .collect();
+    !at.is_empty()
+        && at
+            .iter()
+            .all(|a| at.iter().any(|b| a[0] * b[1] - a[1] * b[0] > 0))
 }
 
 /// The 4-component of `mask` that holds a centre texel.
@@ -766,8 +839,9 @@ fn component_of(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
 /// inside `mask` (`s` the patch side over [`NECK_SQUARE_FRACTION`], at least
 /// 2), its piece that holds a centre texel, and every texel of `mask` within
 /// `⌊s / 2⌋` steps of that piece through `mask`, so the rim and corners stay
-/// and a link narrower than `s` texels is cut. Where no square holds a
-/// centre texel, `mask` as it is.
+/// and a link narrower than `s` texels is cut. Where `mask` holds no centre
+/// texel, the largest piece of the union ([`main_piece`]) stands in for the
+/// one that does. Where there is no such piece, `mask` as it is.
 fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
     let s = ((r as f64 / NECK_SQUARE_FRACTION).round() as usize).max(2);
     if s > r {
@@ -786,7 +860,11 @@ fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
             }
         }
     }
-    let core = component_of(&opened, centre, r);
+    let core = if centre.iter().any(|&i| mask[i]) {
+        component_of(&opened, centre, r)
+    } else {
+        main_piece(&opened, centre, r)
+    };
     if !core.iter().any(|&b| b) {
         return mask.to_vec();
     }
@@ -810,8 +888,7 @@ fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
             }
         }
     }
-    let kept: Vec<bool> = (0..texels).map(|i| dist[i] != usize::MAX).collect();
-    component_of(&kept, centre, r)
+    dist.iter().map(|&d| d != usize::MAX).collect()
 }
 
 #[cfg(test)]

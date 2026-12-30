@@ -41,9 +41,9 @@
 //!   decided again by whether the views agree there (by the colour test's
 //!   flags at a point read by colour, and by the views' shared structure
 //!   otherwise), at the measured texels'
-//!   heights and the extended cells' or a membrane fill elsewhere, kept
-//!   joined to the measured centre, with one-texel links cut and small holes
-//!   filled.
+//!   heights and the extended cells' or a membrane fill elsewhere: the
+//!   largest piece of them, which must hold or surround the centre, with
+//!   one-texel links cut and small holes filled.
 //! - **Visibility.** An observation's bit is set at an included texel that
 //!   projects inside its photograph, that the stored surface does not hide
 //!   from its camera, and that the third rule does not clear: for a view of
@@ -198,6 +198,10 @@ pub(crate) enum NoSurface {
     CentreExcluded,
     /// No texel is included.
     NothingIncluded,
+    /// The largest piece of the texels kept by membership lies to one side
+    /// of the patch centre: it neither holds a centre texel nor surrounds
+    /// the centre.
+    CentreNotSurrounded,
     /// The masked fit ended with too few member cells, so its plane is not
     /// one the cells were fitted to, and none is read.
     TooFewCells,

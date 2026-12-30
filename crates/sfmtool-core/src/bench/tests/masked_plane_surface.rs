@@ -329,6 +329,123 @@ fn a_region_the_views_disagree_over_is_left_out_and_one_with_no_texture_kept() {
     assert!(share(rest) > 0.95, "rest {rest:?}");
 }
 
+/// The square about the point the four views disagree over in
+/// [`a_centre_the_views_disagree_over_is_an_island_in_the_surface_around_it`],
+/// about 9 texels wide at 24 a side.
+fn around_centre(q: [f64; 2]) -> bool {
+    q[0].abs().max(q[1].abs()) < 0.4 * HALF
+}
+
+/// A textured plane the four views agree on but over a square around the
+/// point: the surface is the piece around that square, with the four centre
+/// texels as an island in it and the rest of the hole excluded. The value
+/// keeps the format's rules, and its file is valid.
+#[test]
+fn a_centre_the_views_disagree_over_is_an_island_in_the_surface_around_it() {
+    let n = truth();
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        with_regions(
+            super::textured_scene::plane(n, 30.0, 2.0),
+            n,
+            around_centre,
+            |_| false,
+        ),
+    );
+    let measured = measure(&scene, n, Some(3), false);
+    let included = measured.included();
+    let r = super::BITMAP_R;
+    // The distance of texel `i` from the patch centre, in half texels, along
+    // the farther axis.
+    let out = |i: usize| {
+        let from_centre = |v: usize| (2 * v + 1).abs_diff(r);
+        from_centre(i % r).max(from_centre(i / r))
+    };
+    for (i, &inc) in included.iter().enumerate() {
+        // The ring of texels around the centre ones: out, so the centre
+        // texels are an island.
+        if out(i) <= 3 {
+            assert_eq!(inc, out(i) == 1, "texel {i}");
+        }
+    }
+    let outside: Vec<bool> = (0..r * r)
+        .filter(|&i| out(i) >= 13)
+        .map(|i| included[i])
+        .collect();
+    let share = outside.iter().filter(|&&i| i).count() as f64 / outside.len() as f64;
+    assert!(share > 0.95, "{share} of the texels outside the square");
+    let (_, stray) = measured.set_shares();
+    assert!(!stray, "a bit is set at an excluded texel");
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("island.sfmr");
+    measured
+        .out
+        .save(&path, &Progress::none())
+        .expect("the value saves");
+    let (valid, errors) = sfmtool_sfmr_format::verify_sfmr(&path).expect("the file reads");
+    assert!(valid, "{errors:?}");
+}
+
+/// A surface the four views agree on only to one side of the point: the patch
+/// is unmeasured, with that as the reason, and turned to the masked fit's
+/// answer rather than to the normal of the cells at the centre, on the bench
+/// and in a run alike.
+#[test]
+fn a_surface_to_one_side_of_the_centre_leaves_the_patch_unmeasured() {
+    let n = truth();
+    let scene = Scene::looking_at(
+        &four_views(),
+        WORLD,
+        camera(),
+        with_regions(
+            roof(n, 8f64.to_radians().tan()),
+            n,
+            |q| q[0] > -0.4 * HALF && q[0] < 1.1 * HALF,
+            |_| false,
+        ),
+    );
+    let recon = surface_value(&scene, n);
+    let edited = EditedReconstruction::new(Arc::new(recon.clone()));
+    let (turned, step) = masked(&bench_track(&edited), &edited, &scene);
+    let NormalEstimate::MaskedPlane(fit) = &step.estimate else {
+        panic!("a masked-plane estimate");
+    };
+    assert_eq!(fit.surface, Some(MaskedPlaneSurface::CentreNotSurrounded));
+    let answer = Vector3::from(fit.normal);
+    let facing = patch_frame_of(&turned).normal();
+    assert!(
+        degrees(facing, answer) < 1e-6,
+        "{}",
+        degrees(facing, answer)
+    );
+    assert!(
+        step.to_string().contains(
+            "; with no measured patch surface, as the surface's largest piece lies to one side \
+             of the centre, turned "
+        ),
+        "{step}"
+    );
+    let (bench, row) = committed(&edited, &turned);
+    let bench_rows = rows_of(&bench, row);
+    assert_eq!(bench_rows.0, PatchSurfaceStatus::Unmeasured);
+
+    let (run, report) = refine_normals(
+        &recon,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &RefineNormalsOptions {
+            step: RefineNormalsStep::MaskedPlane(Default::default()),
+            point_indexes: None,
+        },
+        &Progress::none(),
+    )
+    .expect("the run refines");
+    assert_eq!(surface_of(&report), MaskedPlaneSurface::CentreNotSurrounded);
+    assert_eq!(rows_of(&run, 0), bench_rows);
+}
+
 /// A roof through `WORLD`: height `-slope · |p · a|` along `n`, `a` the first
 /// of [`basis`]`(n)`.
 fn roof(n: Vector3<f64>, slope: f64) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
