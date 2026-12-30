@@ -1701,6 +1701,29 @@ view-only) there are no handles and a drag changes nothing.
   the context menu"), whose other entries act on the pixel (G3).
 
 A click, a Ctrl-click or a drag on the item's **line** changes nothing.
+While *Add vertices* is on, an unmodified press adds a vertex instead of any of
+these (§ "Adding vertices").
+
+**The sign of a vertex in another image.** A vertex whose previous or next
+vertex is in another image has a sign for it: two overlapping squares, the
+usual picture of another page, in the edge's colour on a dark square 18 points
+wide, which neither a mark nor an arrow is. It is drawn for every edge drawn, a
+stored one whatever *Edge vertex annotations* says, and for the focused item.
+
+- **Where.** The sign of the next vertex is 44 points from the vertex along the
+  tangent, past the arrow's tip, and that of the previous vertex 28 points
+  behind it, at any zoom. A vertex with both neighbours in other images has
+  both. A sign that would be cut off by the panel is turned about its vertex, by
+  the smallest multiple of 22.5 degrees that puts it inside the panel and off
+  the vertex's other sign. A vertex outside the panel has none. Its place says
+  only that the edge goes on in another image, not where it goes there.
+- **Hovering** it shows the pointing hand and `The edge goes on in IMG_0004.jpg,
+  at vertex 3. Click to show it.`
+- **A click** shows that image and selects that vertex, on the item or on the
+  stored edge, as a click on the vertex's row in Annotation View does. A drag
+  from it moves nothing. A Ctrl press is left to what is under the sign.
+- **The press.** A sign owns its press (G7) and is tried after the marks and
+  the tips and before the lines.
 
 **The press.** An edge's marks and lines own their press (G7), the focused
 item's as a stored edge's do: it pans and zooms nothing, and takes no feature's
@@ -1737,13 +1760,111 @@ in place, so panning, zooming and going to another image build nothing, and
 what lies outside the panel is not painted.
 A drag changes one vertex as it is drawn, and copies nothing else.
 
+## Adding vertices
+
+An edge is drawn in Image Detail: *New Edge from Here* starts one, and while
+**Add vertices** is on each press on the photograph adds a vertex at the end of
+it. Each vertex is the step `create_bench_edge` or `add_bench_edge_vertex`
+makes. The state is
+[bench/annotation/adding.rs](../../crates/sfm-explorer/src/bench/annotation/adding.rs)
+(`AppState::adding_vertices`), and what the panel draws and takes presses with
+is
+[image_detail/new_vertex.rs](../../crates/sfm-explorer/src/image_detail/new_vertex.rs).
+
+**Starting an edge.** `New Edge from Here` in the photograph's menu
+([multi-panel-image-browser.md](multi-panel-image-browser.md) § "Image Detail:
+the context menu") turns *Add vertices* on and marks the pixel the menu was
+opened at as the place of the first vertex: its mark and its two ticks, with no
+arrow, since it has no direction yet. A focused item is unfocused, and no panel
+is raised. A drag that begins within 9 points of the mark puts the first vertex
+at the mark's pixel; one that begins elsewhere puts it where it began. The
+vertex puts the edge on the bench and focuses it, so an edge given up before
+its first vertex leaves no item and nothing to undo.
+
+**The toggle.** *Add vertices* is a checkbox in Image Detail's toolbar, always
+drawn. It is greyed, with the reason as hover text, with no edge item focused on
+the node shown, on a view-only bench and while a background task holds the
+node. Ticking it adds to the focused edge, so an edge put on the bench from a
+stored one is extended the same way.
+
+**A press.** While it is on, every unmodified left press on the photograph adds
+a vertex at the pixel under it, also where it lands on a mark, an arrow's tip, a
+sign or a line of an edge or a measurement: the toggle is a tool, and it does
+what its label says (G10).
+
+- **A drag** before the release sets the tangent, from the pixel pressed toward
+  the pointer. How far it goes states nothing. The pointer has to be more than
+  5 points from the vertex, the radius of its mark, as for a release of an
+  arrow's tip; a shorter drag is a click.
+- **A click** takes the tangent core offers for the vertex
+  ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
+  which at the end of an edge is the direction from the last vertex. It adds
+  nothing where core offers none: the first vertex, a vertex whose
+  last vertex is in another image, and a pixel at the last vertex. The hint
+  then says that a drag is needed, and no Action Log row is written.
+- The release makes one version, one Action Log row and one undo, committed with
+  the item where Auto-Commit is ticked, which stores the edge from its second
+  vertex on. A step that is refused is one failed row, and *Add vertices* stays
+  on. The second click of a double-click adds nothing and zooms nothing.
+- The added vertex does not become the selected vertex. A later vertex does not
+  change the tangent an earlier one was given.
+- A press that began on a photograph that is no longer the one drawn adds
+  nothing (G13), nor does one held while *Add vertices* goes off, nor the press
+  that closes an open menu.
+
+**What stays as it is.** A middle or right drag, a Shift drag, the wheel and a
+pinch pan and zoom the photograph. A Ctrl press keeps its meaning. A
+right-click opens the photograph's menu, with *Remove Vertex N* on a mark of the
+item. A press beside the photograph is not the tool's.
+
+**What is drawn.** Under the pointer, which is a crosshair, the vertex a click
+there would add: its mark, the arrow of the offered tangent, the ticks of its
+side flags and the line from the last vertex where that is in the image shown,
+at 55% opacity. Where no tangent is offered there is no arrow, and the ticks are
+drawn as for an edge that runs up the panel. While the button is held, the
+vertex is drawn where it was pressed, at full opacity, with its arrow toward
+the pointer. No text is drawn beside the pointer.
+
+**The hint.** A row of its own above the photograph, below the toolbar, says
+what the next press does, so it covers neither the pointer nor the drag:
+
+| When | The hint |
+|---|---|
+| An edge with no vertex | `Drag to place the first vertex and its direction. Esc: stop.` |
+| The last vertex is in the image shown | `Click to add a vertex, or drag to set its direction. Esc: stop.` |
+| The last vertex is in another image | `Drag to add a vertex and its direction. The last vertex is in IMG_0004.jpg. Esc: stop.` |
+| After a click that added nothing | `A click gives the first vertex no direction. Press and drag to place it. Esc: stop.`, and one such sentence for each of the other two |
+| The bench takes no step | `No vertex can be added now.` and the reason |
+
+The row is as high as the higher of the two texts a click changes between, so
+the photograph does not move under the pointer after a click.
+
+**Continuing in another photograph.** Showing another image of the
+reconstruction leaves *Add vertices* on, and the next press adds its vertex
+there, at the end of the edge.
+
+**Turning it off.** Escape, a click on the checkbox, another focused item or
+none, the edge's item leaving the bench, which an undo of its first vertex does
+too, and closing Image Detail. An edge with no vertex yet is also given up when
+another reconstruction is selected. Escape does nothing else in that press and
+abandons a held one; it is left to a text field that has the keyboard, an open
+menu, a dialog, and the panel in front where Image Detail is behind another
+tab. The item stays focused. An undo of any vertex but the first leaves *Add
+vertices* on, so vertices are taken back one at a time. A redo of the first
+vertex puts the item back and turns nothing on.
+
+*Add vertices* is no part of a version. Turning it on or off is one `Display`
+row, `Add vertices on` or `Add vertices off`, and over MCP `get_widgets` reports
+the checkbox and `press_key`, `click` and `drag` work it as a person does.
+
 ## The side controls
 
-While an edge item is focused on the bench of the node Image Detail shows, the
-panel's toolbar has three controls beside *Edge vertex annotations*. They are
+While an edge item is focused on the bench of the node Image Detail shows, or
+*Add vertices* is on for a new edge there, the panel's toolbar has three
+controls beside *Add vertices*. They are
 absent otherwise, a selected stored edge included. The code is
 [image_detail/edge_sides.rs](../../crates/sfm-explorer/src/image_detail/edge_sides.rs)
-(`EdgeSidesControls`).
+(`EdgeToolbar`).
 
 - **Surface on left** and **Surface on right**: checkboxes that show the
   selected vertex's two flags, a click setting or clearing one and keeping the
@@ -1762,6 +1883,15 @@ view-only bench. A click makes the step `set_bench_edge_vertex_sides` or
 `set_bench_edge_sides` makes, through `AppState::edit_edge`: one version
 with the row `Set the sides of vertex 1 of edge #2 to left` or `Set the sides of
 edge #2 to left`.
+
+**While *Add vertices* is on** the checkboxes are of the vertex about to be
+added, not of the selected one, and the label **Next vertex:** before them says
+so, as do the ticks of the vertex drawn at the pointer. They start as the last
+vertex's flags, and as both for the first. A click on one changes what the next
+vertex is given and makes no step; the vertex after it copies that vertex.
+*Sides to All Vertices* gives the flags shown to every vertex the edge has, one
+step, and is greyed while a new edge has none. The selected vertex stays
+selected, and its flags are shown again when *Add vertices* goes off.
 
 ## MCP
 
@@ -1960,8 +2090,25 @@ at-infinity case is covered by the Rust tests.
   is open, and the tooltip back once Escape or another photograph abandons the
   press; and *Remove Vertex* in the menu, where it is and is not, its click, and
   its refusal.
+- **The signs of vertices in another image** (`image_detail/edges/tests/signs.rs`):
+  which vertices have one and where at two zoom levels; each sign whole inside
+  the panel and off the other; the hover text, the pointer, a click, a drag and
+  a Ctrl press on one, of the item and of a stored edge.
+- **Adding vertices** (`image_detail/new_vertex/tests.rs`): an edge drawn from
+  the menu's entry at two zoom levels with the photograph panned, its pixels,
+  tangents and flags; the first vertex dragged from its mark and from elsewhere,
+  and a click and a short drag that add none; the vertex as drawn before the
+  press and while it is held; a press on a mark, a tip, a line and a
+  measurement; the presses that are not the tool's; the press that closes a menu
+  and a double-click; a press given up when adding goes off or another
+  photograph is drawn; an edge drawn over two photographs, committed, saved and
+  read back; a busy node; and the hint's height at three widths.
+  `bench/annotation/adding/tests.rs` covers one version and one undo for each
+  vertex, Auto-Commit, everything that turns adding off, and what Escape is left
+  to. `ui_basic` draws an edge of three vertices in a window.
 - **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
-  there, their greying and its reasons, and the step each click asks for.
+  there, their greying and its reasons, the step each click asks for, and whose
+  flags they are while adding.
   `dock/tests.rs` covers the three kept on one row at several panel widths, and
   all drawn in a panel narrower than they are, the gestures and a click on
   *Surface on right* reaching the bench.
