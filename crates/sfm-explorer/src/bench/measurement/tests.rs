@@ -353,8 +353,7 @@ fn the_commit_refusal_is_the_button_s() {
     assert_eq!(greyed, Some(refused.clone()));
     assert_eq!(
         refused,
-        "Cannot commit distance #0: a measurement needs a label, and this one is empty or \
-         only white space."
+        "Cannot commit distance #0: a label must not be empty or only white space."
     );
     state
         .put_point_on_bench(PointRef::new(id, 0), None)
@@ -1518,7 +1517,8 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
 /// Endpoint B Here*, then the stated distance and the label. *Commit* is
 /// taken at every stage: before B and the distance it appends a row with them
 /// absent, and once they are given it appends one holding them, which is
-/// selected; an undo takes the row off again. An empty label is refused.
+/// selected; an undo takes the row off again. A label the file does not store
+/// is refused.
 #[test]
 fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
     use crate::bench::measurement::EndpointSet;
@@ -1539,15 +1539,25 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
     assert_eq!(rows[stored].stated, None);
     assert_eq!(rows[stored].label, "measurement 1");
     state.undo(id).unwrap();
-    assert_eq!(
-        state
-            .set_bench_measurement_label(id, &label, "  ")
-            .unwrap_err(),
-        format!(
-            "Cannot set the label of {label}: a measurement needs a label, and this one is \
-             empty or only white space."
-        )
-    );
+    for (bad, why) in [
+        ("  ", "a label must not be empty or only white space"),
+        (
+            &"é".repeat(513),
+            "a label has at most 512 characters, and this one has 513",
+        ),
+        (
+            "ear\tto ear",
+            "a label must not hold a control character, and this one holds U+0009 at index 3, \
+             counting characters from 0",
+        ),
+    ] {
+        assert_eq!(
+            state
+                .set_bench_measurement_label(id, &label, bad)
+                .unwrap_err(),
+            format!("Cannot set the label of {label}: {why}.")
+        );
+    }
     let target = state.endpoint_target().expect("the new item is focused");
     assert_eq!(target.item, label);
     state.set_endpoint(&EndpointSet {

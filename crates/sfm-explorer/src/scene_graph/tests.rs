@@ -3796,11 +3796,18 @@ fn the_convert_entry_is_greyed_while_the_node_is_busy() {
 
 // -- Convert to Patch Surfaces and Drop Patch Surfaces ---------------------
 
+/// The node and the id of the op that `response` runs with no dialog.
+fn runs(
+    response: &crate::scene_graph::SceneGraphResponse,
+) -> Option<(crate::scene::ReconId, &'static str)> {
+    (response.run_op.as_ref()).map(|(id, op)| (*id, op.id()))
+}
+
 /// Whether a click on each of the two entries of `id`'s menu reports the node,
 /// as `(convert, drop)`; each entry is asserted drawn, live or greyed.
 fn patch_surface_clicks(state: &mut AppState, id: crate::scene::ReconId) -> (bool, bool) {
     let mut reported = [false; 2];
-    for (k, name) in ["to_patch_surfaces", "drop_patch_surfaces"]
+    for (k, name) in ["convert_to_patch_surfaces", "drop_patch_surfaces"]
         .into_iter()
         .enumerate()
     {
@@ -3811,11 +3818,7 @@ fn patch_surface_clicks(state: &mut AppState, id: crate::scene::ReconId) -> (boo
             "the menu drew no {name} entry"
         );
         let response = click(&mut panel, &ctx, state, row_id(id, name));
-        let field = [
-            response.convert_to_patch_surfaces,
-            response.drop_patch_surfaces,
-        ][k];
-        reported[k] = field == Some(id);
+        reported[k] = runs(&response) == Some((id, name));
     }
     (reported[0], reported[1])
 }
@@ -3838,7 +3841,7 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
     };
     let (embedded, convert, drop) = (
         rect("to_embedded_patches"),
-        rect("to_patch_surfaces"),
+        rect("convert_to_patch_surfaces"),
         rect("drop_patch_surfaces"),
     );
     assert!(
@@ -3849,7 +3852,10 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
 
     assert_eq!(patch_surface_clicks(&mut state, id), (true, false));
     state
-        .start_convert_to_patch_surfaces(id)
+        .start_op(
+            id,
+            &ConfiguredOp::at_defaults(&sfmtool_ops::ConvertToPatchSurfaces),
+        )
         .expect("a framed node");
     state.finish_background_tasks();
     assert_eq!(patch_surface_clicks(&mut state, id), (false, true));
@@ -3883,7 +3889,7 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
             "calibrate_images_not_calibrated" => {
                 response.calibrate_colour_model == Some((id, ImagesNotCalibrated))
             }
-            _ => response.drop_colour_model == Some(id),
+            _ => runs(&response) == Some((id, name)),
         }
     })
 }
@@ -4133,7 +4139,7 @@ fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
     // Greyed on the identity model.
     let greyed = row_id(id, "drop_colour_model");
     let refused = click(&mut panel, &ctx, &mut state, greyed);
-    assert_eq!(refused.drop_colour_model, None);
+    assert_eq!(runs(&refused), None);
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
     let entry = row_id(id, "calibrate_colour_model");
     assert!(panel.hit_rect(entry).is_some(), "the menu closed");
@@ -4523,7 +4529,7 @@ fn the_refit_entry_is_greyed_while_the_node_is_busy() {
 
 /// `Refine All Normals ▸` is live on an embedded_patches node with a patch
 /// frame per point, is drawn directly under `Refit All Points` and above
-/// `Fill Surface Gaps`, opens on `Grown Plane` and
+/// `Fill Surface Gaps...`, opens on `Grown Plane` and
 /// `Masked Plane` in that order, and each entry reports the node the menu was
 /// opened on rather than the selection, with its own step.
 #[test]
@@ -4688,7 +4694,8 @@ fn the_refine_entry_is_greyed_for_the_refit_s_reasons() {
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::REFINE_ALL_NORMALS,
+            crate::state::edits::operation_of(&sfmtool_ops::RefineAllNormals)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();
@@ -4703,7 +4710,7 @@ fn the_refine_entry_is_greyed_for_the_refit_s_reasons() {
 }
 
 /// A state holding two nodes, `run_a` and `run_b`, of [`prunable_node`]'s
-/// value converted to patch surfaces: what `Fill Surface Gaps` can start on.
+/// value converted to patch surfaces: what `Fill Surface Gaps...` can start on.
 fn surfaced_scene() -> AppState {
     let mut state = AppState::new();
     for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
@@ -4718,12 +4725,13 @@ fn surfaced_scene() -> AppState {
     state
 }
 
-/// `Fill Surface Gaps` is live on a node that holds patch surfaces, is drawn
+/// `Fill Surface Gaps...` is live on a node that holds patch surfaces, is drawn
 /// directly under `Refine All Normals` and above `Expand All Track
 /// Views...`, and reports the node it was opened on rather than the
-/// selection.
+/// selection, which opens the dialog of the run's settings on that node and
+/// starts nothing.
 #[test]
-fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
+fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces_and_opens_its_dialog() {
     let mut state = surfaced_scene();
     let selected = state.scene[0].id;
     let id = state.scene[1].id;
@@ -4739,7 +4747,7 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
         .unwrap_or_else(|| {
             panic!(
                 "the reconstruction row's menu offered no {}",
-                super::menus::FILL_SURFACE_GAPS
+                "Fill Surface Gaps..."
             )
         });
     let below = panel
@@ -4759,20 +4767,26 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
         &mut state,
         row_id(id, "fill_surface_gaps"),
     );
+    assert_eq!(response.run_op, None, "the entry ran");
+    let (chosen, op) = response.open_op_settings.expect("the entry was dead");
     assert_eq!(
-        response.fill_surface_gaps,
-        Some(id),
+        chosen, id,
         "the entry reported the selection rather than the row it was opened on"
     );
+
+    state.open_op_settings(chosen, op);
+    let prompt = &state.op_settings_prompts["fill_surface_gaps"];
+    assert_eq!(prompt.target(), Some(id));
+    assert!(state.running_tasks().next().is_none(), "the entry ran");
 }
 
 /// The fill entry's dead state and its hover sentence on a node it cannot
 /// run on, and that clicking it reports nothing.
 fn assert_fill_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {
     let node = state.node(id).expect("loaded");
+    let fill = ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
     let refusal =
-        crate::state::edits::fill_surface_gaps_refusal(node, state.busy_refusal(id).as_deref())
-            .expect("the entry is refused");
+        op_refusal(node, state.busy_refusal(id).as_deref(), &fill).expect("the entry is refused");
     assert!(refusal.contains(why), "{refusal}");
     let (mut panel, ctx) = settled(state);
     open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
@@ -4781,7 +4795,7 @@ fn assert_fill_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: 
         "the entry was hidden rather than greyed"
     );
     let response = click(&mut panel, &ctx, state, row_id(id, "fill_surface_gaps"));
-    assert_eq!(response.fill_surface_gaps, None, "the entry was live");
+    assert!(response.open_op_settings.is_none(), "the entry was live");
 }
 
 /// It is greyed, with the gate's sentence: on a node that holds no patch
@@ -4794,11 +4808,11 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
     let id = state.scene[0].id;
-    assert_fill_entry_dead(&mut state, id, "holds no patch surfaces");
+    assert_fill_entry_dead(&mut state, id, "holds no patch surface;");
 
     let mut state = keypointless_shoot();
     let id = state.scene[0].id;
-    assert_fill_entry_dead(&mut state, id, "Convert to Embedded Patches");
+    assert_fill_entry_dead(&mut state, id, "convert it to embedded patches");
 
     let mut state = resectable_scene();
     let id = state.scene[0].id;
@@ -4809,7 +4823,7 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::FILL_SURFACE_GAPS,
+            crate::background::Operation::REFIT_ALL_POINTS,
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();
@@ -4825,7 +4839,7 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
 
 /// `Expand All Track Views...` is live on a node that carries inline
 /// keypoints and a patch frame per point, is drawn directly under `Fill
-/// Surface Gaps` and above `Prune Covered Observations...`, and reports the node
+/// Surface Gaps...` and above `Prune Covered Observations...`, and reports the node
 /// it was opened on rather than the selection, which opens the dialog of the
 /// run's settings on that node and starts nothing.
 #[test]
@@ -4925,7 +4939,8 @@ fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy()
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::EXPAND_ALL_TRACK_VIEWS,
+            crate::state::edits::operation_of(&sfmtool_ops::ExpandAllTrackViews)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();
@@ -4991,7 +5006,8 @@ fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
-            crate::background::Operation::PRUNE_COVERED_OBSERVATIONS,
+            crate::state::edits::operation_of(&sfmtool_ops::PruneCoveredObservations)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(move |_progress| {
                 let _ = held.recv();

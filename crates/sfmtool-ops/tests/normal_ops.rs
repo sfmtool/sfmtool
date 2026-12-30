@@ -217,6 +217,10 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "expand_all_track_views",
             "prune_covered_observations",
             "resect_image",
+            "convert_to_patch_surfaces",
+            "drop_patch_surfaces",
+            "drop_colour_model",
+            "fill_surface_gaps",
         ]
     );
     for id in &ids {
@@ -229,6 +233,12 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
         op.params_schema().check_defaults().unwrap();
         op.params_schema().check_conditions().unwrap();
         assert!(!op.meta().title.is_empty() && op.meta().doc.ends_with('.'));
+        // The task name is the title in sentence case.
+        let title = op.meta().title;
+        assert_eq!(
+            op.meta().task_name,
+            format!("{}{}", &title[..1], title[1..].to_lowercase())
+        );
         let mut replaced = Vec::new();
         for port in op.outputs() {
             let at = format!("{}'s output {}", op.id(), port.name);
@@ -353,7 +363,7 @@ fn assert_op_is_the_step(
     };
     let ctx = OpContext::new(&truth.cache);
     let (typed, typed_report) = (member.run(&json!({}), inputs, &ctx, &Progress::none())).unwrap();
-    let Replaced::Next { object, maps: () } = &typed.track else {
+    let Replaced::Next { object, .. } = &typed.track else {
         panic!("a next track, not {:?}", typed.track);
     };
     assert_eq!(**object, track);
@@ -361,7 +371,7 @@ fn assert_op_is_the_step(
     // a NaN.
     assert_eq!(format!("{typed_report:?}"), format!("{report:?}"));
     assert_eq!(run.outputs.len(), 1);
-    let OutputValue::Next { object, maps } = &run.outputs[0] else {
+    let OutputValue::Next { object, maps, .. } = &run.outputs[0] else {
         panic!("a next track, not {:?}", run.outputs[0]);
     };
     assert_eq!(object.get::<EditableTrack>(), Some(&track));
@@ -1094,6 +1104,7 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
     let Replaced::Next {
         object: output,
         maps,
+        ..
     } = output
     else {
         panic!("a next reconstruction, not {output:?}");
@@ -1137,12 +1148,12 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
     assert_eq!(changed, turned);
 }
 
-/// A run that turns no normal and writes no point leaves its input as it was
-/// given, pending edits and all, and its report goes by the input's own
-/// indexes: here the points asked for are ones at infinity, which it skips,
-/// one of them behind a pending replacement.
+/// A run that turns no normal and writes no point gives its input with the
+/// pending edits merged, and its report goes by the indexes there: here the points
+/// asked for are ones at infinity, which it skips, one of them behind a pending
+/// replacement.
 #[test]
-fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
+fn a_refinement_that_writes_no_point_gives_its_input_merged() {
     let truth = GroundTruth::get();
     let far: Vec<u32> = (5..truth.recon.point_count() as u32)
         .filter(|&i| truth.recon.point_set.points[i as usize].is_at_infinity())
@@ -1165,26 +1176,35 @@ fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
         run.outputs.clone(),
     )
     .unwrap();
-    assert!(matches!(output, Replaced::Unchanged), "{output:?}");
+    assert!(output.changed_nothing());
+    let Replaced::Next {
+        object: next, maps, ..
+    } = output
+    else {
+        panic!("the input merged, not {output:?}");
+    };
+    assert!(!next.has_edits());
+    let content = |recon: &SfmrReconstruction| recon.content_xxh128().unwrap().content_xxh128;
+    assert_eq!(content(&next.base), content(&edited.materialize().0));
     RefineNormalsReport::schema()
         .check_values(&run.values)
         .unwrap();
-    // One entry per live point of the input, at its index there, also for
+    // One entry per point of the merged input, at its index there, also for
     // the points the run was not asked about.
     let points = run.values["points"].as_array().unwrap();
     let index = |p: &Value| p["index"].as_u64().unwrap() as u32;
     let indexes: Vec<u32> = points.iter().map(index).collect();
-    assert_eq!(indexes, edited.live_indexes().collect::<Vec<_>>());
-    assert!(indexes
-        .iter()
-        .all(|&i| output.maps().points.forward(i) == Some(i)));
+    assert_eq!(indexes, (0..next.point_count() as u32).collect::<Vec<_>>());
     // Each status is with its own point: the two asked for and no other were
     // read as points at infinity.
     let skipped: Vec<u32> = (points.iter())
         .filter(|p| p["outcome"]["kind"] == "at_infinity")
         .map(index)
         .collect();
-    assert_eq!(skipped, asked);
+    let mut led = asked.map(|i| maps.points.forward(i).expect("a live point"));
+    led.sort_unstable();
+    assert_ne!(led.map(Some), [Some(asked[0]), Some(asked[1])]);
+    assert_eq!(skipped, led);
     assert_eq!(
         run.values["not_asked"],
         json!(edited.point_count() - asked.len())

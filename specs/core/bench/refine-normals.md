@@ -913,7 +913,7 @@ print(done.values["turned"], done.values["median_turn_deg"])
   observe, so the file of an image that no point observes need not exist.
 - **`values`** is `RefineNormalsReport` as the
   [values schema](../../params.md) writes it: the counts and the two means of
-  the struct above, `colour_test`, and `points`, one dict per live point of
+  the struct above, `colour_test`, and `points`, one dict per point of
   `done.reconstruction`, in the order of their indexes, with its `index` there,
   its `surface_discarded` and its `outcome`. A point not in `point_indexes` has
   one too, of the kind `"not_asked"`. An
@@ -928,10 +928,9 @@ print(done.values["turned"], done.values["median_turn_deg"])
   `turn_deg` and `agreement`) or `"no_masked_fit"`. A refused point's holds
   `error`, `NormalError::name`, and `reason`, its sentence.
 - **`changed`** is `False` where the run wrote no point: it turned no normal, or
-  only to what the points store, and discarded no measured patch surface.
-  `reconstruction` is then the input with its edits still pending, and the
-  indexes in `points` are the input's, with gaps where it has deleted or
-  replaced points.
+  only to what the points store, and discarded no measured patch surface; and the
+  input had no pending edits. A run that wrote no point of an input with pending
+  edits gives the input with them merged, and `changed` is `True`.
 
 The points are refined on the rayon pool while the calling thread runs the
 signal handlers every 50 ms, so Ctrl-C stops `sfm xform --refine-normals`, the
@@ -1059,8 +1058,8 @@ turned point's agreement is finite and `mean_agreement` is their mean; point
 and keeps its normal; a list of points gets the statuses a run over every point
 gives them, and the other points keep their normals and are `"not_asked"`; a run
 asked only about points at infinity, on an input with points deleted and
-replaced, has `changed` false, the pending edits still there, a map that leads
-each live index to itself and one status per live point at that index; and a run
+replaced, gives that input merged, a map that leads each live point to itself
+there and one status per point at its index there; and a run
 on point 40, whose plane no view joins, gives a next version where the point
 holds a measured patch surface, and none when run again. On all of its points:
 the refusals; a refused point's `error` and `reason`; the

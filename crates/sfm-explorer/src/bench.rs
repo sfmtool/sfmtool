@@ -2613,7 +2613,7 @@ impl AppState {
         let refused = |e: &dyn std::fmt::Display| format!("Cannot {} {label}: {e}", step.verb());
         bench::normal_preconditions(&track).map_err(|e| refused(&e))?;
         step.configured().map_err(|e| refused(&e))?;
-        let operation = step.operation();
+        let operation = step.operation()?;
         let job = self.bench_normal_job(id, label, step)?;
         self.start_background_task(operation, id, job).map(Some)
     }

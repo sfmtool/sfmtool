@@ -56,7 +56,9 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_retriangulate_entry(ui, node, out);
     show_refit_entry(ui, node, out);
     show_refine_normals_entry(ui, node, out);
-    show_fill_surface_gaps_entry(ui, node, out);
+    // Directly under the submenu whose Masked Plane measures the patch surfaces
+    // it reads.
+    show_op_entry(ui, node, &sfmtool_ops::FillSurfaceGaps, out);
     show_op_entry(ui, node, &sfmtool_ops::ExpandAllTrackViews, out);
     // Directly under the entries that re-read the points and that add to them,
     // since a reviewer uses it after them.
@@ -468,42 +470,6 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
     out.hit(row_id(id, "refine_all_normals"), menu.response);
 }
 
-/// What the entry that fills a node's surface gaps is called, in the menu and
-/// in the tests that aim at it.
-pub(crate) const FILL_SURFACE_GAPS: &str = "Fill Surface Gaps";
-
-/// `Fill Surface Gaps`: a measured patch added between each pair of the
-/// node's neighbouring patch surfaces that look like one surface and overlap
-/// little, at the run's default settings.
-///
-/// Directly under [`show_refine_normals_entry`], since it is a run over the
-/// bench's steps as that one is, and reads the patch surfaces that entry's
-/// *Masked Plane* measures. Greyed rather than hidden when it cannot run, on
-/// the gate the job and the wire ask
-/// (`state::edits::fill_surface_gaps_refusal`).
-fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    let refusal = crate::state::edits::fill_surface_gaps_refusal(node, out.edit_refusal(node.id));
-    let entry = ui
-        .add_enabled(refusal.is_none(), egui::Button::new(FILL_SURFACE_GAPS))
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Add a measured patch between each pair of neighbouring patch surfaces that look \
-             like one surface and overlap little, as one version. Each is measured from the \
-             photographs as a track made by hand in Track View is, and the Action Log says how \
-             many agree with both neighbours and names the ones that agree worst. Moves and \
-             removes nothing, and skips points at infinity. Reads every photograph the points \
-             observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes the \
-             added points.",
-        );
-    if out
-        .hit(row_id(node.id, "fill_surface_gaps"), entry)
-        .clicked()
-    {
-        out.response.fill_surface_gaps = Some(node.id);
-        ui.close();
-    }
-}
-
 /// The entry of `op`, its title and three dots, which opens its settings
 /// dialog. Its row is keyed by the op's id.
 ///
@@ -573,15 +539,15 @@ fn show_convert_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput)
 /// after embedded patches, and the way back out of it.
 ///
 /// Each is greyed rather than hidden when it cannot run, on the sentence of
-/// its own gate (`state::edits::to_patch_surfaces_refusal`,
-/// `drop_patch_surfaces_refusal`), which the wire's tools and the edits ask
+/// its op (`state::edits::op_refusal`), which the wire's tools and the runs ask
 /// too. On a node that can be converted the drop is greyed with *‹label›
 /// holds no patch surfaces.*, and on one that holds them the conversion with
 /// *‹label› already holds patch surfaces.*, so the pair says which mode the
 /// node is in.
 fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     let edit = out.edit_refusal(node.id).map(str::to_string);
-    let refusal = crate::state::edits::to_patch_surfaces_refusal(node, edit.as_deref());
+    let convert = ConfiguredOp::at_defaults(&sfmtool_ops::ConvertToPatchSurfaces);
+    let refusal = op_refusal(node, edit.as_deref(), &convert);
     let entry = ui
         .add_enabled(
             refusal.is_none(),
@@ -594,14 +560,12 @@ fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tre
              stores the surface it measures for each point it turns. Reads no files. Runs on a \
              worker thread and can be cancelled; Undo (Ctrl+Z) takes the surfaces away again.",
         );
-    if out
-        .hit(row_id(node.id, "to_patch_surfaces"), entry)
-        .clicked()
-    {
-        out.response.convert_to_patch_surfaces = Some(node.id);
+    if out.hit(row_id(node.id, convert.id()), entry).clicked() {
+        out.response.run_op = Some((node.id, convert));
         ui.close();
     }
-    let refusal = crate::state::edits::drop_patch_surfaces_refusal(node, edit.as_deref());
+    let drop = ConfiguredOp::at_defaults(&sfmtool_ops::DropPatchSurfaces);
+    let refusal = op_refusal(node, edit.as_deref(), &drop);
     let entry = ui
         .add_enabled(refusal.is_none(), egui::Button::new(DROP_PATCH_SURFACES))
         .on_disabled_hover_text(refusal.unwrap_or_default())
@@ -613,11 +577,8 @@ fn show_patch_surface_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tre
              readings cleared. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) \
              puts the surfaces, bitmaps and readings back.",
         );
-    if out
-        .hit(row_id(node.id, "drop_patch_surfaces"), entry)
-        .clicked()
-    {
-        out.response.drop_patch_surfaces = Some(node.id);
+    if out.hit(row_id(node.id, drop.id()), entry).clicked() {
+        out.response.run_op = Some((node.id, drop));
         ui.close();
     }
 }
@@ -641,7 +602,7 @@ pub(crate) const DROP_COLOUR_MODEL: &str = "Drop Colour Model";
 ///
 /// Each is greyed rather than hidden when it cannot run, on the sentence of
 /// its own gate (`state::edits::calibrate_colour_model_refusal`,
-/// `calibrate_images_not_calibrated_refusal`, `drop_colour_model_refusal`),
+/// `calibrate_images_not_calibrated_refusal`, `op_refusal` for the drop),
 /// which the wire's tools and the edits ask too. The Colour Model row's menu
 /// is these three and nothing else. The drop's hover text ends
 /// with what the model holds (`state::edits::colour_model_state`), and on a
@@ -691,7 +652,8 @@ pub(super) fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out
             Some((node.id, ColourCalibrationKind::ImagesNotCalibrated));
         ui.close();
     }
-    let refusal = crate::state::edits::drop_colour_model_refusal(node, edit.as_deref());
+    let drop = ConfiguredOp::at_defaults(&sfmtool_ops::DropColourModel);
+    let refusal = op_refusal(node, edit.as_deref(), &drop);
     let entry = ui
         .add_enabled(refusal.is_none(), egui::Button::new(DROP_COLOUR_MODEL))
         .on_disabled_hover_text(refusal.unwrap_or_default())
@@ -702,11 +664,8 @@ pub(super) fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out
              worker thread; Undo (Ctrl+Z) puts the colour model back. {}",
             crate::state::edits::colour_model_state(node)
         ));
-    if out
-        .hit(row_id(node.id, "drop_colour_model"), entry)
-        .clicked()
-    {
-        out.response.drop_colour_model = Some(node.id);
+    if out.hit(row_id(node.id, drop.id()), entry).clicked() {
+        out.response.run_op = Some((node.id, drop));
         ui.close();
     }
 }

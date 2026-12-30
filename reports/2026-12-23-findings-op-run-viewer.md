@@ -13,6 +13,8 @@ on the viewer's one run path, outside that change.
 - Risk: low.
 
 > _Status (2026-12-25): **Partially done** — `Run` of the Expand All Track Views dialog and of the normal steps' dialog on a reconstruction ends the held camera first, branch `op-run-viewer-photographs-b`. The entries of the `Refine All Normals` submenu that run a step at its defaults, and the other entries named here, still do not._
+>
+> _Status (2026-12-29): **Partially done** — `Fill Surface Gaps...` opens the dialog of its op, whose `Run` ends the held camera first, branch `op-clear-colour-fill-gaps`. The other entries named here still do not._
 
 **The refusal of a point id names the version that dropped the point as the one that last held it**
 - Location: `resolve` in `crates/sfm-explorer/src/point_ids.rs`, with the error of `walk` in `crates/sfm-explorer/src/document.rs`.

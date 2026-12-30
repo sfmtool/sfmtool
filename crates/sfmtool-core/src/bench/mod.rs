@@ -103,10 +103,9 @@ pub use annotation::{
     default_edge_label, delete_annotation, offer_edge_vertex_tangent, put_annotation,
     remove_edge_vertex, reverse_edge, set_annotation_label, set_edge_sides, set_edge_vertex,
     set_edge_vertex_sides, set_edge_vertex_tangent, start_edge, AnnotationCommit,
-    AnnotationCommitRefusal, AnnotationKind, AnnotationLabelRefusal, AnnotationOrigin, EdgeSides,
-    EdgeStepRefusal, EdgeTangentOffer, EdgeTangentSource, EditableAnnotation,
-    EditableAnnotationBody, EditableEdge, EditableEdgeVertex, NoSuchAnnotation,
-    EDGE_DOUBLE_BACK_TURN_DEG,
+    AnnotationCommitRefusal, AnnotationKind, AnnotationOrigin, EdgeSides, EdgeStepRefusal,
+    EdgeTangentOffer, EdgeTangentSource, EditableAnnotation, EditableAnnotationBody, EditableEdge,
+    EditableEdgeVertex, NoSuchAnnotation, EDGE_DOUBLE_BACK_TURN_DEG,
 };
 pub use classify::{classify_track_rays, ClassificationReason, TrackClassification, TrackRays};
 pub(crate) use cluster_patches::make_and_write_cluster_patches;
@@ -128,8 +127,9 @@ pub use expand_track_views::{
     SiftIndexViewSourceOptions,
 };
 pub use fill_surface_gaps::{
-    fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,
-    FillSurfaceGapsOptions, FillSurfaceGapsReport, SiteRefusals, SurfaceAgreement,
+    fill_surface_gaps, fill_surface_gaps_preconditions, FillIn, FillInDrop, FillInDropCounts,
+    FillOutcome, FillSite, FillSurfaceGapsError, FillSurfaceGapsOptions, FillSurfaceGapsReport,
+    SiteRefusals, SurfaceAgreement,
 };
 pub use fit::{fit, fit_preconditions, render_bitmap_in_place, FitError, FitOptions, FitReport};
 pub use geometry_search::{
@@ -142,7 +142,7 @@ pub use measurement::{
     set_measurement_endpoint, set_measurement_label, set_stated_distance, start_measurement,
     EditableDistance, EditableMeasurement, EditableMeasurementBody, EndpointPlacementRefusal,
     MeasurementCommit, MeasurementCommitRefusal, MeasurementEndpoint, MeasurementKind,
-    MeasurementLabelRefusal, MeasurementOrigin, NoSuchMeasurement, StatedDistanceRefusal,
+    MeasurementOrigin, NoSuchMeasurement, StatedDistanceRefusal,
 };
 pub use nearby::{
     camera_spread, classify_range, constellation_seeds, depth_layers, distance_range,

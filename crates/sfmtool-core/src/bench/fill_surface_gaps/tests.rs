@@ -7,11 +7,13 @@
 //! `bench/tests/fill_surface_gaps.rs`.
 
 use nalgebra::Vector3;
+use sfmtool_params::serde_json::json;
+use sfmtool_params::Values;
 
 use super::sites::{covers, shared, texel_coordinates, Site};
 use super::{
-    on_its_site, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsReport, SiteRefusals,
-    SurfaceAgreement,
+    on_its_site, FillIn, FillInDrop, FillInDropCounts, FillOutcome, FillSite,
+    FillSurfaceGapsReport, SiteRefusals, SurfaceAgreement,
 };
 
 /// A centre covers a site within one half-extent across the site's normal
@@ -119,7 +121,10 @@ fn every_drop_is_named_and_counted_by_its_name() {
         },
     ];
     let names: Vec<&str> = drops.iter().map(FillInDrop::name).collect();
-    assert_eq!(names, FillInDrop::NAMES);
+    assert_eq!(
+        names,
+        FillInDropCounts::default().named().map(|(name, _)| name)
+    );
     for drop in &drops {
         assert!(!drop.to_string().is_empty());
     }
@@ -181,23 +186,44 @@ fn every_drop_is_named_and_counted_by_its_name() {
         unmeasured_points: 0,
         candidate_pairs: 36 + sites.len(),
         refusals,
-        sites,
-        colour_test: None,
+        ..FillSurfaceGapsReport::of_sites(sites.clone(), 3.0)
     };
-    assert_eq!((report.accepted(), report.dropped()), (3, 8));
-    assert_eq!(report.dropped_as("no_finite_position"), 2);
-    for name in FillInDrop::NAMES {
+    assert_eq!((report.accepted, report.dropped), (3, 8));
+    for (name, count) in report.drops.named() {
         let expected = if name == "no_finite_position" { 2 } else { 1 };
-        assert_eq!(report.dropped_as(name), expected, "{name}");
+        assert_eq!(count, expected, "{name}");
     }
-    assert_eq!(report.dropped_as("accepted"), 0);
     // A fill-in with an agreement missing agrees with neither bar.
-    assert_eq!(report.agreeing_with_both(3.0), 1);
-    assert_eq!(report.agreeing_with_both(5.0), 2);
+    assert_eq!(report.agreeing_with_both, 1);
+    let looser = FillSurfaceGapsReport::of_sites(sites, 5.0);
+    assert_eq!(looser.agreeing_with_both, 2);
     let worst: Vec<Option<f32>> = report
         .fill_ins()
         .map(|(_, fill_in)| fill_in.worst_abs_z())
         .collect();
     assert_eq!(worst, [Some(2.0), Some(4.0), Some(0.1)]);
     assert_eq!(fill_in(0, [None, None]).worst_abs_z(), None);
+    let worst = (report.worst_first().into_iter()).map(|(_, fill_in)| fill_in.point);
+    assert_eq!(worst.collect::<Vec<_>>(), [10, 9, 11]);
+
+    // The values name a drop and give its sentence, and hold a fill-in's
+    // measurements.
+    let values = report.to_value();
+    FillSurfaceGapsReport::schema()
+        .check_values(&values)
+        .unwrap();
+    assert_eq!(values["drops"]["no_finite_position"], 2);
+    let outcome = |k: usize| values["sites"][k]["outcome"].clone();
+    assert_eq!(
+        outcome(3),
+        json!({
+            "kind": "dropped",
+            "drop": "too_few_views",
+            "reason": "2 observations are in, and 3 are needed",
+        })
+    );
+    assert_eq!(outcome(10)["kind"], "accepted");
+    assert_eq!(outcome(10)["point"], 11);
+    assert_eq!(outcome(10)["agreement"][0], json!(null));
+    assert_eq!(outcome(10)["agreement"][1]["z"], json!(0.1));
 }

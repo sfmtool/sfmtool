@@ -205,6 +205,13 @@ pub(crate) fn parse(
                 .optional_usize_at_least("limit", 1)?
                 .unwrap_or(super::read::DEFAULT_LIMIT),
         },
+        "get_colour_residuals" => Command::GetColourResiduals {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+            offset: args.optional_usize("offset")?.unwrap_or(0),
+            limit: args
+                .optional_usize_at_least("limit", 1)?
+                .unwrap_or(super::read::DEFAULT_LIMIT),
+        },
         "get_point" => Command::GetPoint {
             point: args.point("point")?,
         },
@@ -765,19 +772,10 @@ pub(crate) fn parse(
         "convert_to_embedded_patches" => Command::ConvertToEmbeddedPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "convert_to_patch_surfaces" => Command::ConvertToPatchSurfaces {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "drop_patch_surfaces" => Command::DropPatchSurfaces {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
         "calibrate_colour_model" => Command::CalibrateColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "calibrate_uncalibrated_images" => Command::CalibrateUncalibratedImages {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "drop_colour_model" => Command::DropColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "clear_inconsistent_colour" => Command::ClearInconsistentColour {
@@ -803,9 +801,6 @@ pub(crate) fn parse(
                 .normal_step(Some(crate::normal_step::NormalStep::masked_plane()))?
                 .refine_all()
                 .map_err(|e| args.error(format!("refuses its settings: {e}")))?,
-        },
-        "fill_surface_gaps" => Command::FillSurfaceGaps {
-            request: args.fill_surface_gaps_request()?,
         },
         "get_fill_surface_gaps_report" => Command::GetFillSurfaceGapsReport {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -2535,37 +2530,6 @@ impl Args<'_> {
             ))),
             None => Err(self.error(format!("needs {key} — cluster or track."))),
         }
-    }
-
-    /// `fill_surface_gaps`' arguments: the node, and each setting the call
-    /// states. The values are not judged here: the run's own check refuses
-    /// one it does not take, in its own sentence, when the call starts it.
-    fn fill_surface_gaps_request(
-        &self,
-    ) -> Result<super::fill_surface_gaps::FillSurfaceGapsRequest, ToolError> {
-        let max_fits = match self.optional_usize("max_fits")? {
-            None => None,
-            Some(value) => Some(u32::try_from(value).map_err(|_| {
-                self.error(format!(
-                    "wants max_fits to be at most {} — got {value}.",
-                    u32::MAX
-                ))
-            })?),
-        };
-        Ok(super::fill_surface_gaps::FillSurfaceGapsRequest {
-            reconstruction_label: self.required_string("reconstruction_label")?,
-            keypoint_sigma_px: self.optional_f64("keypoint_sigma_px")?,
-            noise_bar_sigmas: self.optional_f64("noise_bar_sigmas")?,
-            max_size_ratio: self.optional_f64("max_size_ratio")?,
-            min_separation: self.optional_f64("min_separation")?,
-            max_separation: self.optional_f64("max_separation")?,
-            min_shared_share: self.optional_f64("min_shared_share")?,
-            max_slope_difference: self.optional_f64("max_slope_difference")?,
-            min_views: self.optional_usize("min_views")?,
-            min_included_share: self.optional_f64("min_included_share")?,
-            settled_half_extents: self.optional_f64("settled_half_extents")?,
-            max_fits,
-        })
     }
 
     /// The fit `fit` names, with `consensus_px` for the consensus fit: the

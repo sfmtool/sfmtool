@@ -255,11 +255,10 @@ actually bought.
 
 ### Nothing to do is an answer
 
-A prune that retires nothing hands the input value straight back, with an empty
-map and `changed` false, rather than producing an identical copy. A caller
-pushing versions then has nothing to push, which is the honest outcome: a
-version that changed nothing is a row in a history nobody can tell from one that
-did something.
+A prune that retires nothing gives `changed` false. An input with an overlay comes
+back with it folded in and the map of that fold, so the value a caller holds after a
+prune never has an overlay. One without comes back as it is, with an empty map and its
+base shared, rather than as an identical copy.
 
 ## Implementation notes
 
@@ -353,7 +352,7 @@ observation's projected radius is a known multiple of its neighbour's.
 - **The bands account for every row that projected**, every retirement and every
   dropped point.
 - **An overlay is folded in first**, and the map carries an index through both
-  steps.
+  steps. A prune that retires nothing gives the folded value and the map of the fold.
 - **The defaults are pinned**: `the_defaults_are_the_documented_ones` checks
   every field of `PruneCoveredOptions::default()`, and the binding test
   `test_the_default_footprint_is_the_whole_patch` checks that a call naming no

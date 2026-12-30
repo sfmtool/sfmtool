@@ -81,11 +81,9 @@ impl<F: OpFamily> OpChoice<F> {
     pub fn given(&self) -> &Value;  // those the value had
 }
 
-pub struct PerPoint<T> { /* (index of the point, entry), ascending */ }
+pub struct PerPoint<T> { /* one entry per point, in the order of the points */ }
 impl<T> PerPoint<T> { // Default: no entry
     pub fn of_every_point(entries: Vec<T>) -> Self; // entries[i] is point i's
-    // Under the indexes `new_index` gives; an entry it gives none is left out.
-    pub fn renumbered(self, new_index: impl Fn(u32) -> Option<u32>) -> Self;
     pub fn get(&self, index: u32) -> Option<&T>;
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (u32, &T)>;
     pub fn len(&self) -> usize;
@@ -413,10 +411,11 @@ no name of an op's field. Which reconstruction the indexes name is the rule of
 the op that reports it: the one the run returned
 ([ops.md](ops.md#why-it-is-shaped-this-way)).
 
-An entry carries its index because the indexes can have gaps, at the deleted and
-replaced points of a reconstruction with pending point edits, so an entry's
-position in the list is not its point. The entries ascend by index and no index
-is there twice, which `check_values` checks. A struct with a field whose wire
+The entries of a `PerPoint` are those of points 0, 1, 2 and so on, without gaps: the
+reconstruction that a run returns has no pending edits. An entry is written with its
+index so that it still names its point when a caller sorts or filters the list. The
+entries ascend by index and no index is there twice, which `check_values` checks. A
+struct with a field whose wire
 name is `index` cannot be an entry, since it would overwrite the point's index;
 it does not compile, by a const assertion that reads a hidden const of
 `ValueField`, as for `kind` in a variant ([Attributes](#attributes)).
@@ -484,6 +483,9 @@ without it the expansion does not compile.
 and a variant `rename` and `label`. `with` names a function from a reference
 to the field to a type that implements `ValueField`, for a field whose Rust
 type implements none: core writes a `nalgebra` vector as `[x, y, z]` with it.
+An `advanced` list is one that can be long, such as the sites of a run of Fill Surface
+Gaps: a surface gives its count and reads the entries on request, as it does a value per
+point ([ops.md](ops.md#the-surfaces)).
 A `skip` field is not a value, for what a report carries that no surface
 shows, such as a per-cell state or a raster. Beside unit variants and
 variants with named fields, a values enum takes a variant with one unnamed
@@ -1021,7 +1023,7 @@ a NaN), its schema (no default, no range, the `with` field's field type), and
 by path; it checks which structs have a field `kind`, and a `compile_fail`
 example in the derive's docs shows one refused in a variant. For `PerPoint` it
 checks the JSON of struct entries and of plain ones, that the schema tells such
-a value from the rest, that renumbered entries go by their new indexes in order,
+a value from the rest, that an entry is read by the index of its point,
 and that `check_values` refuses an entry with no index, two of one index and
 entries out of order, by path; the type's docs show an entry struct with a field
 `index` refused by the compiler. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)

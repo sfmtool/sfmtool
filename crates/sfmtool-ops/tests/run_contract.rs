@@ -10,33 +10,43 @@
 //! The reconstruction is seoul_bull's checked-in solve file, 623 points. No
 //! test here reads a photograph's file: the photographs are blank ones of the
 //! camera's size in the run's cache, and every run that would sample one is
-//! refused or cancelled first.
+//! refused or cancelled first, or run at settings under which it changes nothing.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use sfmtool_core::bench::{
     ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
-    ExpandTrackViewsSkipCounts, MaskedPlaneColourTest, MaskedPlaneOutcome, MaskedPlaneSurface,
-    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOutcome,
-    RefineNormalsReport, RefinedNormal,
+    ExpandTrackViewsSkipCounts, FillSurfaceGapsError, MaskedPlaneColourTest, MaskedPlaneOutcome,
+    MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
+    RefineNormalsOutcome, RefineNormalsReport, RefinedNormal,
 };
 use sfmtool_core::camera::image::ImageU8;
-use sfmtool_core::camera::{Gamma, TiledPhotograph};
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, TiledPhotograph};
+use sfmtool_core::reconstruction::colour_model::{
+    CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, ImageRecordStandardErrors,
+    StoredColourModel,
+};
 use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
 };
-use sfmtool_core::reconstruction::ObservationSource;
-use sfmtool_core::workspace::cache::WorkspaceCache;
+use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap};
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
-    registry, replaced_reconstruction, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op,
-    OpContext, OpError, PhotographScope, PruneCoveredObservations, ReconstructionInput,
-    RefineAllNormals, RefineAllNormalsOptions, Replaced, ResectImage, SiftIndexAbsent,
+    edits_one_reconstruction, registry, replaced_reconstruction, ConvertToPatchSurfaces,
+    DropColourModel, DropColourModelReport, DropPatchSurfaces, DropPatchSurfacesReport, DynOp,
+    DynRun, ExpandAllTrackViews, FillSurfaceGaps, ObjectType, ObjectValue, Op, OpContext, OpError,
+    PhotographScope, PruneCoveredObservations, ReconstructionInput, RefineAllNormals,
+    RefineAllNormalsOptions, Replaced, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
 use sfmtool_progress::{Event, Progress};
+
+#[path = "support/pending_edits.rs"]
+mod pending_edits;
 
 static SOLVE: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
     let path = concat!(
@@ -107,10 +117,82 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
             "refine_all_normals",
             "expand_all_track_views",
             "prune_covered_observations",
-            "resect_image"
+            "resect_image",
+            "convert_to_patch_surfaces",
+            "drop_patch_surfaces",
+            "drop_colour_model",
+            "fill_surface_gaps",
         ]
     );
     ops
+}
+
+/// The point of [`SURFACED`] and [`COLOURED`] that is at infinity.
+const AT_INFINITY: usize = 5;
+
+/// The points of [`SURFACED`] whose patch surface is measured, one of them at
+/// infinity.
+const MEASURED: [usize; 2] = [3, AT_INFINITY];
+
+fn move_to_infinity(recon: &mut SfmrReconstruction) {
+    let point = &mut recon.point_set.points[AT_INFINITY];
+    point.position = (point.position.coords.normalize()).into();
+    point.w = 0.0;
+}
+
+/// The solve file with a point at infinity, a grey stored bitmap for each point
+/// and patch surfaces, those of [`MEASURED`] measured, on the default rows, which a
+/// measured point may hold.
+static SURFACED: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
+    let mut recon = SfmrReconstruction::clone(&SOLVE);
+    move_to_infinity(&mut recon);
+    let points = recon.point_count();
+    recon.point_set.reference_observations = Some(vec![0; points]);
+    recon.point_set.patch_bitmaps_y_x_rgba =
+        Some(Arc::new(ndarray::Array4::from_elem((points, 8, 8, 4), 7)));
+    let mut recon = recon.to_patch_surfaces(&Progress::none()).expect("framed");
+    let surface = recon.point_set.patch_surface().expect("just converted");
+    let mut surface = surface.clone();
+    for point in MEASURED {
+        surface.status[point] = 1;
+    }
+    recon.point_set.patch_surface = Some(Arc::new(surface));
+    Arc::new(recon)
+});
+
+/// The solve file with a point at infinity and a colour model whose one fitted
+/// part is the response of its camera.
+static COLOURED: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
+    let mut recon = SfmrReconstruction::clone(&SOLVE);
+    move_to_infinity(&mut recon);
+    let cameras = recon.camera_count();
+    let response = CameraResponse {
+        coefficient: -2.0,
+        covered_level: 230.0,
+        calibrated: true,
+    };
+    let model = ColourModel::new(
+        vec![ImageColourRecord::IDENTITY; IMAGES],
+        vec![CameraVignetting::default(); cameras],
+        vec![response; cameras],
+    );
+    let errors = vec![ImageRecordStandardErrors::NAN; IMAGES];
+    let model = StoredColourModel::new(model.expect("a model"), errors, None);
+    Arc::new(
+        recon
+            .with_colour_model(model.expect("a stored model"))
+            .expect("it fits"),
+    )
+});
+
+/// A reconstruction that `op` takes: the solve file, or one that holds what the
+/// op drops or reads.
+fn taken_by(op: &dyn DynOp) -> EditedReconstruction {
+    EditedReconstruction::new(Arc::clone(match op.id() {
+        DropPatchSurfaces::ID | FillSurfaceGaps::ID => &SURFACED,
+        DropColourModel::ID => &COLOURED,
+        _ => &SOLVE,
+    }))
 }
 
 /// The params that `op` runs with here: its defaults, and an image for the op that
@@ -150,6 +232,10 @@ fn run_refusal_of(id: &str, edited: &EditedReconstruction, params: &Value) -> Op
         ExpandAllTrackViews::ID => run_refusal::<ExpandAllTrackViews>(edited, params),
         PruneCoveredObservations::ID => run_refusal::<PruneCoveredObservations>(edited, params),
         ResectImage::ID => run_refusal::<ResectImage>(edited, params),
+        ConvertToPatchSurfaces::ID => run_refusal::<ConvertToPatchSurfaces>(edited, params),
+        DropPatchSurfaces::ID => run_refusal::<DropPatchSurfaces>(edited, params),
+        DropColourModel::ID => run_refusal::<DropColourModel>(edited, params),
+        FillSurfaceGaps::ID => run_refusal::<FillSurfaceGaps>(edited, params),
         other => panic!("no typed run of {other} here; add it"),
     }
 }
@@ -238,9 +324,16 @@ fn the_check_refuses_each_input_the_run_refuses() {
         ("no posed image", &no_pose),
     ] {
         for op in reconstruction_ops() {
-            // A resection needs no frame, and reads a feature's position from its
-            // `.sift` file.
-            if op.id() == ResectImage::ID && what != "no posed image" {
+            let refuses = match op.id() {
+                // A resection needs no frame, and reads a feature's position from
+                // its `.sift` file.
+                ResectImage::ID => what == "no posed image",
+                ConvertToPatchSurfaces::ID => what == "no patch frames",
+                // What these two refuse is below.
+                DropPatchSurfaces::ID | DropColourModel::ID => false,
+                _ => true,
+            };
+            if !refuses {
                 continue;
             }
             let params = params_of(op);
@@ -250,10 +343,37 @@ fn the_check_refuses_each_input_the_run_refuses() {
             assert_eq!(refused, run_refusal_of(op.id(), input, &params), "{what}");
         }
     }
+    // The edits that give a reconstruction a part it holds or not, on one that has
+    // it already, lacks what the part needs, or has nothing to drop.
+    let surfaced = EditedReconstruction::new(Arc::clone(&SURFACED));
+    for (id, input, expected) in [
+        (
+            ConvertToPatchSurfaces::ID,
+            &surfaced,
+            OpError::HoldsPatchSurfaces,
+        ),
+        (
+            ConvertToPatchSurfaces::ID,
+            &no_frames,
+            OpError::NoFramesForPatchSurfaces,
+        ),
+        (DropPatchSurfaces::ID, &solve(), OpError::NoPatchSurfaces),
+        (DropColourModel::ID, &solve(), OpError::IdentityColourModel),
+        (
+            FillSurfaceGaps::ID,
+            &solve(),
+            OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchSurfaces),
+        ),
+    ] {
+        let op = registry::op(id).unwrap();
+        let refused = op.check(&[ObjectValue::new(input.clone())], &json!({}));
+        assert_eq!(refused, Err(expected.clone()));
+        assert_eq!(run_refusal_of(id, input, &json!({})), expected);
+    }
     // What is left passes the check of each.
     for op in reconstruction_ops() {
         assert_eq!(
-            op.check(&[ObjectValue::new(solve())], &params_of(op)),
+            op.check(&[ObjectValue::new(taken_by(op))], &params_of(op)),
             Ok(()),
             "{}",
             op.id()
@@ -375,13 +495,15 @@ fn a_context_that_holds_only_the_cache_serves_every_op() {
             }
         };
         let run = op.run(
-            &[ObjectValue::new(solve())],
+            &[ObjectValue::new(taken_by(op))],
             &params_of(op),
             &OpContext::new(&NO_PHOTOGRAPHS),
             &Progress::to(&sink),
         );
         let loads: &[&str] = match op.id() {
-            RefineAllNormals::ID => &["decode images"],
+            RefineAllNormals::ID | DropPatchSurfaces::ID | FillSurfaceGaps::ID => {
+                &["decode images"]
+            }
             ExpandAllTrackViews::ID => &["find the SIFT index", "decode images"],
             // It ends without the cluster patches, which this cache does not build.
             ResectImage::ID => &["find the cluster patches"],
@@ -430,10 +552,10 @@ fn a_scope_names_the_images_of_the_input_as_it_stands() {
 /// the run or during it.
 #[test]
 fn a_cancelled_run_is_told_from_a_failed_one() {
-    let mut pending = solve();
-    pending.delete_points(&[0]).unwrap();
     for op in reconstruction_ops() {
-        for input in [solve(), pending.clone()] {
+        let mut pending = taken_by(op);
+        pending.delete_points(&[0]).unwrap();
+        for input in [taken_by(op), pending] {
             let run = |progress: &Progress<'_>| {
                 with_channels(&[3; IMAGES], |ctx| {
                     op.run(
@@ -450,19 +572,295 @@ fn a_cancelled_run_is_told_from_a_failed_one() {
             assert_eq!(before, Err(OpError::Cancelled), "{}", op.id());
 
             // Cancelled as the run enters its first stage after a load of its
-            // own, so it is core's own cancelled error that converts.
+            // own, or counts outside a load where core's render opens no stage, so
+            // it is core's own cancelled error that converts.
             let loads = ["find the SIFT index", "decode images"];
             flag.store(false, Ordering::Relaxed);
-            let cancel = |event: Event<'_>| {
-                if matches!(event, Event::Enter { phase, .. } if !loads.contains(&phase)) {
+            let loading = AtomicBool::new(false);
+            let cancel = |event: Event<'_>| match event {
+                Event::Enter { phase, .. } if loads.contains(&phase) => {
+                    loading.store(true, Ordering::Relaxed);
+                }
+                Event::Leave { phase, .. } if loads.contains(&phase) => {
+                    loading.store(false, Ordering::Relaxed);
+                }
+                Event::Enter { .. } => flag.store(true, Ordering::Relaxed),
+                Event::Count { .. } if !loading.load(Ordering::Relaxed) => {
                     flag.store(true, Ordering::Relaxed);
                 }
+                _ => {}
             };
             let during = run(&Progress::to(&cancel).cancelled_by(&flag));
+            // The drop of the colour model is one copy, with no stage to cancel it
+            // in where there are no pending edits to merge.
+            if op.id() == DropColourModel::ID && !input.has_edits() {
+                assert!(!flag.load(Ordering::Relaxed), "it entered a stage");
+                assert_eq!(during, Ok(()));
+                continue;
+            }
             assert!(flag.load(Ordering::Relaxed), "{} entered a stage", op.id());
             assert_eq!(during, Err(OpError::Cancelled), "{}", op.id());
         }
     }
+}
+
+/// Runs the op `id` on `edited` through `DynOp`, at its defaults, and gives the
+/// next version, its map and the run.
+fn next_of(
+    id: &str,
+    edited: &EditedReconstruction,
+    ctx: &OpContext<'_>,
+) -> (Arc<EditedReconstruction>, PointMap, DynRun) {
+    let op = registry::op(id).unwrap();
+    let inputs = [ObjectValue::new(edited.clone())];
+    let run = op
+        .run(&inputs, &json!({}), ctx, &Progress::none())
+        .expect("the op runs");
+    op.values_schema().check_values(&run.values).unwrap();
+    match replaced_reconstruction(op, run.outputs.clone()).unwrap() {
+        Replaced::Next { object, maps, .. } => (object, maps.points, run),
+        Replaced::Unchanged => panic!("{id} changed nothing"),
+    }
+}
+
+/// The hash of everything `recon` holds.
+fn hash(recon: &SfmrReconstruction) -> impl std::fmt::Debug + PartialEq {
+    recon.content_xxh128().expect("hashes").content_xxh128
+}
+
+/// Without edits, and with a pending deletion of point 0, which moves every
+/// other point down by one.
+fn with_and_without_an_edit(base: &Arc<SfmrReconstruction>) -> [EditedReconstruction; 2] {
+    let edited = EditedReconstruction::new(Arc::clone(base));
+    let mut pending = edited.clone();
+    pending.delete_points(&[0]).unwrap();
+    [edited, pending]
+}
+
+/// Asserts that `next`, reached by `map` from `edited`, holds the point at
+/// infinity still at infinity, no pending edit, and every other point where
+/// `map` says.
+fn assert_points_stand(edited: &EditedReconstruction, next: &EditedReconstruction, map: &PointMap) {
+    assert!(!next.has_edits());
+    assert_eq!(next.point_count(), edited.point_count());
+    for i in edited.live_indexes() {
+        let j = map.forward(i).expect("no point is dropped");
+        let [before, after] = [(edited, i), (next, j)].map(|(recon, i)| {
+            let view = recon.point(i).expect("a live point");
+            view.point().clone()
+        });
+        assert_eq!((before.position, before.w), (after.position, after.w));
+    }
+    let direction = map.forward(AT_INFINITY as u32).unwrap();
+    assert!(next.point(direction).unwrap().point().is_at_infinity());
+}
+
+/// The conversion through `DynOp` is the core step on the merged value, a point
+/// at infinity among its points, and reads no photograph.
+#[test]
+fn a_conversion_to_patch_surfaces_is_the_core_step() {
+    let mut base = SfmrReconstruction::clone(&SOLVE);
+    move_to_infinity(&mut base);
+    for edited in with_and_without_an_edit(&Arc::new(base)) {
+        let ctx = OpContext::new(&NO_PHOTOGRAPHS);
+        let (next, map, run) = next_of(ConvertToPatchSurfaces::ID, &edited, &ctx);
+        let (merged, _) = edited.materialize();
+        let direct = merged.to_patch_surfaces(&Progress::none()).unwrap();
+        assert_eq!(hash(&next.base), hash(&direct));
+        assert!(next.has_patch_surface());
+        assert_points_stand(&edited, &next, &map);
+
+        let (points, resolution) = (
+            edited.point_count(),
+            direct.point_set.patch_surface().unwrap().resolution,
+        );
+        assert_eq!(
+            run.values,
+            json!({ "points": points, "resolution": resolution })
+        );
+        assert_eq!(
+            run.text.sentence("bull"),
+            format!(
+                "Converted bull to patch surfaces: {points} points unmeasured, \
+                 {resolution}x{resolution} texels"
+            )
+        );
+    }
+}
+
+/// The drop through `DynOp` is the core step on the merged value with the
+/// cache's photographs, which renders the measured points again.
+#[test]
+fn a_drop_of_patch_surfaces_is_the_core_step() {
+    for edited in with_and_without_an_edit(&SURFACED) {
+        let every: Vec<usize> = (0..IMAGES).collect();
+        let (merged, _) = edited.materialize();
+        let ((next, map, run), direct) = with_channels(&[3; IMAGES], |ctx| {
+            let read = (ctx.cache.read_views(&merged, &every, &Progress::none())).unwrap();
+            let pool = RegionPool::for_kernel_call();
+            let direct = merged.drop_patch_surfaces(Some(&read.views()), &pool, &Progress::none());
+            (next_of(DropPatchSurfaces::ID, &edited, ctx), direct)
+        });
+        let (direct, how) = direct.unwrap();
+        assert_eq!(how, DroppedSurfaces::RenderedAgain);
+        assert_eq!(hash(&next.base), hash(&direct));
+        assert!(!next.has_patch_surface());
+        assert_points_stand(&edited, &next, &map);
+        // The photographs are black, and the stored bitmaps are grey.
+        let bitmaps = |recon: &SfmrReconstruction| recon.point_set.patch_bitmaps_y_x_rgba.clone();
+        assert!(bitmaps(&next.base).unwrap() != bitmaps(&merged).unwrap());
+
+        let points = edited.point_count();
+        assert_eq!(
+            run.values,
+            json!({
+                "points": points,
+                "measured": MEASURED.len(),
+                "bitmaps_and_readings": "rendered_again",
+            })
+        );
+        assert_eq!(
+            run.text.label.with_name("bull"),
+            "Dropped the patch surfaces of bull"
+        );
+    }
+}
+
+/// A photograph that is not there, or not its camera's size, leaves the drop
+/// without photographs: the bitmaps go, and the values and the text say so.
+#[test]
+fn a_drop_of_patch_surfaces_without_a_photograph_clears() {
+    let (direct, how) =
+        (SURFACED.drop_patch_surfaces(None, &RegionPool::for_kernel_call(), &Progress::none()))
+            .unwrap();
+    assert_eq!(how, DroppedSurfaces::Cleared);
+    let edited = EditedReconstruction::new(Arc::clone(&SURFACED));
+
+    // A workspace that holds no file.
+    let dir = tempfile::tempdir().unwrap();
+    let mut elsewhere = SfmrReconstruction::clone(&SURFACED);
+    elsewhere.workspace_dir = dir.path().to_path_buf();
+    let options = WorkspaceCacheOptions {
+        build_missing: false,
+        ..Default::default()
+    };
+    let read = Arc::new(PhotographCache::new(PhotographCacheOptions::default()));
+    let empty = WorkspaceCache::new(dir.path(), read, options);
+    let elsewhere = EditedReconstruction::new(Arc::new(elsewhere));
+
+    let small = ImageU8::new(4, 4, 3, vec![0; 48]).unwrap();
+    let mut photographs = vec![blank(3); IMAGES];
+    photographs[2] = TiledPhotograph::from_image(small, Gamma::SRGB);
+    let odd = WorkspaceCache::with_photographs(&SOLVE.workspace_dir, photographs);
+
+    for (input, cache) in [(&elsewhere, &empty), (&edited, &odd)] {
+        let (next, _, run) = next_of(DropPatchSurfaces::ID, input, &OpContext::new(cache));
+        assert_eq!(hash(&next.base), hash(&direct));
+        assert!(next.base.point_set.patch_bitmaps_y_x_rgba.is_none());
+        assert_eq!(run.values["bitmaps_and_readings"], json!("cleared"));
+        assert!(run.text.outcome.contains("no photographs to render from"));
+    }
+}
+
+/// A reconstruction with neither bitmaps nor readings has nothing to render, so
+/// the drop asks for no photograph.
+#[test]
+fn a_drop_of_patch_surfaces_with_nothing_to_render_reads_no_photograph() {
+    let mut recon = SfmrReconstruction::clone(&SURFACED);
+    recon.point_set.drop_patch_bitmaps();
+    recon.point_set.observation_readings = None;
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let ctx = OpContext::new(&NO_PHOTOGRAPHS);
+    let (next, _, run) = next_of(DropPatchSurfaces::ID, &edited, &ctx);
+    assert!(!next.has_patch_surface());
+    assert_eq!(run.values["bitmaps_and_readings"], json!("nothing_else"));
+}
+
+/// The drop's sentence puts the count of points before the name, and its outcome
+/// follows a label.
+#[test]
+fn a_drop_of_patch_surfaces_has_a_sentence_of_its_own() {
+    for (how, rest) in [
+        (DroppedSurfaces::NothingElse, ""),
+        (
+            DroppedSurfaces::RenderedAgain,
+            "; those points' bitmaps and readings were rendered again on the flat square",
+        ),
+        (
+            DroppedSurfaces::Cleared,
+            "; with no photographs to render from, the patch bitmaps were dropped and those \
+             points' readings cleared",
+        ),
+    ] {
+        let report = DropPatchSurfacesReport {
+            points: 12,
+            measured: 2,
+            bitmaps_and_readings: how,
+        };
+        let text = DropPatchSurfaces::text(&Default::default(), &report);
+        assert_eq!(
+            text.sentence("bull"),
+            format!(
+                "Dropped the patch surfaces of 12 points of bull, discarding 2 measured \
+                 surfaces{rest}"
+            )
+        );
+        assert_eq!(
+            text.outcome,
+            format!("12 points, 2 measured surfaces discarded{rest}")
+        );
+    }
+}
+
+/// The drop of the colour model through `DynOp` is the core step on the merged
+/// value, and reads no photograph.
+#[test]
+fn a_drop_of_the_colour_model_is_the_core_step() {
+    for edited in with_and_without_an_edit(&COLOURED) {
+        let ctx = OpContext::new(&NO_PHOTOGRAPHS);
+        let (next, map, run) = next_of(DropColourModel::ID, &edited, &ctx);
+        let (merged, _) = edited.materialize();
+        assert!(!merged.colour_model().is_identity());
+        assert_eq!(hash(&next.base), hash(&merged.drop_colour_model().0));
+        assert!(next.base.colour_model().is_identity());
+        assert_points_stand(&edited, &next, &map);
+        assert_eq!(
+            run.values,
+            json!({
+                "images": IMAGES,
+                "calibrated_images": 0,
+                "cameras": 1,
+                "cameras_with_vignetting": 0,
+                "cameras_with_response": 1,
+            })
+        );
+    }
+}
+
+/// The drop's text reads correctly for one and for many.
+#[test]
+fn a_drop_of_the_colour_model_counts_one_and_many() {
+    let said = |[images, calibrated_images]: [usize; 2],
+                [cameras, curves, responses]: [usize; 3]| {
+        let report = DropColourModelReport {
+            images,
+            calibrated_images,
+            cameras,
+            cameras_with_vignetting: curves,
+            cameras_with_response: responses,
+        };
+        DropColourModel::text(&Default::default(), &report).sentence("bull")
+    };
+    assert_eq!(
+        said([1, 1], [1, 1, 0]),
+        "Dropped the colour model of bull: 1 of 1 image was calibrated, 1 of 1 camera had a \
+         vignetting curve and 0 had a calibrated response"
+    );
+    assert_eq!(
+        said([17, 16], [2, 0, 1]),
+        "Dropped the colour model of bull: 16 of 17 images were calibrated, 0 of 2 cameras \
+         had a vignetting curve and 1 had a calibrated response"
+    );
 }
 
 /// Runs the prune through `DynOp` with a cache that holds no photograph.
@@ -508,7 +906,10 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
         run.outputs.clone(),
     )
     .unwrap();
-    let Replaced::Next { object: next, maps } = output else {
+    let Replaced::Next {
+        object: next, maps, ..
+    } = output
+    else {
         panic!("a next reconstruction, not {output:?}");
     };
     let map = maps.points;
@@ -557,24 +958,88 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
     );
 }
 
-/// A prune that retires nothing says that the input stands, pending edits and
-/// all, and gives no value to push.
+/// Settings under which `op` finds nothing to change in the solve file, or `None`
+/// for an op that changes any input it takes. Panics for an op that is not named
+/// here, so that an op added later says which of the two it is.
+fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
+    match op.id() {
+        RefineAllNormals::ID => Some(json!({ "point_indexes": [] })),
+        // No view agrees perfectly with a track.
+        ExpandAllTrackViews::ID => Some(json!({
+            "geometry": { "min_relative_zncc": 1.0 },
+            "sift_index": { "enabled": false },
+        })),
+        // No observation is a billion times finer than another.
+        PruneCoveredObservations::ID => Some(json!({ "ratio": 1e9 })),
+        // One finite point has a measured surface, and a pair takes two.
+        FillSurfaceGaps::ID => Some(json!({})),
+        ConvertToPatchSurfaces::ID | DropPatchSurfaces::ID | DropColourModel::ID => None,
+        other => panic!(
+            "no settings here under which {other} changes nothing; add them, or `None` if it \
+             changes every input it takes"
+        ),
+    }
+}
+
+/// A finished run of any op leaves its caller with a reconstruction that has no
+/// pending edits: the next version, which is the input merged where the run
+/// changed nothing. An input with none is left unchanged by such a run.
+///
+/// The run of Resect Image needs files that a workspace of this module does not
+/// have; `resect_ops.rs` holds it to the same rule. For any other op that
+/// [`settings_that_change_nothing`] does not name, this test fails.
 #[test]
-fn a_prune_that_retires_nothing_leaves_its_input_unchanged() {
+fn a_finished_run_leaves_no_pending_edits() {
+    for op in registry::OPS
+        .iter()
+        .copied()
+        .filter(|op| edits_one_reconstruction(*op))
+    {
+        if op.id() == ResectImage::ID {
+            continue;
+        }
+        let mut base = SfmrReconstruction::clone(&taken_by(op).base);
+        move_to_infinity(&mut base);
+        let base = Arc::new(base);
+        let nothing = settings_that_change_nothing(op);
+        let params = nothing.clone().unwrap_or_else(|| params_of(op));
+        let run = |edited: &EditedReconstruction| {
+            with_channels(&[3; IMAGES], |ctx| {
+                let inputs = [ObjectValue::new(edited.clone())];
+                op.run(&inputs, &params, ctx, &Progress::none())
+                    .unwrap_or_else(|error| panic!("{}: {error}", op.id()))
+            })
+        };
+
+        let edited = pending_edits::with_pending_edits(&base, AT_INFINITY as u32);
+        let merged = run(&edited);
+        let next = pending_edits::assert_merged(op, &edited, &merged, nothing.is_some());
+
+        if nothing.is_some() {
+            let plain = run(&next);
+            let output = replaced_reconstruction(op, plain.outputs).unwrap();
+            assert!(
+                matches!(output, Replaced::Unchanged),
+                "{}: {output:?}",
+                op.id()
+            );
+            assert!(output.changed_nothing());
+            assert_eq!(output.maps().points.forward(7), Some(7));
+            // The merge alone makes no difference to what the run measured.
+            assert_eq!(plain.values, merged.values, "{}", op.id());
+            assert_eq!(plain.text, merged.text, "{}", op.id());
+        }
+    }
+}
+
+/// A prune that retires nothing says so in its values and its outcome, whether
+/// or not it merged pending edits.
+#[test]
+fn a_prune_that_retires_nothing_says_so() {
     let mut edited = solve();
     edited.delete_points(&[0]).unwrap();
     for input in [solve(), edited] {
         let run = prune(&input, json!({}));
-        let output = replaced_reconstruction(
-            registry::op("prune_covered_observations").unwrap(),
-            run.outputs.clone(),
-        )
-        .unwrap();
-        assert!(matches!(output, Replaced::Unchanged), "{output:?}");
-        // The input is not renumbered, and the values name no point.
-        assert!(input
-            .live_indexes()
-            .all(|i| output.maps().points.forward(i) == Some(i)));
         assert_eq!(run.values["changed"], json!(false));
         assert_eq!(
             run.text.outcome,

@@ -33,6 +33,7 @@ and the agreement in
 [`fill_surface_gaps/agreement.rs`](../../../crates/sfmtool-core/src/bench/fill_surface_gaps/agreement.rs).
 
 ```rust
+#[derive(Params)] // specs/params.md; the last two fields are `skip`
 pub struct FillSurfaceGapsOptions {
     pub keypoint_sigma_px: f64,
     pub noise_bar_sigmas: f64,
@@ -55,6 +56,12 @@ impl FillSurfaceGapsOptions {
     pub fn check(&self) -> Result<(), FillSurfaceGapsError>;
 }
 
+// What the run refuses of a value before it reads a photograph, for a caller to
+// ask first. The value is judged with its pending point edits.
+pub fn fill_surface_gaps_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), FillSurfaceGapsError>;
+
 pub fn fill_surface_gaps(
     recon: &SfmrReconstruction,
     images: &[ProjectedImage<'_>],
@@ -63,11 +70,18 @@ pub fn fill_surface_gaps(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, FillSurfaceGapsReport), FillSurfaceGapsError>;
 
+// This and the structs below it derive Values (specs/params.md).
+#[derive(Default)]
 pub struct FillSurfaceGapsReport {
     pub points_at_infinity: usize,
     pub unmeasured_points: usize,
     pub candidate_pairs: usize,
     pub refusals: SiteRefusals,
+    pub accepted: usize,
+    pub agreeing_with_both: usize, // |z| <= noise_bar_sigmas on both sides
+    pub noise_bar_sigmas: f64,     // the run's setting
+    pub dropped: usize,
+    pub drops: FillInDropCounts,
     pub sites: Vec<FillSite>, // in the order the fill-ins were written
     // Whether the value's colour test decided the fill-ins' visibility bits.
     pub colour_test: Option<MaskedPlaneColourTest>,
@@ -75,10 +89,10 @@ pub struct FillSurfaceGapsReport {
 
 impl FillSurfaceGapsReport {
     pub fn fill_ins(&self) -> impl Iterator<Item = (&FillSite, &FillIn)>;
-    pub fn accepted(&self) -> usize;
-    pub fn dropped(&self) -> usize;
-    pub fn dropped_as(&self, name: &str) -> usize;
-    pub fn agreeing_with_both(&self, bar_sigmas: f32) -> usize;
+    // By worst_abs_z descending, then by point; those with none last.
+    pub fn worst_first(&self) -> Vec<(&FillSite, &FillIn)>;
+    // The sites with the counts read off them, and nothing else found.
+    pub fn of_sites(sites: Vec<FillSite>, noise_bar_sigmas: f64) -> Self;
 }
 
 pub struct SiteRefusals {
@@ -94,6 +108,23 @@ pub struct SiteRefusals {
 
 impl SiteRefusals {
     pub fn total(&self) -> usize; // the pairs refused for any reason
+    pub fn named(&self) -> [(&'static str, usize); 8]; // by field name, in order
+}
+
+// One count per FillInDrop, each field the drop's name.
+pub struct FillInDropCounts {
+    pub step: usize,
+    pub no_finite_position: usize,
+    pub not_converged: usize,
+    pub too_few_views: usize,
+    pub not_localizable: usize,
+    pub mask_too_small: usize,
+    pub moved_off_site: usize,
+}
+
+impl FillInDropCounts {
+    pub fn total(&self) -> usize;
+    pub fn named(&self) -> [(&'static str, usize); 7];
 }
 
 pub struct FillSite {
@@ -139,8 +170,7 @@ pub enum FillInDrop {
 }
 
 impl FillInDrop {
-    pub const NAMES: [&'static str; 7]; // every drop's name, in variant order
-    pub fn name(&self) -> &'static str; // one of NAMES
+    pub fn name(&self) -> &'static str; // its field of FillInDropCounts
 }
 
 pub enum FillSurfaceGapsError {
@@ -177,9 +207,14 @@ pub enum FillSurfaceGapsError {
   The counts add up: `candidate_pairs` is `refusals.total()` plus
   `sites.len()`, and every site is accepted or dropped.
 - **One entry per site carries what a review needs**: the fill-in's point
-  index, its two neighbours and its agreement with each. A list sorted by
-  `FillIn::worst_abs_z`, descending, shows the fill-ins that agree worst with
-  a neighbour first.
+  index, its two neighbours and its agreement with each.
+  `FillSurfaceGapsReport::worst_first` lists the fill-ins that agree worst with
+  a neighbour first, by `FillIn::worst_abs_z`.
+- **The report is the values of the op** `fill_surface_gaps`
+  ([`../../ops.md`](../../ops.md#the-ops)), as the options are its params, so
+  every surface names the counts and the settings alike. In the values a dropped
+  site's `outcome` is the drop's name and its sentence. `sites` is marked
+  `advanced`: a surface gives its length and reads the entries on request.
 - **The keypoint noise is an option with a stated default**, not a value read
   from the reconstruction (§ "The keypoint noise").
 - **The error is an enum**, the whole-run refusals shared with the refit
@@ -192,7 +227,7 @@ pub enum FillSurfaceGapsError {
 ### Example
 
 ```rust
-use sfmtool_core::bench::{fill_surface_gaps, FillIn, FillSurfaceGapsOptions};
+use sfmtool_core::bench::{fill_surface_gaps, FillSurfaceGapsOptions};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::Progress;
 
@@ -203,11 +238,9 @@ let (filled, report) = fill_surface_gaps(
     &FillSurfaceGapsOptions::default(),
     &Progress::none(),
 )?;
-assert_eq!(filled.point_count(), recon.point_count() + report.accepted());
-let mut review: Vec<_> = report.fill_ins().collect();
+assert_eq!(filled.point_count(), recon.point_count() + report.accepted);
 // Worst first; a fill-in with no agreement on either side goes last.
-let key = |f: &FillIn| f.worst_abs_z().unwrap_or(-1.0);
-review.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+let review = report.worst_first();
 ```
 
 ## Theory
@@ -491,9 +524,8 @@ neighbour's normal, positive on the side the normal points to.
 Unlike the depth-edge bar, the noise of a single texel keeps the rounding of
 its two heights, since nothing averages it.
 
-`FillSurfaceGapsReport::agreeing_with_both(b)` counts the fill-ins with
-`|z| ≤ b` on both sides, and the run's info message states it at
-`noise_bar_sigmas`.
+`FillSurfaceGapsReport::agreeing_with_both` counts the fill-ins with
+`|z| ≤ noise_bar_sigmas` on both sides, and the run's info message states it.
 
 ### What agreement shows
 
@@ -609,7 +641,11 @@ digits.
 
 ## Parameters
 
-Defined by `impl Default for FillSurfaceGapsOptions`.
+Defined by `impl Default for FillSurfaceGapsOptions`. The first eleven are the settings
+of the op, with their ranges and units in its schema. `masked_plane` and
+`geometry_search` are `#[param(skip)]`: they configure the steps that measure a fill-in,
+and only a typed caller sets them, but for `masked_plane.colour_reading`, which the
+Python binding and the `sfm xform` step also take.
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
@@ -679,7 +715,7 @@ holding an `EditedReconstruction` folds it first with its `materialize`.
 It returns `(SfmrReconstruction, report)`, the report a dict:
 `points_at_infinity`, `unmeasured_points`, `candidate_pairs`, `refusals` (a
 dict keyed by `SiteRefusals`' field names), `accepted`, `dropped`, `drops`
-(a dict keyed by `FillInDrop::NAMES`: `step`, `no_finite_position`,
+(a dict keyed by `FillInDropCounts`' field names: `step`, `no_finite_position`,
 `not_converged`, `too_few_views`, `not_localizable`, `mask_too_small`,
 `moved_off_site`) and `sites`, a list of dicts in site order. Each site has
 `neighbours`, `centre`, `half_extent`, `gap_px` and `outcome`, which is
@@ -758,10 +794,13 @@ fill-ins than the default.
 ## Non-goals
 
 - **No list of points to examine.** A run is over the whole reconstruction.
-  Its two callers are `sfm xform --fill-surface-gaps`
-  ([`fill-surface-gaps-command.md`](../../cli/reconstruction/xform/fill-surface-gaps-command.md))
-  and SfM Explorer's *Fill Surface Gaps* with its MCP tool
-  ([`../../gui/edits/fill-surface-gaps.md`](../../gui/edits/fill-surface-gaps.md));
+  Its callers are `sfm xform --fill-surface-gaps`
+  ([`fill-surface-gaps-command.md`](../../cli/reconstruction/xform/fill-surface-gaps-command.md)),
+  through the Python binding, and the op `fill_surface_gaps`
+  ([`../../ops.md`](../../ops.md#the-ops)), which SfM Explorer's *Fill Surface Gaps* and
+  its MCP tool
+  ([`../../gui/edits/fill-surface-gaps.md`](../../gui/edits/fill-surface-gaps.md)) and
+  `sfmtool.ops.fill_surface_gaps` run;
   a run limited to the pairs of some points is proposed in
   [`../../drafts/fill-surface-gaps-amendment.md`](../../drafts/fill-surface-gaps-amendment.md).
 - **It does not mark its points.** A fill-in is an ordinary point

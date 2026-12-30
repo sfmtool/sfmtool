@@ -14,9 +14,11 @@ use sfmtool_params::{Params, Values};
 use sfmtool_progress::Progress;
 
 use super::*;
+use crate::reconstruction::refuse_pending_edits;
 use crate::{
-    registry, replaced_reconstruction, DynOp, ObjectType, Op, OpContext, OpError, OpMeta, OpText,
-    Outputs, Port, PortRole, ReconstructionMaps, TrackInputs, TrackOutputs, VersionLabel,
+    registry, replaced_reconstruction, CostClass, DynOp, ObjectType, Op, OpContext, OpError,
+    OpMeta, OpText, Outputs, Port, PortRole, ReconstructionMaps, TrackInputs, TrackOutputs,
+    VersionLabel,
 };
 
 /// Moves the reconstruction's points by a map and copies its track, or leaves
@@ -89,8 +91,11 @@ impl Op for CopyTrack {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Copy Track",
+            task_name: "Copy track",
             doc: "Copy the track.",
             good_for: "",
+            cancellable: false,
+            cost: CostClass::Fast,
         }
     }
 
@@ -114,6 +119,7 @@ impl Op for CopyTrack {
             _ => Replaced::Next {
                 object: inputs.reconstruction,
                 maps: ReconstructionMaps { points: moved() },
+                only_merged: false,
             },
         };
         let track = match copies {
@@ -121,6 +127,7 @@ impl Op for CopyTrack {
             _ => Replaced::Next {
                 object: Arc::clone(&inputs.track),
                 maps: (),
+                only_merged: false,
             },
         };
         let outputs = CopyTrackOutputs {
@@ -135,6 +142,7 @@ impl Op for CopyTrack {
         OpText {
             label: VersionLabel::around("Copied", ""),
             outcome: format!("{} copies", report.copies),
+            sentence: None,
         }
     }
 }
@@ -177,7 +185,8 @@ fn a_run_answers_each_output_port_in_its_own_case() {
     let [OutputValue::Next {
         object: next_track,
         maps: track_maps,
-    }, OutputValue::Next { object, maps }, OutputValue::New(copies)] = &changed[..]
+        ..
+    }, OutputValue::Next { object, maps, .. }, OutputValue::New(copies)] = &changed[..]
     else {
         panic!("two next objects and the new ones, not {changed:?}");
     };
@@ -199,6 +208,41 @@ fn a_run_answers_each_output_port_in_its_own_case() {
     assert!(copies.is_empty());
 }
 
+/// An op that leaves its caller with a reconstruction that has pending edits is
+/// refused through `DynOp`, whether it says that its input is unchanged or gives a
+/// next version, and a reconstruction it only reads is none of its outputs.
+#[test]
+fn a_run_that_leaves_pending_edits_is_an_error() {
+    let mut pending = EditedReconstruction::clone(&reconstruction());
+    pending.delete_points(&[3]).unwrap();
+    let pending = Arc::new(pending);
+    let cache = WorkspaceCache::with_photographs(&pending.base.workspace_dir, Vec::new());
+    let inputs = [
+        ObjectValue::from_arc(track()),
+        ObjectValue::from_arc(pending),
+    ];
+    for copies in [0, 1] {
+        let op: &dyn DynOp = &CopyTrack;
+        let params = json!({ "copies": copies });
+        let run = op.run(&inputs, &params, &OpContext::new(&cache), &Progress::none());
+        let expected = OpError::UnexpectedOutput {
+            op: "copy_track",
+            port: "reconstruction",
+            got: "a reconstruction with pending edits".to_string(),
+        };
+        assert_eq!(run.map(|_| ()), Err(expected), "{copies} copies");
+    }
+
+    // A normal step reads the reconstruction and replaces its track.
+    let op = registry::op("grown_plane_normal").unwrap();
+    let track = OutputValue::Next {
+        object: inputs[0].clone(),
+        maps: IndexMaps::default(),
+        only_merged: false,
+    };
+    assert_eq!(refuse_pending_edits(op, &inputs, &[track]), Ok(()));
+}
+
 /// A caller that edits one reconstruction gets the next one with its map, as the
 /// one holder of it, or "unchanged", whose maps lead each index to itself.
 #[test]
@@ -208,9 +252,11 @@ fn the_outputs_of_an_edit_are_read_as_the_reconstruction_it_replaced() {
     let next = Replaced::Next {
         object: Arc::clone(&object),
         maps: ReconstructionMaps { points: moved() },
+        only_merged: true,
     };
     let read = replaced_reconstruction(op, vec![next.into()]).unwrap();
     assert_eq!(read.maps().points, moved());
+    assert!(read.changed_nothing());
     let Replaced::Next { object: read, .. } = read else {
         panic!("a next version, not {read:?}");
     };
@@ -233,6 +279,7 @@ fn an_output_a_caller_does_not_take_is_an_error_that_names_the_op_and_the_port()
     let next = |object: &ObjectValue, maps: IndexMaps| OutputValue::Next {
         object: object.clone(),
         maps,
+        only_merged: false,
     };
     let bench_track = ObjectValue::from_arc(track());
     let points = || IndexMaps::of_points(moved());
@@ -290,6 +337,7 @@ fn an_unchanged_track_is_an_error_for_a_caller_of_a_normal_step() {
     let next = Replaced::Next {
         object: Arc::clone(&object),
         maps: (),
+        only_merged: false,
     };
     let turned = TrackOutputs { track: next }.into_next_track(op).unwrap();
     assert!(Arc::ptr_eq(&turned, &object));

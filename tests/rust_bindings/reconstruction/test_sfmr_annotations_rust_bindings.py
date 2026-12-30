@@ -117,7 +117,9 @@ def test_write_sfmr_refuses_what_the_format_refuses(
         (_changed("vertex_sides_left_right", (0, 0), 0), "neither side flag set"),
         (_changed("vertex_sides_left_right", (0, 1), 2), "each side flag is 0 or 1"),
         (_changed("vertex_counts", slice(None), [4, 1]), "at least 2 vertices"),
-        (dict(_sample_edges(), labels=["a", " "]), "must not be empty"),
+        (dict(_sample_edges(), labels=["a", " "]), "labels row 1 is .* be empty"),
+        (dict(_sample_edges(), labels=["a", "b\0"]), "labels row 1 is .* U.0000"),
+        (dict(_sample_edges(), labels=["a", "é" * 513]), "at most 512 characters"),
     ]
     for edges, message in cases:
         with pytest.raises(ValueError, match=message):
@@ -148,6 +150,12 @@ def test_the_dict_form_is_checked(seoul_bull_ground_truth_sfmr):
         recon.clone_with_changes(annotations={"edge": dict(edges, labels="ab")})
     with pytest.raises(TypeError, match=r"labels'\]\[1\] must be str"):
         recon.clone_with_changes(annotations={"edge": dict(edges, labels=["a", 2])})
+    with pytest.raises(ValueError, match=r"labels'\]\[1\] holds a surrogate"):
+        labels = ["a", "\ud800"]
+        recon.clone_with_changes(annotations={"edge": dict(edges, labels=labels)})
+    with pytest.raises(ValueError, match="labels row 1 is .* U.000A at index 1"):
+        labels = ["a", "b\nc"]
+        recon.clone_with_changes(annotations={"edge": dict(edges, labels=labels)})
 
 
 def test_clone_with_changes_sets_checks_and_drops_the_edges(

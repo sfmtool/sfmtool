@@ -319,6 +319,28 @@ fn a_constrained_point_is_never_retired() {
     }
 }
 
+/// A prune that retires nothing gives a value with a pending deletion as that
+/// deletion merged, with its map.
+#[test]
+fn a_prune_that_retires_nothing_merges_the_pending_edits() {
+    let mut recon = scene();
+    constrain(&mut recon, 0, POINT_CONSTRAINT_RANGED);
+    let mut start = edited(recon);
+    let last = POINTS as u32 - 1;
+    start.delete_points(&[last - 1]).unwrap();
+    let (next, map, report) = prune(&start).expect("the fixture prunes");
+    assert!(!report.changed);
+    assert!(!next.has_edits());
+    let (merged, rows) = start.materialize();
+    let content = |recon: &SfmrReconstruction| recon.content_xxh128().unwrap().content_xxh128;
+    assert_eq!(content(&next.base), content(&merged));
+    assert_eq!(map, PointMap::Rows(rows));
+    assert_eq!(
+        (map.forward(last - 1), map.forward(last)),
+        (None, Some(last - 1))
+    );
+}
+
 /// A protected row still covers: the fine point is the one constrained here,
 /// and the coarse point it covers is retired as before.
 #[test]

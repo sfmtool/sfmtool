@@ -31,7 +31,12 @@ that names no op: `sfmtool.ops.run`, which runs an op by its id, `sfm xform`'s
 `AppState::start_op`, and MCP's one command for an op, with a tool that reads what
 a run reported of each point; and
 the general shape of what a run returns on each output port, `Replaced<T>` and
-`OutputValue`; and
+`OutputValue`; and the facts the viewer's background queues need of an op, in the
+op's own declaration, with one description of a task made from it or from a
+`background::Operation` constant not converted yet; and
+Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
+with no settings, and Fill Surface Gaps, which has some, from `sfmtool.ops.run`, the
+viewer and MCP by the same code; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
 run reads files through, the point map and "unchanged" in the output, one
@@ -77,7 +82,9 @@ settings to a pipeline file. The maintainer decided too that an op's outputs
 are ports as its inputs are, so that one run can return several objects of
 different types, such as a mesh and a reconstruction
 ([What a run returns](#what-a-run-returns)), and that one run is one undo step
-([One run is one undo step](#one-run-is-one-undo-step)). The maintainer decided
+([One run is one undo step](#one-run-is-one-undo-step)), and that an op on a whole
+reconstruction always returns one with no pending edits, even where it changed
+nothing ([Settled choices](#settled-choices)). The maintainer decided
 one name too:
 **field type** names what the schema says a param or value field holds,
 and the **field type system** is the set of field types and the rules that
@@ -128,7 +135,7 @@ of each row still stands
 | `sfm xform` step | `xform/_refine_normals.py`, since removed | `RefineNormalsTransform(method, colour_reading)`, its `required_feature_source = "embedded_patches"` and `reads_photographs = True` attributes, its own patch-frame refusal, and `_summary`, a third summary sentence |
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared workspace cache to every step that runs an op, and its photograph cache to every other step with `reads_photographs` |
-| Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
+| Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`, since removed: its name, cancellable, kind, queue and lock |
 | Viewer edit | `state/edits/refine_all_normals.rs`, since removed | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
 | MCP catalog | [`mcp/tools/catalog/edit.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/edit.rs) | the `refine_all_normals` entry: a hand-written description and JSON schema with `reconstruction_label` and `method`, and its examples |
 | MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
@@ -447,7 +454,8 @@ has one output, and none makes a new object.
 
 What a run did on an output port is one of these:
 
-- on a `Replaces` port, **unchanged**: the input stands as it was given;
+- on a `Replaces` port, **unchanged**: the input stands as it was given, which for a
+  reconstruction is an answer only where it had no pending edits;
 - on a `Replaces` port, a **next** object, with an index map for each of its
   element types ([Index maps](#index-maps));
 - on a `New` port, a **new** object, or as many as the port's arity allows,
@@ -468,7 +476,8 @@ pub trait Object: Any + Send + Sync {
 /// What a run did on a `Replaces` port, in an op's typed `Outputs`.
 pub enum Replaced<T: Object> {
     Unchanged,
-    Next { object: Arc<T>, maps: T::Maps },
+    // only_merged: the object is the input with its pending edits merged.
+    Next { object: Arc<T>, maps: T::Maps, only_merged: bool },
 }
 
 /// The maps of a reconstruction, its `Object::Maps`.
@@ -477,7 +486,7 @@ pub struct ReconstructionMaps { pub points: PointMap }
 /// What a run did on any output port, as `DynOp` returns it.
 pub enum OutputValue {
     Unchanged,
-    Next { object: ObjectValue, maps: IndexMaps },
+    Next { object: ObjectValue, maps: IndexMaps, only_merged: bool },
     New(Vec<ObjectValue>), // as many as the port's arity allows
 }
 
@@ -1352,7 +1361,8 @@ This section is the proposal. The trait as built, in `sfmtool-ops`, is in
 [ops.md](../ops.md#rust-api), and differs: `check` has a part for the settings
 alone, a run's context holds the workspace's cache and nothing else, the output
 has index maps and can say "unchanged", and the op
-writes its texts. `OpMeta`'s category, cost class and facts are not built.
+writes its texts. `OpMeta`'s cost class and whether a run can be cancelled are built;
+its category and the requires and produces facts are not.
 
 A new crate, `sfmtool-ops`, sits above core and defines:
 
@@ -1525,23 +1535,34 @@ that name is left.
 
 ### The struct's fields
 
-`Operation` has six fields. Each moves as follows:
+Built for the ten constants whose tasks run a registered op: their facts are in the
+op's declaration, by the rules below, and the constants are gone. The rest of the
+constants stay until their tasks are ops ([Every constant as an
+op](#every-constant-as-an-op)). Either gives the `TaskDescription` that the queues,
+the panel, the lock and the cancel work from
+([gui/background-tasks.md](../gui/background-tasks.md#two-queues)).
+
+`Operation` had six fields, and has five without `quiet`. Each moves as follows:
 
 - **`name`** (what the panel, the refusals and the Action Log call it)
-  becomes `OpMeta`'s title.
+  becomes `OpMeta`'s `task_name`, the title in sentence case. It is declared beside
+  the title, which is in title case, so that no text of a surface changes.
 - **`cancellable`** moves into `OpMeta` and stays a declaration. The code
   says why: a kernel that never polls the cancel flag cannot be told from one
   that has not reached a poll yet, so nothing can infer it. The test that
   holds it to the claim, `every_operation_that_says_it_is_cancellable_really_is`
   in [`background/tests.rs`](../../crates/sfm-explorer/src/background/tests.rs),
-  walks the registry instead of `Operation::ALL`. Every constant says `true`
-  today.
+  walks the registry and what is left of `Operation::ALL`. Every op and every
+  constant says `true` today.
 - **`queue`** (`Queue::Slow` or `Queue::Fast`) becomes `OpMeta`'s cost class,
   which the viewer maps to a queue. It stays fixed per op rather than
   estimated from the reconstruction's size, for the reason the spec gives:
   the same op always waits behind the same work. The maintainer has since decided
   one exception: a step that has to build index files runs in the slow queue
   ([workspace-cache.md § "Which queue a run that builds uses"](workspace-cache.md#which-queue-a-run-that-builds-uses)).
+  So `CostClass` has a third value, `SlowToBuildClusterPatches`, which Resect Image
+  declares, and gets one for the SIFT index and one for both files with the first op
+  that needs it.
 - **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
   `File`, `Display` or `Query(..)` among the constants), follows from the
   output port roles of what the run produced: `Replaces` a reconstruction is
@@ -1550,7 +1571,9 @@ that name is left.
   these that applies, in that order. Where this does not hold today:
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
-    op declares that.
+    op declares that. No declaration of it is built, since the rule gives the kind
+    and the lock of each of the ten ops, and an op with no output has no description
+    until then.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
     new tracks on the bench and commit them into the reconstruction. Find
     Nearby Tracks already writes its row as `Edit` when it committed points,
@@ -1570,7 +1593,8 @@ that name is left.
   does today ([Every constant as an op](#every-constant-as-an-op)).
 - **`quiet`** is not a property of the op but of the run: who started it, the
   viewer keeping a panel current or a person or an agent asking. It becomes
-  an argument of starting a run, so one op can run quietly or be asked for.
+  an argument of starting a run, so one op can run quietly or be asked for. Built:
+  a run is quiet when it is started with `start_quiet_task`.
   Find Points and Track Table Columns show the case today: both compute the
   track table's columns with `TrackTable::compute` for the version at the
   cursor, one asked for by the `find_points` tool and one started by the
@@ -1582,16 +1606,20 @@ and the job returns one of sixteen `Finished` variants. The common one is
 `Finished::Produced { value, map, version_label, text }`: the next value, its
 `PointMap`, the version's label and the Action Log sentence. The others
 carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
-report beside the value (`BundleAdjusted`, `FilledSurfaceGaps`,
+report beside the value (`BundleAdjusted`, `Retriangulated`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
 output objects, each handled by its port role, the index map, and its values
-with the narrative built from them ([Values](#values)), so the fifteen
-`*_job` methods of the whole-reconstruction edits (the two calibrations
+with the narrative built from them ([Values](#values)), so the nine
+`*_job` methods left of the whole-reconstruction edits (the two calibrations
 share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` has 35 constants, all listed in `Operation::ALL`:
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Ten are gone, since
+their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
+Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
+to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps. The
+other 26 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -1600,6 +1628,7 @@ share one), and the job builders of the other tasks, are removed.
 | Grown Plane Normal, Masked Plane Normal (2) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
+| Compute colour residuals (1) | an op with values only: the colour residual of each view of each point, which are values per observation |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
 | Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
 | Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
@@ -2015,6 +2044,17 @@ gives the reasons:
   has the map from the input's points to its own, the fold of pending edits
   included. "Unchanged" needs none, since the input stands with its indexes as
   they were.
+- **What a run returns for an input with pending edits**, decided by the
+  maintainer: "if an op applies the edits to make a straight reconstruction, it
+  should return that instead of the original with edits. I.e. a whole-reconstruction
+  op always returns a result with no edits, even if it didn't modify the input
+  data". So a run that changes nothing gives the fold as the next value, with the
+  fold's map, and "unchanged" is the answer only where there was nothing to fold in.
+  Built for every op; `DynOp::run` refuses the output of an op that breaks it, and
+  the contract test goes through the registry
+  ([ops.md](../ops.md#why-it-is-shaped-this-way)). The viewer's older edits that push
+  no version where they change nothing leave the edits pending until step 7 makes
+  them ops.
 - **Which field type marks a value per point, and what its indexes name**,
   decided by the maintainer: `PerPoint<T>` is a field type of the values schema,
   which a surface treats by the schema and not by an op's field names. Its
@@ -2027,8 +2067,9 @@ gives the reasons:
   points, so it makes a next version ([ops.md](../ops.md#the-ops)).
 - **Whether a run that changes nothing makes a version in the viewer**, decided by
   the maintainer: it does, for every op, so that applying an op and undoing it is
-  predictable. The version shares the reconstruction of the one before it and is
-  labelled with the run's sentence; a cancelled, failed or refused run makes none
+  predictable. The version shares the reconstruction of the one before it, or has its
+  pending edits merged, and is labelled with the run's sentence; a cancelled, failed
+  or refused run makes none
   ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
   through `start_op`, push no version where they change nothing until step 7 makes
   them ops.
@@ -2138,7 +2179,7 @@ One op at a time, each step leaving every surface working:
    the viewer's `Expand All Track Views...` and the MCP tool
    `expand_all_track_views`
    ([gui/edits/expand-all-track-views.md](../gui/edits/expand-all-track-views.md)).
-   In the viewer it is an `Operation` constant that `start_op` runs, and its
+   In the viewer `start_op` runs it, and its
    version label and Action Log sentence are the op's. Its
    params hold one group of settings per source of views, each with its own
    switch: the geometry and the SIFT index.
@@ -2168,7 +2209,7 @@ One op at a time, each step leaving every surface working:
    - the viewer's entry offers the settings, in the shared dialog;
    - the op adds nothing to a surface but its texts and examples, its place in
      the menu, its `sfm xform` option, and its `background::Operation` constant
-     with the line of `Operation::of_op` that finds it, which step 6 removes;
+     with the line of `Operation::of_op` that finds it, which step 6 has removed;
    - a test walks `registry::OPS` and finds each op on each surface, or a stated
      reason why it is not there;
    - a test runs the op through each surface and finds the same reconstruction, a
@@ -2227,11 +2268,44 @@ One op at a time, each step leaving every surface working:
    undo step that spans nodes with the first op that replaces an object of one
    node and adds another node, which none of the constants does.
 
-   Moving the queues need not wait for every op: an adapter, a `DynOp` that wraps an
-   existing `Operation` constant and its `Job`, lets the queues, the
-   Background Tasks panel, the lock and the cancel test run on `DynOp` while
-   the constants are converted one at a time, and the adapter and
-   `background::Operation` are removed with the last of them.
+   Its second part is built: the queues, the Background Tasks panel, the lock and
+   the cancel test work from one description of a task, `TaskDescription`, made from
+   an op's declaration or, for a task that is not an op yet, from its `Operation`
+   constant, and the constants of the six ops registered then are gone
+   ([The struct's fields](#the-structs-fields)). The adapter is `From<Operation>` for
+   that description, and not a `DynOp` that wraps the constant and its `Job`. A
+   `DynOp` has params, ports and values, and gives its outputs from `run`, which can
+   be called again; a constant has none of these, and a `Job` runs once, holds its
+   inputs, and answers with a `Finished` of the viewer's own. Such a `DynOp` would
+   state ports that its run does not have.
+
+   The first three constants converted after that are Convert to Patch Surfaces, Drop
+   Patch Surfaces and Drop Colour Model ([ops.md](../ops.md#the-ops)), which have no
+   settings. Each refuses a reconstruction on which it has nothing to do, as the edit
+   did, so none says "unchanged". Their `sfm xform` options keep transforms of their
+   own, since `OpTransform` would change what the options print and what they do where
+   there is nothing to drop or a photograph is missing.
+
+   The fourth is Fill Surface Gaps. Its report lists the sites, each between two
+   points, so the list is keyed to no element: it is a plain list marked `advanced`, of
+   which a reply gives the count ([ops.md](../ops.md#the-surfaces)). Its
+   `sfm xform` option keeps a transform of its own, for the settings and the file it
+   takes beside the op's.
+
+   Clear Inconsistent Colour stays a constant, since its report needs what the op layer
+   does not have. It has values per image (`images`), which are a `PerElement`, and
+   values keyed to the points and observations of the input (`points`, `observations`,
+   `reference_changes`), which holds elements that the run removed, and an op's values
+   are keyed to the reconstruction it returns ([Values](#values)). What becomes of
+   values about removed elements is an [open question](#open-questions). Until it is an
+   op, a run of it that changes nothing pushes no version and leaves the pending edits
+   of its node pending.
+
+   Left of this step: the other 26 constants, converted one at a time, each with
+   its job builder and the `Finished` variant that only it uses; the declaration of a
+   kind for an op with values alone; a run whose output is kept as a preview; and
+   internal ops. The adapter and `background::Operation` are removed with the last
+   constant.
 7. The rest of the ops, one at a time, each with its exposed settings chosen
    before it goes on a surface.
 8. A Python function for each registered op, made from the registry

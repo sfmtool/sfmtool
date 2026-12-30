@@ -4,8 +4,6 @@
 //! Prune Covered Observations as an op: every observation a finer one covers
 //! in the same image retired, and the points left with too few dropped.
 
-use std::sync::Arc;
-
 use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, prune_covered_preconditions, PruneCoveredOptions,
     PruneCoveredReport,
@@ -15,13 +13,15 @@ use sfmtool_progress::Progress;
 
 use crate::context::OpContext;
 use crate::error::OpError;
-use crate::op::{Op, OpMeta};
+use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
-use crate::reconstruction::{ReconstructionInput, ReconstructionMaps};
+use crate::reconstruction::ReconstructionInput;
 use crate::text::{OpText, VersionLabel};
 
 /// Prune Covered Observations: [`prune_covered_observations`] on a
-/// reconstruction. It reads no photograph.
+/// reconstruction. It reads no photograph. A prune that retires nothing gives the
+/// input with its pending edits merged, or leaves it unchanged
+/// ([`Replaced::Unchanged`]) where it has none.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PruneCoveredObservations;
 
@@ -35,6 +35,7 @@ impl Op for PruneCoveredObservations {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Prune Covered Observations",
+            task_name: "Prune covered observations",
             doc: "Retire every observation that a finer observation of another point covers in \
                   the same image, and drop the points left with too few observations. An \
                   observation's footprint is its point's patch projected into the image, and a \
@@ -46,6 +47,9 @@ impl Op for PruneCoveredObservations {
                   numbered again. It needs a patch frame per point and a stored pixel per \
                   observation.",
             good_for: "",
+            // `prune_covered_observations` polls the flag between its stages.
+            cancellable: true,
+            cost: CostClass::Slow,
         }
     }
 
@@ -69,12 +73,9 @@ impl Op for PruneCoveredObservations {
         let (next, map, report) =
             prune_covered_observations(&inputs.reconstruction, params, progress)?;
         let output = if report.changed {
-            Replaced::Next {
-                object: Arc::new(next),
-                maps: ReconstructionMaps { points: map },
-            }
+            Replaced::next(next.base, map)
         } else {
-            Replaced::Unchanged
+            inputs.nothing_changed(next.base, map)
         };
         Ok((output, report))
     }
@@ -83,6 +84,7 @@ impl Op for PruneCoveredObservations {
         OpText {
             label: VersionLabel::around("Pruned covered observations in", ""),
             outcome: outcome(report),
+            sentence: None,
         }
     }
 }

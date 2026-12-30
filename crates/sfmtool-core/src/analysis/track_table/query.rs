@@ -7,7 +7,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use super::{TrackTable, TrackTableColumn};
+use super::{ColumnCost, TrackTable, TrackTableColumn};
 use crate::reconstruction::EditedReconstruction;
 
 /// A minimum and a maximum on one column, either of which may be left open.
@@ -58,7 +58,11 @@ impl fmt::Display for TrackTableQueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TrackTableQueryError::ColumnNotComputed(column) => {
-                write!(f, "the column {} was not computed", column.wire_name())
+                let filled = match column.cost() {
+                    ColumnCost::Supplied => "supplied",
+                    ColumnCost::Stored | ColumnCost::Computed => "computed",
+                };
+                write!(f, "the column {} was not {filled}", column.wire_name())
             }
             TrackTableQueryError::ImageOutOfRange { image, image_count } => write!(
                 f,

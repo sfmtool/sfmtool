@@ -206,8 +206,10 @@ def _adjacent_pairs(
 @click.option(
     "--rectify/--no-rectify",
     default=False,
-    help="Whether to rectify images. Not for fisheye or SFMTOOL_PINHOLE cameras, "
-    "nor for two images with the same camera centre.",
+    help="Whether to rectify images, without lens distortion. Not for fisheye "
+    "cameras, for two images with the same camera centre, nor for a pair that no "
+    "rectified view shows whole, as when one camera is ahead of the other. "
+    "Features outside the undistorted pictures are left out.",
 )
 @click.option(
     "--undistort",

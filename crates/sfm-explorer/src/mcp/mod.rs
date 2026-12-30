@@ -160,6 +160,13 @@ pub(crate) enum Command {
         offset: usize,
         limit: usize,
     },
+    /// The colour residual of every view, a page at a time, computed where the
+    /// cache has none of the version at the cursor.
+    GetColourResiduals {
+        reconstruction_label: Option<String>,
+        offset: usize,
+        limit: usize,
+    },
     /// The track table query: the points that pass the bounds, a page at a
     /// time, with the values asked for.
     FindPoints {
@@ -591,11 +598,6 @@ pub(crate) enum Command {
     RefitAllPoints {
         reconstruction_label: String,
     },
-    /// Add a measured patch between each pair of one node's neighbouring
-    /// patch surfaces that look like one surface and overlap little.
-    FillSurfaceGaps {
-        request: fill_surface_gaps::FillSurfaceGapsRequest,
-    },
     /// The report of the run of Fill Surface Gaps behind the version at one
     /// node's cursor, its fill-ins worst first.
     GetFillSurfaceGapsReport {
@@ -725,16 +727,6 @@ pub(crate) enum Command {
     ConvertToEmbeddedPatches {
         reconstruction_label: String,
     },
-    /// Give every point of one node an unmeasured patch surface, as one
-    /// version.
-    ConvertToPatchSurfaces {
-        reconstruction_label: String,
-    },
-    /// Discard one node's patch surfaces, measured ones included, as one
-    /// version.
-    DropPatchSurfaces {
-        reconstruction_label: String,
-    },
     /// Calibrate one node's colour model jointly from its photographs, as one
     /// version.
     CalibrateColourModel {
@@ -743,10 +735,6 @@ pub(crate) enum Command {
     /// Calibrate the images of one node's colour model that are not
     /// calibrated, against its calibrated records, as one version.
     CalibrateUncalibratedImages {
-        reconstruction_label: String,
-    },
-    /// Reset one node's colour model to the identity model, as one version.
-    DropColourModel {
         reconstruction_label: String,
     },
     /// Judge every view of one node by colour through its colour model and
@@ -1655,6 +1643,9 @@ pub(crate) enum Answer {
     /// The page of points a `find_points` call asked for, read from the track
     /// table cache its *Find points* filled.
     FoundPoints(Box<find_points::FindPointsPage>),
+    /// The page of views a `get_colour_residuals` call asked for, read from
+    /// the colour residual cache its *Compute colour residuals* filled.
+    ColourResiduals(Box<colour_model::ColourResidualsPage>),
     /// The reconstruction the open made, as `open_reconstruction` answers, with
     /// whether the path was already open when the call was made.
     Opened { already_open: bool },
@@ -1783,6 +1774,16 @@ pub(crate) fn apply_with_window(
             offset,
             limit,
         )),
+        Command::GetColourResiduals {
+            reconstruction_label,
+            offset,
+            limit,
+        } => colour_model::get_colour_residuals(
+            state,
+            reconstruction_label.as_deref(),
+            offset,
+            limit,
+        ),
         Command::GetPoint { point } => done(read::get_point(state, &point)),
         Command::ListMeasurements {
             reconstruction_label,
@@ -2278,9 +2279,6 @@ pub(crate) fn apply_with_window(
         Command::RefitAllPoints {
             reconstruction_label,
         } => edit::refit_all_points(state, &reconstruction_label),
-        Command::FillSurfaceGaps { request } => {
-            fill_surface_gaps::fill_surface_gaps(state, &request)
-        }
         Command::GetFillSurfaceGapsReport {
             reconstruction_label,
             page,
@@ -2429,25 +2427,20 @@ pub(crate) fn apply_with_window(
         Command::ConvertToEmbeddedPatches {
             reconstruction_label,
         } => edit::convert_to_embedded_patches(state, &reconstruction_label),
-        Command::ConvertToPatchSurfaces {
-            reconstruction_label,
-        } => edit::patch_surfaces(state, &reconstruction_label, false),
-        Command::DropPatchSurfaces {
-            reconstruction_label,
-        } => edit::patch_surfaces(state, &reconstruction_label, true),
         Command::CalibrateColourModel {
             reconstruction_label,
-        } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Joint),
-        Command::CalibrateUncalibratedImages {
-            reconstruction_label,
-        } => edit::colour_model(
+        } => edit::calibrate_colour_model(
             state,
             &reconstruction_label,
-            edit::ColourModelEdit::ImagesNotCalibrated,
+            crate::state::edits::ColourCalibrationKind::Joint,
         ),
-        Command::DropColourModel {
+        Command::CalibrateUncalibratedImages {
             reconstruction_label,
-        } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Drop),
+        } => edit::calibrate_colour_model(
+            state,
+            &reconstruction_label,
+            crate::state::edits::ColourCalibrationKind::ImagesNotCalibrated,
+        ),
         Command::ClearInconsistentColour {
             reconstruction_label,
         } => edit::clear_inconsistent_colour(state, &reconstruction_label),

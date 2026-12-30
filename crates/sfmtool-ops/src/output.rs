@@ -16,15 +16,33 @@ pub enum Replaced<T: Object> {
     /// The run changed nothing, and the input stands as it was given. There is
     /// no next version to keep, and nothing is renumbered: an index the caller
     /// holds, and an index in the run's values, both name the elements of the
-    /// input.
+    /// input. A reconstruction with pending edits is never answered so: a run
+    /// that changes nothing else merges them, and gives the merged one as
+    /// [`Replaced::Next`].
     Unchanged,
-    /// The next version of the input.
+    /// The next version of the input. A reconstruction here has no pending
+    /// edits.
     Next {
         /// The next version.
         object: Arc<T>,
         /// Where each element of the input is in it.
         maps: T::Maps,
+        /// Whether the run changed nothing, so that the next version is the
+        /// input with its pending edits merged and otherwise the same. Always
+        /// `false` for a track, which has no pending edits.
+        only_merged: bool,
     },
+}
+
+impl<T: Object> Replaced<T> {
+    /// Whether the run found nothing to change: the input stands, or the next
+    /// version differs from it only in that the pending edits are merged.
+    pub fn changed_nothing(&self) -> bool {
+        match self {
+            Replaced::Unchanged => true,
+            Replaced::Next { only_merged, .. } => *only_merged,
+        }
+    }
 }
 
 /// The index maps of a next version, of any object type: for each sort of
@@ -66,7 +84,8 @@ impl From<()> for IndexMaps {
 /// [`DynOp`](crate::DynOp) returns for each.
 #[derive(Debug, Clone)]
 pub enum OutputValue {
-    /// On a port that replaces an input: the input stands as it was given.
+    /// On a port that replaces an input: the input stands as it was given,
+    /// which for a reconstruction means that it has no pending edits.
     Unchanged,
     /// On a port that replaces an input: its next version.
     Next {
@@ -74,6 +93,9 @@ pub enum OutputValue {
         object: ObjectValue,
         /// Where each element of the input is in it.
         maps: IndexMaps,
+        /// Whether the run changed nothing but merged the input's pending
+        /// edits, as in [`Replaced::Next`].
+        only_merged: bool,
     },
     /// On a [`PortRole::New`](crate::PortRole::New) port: the objects the run
     /// made, in order. They have no earlier version, and so no maps.
@@ -84,9 +106,14 @@ impl<T: Object> From<Replaced<T>> for OutputValue {
     fn from(output: Replaced<T>) -> Self {
         match output {
             Replaced::Unchanged => OutputValue::Unchanged,
-            Replaced::Next { object, maps } => OutputValue::Next {
+            Replaced::Next {
+                object,
+                maps,
+                only_merged,
+            } => OutputValue::Next {
                 object: ObjectValue::from_arc(object),
                 maps: maps.into(),
+                only_merged,
             },
         }
     }

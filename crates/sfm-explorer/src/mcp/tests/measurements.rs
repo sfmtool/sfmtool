@@ -762,20 +762,32 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
         item["result"],
         json!({ "state": "not_placed", "endpoint": "b" })
     );
-    // An empty label is refused in core's words.
-    let refused = refused_call(
-        &mut state,
-        &mut viewer,
-        "set_bench_measurement_label",
-        json!({ "reconstruction_label": "measured", "label": "" }),
-    );
-    assert!(
-        refused
-            .0
-            .ends_with("a measurement needs a label, and this one is empty or only white space."),
-        "{}",
-        refused.0
-    );
+    // A label the file does not store is refused in core's words, which name
+    // a long one's length and not its text.
+    for (label, why) in [
+        (
+            String::new(),
+            "a label must not be empty or only white space.",
+        ),
+        (
+            "x".repeat(200_000),
+            "a label has at most 512 characters, and this one has 200000.",
+        ),
+        (
+            "ear\nto ear".to_string(),
+            "a label must not hold a control character, and this one holds U+000A at index 3, \
+             counting characters from 0.",
+        ),
+    ] {
+        let refused = refused_call(
+            &mut state,
+            &mut viewer,
+            "set_bench_measurement_label",
+            json!({ "reconstruction_label": "measured", "label": label }),
+        );
+        assert!(refused.0.ends_with(why), "{}", refused.0);
+        assert!(refused.0.len() < 300, "{} bytes", refused.0.len());
+    }
     call(
         &mut state,
         &mut viewer,

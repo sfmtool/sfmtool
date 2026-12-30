@@ -20,15 +20,17 @@ which make up the `track_normal` family, Refine All Normals, whose params
 choose one of them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, found by the geometry and by
 the workspace's SIFT index, Prune Covered
-Observations, which retires the observations that finer ones cover, and Resect
-Image, which estimates the pose of one image again. The
-four whose input is a reconstruction (Refine All Normals, Expand All Track
-Views, Prune Covered Observations and Resect Image) run from Python
-through code that names no op, `sfmtool.ops.run`, with a Python function per op
-that calls the same code, and the first three from `sfm xform` through
-`OpTransform`. In the
-viewer and its MCP endpoint the four run through such code too, `start_op`, and the
-normal steps, which turn one track, through code of their own
+Observations, which retires the observations that finer ones cover, Resect
+Image, which estimates the pose of one image again, Convert to Patch Surfaces
+and Drop Patch Surfaces, which give a reconstruction patch surfaces and discard
+them, Drop Colour Model, which resets its colour model, and Fill Surface Gaps,
+which adds a patch between neighbouring patch surfaces that overlap little. The
+eight whose input is a reconstruction, which are all but the normal steps, run
+from Python through code that names no op, `sfmtool.ops.run`, with a Python
+function per op that calls the same code. Refine All Normals, Expand All Track
+Views and Prune Covered Observations run from `sfm xform` through `OpTransform`.
+In the viewer and its MCP endpoint the eight run through such code too,
+`start_op`, and the normal steps, which turn one track, through code of their own
 ([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
@@ -64,7 +66,12 @@ impl ObjectValue {
 // What a run did on a port that replaces an input, in an op's typed Outputs.
 pub enum Replaced<T: Object> {
     Unchanged, // the input stands as it was given
-    Next { object: Arc<T>, maps: T::Maps },
+    // only_merged: the run found nothing to change, and the object is the input
+    // with its pending edits merged. ReconstructionInput::nothing_changed sets it.
+    Next { object: Arc<T>, maps: T::Maps, only_merged: bool },
+}
+impl<T: Object> Replaced<T> {
+    pub fn changed_nothing(&self) -> bool; // Unchanged, or only_merged
 }
 pub struct ReconstructionMaps { pub points: PointMap }
 // The maps of a next version of any object type.
@@ -72,9 +79,9 @@ pub struct IndexMaps { /* the points' map, or none */ }
 impl IndexMaps { pub fn points(&self) -> Option<&PointMap>; }
 // What a run did on any output port, type-erased.
 pub enum OutputValue {
-    Unchanged,                                    // on a Replaces port
-    Next { object: ObjectValue, maps: IndexMaps }, // on a Replaces port
-    New(Vec<ObjectValue>),                        // on a New port
+    Unchanged, // on a Replaces port
+    Next { object: ObjectValue, maps: IndexMaps, only_merged: bool }, // on a Replaces port
+    New(Vec<ObjectValue>), // on a New port
 }
 impl<T: Object> From<Replaced<T>> for OutputValue;
 
@@ -96,10 +103,14 @@ pub trait Outputs {
 }
 
 pub struct OpMeta {
-    pub title: &'static str,
+    pub title: &'static str,     // "Refine All Normals"
+    pub task_name: &'static str, // "Refine all normals"
     pub doc: &'static str,
     pub good_for: &'static str,
+    pub cancellable: bool,
+    pub cost: CostClass,
 }
+pub enum CostClass { Slow, Fast, SlowToBuildClusterPatches }
 impl OpMeta { pub fn summary(&self) -> &'static str; } // the doc's first sentence
 
 pub enum SiftIndexAbsent { NotBuilt, NoFeatures, NotWritable } // core's, re-exported
@@ -114,7 +125,11 @@ impl PhotographScope {
     pub fn images(self, input: &EditedReconstruction) -> Vec<usize>;
 }
 
-pub struct OpText { pub label: VersionLabel, pub outcome: String }
+pub struct OpText { pub label: VersionLabel, pub outcome: String, /* a sentence of its own */ }
+impl OpText {
+    // The run in one sentence: the label, a colon and the outcome, or the op's own.
+    pub fn sentence(&self, name: &str) -> String;
+}
 pub struct VersionLabel { /* the words before and after the name */ }
 impl VersionLabel { pub fn with_name(&self, name: &str) -> String; }
 
@@ -170,6 +185,13 @@ pub enum OpError {
     NoViewSource { path: ParamPath },
     ExpandTrackViews(ExpandTrackViewsError),
     PruneCovered(PruneCoveredError),
+    FillSurfaceGaps(FillSurfaceGapsError),
+    HoldsPatchSurfaces,
+    NoFramesForPatchSurfaces,
+    NoPatchSurfaces,
+    IdentityColourModel,
+    Unsupported(String), // core's refusal, in its words
+    Photograph(String),  // a photograph that failed while the run rendered from it
     // `got` says in words what the run gave on the port.
     UnexpectedOutput { op: &'static str, port: &'static str, got: String },
 }
@@ -178,6 +200,9 @@ impl OpError {
     pub fn under(self, at: &ParamPath) -> Self;
     // The setting a refusal names, and the reason without the setting's path.
     pub fn setting(&self) -> Option<(ParamPath, String)>;
+    // The text with `name` for "the reconstruction", for an error that says what
+    // the reconstruction holds or lacks; None for any other.
+    pub fn with_name(&self, name: &str) -> Option<String>;
     // Whether the op refused the request, rather than failed while it ran.
     pub fn is_refusal(&self) -> bool;
 }
@@ -212,6 +237,10 @@ pub struct RefineAllNormals;      // refine_all_normals
 pub struct ExpandAllTrackViews;   // expand_all_track_views
 pub struct PruneCoveredObservations; // prune_covered_observations
 pub struct ResectImage;           // resect_image
+pub struct ConvertToPatchSurfaces; // convert_to_patch_surfaces
+pub struct DropPatchSurfaces;     // drop_patch_surfaces
+pub struct DropColourModel;       // drop_colour_model
+pub struct FillSurfaceGaps;       // fill_surface_gaps
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
 pub struct TrackOutputs { pub track: Replaced<EditableTrack> } // Replaces("track")
@@ -224,7 +253,8 @@ pub struct ReconstructionInput { pub reconstruction: Arc<EditedReconstruction> }
 impl Outputs for Replaced<EditedReconstruction>; // Replaces("reconstruction")
 impl Replaced<EditedReconstruction> {
     // From an index of the input to the index of the same point in the
-    // reconstruction the run returned; the identity for Unchanged.
+    // reconstruction the run returned; the identity for Unchanged, whose input
+    // has no pending edits.
     pub fn maps(&self) -> &ReconstructionMaps;
 }
 // Whether an op's ports are those two.
@@ -266,7 +296,11 @@ pub struct SiftIndexViewSourceOptions {
 }
 
 // Prune Covered Observations' params are core's PruneCoveredOptions, described
-// in core/reconstruction/prune-covered-observations.md.
+// in core/reconstruction/prune-covered-observations.md, and Fill Surface Gaps'
+// are core's FillSurfaceGapsOptions, described in core/bench/fill-surface-gaps.md.
+
+// The params of three ops have no fields: ConvertToPatchSurfacesOptions,
+// DropPatchSurfacesOptions and DropColourModelOptions.
 ```
 
 ### Why it is shaped this way
@@ -322,7 +356,8 @@ pub struct SiftIndexViewSourceOptions {
   provided, so an op cannot leave the settings out of it. The conditions are
   core's own functions, which the core steps ask too
   (`refine_normals_preconditions`, `expand_track_views_preconditions`,
-  `prune_covered_preconditions`, `track_normal_preconditions`), so a surface
+  `prune_covered_preconditions`, `fill_surface_gaps_preconditions`,
+  `track_normal_preconditions`), so a surface
   needs no gate of its own: a reconstruction with no inline keypoints, patch
   frames or posed image is refused before any photograph is decoded. `check`
   costs at most a pass over the observations, and its answer depends on its inputs
@@ -343,6 +378,8 @@ pub struct SiftIndexViewSourceOptions {
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
   | `NoImageGiven`, `NoSuchImage`, `TooFewPosedImages`, `ResectionRefused` | all | |
+  | `HoldsPatchSurfaces`, `NoFramesForPatchSurfaces`, `NoPatchSurfaces`, `IdentityColourModel`, `Unsupported` | all | |
+  | `Photograph` | | all: a photograph's file changed or could not be read after the run opened it |
   | `NoClusterPatches`, `ResectionFailed` | | all: the workspace has no cluster patches and the run could not build them, or the core function could not read what it was given |
   | `Cancelled` | | all |
   | `UnexpectedOutput` | | all: a fault of the op or of its caller |
@@ -351,6 +388,7 @@ pub struct SiftIndexViewSourceOptions {
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
+  | `FillSurfaceGaps` | `NoKeypoints`, `NoPatchFrames`, `NoPatchSurfaces`, `BadPatchSurface`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `BadMaskedPlaneOption` | `ViewsMissing`, `Photograph`, `Cancelled` |
 - **A run is given the workspace's cache.** Every surface passes in
   `OpContext::cache` the
   [workspace cache](core/workspace/workspace-cache.md) of the reconstruction on the
@@ -373,9 +411,11 @@ pub struct SiftIndexViewSourceOptions {
   with nothing of the kernel's work lost; and a run decodes each photograph at most once.
   What fails is `OpError::WorkspaceCache`, which holds the cache's error, and a request
   that was cancelled is `OpError::Cancelled`. The op divides its own `Progress` between
-  the read and the kernel, half each for a normal step and one part to nine for Refine
-  All Normals and Expand All Track Views, whose kernels go over every point. For the
-  last, that is what the request for the index leaves: a quarter of the range where it
+  the read and the kernel, half each for a normal step, one part to four for Drop Patch
+  Surfaces, and one part to nine for Refine
+  All Normals and Expand All Track Views, whose kernels go over every point, and for
+  Fill Surface Gaps, whose kernel measures a track per site. For Expand
+  All Track Views, that is what the request for the index leaves: a quarter of the range where it
   built something, and all of it where it did not. The op writes the phases
   `decode images`, whose note says
   how many photographs were read from disk and how many the cache already had, and
@@ -408,29 +448,36 @@ pub struct SiftIndexViewSourceOptions {
   port for them.
 - **A run's values name points by their indexes in the reconstruction it
   returned.** For a `Next` that is the next version, and for an `Unchanged` the
-  input as it was given. So an index in the values can be looked up in the
+  input, which has no pending edits. So an index in the values can be looked up in the
   reconstruction beside them, whatever the op and whether or not the run changed
   anything. The points' map of `Replaced::maps` leads from an index of the input to
   the index of the same point there, and carries a selection to it.
-- **`Unchanged` has no maps of its own.** It says that the run found nothing to
-  change: there is no next value, and the input stands with its
-  edits pending and its indexes as they were, so an index the caller held before
-  the run names the same point after it, and `maps()` gives the identity. A run
-  that merged the pending edits before it read the points measured them under
-  the merged numbering, and puts its per-point entries back under the input's
-  own indexes. A map to a merged numbering that no returned reconstruction has
-  would be a second rule for every surface to follow, and would tell a caller
-  nothing more. The identity also leads the index of a deleted or replaced point
-  to itself; it names no live point after the run as it named none before. For a
-  `Next`, such an index leads nowhere.
+- **The reconstruction a caller holds after a finished run has no pending
+  edits.** An op that edits one reconstruction merges the pending edits of its
+  input to work on it, so it gives that merged reconstruction back even where it
+  found nothing else to change: a `Next` with the map of the merge, which leads
+  each live point to the same point and a deleted or replaced index nowhere.
+  `Unchanged` is the answer only where the input had no pending edits: nothing is
+  copied, every index names the point it named, and `maps()` gives the identity.
+  An op whose run may change nothing answers with
+  `ReconstructionInput::nothing_changed`, which decides between the two from the
+  merge it is given, so no op holds the rule itself. `DynOp::run` refuses the
+  output of a run that breaks it, as `OpError::UnexpectedOutput`: a `Next` with
+  pending edits, or an `Unchanged` of an input that has them. That check reads
+  whether two values have an overlay and costs nothing that grows with the
+  reconstruction. It covers the runs of every surface, but not `Op::run` on a
+  typed op.
+- **`changed_nothing()` tells a surface that the run found nothing to change**,
+  whichever of the two outputs it gave, so that it can say so of a next version
+  that is the merge alone. It reads `only_merged` of the output, which the shared
+  constructor sets. A flag in the op's text or values would be a second statement,
+  made by each op, that could disagree with the output.
 - **A value per point is a `PerPoint`**
   ([params.md](params.md#a-value-per-point)), the field type by which a surface
   tells it from the values of the whole run. It holds one entry for each live
   point of the returned reconstruction and no other, keyed by the point's index
-  there, in ascending order. The indexes run from 0 without gaps for a `Next`,
-  which has no pending edits; for an `Unchanged` input with pending edits there
-  are gaps at the deleted and replaced points, so an entry is found by its
-  `index` and not by its position. A run limited to some points, by
+  there. That reconstruction has no pending edits, so the indexes run from 0
+  without gaps. A run limited to some points, by
   `point_indexes` of Refine All Normals, still has an entry for every live point,
   and the entry of a point it was not asked about says so (`not_asked`).
 - **A cancel is one error.** Each op's own cancelled error converts to
@@ -440,8 +487,25 @@ pub struct SiftIndexViewSourceOptions {
   values, the label of the version and a sentence that says what the run did.
   The label is a `VersionLabel`, two pieces of text around a name that only
   the surface has: "Refined the normals of" *name* "with the masked-plane
-  normal". Values cannot be read back from JSON, so `DynOp` has no such
+  normal". `OpText::sentence` puts the two together with a colon; Drop Patch
+  Surfaces writes a sentence of its own instead, which has its count before the
+  name: "Dropped the patch surfaces of 280 points of bull, discarding 31 measured
+  surfaces". Values cannot be read back from JSON, so `DynOp` has no such
   function, and a `DynRun` carries the text of its run.
+- **An op declares the facts of a run that nothing else says, and no others.**
+  `OpMeta::cancellable` says whether a run stops when its `Progress` is
+  cancelled: a run that never polls the flag cannot be told from one that has not
+  reached a poll yet, so nothing can infer it. `OpMeta::cost` is the **cost
+  class**, how long a run takes, by which a surface chooses what a run waits behind.
+  It is fixed for each op and never estimated from the input's size. Resect Image is
+  `SlowToBuildClusterPatches`: slow where the run would first build the workspace's
+  cluster patches or a file they are made from, and fast otherwise.
+  `OpMeta::task_name` is the title in sentence case, which names a run in a list of
+  runs and inside a sentence; a test checks that it is the title in that case. What
+  a run changes is not declared, because the roles of the output ports say it, and
+  the viewer reads the kind of a run's Action Log row and its node lock off them
+  ([The surfaces](#the-surfaces)). Whether a run is a *quiet* one, which the viewer
+  starts by itself, depends on who starts it and is no fact of the op.
 - **A family is registered by hand.** Whether a type implements a trait
   cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
   of the `track_normal` family beside `registry::OPS`. A member is an op
@@ -537,12 +601,13 @@ pending edits; otherwise a deletion moves the later points down, a replacement
 takes the row of the point it replaced, and an added point follows the base's.
 The output's map of the points leads from the first numbering to the second.
 
-A run that wrote no point says that its input is unchanged, and its report goes
-by the input's own indexes. `RefineNormalsReport::changed` decides it: a point
+A run that wrote no point changed nothing (`Replaced::changed_nothing`).
+`RefineNormalsReport::changed` decides it: a point
 is written where the step turned its normal to another than the stored one, or
 where the step discarded the measured patch surface the point held, which the
-grown-plane normal does to every measured point it answers for. So a run that turned no normal and discarded a surface writes a next
-version, and one whose every turned point came back as stored does not.
+grown-plane normal does to every measured point it answers for. So a run that turned no normal
+and discarded a surface changed the reconstruction, and one whose every turned point
+came back as stored did not.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
 version of it, in which each point's track also observes the images that see
@@ -570,7 +635,7 @@ the `.sift` files where they are missing and the cache may, and the photographs 
 every image in every run, since the evaluation scores each candidate against
 them whichever source proposed it. A run with that source off looks for no index
 and builds none. An absent index is not a refusal: the run asks the geometry alone
-where that is on, and asks no source and returns its input unchanged where it is not,
+where that is on, and asks no source and changes nothing where it is not,
 and the values' `sift_index_skipped` gives the reason (`not_built`, `no_features` or
 `not_writable`). Core fails a run
 over an index that is not of the reconstruction's images
@@ -579,7 +644,7 @@ over an index that is not of the reconstruction's images
 It then materialises a reconstruction with pending point edits, runs
 `expand_track_views` with a region pool of its own, and writes a reconstruction with
 no edits. A run that
-adds no observation says that its input is unchanged. Its values
+adds no observation changes nothing. Its values
 are core's `ExpandTrackViewsReport`: one status per point, with
 how many candidate images the sources admitted, how many were added and
 in which images, how many of them each source or both proposed and on how
@@ -595,8 +660,7 @@ from the SIFT index and from both with the count of disagreements for two,
 and for an index that is switched on and absent, that it was not asked and
 why; then what the geometry moved and refused at its edge, and what the descriptor
 search moved, where there is any.
-The statuses go by the indexes of the output, or of the input as it was
-given where the run added nothing.
+The statuses go by the indexes of the output.
 
 **Prune Covered Observations.** It reads a reconstruction and writes the next
 version of it, without the observations that a finer observation of another
@@ -605,7 +669,7 @@ point covers in the same image, and without the points left with too few
 Its params are core's `PruneCoveredOptions`, its values core's
 `PruneCoveredReport`, and it reads no photograph. Its two checks are core's
 `PruneCoveredOptions::check` and `prune_covered_preconditions`. A prune that
-retires nothing says that its input is unchanged. Its values name no point. The
+retires nothing changes nothing. Its values name no point. The
 map to a next version leads from the input's points to the kept ones, and from a
 dropped point to nothing.
 
@@ -623,6 +687,51 @@ else, which builds the `.sift` files, the index and the cluster patches that are
 It reads no photograph itself; a build does. A refused estimate is a refusal of the run
 (`OpError::ResectionRefused`), with no output. An accepted one is always a `Next`. The map
 leads from the input's points to the kept ones, and from a dropped one to nothing.
+
+**Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model.** Each
+reads a reconstruction and writes the next version of it, has no settings, and is
+one method of core's `SfmrReconstruction`: `to_patch_surfaces`,
+`drop_patch_surfaces`
+([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)) and
+`drop_colour_model`
+([core/reconstruction/colour-model.md](core/reconstruction/colour-model.md#calibrating-storing-and-dropping-the-model)).
+The check of each refuses a reconstruction on which it has nothing to do: for the
+first, one that holds patch surfaces already, or has no patch frames to state them
+against; for the second, one that holds none; for the third, one that holds the
+identity colour model. So a run is always a `Next`. Every live point is kept, and the
+map leads to its index after the pending point edits are merged.
+
+The values are, for the first, the count of points and the surfaces' `resolution`;
+for the second, the count of points, how many were `measured`, and
+`bitmaps_and_readings`, which is `nothing_else`, `rendered_again` or `cleared`; and
+for the third, the counts of images and cameras, with how many of them the model had
+calibrated.
+
+Only Drop Patch Surfaces reads photographs, those of the images some live point
+observes, and only where the reconstruction stores patch bitmaps or observation
+readings. A photograph that does not exist, cannot be read or is not its camera's
+size does not fail the run: it drops the bitmaps and clears the measured points'
+readings, and its values and outcome say so. Any other error of the cache fails it.
+
+**Fill Surface Gaps.** It reads a reconstruction and writes the next version of it,
+with a measured patch, a fill-in, added between each pair of neighbouring patch
+surfaces that look like one surface and overlap little
+([core/bench/fill-surface-gaps.md](core/bench/fill-surface-gaps.md)). Its params are
+core's `FillSurfaceGapsOptions`, whose two groups for the steps that measure a fill-in,
+`masked_plane` and `geometry_search`, are no params, so through `DynOp` they are at
+their defaults. Its two checks are core's `FillSurfaceGapsOptions::check` and
+`fill_surface_gaps_preconditions`. Its run loads the photographs of the images that some
+live point observes, materialises a reconstruction with pending point edits, and runs
+`fill_surface_gaps` on that with a region pool of its own. The points are the input's
+and then the fill-ins, so the map leads each live point of the input to its place after
+the merge, and names the fill-ins as created. A run that writes no fill-in changes
+nothing.
+
+Its values are core's `FillSurfaceGapsReport`: the counts, and `sites`, the list of the
+sites with what became of the fill-in of each. A site lies between two points and
+belongs to neither, so the list is no value per point. It can hold thousands of
+entries, and its field is `advanced`, which has the viewer and MCP give its count in the
+summary ([below](#the-surfaces)). Its indexes are those of the returned reconstruction.
 
 ## The surfaces
 
@@ -683,12 +792,14 @@ if done.changed:
 - **The result** is an `OpRun`, read by name: `reconstruction`, `changed`,
   `map` (a `PointMap`), `values` (a dict), `outcome` (the op's sentence) and
   `label(name)`, the label of the version with the name of what the op ran on.
-  Where the run changed nothing, `reconstruction` is the input's value with its
-  edits pending, as an object of its own, since the class can be edited in
-  place, and `map` leads every index to itself. A value per point, such as
+  `reconstruction` has no pending edits. `changed` is whether it is another
+  reconstruction than the input's, so it is true for a run that found nothing to
+  change and merged the input's pending edits; `outcome` says what the run found.
+  Where `changed` is false, `reconstruction` holds the input's value in an object
+  of its own, since the class can be edited in place, and `map` leads every index to
+  itself. A value per point, such as
   `values["points"]` of the two ops that read photographs, is a list of dicts,
-  one per live point of `reconstruction` with the point's `index` there,
-  ascending.
+  one per point of `reconstruction` with the point's `index` there, in order.
 - **What the run reads** follows from the settings: Expand All Track Views
   with `sift_index.enabled` off opens no index file.
 - **The workspace cache** in the run's context is the caller's, given as `cache`, a
@@ -727,12 +838,14 @@ if done.changed:
   photograph; then `images` and `cache` together, `images` that are not one per
   image, a `cache` of another workspace where the run asks it for a file, features of another
   tool than `sfmtool` that the run needs and that were not extracted, and a
-  photograph that is not its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
+  photograph that is not its camera's size, but for a file that Drop Patch Surfaces
+  reads, which then goes on without photographs. Each is a `ValueError`, and one that `OpError::is_refusal`
   calls a refusal is an `sfmtool.ops.OpRefusedError`, a subclass of it, so a
   caller can tell what the op refused from a photograph of the wrong size.
   `parse_op_text` raises the same type for settings the op does not take. A
-  cancelled run is an `InterruptedError`, and a photograph that does not exist a
-  `FileNotFoundError`.
+  cancelled run is an `InterruptedError`, a photograph that does not exist a
+  `FileNotFoundError`, but for Drop Patch Surfaces, and `OpError::Photograph` a
+  `RuntimeError`.
 - **What it can run** is an op that takes one reconstruction and writes its next
   version. The refusal of another, a normal step, says what it takes and points
   to `sfmtool.bench`, which has a function that does the same.
@@ -807,14 +920,38 @@ the run is a usage error, `click.UsageError`, exit status 2, which adds for a
 Any other exception is a failure of the step, exit status 1.
 `--op-help` takes the id of any op in the registry.
 
+Four options do what an op does through a transform of their own. Three call the method
+of `SfmrReconstruction`: `--to-patch-surfaces`, `--drop-patch-surfaces`
+([xform-command.md § "Representation"](cli/reconstruction/xform/xform-command.md#representation))
+and `--drop-colour-model`
+([drop-colour-model-command.md](cli/reconstruction/xform/drop-colour-model-command.md)).
+`OpTransform` would change what they print and record, and more: where there is
+nothing to drop, the two drops say so and succeed, and the op refuses; and where a
+photograph is missing `--drop-patch-surfaces` fails, and the op goes on without
+photographs.
+
+The fourth, `--fill-surface-gaps`
+([fill-surface-gaps-command.md](cli/reconstruction/xform/fill-surface-gaps-command.md)),
+calls `sfmtool.bench.fill_surface_gaps`. It takes two keys that are no settings of the
+op, `report`, the path of a JSON file for the report, and `colour_reading`, of the
+masked-plane normal, and `OpTransform` has a place for neither. `OpTransform` would also
+print the op's sentence in place of the stages and the summary lines, and exit with
+status 2 for a reconstruction with no patch surface, where the option exits with 1.
+
 **The viewer** runs such an op with `AppState::start_op(id, &ConfiguredOp)`
 ([run_op.rs](../crates/sfm-explorer/src/state/edits/run_op.rs)), which names no
 op. A `ConfiguredOp` is an op with settings that `DynOp::check_params` has
 taken. Every surface of the viewer goes through it:
 
-- **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
+- **The refusal** is `op_refusal(node, busy, &op)`: the sentence of a busy node or of
+  an open camera model proposal, then an op
   this path does not take, by its ports, then the op's own `check` on the value
-  at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
+  at the cursor, as a sentence. A refusal of the op layer's own that says what the
+  reconstruction holds or lacks names the node (`OpError::with_name`), and the one of
+  Convert to Patch Surfaces for want of patch frames
+  adds that Convert to Embedded Patches makes them. Every other refusal is
+  the error's own text, the kernel's where the op passes one on, in words that hold on
+  every surface. The menu entry, the dialog, MCP and the start
   itself ask it. That the node has no SIFT index or no cluster patches is not among the
   reasons, since the run builds them, and the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
@@ -832,7 +969,7 @@ taken. Every surface of the viewer goes through it:
   every run holds. The op loads inside its run, on the worker, and has the whole bar
   and all the phases to itself. Expand All Track Views is always in the slow queue,
   whether it has to build the SIFT index or not. Resect Image is quick where the cluster
-  patches are there, so its operation's `QueueRule` asks the cache when the run is
+  patches are there, so its cost class has the viewer ask the cache when the run is
   started, and the run is in the slow queue where it has something to build
   ([gui/background-tasks.md](gui/background-tasks.md#two-queues)).
   A photograph that cannot be read fails the run in the sentence that the viewer's other
@@ -849,24 +986,30 @@ taken. Every surface of the viewer goes through it:
   run. When the run ends, however it ended, the node's rows look for what it built, and
   the panels read the node's `.sift` files again where it extracted any. A run that does
   not read the index or the cluster patches neither looks for one nor reads a keypoint.
-- **The run** is a background task of the `background::Operation` that
-  `Operation::of_op` gives for the op's id
-  ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
-  at the cursor. `OpError::Cancelled` lands as a cancel and any other error as a
-  failure, `<operation> of <label> refused: ` and the reason; neither pushes a
+- **The run** is a background task on a clone of the value at the cursor. What the
+  task is comes from the op's declaration (`TaskDescription::of_op`,
+  [gui/background-tasks.md](gui/background-tasks.md#two-queues)): its name is the
+  op's task name, its queue follows from the cost class, and the kind of its row
+  and its node lock from the output ports. A normal step's task on a bench track
+  is described in the same way. `OpError::Cancelled` lands as a cancel and any other
+  error as a failure, `<operation> of <label> refused: ` and the reason; neither pushes a
   version.
 - **Every run that finishes pushes a version**, so one Undo takes back one run
   whatever the run found. A `Next` output is the node's next version, with the
   op's map carrying the selection, the bench's origins and the point ids. The
   version of an `Unchanged` one shares the reconstruction of the version before
   it, as a bench step's version does
-  ([gui/document-model.md](gui/document-model.md)): nothing is copied, the pending
-  point edits stay pending, the selection stays, and a node that was clean stays
-  clean. Like any version it discards the versions that were undone. The Action
-  Log's row is the op's label with the node's name, a colon and the op's
-  sentence. The version's label is the op's label for a `Next` output, and the
-  whole sentence for an `Unchanged` one, so that the Edit History panel says that
-  the run changed nothing.
+  ([gui/document-model.md](gui/document-model.md)): nothing is copied, the
+  selection stays, and a node that was clean stays clean. A run that changed
+  nothing on a node with pending edits gives a `Next`, the edits merged: a version
+  like any other, whose Undo brings the edits back pending. Like any version it
+  discards the versions that were undone. The Action
+  Log's row is the op's sentence with the node's name (`OpText::sentence`). The
+  version's label is the op's label for a run that changed something, and the whole
+  sentence for one that did not (`Replaced::changed_nothing`), so that the Edit
+  History panel says that the run changed nothing. Where such a run merged pending
+  edits, both end in `; pending edits merged`, which says what the version holds
+  that the one before it does not.
 - **The values are kept with the version** the run made, as an `OpRun`
   ([values.rs](../crates/sfm-explorer/src/state/edits/run_op/values.rs)): the
   values of the whole run, with the count of entries in the place of each value
@@ -876,6 +1019,11 @@ taken. Every surface of the viewer goes through it:
   values, and their bytes count toward the history's budget. When the budget
   releases the version, its entries go with its reconstruction and the values of
   the whole run stay. They last for the session and are not saved with the file.
+  A list whose field is `advanced` ([params.md](params.md#attributes))
+  is held in the same way, a count in its place and its entries apart as JSON text.
+  Its indexes name no one point, so it is read as a whole (`OpRun::list`), and it is
+  neither counted toward the budget nor released. The one such list is `sites` of Fill
+  Surface Gaps, which `get_fill_surface_gaps_report` reads.
 - **The menu** has one entry per op, drawn by `show_op_entry`
   ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for an
   op with settings that works on the whole reconstruction and is not a member of an op
@@ -889,7 +1037,9 @@ taken. Every surface of the viewer goes through it:
   op's doc and how it runs. The dialog
   ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
   camera held in hand on the node before `Run` starts the op, as the family's
-  dialog does and as MCP does before the tool of an op. An op that
+  dialog does and as MCP does before the tool of an op. An op with no settings has an
+  entry named by its title, with no `...`, which runs it: Convert to Patch Surfaces,
+  Drop Patch Surfaces and Drop Colour Model. An op that
   takes one image of the reconstruction, as Resect Image does, has its entry in the image
   menu, and choosing it runs the op on that image at the defaults, with no dialog.
 
@@ -899,15 +1049,21 @@ params and the op's doc or a description written for the tool. It parses to
 ([gui/mcp-server.md](gui/mcp-server.md) § "`prune_covered_observations`"). The
 tool of Refine All Normals takes the normal step alone, as the bench's tool does,
 and `point_indexes` is not among its arguments. The reply has the version, whether
-the reconstruction changed, the sentence, and the values of the whole run, with
+the reconstruction changed (`changed`, true where pending edits were merged and
+nothing else changed), the sentence, and the values of the whole run, with
 only the count of entries of a value per point. The tool of Resect Image is
 `resect_camera_image`, which names the image as the other tools of one image do
 (`camera_image`) and takes no setting; its reply is the same. `get_op_values` reads the entries
 of the points a call names, for the run that made a version
 ([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
 
-For the viewer and MCP, one more op of this sort is its `background::Operation`
-constant and its arm of `Operation::of_op`, one `show_op_entry` call at its
+The tools of Convert to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model and Fill
+Surface Gaps have descriptions written for them. The report of a run of the last is also
+read a page at a time, worst first, under the indexes of the version at the cursor, by
+`get_fill_surface_gaps_report`
+([gui/mcp-server.md](gui/mcp-server.md#get_fill_surface_gaps_report)).
+
+For the viewer and MCP, one more op of this sort is one `show_op_entry` call at its
 place in the menu, and one `op_tool` call with its example calls in the catalog.
 
 **Expand All Track Views** is on four surfaces, each of which reads the op's
@@ -923,7 +1079,7 @@ refusals, are the op's, so each source of views in
 | The viewer: `Expand All Track Views...` on a reconstruction row's menu | a dialog, the property sheet of the params ([gui/edits/expand-all-track-views.md](gui/edits/expand-all-track-views.md) § "The settings dialog") | the *Geometry* section's *Min relative zncc* set to 0.5 |
 | MCP: `expand_all_track_views` | the params' keys as arguments beside `reconstruction_label`, each with the params' own JSON Schema ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.5 } }` |
 
-The viewer runs the op as the background task `Operation::EXPAND_ALL_TRACK_VIEWS`,
+The viewer runs the op as the background task `Expand all track views`,
 through `start_op`. The dialog and the tool hold no name of a setting: the dialog
 draws the sheet of the op's params schema, and the tool advertises and parses by
 the same schema.
@@ -954,7 +1110,8 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas, each output replacing
+members in order, with consistent ports and params schemas, a task name that is the
+title in sentence case, each output replacing
 an input of its object type that no other output replaces, or having a name that no
 input has; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
@@ -985,9 +1142,9 @@ an input with deleted, replaced
 and added points it refines
 the points at the asked indexes of the input, found again in the output by
 position, and reports them by the output's indexes; that a run asked only about
-points at infinity, on an input with points deleted and replaced, says that its
-input is unchanged, with one entry per live point at the index the point has in
-the input and the two points asked about among them; which counts of a report
+points at infinity, on an input with points deleted and replaced, gives the
+input merged, with one entry per point at its index there and the two points asked
+about among them; which counts of a report
 say that a point was written; that its check and its run
 refuse a deleted, a replaced and an out-of-range index, the run before it asks for a
 photograph; and that the reports'
@@ -1009,9 +1166,9 @@ the output and was not in the input; that at least one of the three points
 gains back the observation taken out of it; that no point loses or moves
 an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
-tracks and no edit. A run at a bar of 1, which no image reaches, says that
-its input is unchanged, and on an input with points deleted and replaced it has
-one status per live point, at the index the point has in that input. In the temporary
+tracks and no edit. A run at a bar of 1, which no image reaches,
+gives an input with points deleted and replaced merged, with one status per point at
+its index there. In the temporary
 workspace it checks that a run which builds the features and the index, one that finds
 both, one whose cache was given the photographs, and one with the index's source off
 each give the reconstruction and the report of `expand_track_views` called directly on
@@ -1043,17 +1200,44 @@ cancelled at its first stage after a load of its own, are both
 `OpError::Cancelled`; that the map of a
 prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
-map and values are the core step's; that a prune which retires nothing gives
-`Unchanged`, whose map keeps every index; and the labels and sentences of
-each op, which are also the ones the viewer writes for Refine All Normals,
-Expand All Track Views and Prune Covered Observations.
+map and values are the core step's; that a prune which retires nothing says so in
+its values and sentence; and the labels and sentences of
+each op, which are also the ones the viewer writes; and, for the three ops with no
+settings, that the output, map and values are the core method's on a value with
+pending edits and a point at infinity, that each refuses a value it has nothing to do
+on, and that the drop of patch surfaces clears where a photograph cannot be read, and
+asks for none where the value stores nothing to render.
+[`tests/fill_surface_gaps_ops.rs`](../crates/sfmtool-ops/tests/fill_surface_gaps_ops.rs)
+runs Fill Surface Gaps on a textured plane with two measured patches that are a site, on
+photographs the cache is given. It checks that the output and values are the core step's
+on the merged value, with and without pending edits and with a point at infinity, and
+that the map leads each point to itself and names the fill-in as created; that a run
+which writes no fill-in changes nothing; the settings of the schema; the sentence over a
+report of several sites; and that the values hold every site. The scene is in
+[`tests/support/gap_scene.rs`](../crates/sfmtool-ops/tests/support/gap_scene.rs) and that
+report in [`tests/support/gap_report.rs`](../crates/sfmtool-ops/tests/support/gap_report.rs),
+which the viewer's tests of the op include.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
+In `tests/run_contract.rs`, `a_finished_run_leaves_no_pending_edits` goes through the
+registry and holds every op that edits one reconstruction to the rule on pending edits, on an input
+with a moved, an added and a deleted point and a replaced one at infinity, at
+settings under which the op changes nothing where it has such settings: the next
+version has no pending edits, the map leads each live point to the same point and a
+deleted or replaced index nowhere, the values per point go by the next version's
+indexes, a run that changed nothing gives the content of the merge alone, and the
+same run on that output gives `Unchanged` with the same values. The test
+fails for an op that it does not name, until the op's settings that change nothing are
+added to it or it is listed as one that changes every input it takes. Resect
+Image reads files that the module does not build, so `tests/resect_ops.rs` makes the
+same assertions, which the two share in
+[`tests/support/pending_edits.rs`](../crates/sfmtool-ops/tests/support/pending_edits.rs).
 [`output/tests.rs`](../crates/sfmtool-ops/src/output/tests.rs) runs an op of its own
 through `DynOp` that replaces a track and a reconstruction and makes new tracks. It
 checks that each port's case arrives in the ports' order with the object itself, its
 maps or the new objects; that `replaced_reconstruction` gives the reconstruction
-without a copy, or "unchanged" with maps that keep every index; and that its error
+without a copy, or "unchanged" with maps that keep every index; that `DynOp::run`
+refuses an op that leaves pending edits, by either output; and that its error
 for any other output, and that of `TrackOutputs::into_next_track` for an unchanged
 track, name the op and the port. The exception Python raises for that error is checked
 through `_kernel_err_cases` ([python-progress.md](python-progress.md#test-support)).
@@ -1081,8 +1265,9 @@ checks `start_op` on Prune Covered Observations: the version holds what core
 gives at settings that are not the defaults; the version of a run that changes
 nothing shares the reconstruction of the one before it, is labelled with the
 sentence, leaves a clean node clean and the selection where it was, and is taken
-back by one Undo; a cancelled run pushes no version; the selection
-follows the op's map from an input with a deleted point; a run that gives a new
+back by one Undo (the version of such a run that merged pending edits is tested with
+Refine All Normals, in `tests/refine_all_normals.rs` beside it); a cancelled run pushes no version; the
+selection follows the op's map from an input with a deleted point; a run that gives a new
 object fails, naming the op and the port, and pushes no version; a refusal is the
 op's reason; and an op that takes a track is refused by what it declares.
 [`tests/context.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/context.rs)
@@ -1099,15 +1284,25 @@ and
 the second also checking what is kept with the version, and the SIFT index: a run
 that reads it is given the node's, builds it where it is missing, or is told that no
 image has features, and one that does not read it reads no keypoints.
+[`tests/patch_surfaces.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/patch_surfaces.rs)
+checks the two patch surface ops through `start_op`: the versions, Action Log
+sentences, phases, undo and redo, refusals that name the node as it is called when
+they are shown, and the refusal while a camera model proposal is open. The tests of Fill
+Surface Gaps, in `tests/fill_surface_gaps.rs` beside it, are listed in its spec
+([gui/edits/fill-surface-gaps.md](gui/edits/fill-surface-gaps.md#testing)). Drop Colour
+Model's tests are beside the calibrations'
+([gui/edits/drop-colour-model.md](gui/edits/drop-colour-model.md#testing)).
 [`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
 finds the values per point of a report that holds them at the top, in an option,
-in a list and in a variant, and checks that a release drops their entries alone.
+in a list and in a variant, and an `advanced` list, and checks that a release drops the
+entries per point alone.
 [`op_settings_prompt/tests.rs`](../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
 checks what the op's dialog says, runs and refuses, and that `Run` commits a
 camera held in hand before the op starts; and
 [`mcp/tests/edit.rs`](../crates/sfm-explorer/src/mcp/tests/edit.rs) that the
 tool's version holds what core gives, that it answers `changed: false` for a run
-that changes nothing, that the reply has the values of the run with a count for a
+that changes nothing and `changed: true` for one that only merged pending edits, that the
+reply has the values of the run with a count for a
 value per point, that a refused setting is named by its path, and that the
 tool too commits a held camera first.
 [`mcp/tests/op_values.rs`](../crates/sfm-explorer/src/mcp/tests/op_values.rs)
@@ -1132,8 +1327,14 @@ reading the photographs, and no `OpRefusedError`, before the run works on a poin
 checks, for the function of every op, that it gives what `run` gives at the same
 settings and at the defaults, that its signature has the schema's settings and
 defaults and no name twice, that its docstring describes each argument and says the
-same of the run's own arguments as every other, and that a refusal names the keyword. The
-two ops' own tests from Python are
+same of the run's own arguments as every other, and that a refusal names the keyword.
+[`test_patch_surface_and_colour_model_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_patch_surface_and_colour_model_ops_rust_bindings.py)
+checks the three ops with no settings against the methods of `SfmrReconstruction`,
+their words, refusals and cancel, and the drop without photographs.
+[`test_fill_surface_gaps_op_rust_bindings.py`](../tests/rust_bindings/ops/test_fill_surface_gaps_op_rust_bindings.py)
+checks Fill Surface Gaps against `sfmtool.bench.fill_surface_gaps` on the value with its
+pending edits merged, a run that writes no fill-in, and the refusals. The tests of Refine All Normals and Expand All
+Track Views from Python are
 [`test_refine_all_normals_rust_bindings.py`](../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
 and
 [`test_expand_all_track_views_rust_bindings.py`](../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py).

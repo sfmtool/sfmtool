@@ -819,7 +819,7 @@ impl AppState {
     /// ([`Self::push_measurement_version`]). A label the item holds already
     /// pushes no version and writes the no-effect row. Refused while a
     /// background task holds the node, on a view-only bench, and for a label
-    /// that is empty or only white space, in core's sentence. Whether a
+    /// the file does not store, in core's sentence. Whether a
     /// version was pushed, and what became of the commit, come back.
     pub(crate) fn set_bench_measurement_label(
         &mut self,

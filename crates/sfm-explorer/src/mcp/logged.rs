@@ -33,6 +33,7 @@ impl Command {
             Command::GetIntrinsicAdjustments { .. } => "get_intrinsic_adjustments",
             Command::GetColourModel { .. } => "get_colour_model",
             Command::GetColourRecords { .. } => "get_colour_records",
+            Command::GetColourResiduals { .. } => "get_colour_residuals",
             Command::GetPoint { .. } => "get_point",
             Command::ListMeasurements { .. } => "list_measurements",
             Command::GetMeasurementScale { .. } => "get_measurement_scale",
@@ -89,7 +90,6 @@ impl Command {
             Command::RetriangulatePoint { .. } => "retriangulate_point",
             Command::RetriangulateAllPoints { .. } => "retriangulate_all_points",
             Command::RefitAllPoints { .. } => "refit_all_points",
-            Command::FillSurfaceGaps { .. } => "fill_surface_gaps",
             Command::GetFillSurfaceGapsReport { .. } => "get_fill_surface_gaps_report",
             Command::RunOp { op, .. } => op.id(),
             Command::GetOpValues { .. } => "get_op_values",
@@ -107,11 +107,8 @@ impl Command {
             Command::ProposeCameraModel { .. } => "propose_camera_model",
             Command::CancelCameraModelProposal { .. } => "cancel_camera_model_proposal",
             Command::ConvertToEmbeddedPatches { .. } => "convert_to_embedded_patches",
-            Command::ConvertToPatchSurfaces { .. } => "convert_to_patch_surfaces",
-            Command::DropPatchSurfaces { .. } => "drop_patch_surfaces",
             Command::CalibrateColourModel { .. } => "calibrate_colour_model",
             Command::CalibrateUncalibratedImages { .. } => "calibrate_uncalibrated_images",
-            Command::DropColourModel { .. } => "drop_colour_model",
             Command::ClearInconsistentColour { .. } => "clear_inconsistent_colour",
             Command::GetBench { .. } => "get_bench",
             Command::GetBenchTrack { .. } => "get_bench_track",
@@ -213,13 +210,6 @@ impl Command {
                 reconstruction_label,
                 ..
             }
-            | Command::FillSurfaceGaps {
-                request:
-                    super::fill_surface_gaps::FillSurfaceGapsRequest {
-                        reconstruction_label,
-                        ..
-                    },
-            }
             | Command::DeleteCameraImage {
                 reconstruction_label,
                 ..
@@ -278,19 +268,10 @@ impl Command {
             | Command::ConvertToEmbeddedPatches {
                 reconstruction_label,
             }
-            | Command::ConvertToPatchSurfaces {
-                reconstruction_label,
-            }
-            | Command::DropPatchSurfaces {
-                reconstruction_label,
-            }
             | Command::CalibrateColourModel {
                 reconstruction_label,
             }
             | Command::CalibrateUncalibratedImages {
-                reconstruction_label,
-            }
-            | Command::DropColourModel {
                 reconstruction_label,
             }
             | Command::ClearInconsistentColour {
@@ -480,6 +461,7 @@ impl Command {
             | Command::GetIntrinsicAdjustments { .. }
             | Command::GetColourModel { .. }
             | Command::GetColourRecords { .. }
+            | Command::GetColourResiduals { .. }
             | Command::GetPoint { .. }
             | Command::ListMeasurements { .. }
             | Command::GetMeasurementScale { .. }
@@ -520,7 +502,6 @@ impl Command {
             | Command::RetriangulatePoint { .. }
             | Command::RetriangulateAllPoints { .. }
             | Command::RefitAllPoints { .. }
-            | Command::FillSurfaceGaps { .. }
             | Command::RunOp { .. }
             | Command::DeleteCameraImage { .. }
             | Command::MoveCameraImage { .. }
@@ -535,11 +516,8 @@ impl Command {
             | Command::BakeReconstructionTransform { .. }
             | Command::ScaleReconstructionToMedianMeasurement { .. }
             | Command::ConvertToEmbeddedPatches { .. }
-            | Command::ConvertToPatchSurfaces { .. }
-            | Command::DropPatchSurfaces { .. }
             | Command::CalibrateColourModel { .. }
             | Command::CalibrateUncalibratedImages { .. }
-            | Command::DropColourModel { .. }
             | Command::ClearInconsistentColour { .. }
             // The two bench steps whose row is an `Edit`, because each is one
             // (`specs/gui/edits/commit-track.md`, `specs/gui/annotation-view.md`).
@@ -720,6 +698,15 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             limit,
         } => format!(
             "get_colour_records {} {offset}..{}",
+            named(reconstruction_label),
+            offset.saturating_add(*limit)
+        ),
+        Command::GetColourResiduals {
+            reconstruction_label,
+            offset,
+            limit,
+        } => format!(
+            "get_colour_residuals {} {offset}..{}",
             named(reconstruction_label),
             offset.saturating_add(*limit)
         ),
