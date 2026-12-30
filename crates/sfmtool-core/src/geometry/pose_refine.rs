@@ -7,7 +7,7 @@
 //! pixel reprojection error — the robust companion to the minimal
 //! [`crate::geometry::absolute_pose`] estimator. Each round refits L2 by
 //! Levenberg–Marquardt on the best-fitting fraction of the correspondences,
-//! stepping over the local `SO(3) × ℝ³` perturbation of [`step_pose`] with an
+//! stepping over the local `SO(3) × ℝ³` perturbation of `step_pose` with an
 //! analytic Jacobian. Canonical camera frame throughout (the camera looks along
 //! `−Z`). Whether the camera sees a point is the rule of `geometry::pose_residual`:
 //! never for an observation whose pixel has no ray, and otherwise `z < 0` for
