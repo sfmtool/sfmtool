@@ -3900,7 +3900,12 @@ fn the_pin_pins_a_verdict_and_unpins_a_pinned_one() {
 #[test]
 fn hovering_a_name_shows_it_whole() {
     let cols = super::table::ColumnLayout::new(super::BodyMode::Edited);
-    for (column, x) in [("Name", cols.name_x()), ("Img", cols.image_x())] {
+    for (column, x) in [
+        ("Name", cols.name_x()),
+        ("Img", cols.image_x()),
+        // Two points in from the table's left edge, before the index.
+        ("the left edge", -8.0),
+    ] {
         let (state, id, _, mut panel, ctx) = on_the_bench();
         // A tooltip waits out `tooltip_delay` before it shows, which a
         // headless frame has no wall clock to pass.
@@ -4511,10 +4516,10 @@ fn a_row_that_clears_every_bar_but_loses_its_image_says_so() {
     );
 }
 
-/// The image's index stands first under *Img*, the crop
-/// after it under *Crop*, the patch tile after that under *Patch*, the
-/// masked-plane cells beside it under *Heights*, and the *Keep* column after
-/// them, none of them overlapping.
+/// The image's index stands first under *Img*, the crop after it under
+/// *Crop*, the patch tile after that under *Patch*, the masked-plane cells
+/// beside it under *Heights*, and the *Keep* column after them, none of them
+/// overlapping.
 #[test]
 fn the_crop_and_patch_columns_come_first_under_their_headings() {
     let cols = super::table::ColumnLayout::new(super::BodyMode::Edited);

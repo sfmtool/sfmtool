@@ -2197,9 +2197,9 @@ of these scrolls (`selected_row::SeenSelection`).
 - A click on a row, or on a mark of the view-direction term's picture, never
   scrolls the table.
 
-The image's index is the first column, under
-*Img*; the crop of the photograph around the patch's outline is the second,
-under *Crop*; the rendered tile is the third, under *Patch*; in Edited mode
+The image's index is the first column, under *Img*; the crop of the
+photograph around the patch's outline is the second, under *Crop*; the
+rendered tile is the third, under *Patch*; in Edited mode
 the cells the track's last *Masked Plane Normal* read are the fourth, under
 *Heights* (§ "The masked-plane cells"); and the verdict
 column follows them, *Keep* in Edited mode and *Verdict* in Viewed mode. The
