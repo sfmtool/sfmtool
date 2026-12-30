@@ -3794,7 +3794,9 @@ impl DrawnPhotograph {
         let px_per_point = n(&layout["window"]["scale_factor"]);
         viewer.wait_for(
             json!({ "panel_name": "image_detail" }),
-            &format!("Image Detail never drew photograph {image}"),
+            &format!(
+                "Image Detail never drew photograph {image} in a widget of the size its view reports"
+            ),
             |listing| {
                 let reply = viewer.ok("get_image_detail_view", json!({}));
                 let view = &reply["image_detail_view"];
