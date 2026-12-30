@@ -152,7 +152,7 @@ impl ImageDetail {
     ///
     /// While *Add vertices* is on, an unmodified press on the photograph is a
     /// new vertex's, whatever is drawn under it
-    /// ([`ImageDetail::new_vertex_target`]).
+    /// (`NewVertexTool::target`).
     ///
     /// `taken` is a press something else already holds, the bench layer's
     /// handle or Create Track Here's chord. A click on a mark or a line is the

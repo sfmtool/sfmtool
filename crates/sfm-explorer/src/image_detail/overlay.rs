@@ -724,8 +724,9 @@ impl ImageDetail {
                 response.new_edge = pixel;
                 ui.close();
             }
-            // Remove Vertex is there only on a mark of the focused edge item: it acts on that
-            // vertex, and every other entry on the pixel under it.
+            // Remove Vertex is there only on a mark of the focused edge item:
+            // it acts on that vertex, and every other entry on the pixel under
+            // it.
             if let Some(vertex) = vertex {
                 let button = egui::Button::new(remove_vertex_label(vertex.index));
                 let clicked = match bench.remove_vertex {
