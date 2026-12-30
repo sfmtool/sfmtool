@@ -798,11 +798,9 @@ step (`bench::ViewOnlyStep`):
 | A step on a track (`Track`) | *then put the point on the bench again.* |
 | Starting a cluster at a pixel (`NewCluster`) | *then start the cluster again.* |
 | Starting a measurement at a pixel (`NewMeasurement`) | *then start the measurement again.* |
-| An edit of a measurement item (`MeasurementEdit`) | *then edit the measurement again.* |
-| Committing a measurement item (`MeasurementCommit`) | *then commit the measurement again.* |
 | Starting an edge at a pixel (`NewEdge`) | *then start the edge again.* |
-| An edit of an annotation item (`AnnotationEdit`) | *then edit the annotation again.* |
-| Committing an annotation item (`AnnotationCommit`) | *then commit the annotation again.* |
+| An edit of an annotation item, a measurement or an edge (`AnnotationEdit`) | *then edit the annotation again.* |
+| Committing an annotation item, a measurement or an edge (`AnnotationCommit`) | *then commit the annotation again.* |
 
 A track put on the bench from a point is rebuilt with a patch frame when its
 point is put on the bench again (below). A start at a pixel put nothing on the
@@ -1986,12 +1984,13 @@ item and one `EdgeStep`:
 | `SetSides` | `set_edge_sides` | `Set the sides of edge #1 to left` |
 | `Reverse` | `reverse_edge` | `Reversed edge #1` |
 | `RemoveVertex` | `remove_edge_vertex` | `Removed vertex 1 of edge #1` |
-| `SetLabel` | `set_annotation_label` | `Set the label of edge #1 to "rim"` |
 
-The label field in Annotation View's header makes the `SetLabel` step. The item
-keeps its bench label and its place on the bench, so it stays focused, and an
-undo takes the step back and a redo makes it again as
-for any bench step. A step that leaves the item as the file would store it
+The label field in Annotation View's header makes the label step a measurement
+item has too, `AppState::set_bench_annotation_label`, with core's
+`set_annotation_label` for an edge: `Set the label of edge #1 to "rim"`. After
+any of these steps the item keeps its bench label and its place on the bench,
+so it stays focused, and an undo takes the step back and a redo makes it again
+as for any bench step. A step that leaves the item as the file would store it
 (the label it has, the flags it has, a pixel that is the same `float32`)
 pushes no version and writes the no-effect row (`Set the label of edge #1 to
 "rim": no effect, it has that label already`). Adding, removing and reversing
@@ -2854,7 +2853,7 @@ measurement tool refusing an annotation item.
 
 The one selection of a stored annotation is covered on a
 reconstruction that stores five measurements and three edges
-(`annotations::fixture::measured_and_edged_state`).
+(`annotations::edge::fixture::measured_and_edged_state`).
 `annotations/tests.rs`: selecting an edge deselecting the
 selected measurement and its endpoint, and the reverse, each with one
 `Selected …` row; a Ctrl-click replacing the other kind and then clearing the

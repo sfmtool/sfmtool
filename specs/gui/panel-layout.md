@@ -163,7 +163,7 @@ feature, a Track Table row or the Scene tree's `selected:` row that does the
 same), and Image Detail's *Start cluster on the bench
 here*, each show Track View; a double-click on a Bench row in the Scene tree
 shows Track View or Annotation View, the panel that edits the item; a
-double-click on a Measurements or an Annotations row shows Annotation View; one
+double-click on an Annotations row shows Annotation View; one
 on the Colour Model row shows the Colour Model panel; and that panel's *List in
 Track Table* shows the Track Table. Those go through
 `AppState::show_panel_beside(tab, from)`, where `from` is the panel the

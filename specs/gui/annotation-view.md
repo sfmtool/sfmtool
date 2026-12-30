@@ -760,13 +760,13 @@ what the file stores.
   label, then the edge's own label, or *No label* for one that is empty or
   only white space.
 - **The count line**: `3 vertices in 2 images`, as the Scene tree's row has it
-  (`annotations::count_text`).
+  (`annotations::edge::count_text`).
 - **One row per vertex**, in the edge's order, of three lines: its index and
   its image's name (`Vertex 0  IMG_0004.jpg`); its pixel and its tangent
   (`(412.3, 230.5)  tangent (0.600, 0.800)`), the edge's unit direction there
   pointing the way the vertex index increases; and on which sides of the edge
   there is a surface, in words (`surface on the left`, `surface on the right`,
-  `surface on the left and right`; `annotations::sides_words`). Its hover text
+  `surface on the left and right`; `annotations::edge::sides_words`). Its hover text
   gives the whole name and the numbers unrounded.
 
 **An edge item**, with the **Edit** box ticked, has the same count line
@@ -791,7 +791,7 @@ and rows, read from the item, under:
   Commit replaces it`, or `From no stored row: Commit adds it as a new row`
   where its origin resolves to none; and the edge's own label in a **Label**
   field. The field is a measurement's label field: Enter or a click elsewhere
-  makes the label step (`AppState::step_bench_edge`), Escape puts back
+  makes the label step (`AppState::set_bench_annotation_label`), Escape puts back
   what the item holds, a field left with the text it had makes no step, and an
   empty label is refused in one failed row. It is greyed while a background
   task holds the node and on a view-only bench. Text being typed belongs to the
@@ -861,10 +861,10 @@ The selected vertex stays selected through a tick and a clearing, an edge's wher
 the stored row and the item hold the same vertices ([bench.md](bench.md) § "The selected
 vertex").
 
-A double-click on a Measurements or an Annotations row and *Edit on Bench* in
+A double-click on an Annotations row and *Edit on Bench* in
 its menu do what a tick does, and raise the panel. On a `sift_files` reconstruction the
 measurement goes on the bench and is viewed as on any other, and its commit is
-refused with the view-only sentence, ending *then commit the measurement
+refused with the view-only sentence, ending *then commit the annotation
 again.* ([bench.md](bench.md) § "A view-only bench").
 
 **While an annotation item is focused**, the selected annotation is its origin
@@ -965,7 +965,7 @@ is committed in the same version (§ "Auto-Commit").
   label already`).
 - **Both are refused** while a background task holds the node and on a
   view-only bench, with the shared sentence (`AppState::bench_edit_refusal`),
-  which on a view-only bench ends *then edit the measurement again.*
+  which on a view-only bench ends *then edit the annotation again.*
   The fields are then greyed, with that sentence as their hover text.
 
 ### Switching an endpoint's image
@@ -1327,9 +1327,8 @@ refuses the commit (`AppState::edge_awaits_second_vertex`): every new edge
 passes through that state, so its line is in the ordinary text colour.
 
 **While Auto-Commit is ticked, *Commit* is shown only where the item holds
-what its row does not** (`AppState::annotation_uncommitted` and
-`AppState::annotation_uncommitted`, which ask core's commit of the kind whether
-it would write): after a refused commit,
+what its row does not** (`AppState::annotation_uncommitted`, which asks core's
+commit of the item's kind whether it would write): after a refused commit,
 after the stored row is deleted, after an undo back across a commit made with
 the box clear, and after an image delete drops the row. Elsewhere it is
 hidden, since it would do nothing. *Discard* and *Rename* stay.

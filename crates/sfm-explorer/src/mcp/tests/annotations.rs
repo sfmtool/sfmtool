@@ -938,6 +938,27 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
     );
 }
 
+/// `list_annotations` gives the distances and then the edges, each numbered
+/// within its kind, and counts both kinds.
+#[test]
+fn list_annotations_gives_the_distances_and_then_the_edges() {
+    let (mut state, _, mut viewer) = measured_and_edged();
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 5, "edge": 3 })
+    );
+    let named: Vec<Value> = listed["annotations"]
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|row| json!([row["annotation_kind"], row["annotation_index"]]))
+        .collect();
+    let distances = (0..5).map(|index| json!(["distance", index]));
+    let edges = (0..3).map(|index| json!(["edge", index]));
+    assert_eq!(named, distances.chain(edges).collect::<Vec<_>>());
+}
+
 // ── `select_annotation` and the one selection ────────────────────────────
 
 /// A reconstruction that stores five measurements and three edges.
