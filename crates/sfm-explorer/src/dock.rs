@@ -1773,11 +1773,6 @@ impl TabContext<'_> {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
-        if let Some(measurement) = response.delete_measurement {
-            if let Err(why) = self.state.delete_annotation(measurement) {
-                self.state.action_log.fail(Kind::Edit, why);
-            }
-        }
         if let Some(annotation) = response.delete_annotation {
             if let Err(why) = self.state.delete_annotation(annotation) {
                 self.state.action_log.fail(Kind::Edit, why);

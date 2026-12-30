@@ -2983,7 +2983,7 @@ fn annotation_view_opens_from_the_panels_menu() {
     );
 }
 
-/// A double-click on a Measurements row in the Scene tree puts the
+/// A double-click on a distance in the Scene tree puts the
 /// measurement on the bench, selects it and raises Annotation View on the
 /// item, which draws its toolbar, with *Auto-Commit* ticked and no *Commit*
 /// while the row holds the item, its header and its two endpoint blocks. Its

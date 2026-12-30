@@ -623,7 +623,7 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
         .expect("the delete runs");
     assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
-    assert_eq!(measurement_count(node.edited().measurements()), 3);
+    assert_eq!(node.edited().measurements().distance_measurement_count(), 3);
     assert_eq!(
         distance_rows(node.edited().measurements())[1].label,
         "bare pixel"
@@ -706,7 +706,7 @@ fn deleting_an_image_of_mismatched_measurement_columns_does_not_panic() {
     // Rows 0 to 3 name images 0 and 1 only and survive, and row 4 names
     // none.
     let node = state.node(id).unwrap();
-    assert_eq!(measurement_count(node.edited().measurements()), 5);
+    assert_eq!(node.edited().measurements().distance_measurement_count(), 5);
     assert_eq!(
         distance_rows(node.edited().measurements())[4].endpoints,
         [None, None]

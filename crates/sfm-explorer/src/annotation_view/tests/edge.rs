@@ -142,7 +142,7 @@ fn wheel_down() -> egui::Event {
     }
 }
 
-/// With nothing selected the panel lists the edges under the measurements as
+/// With nothing selected the panel lists the edges under the distances as
 /// the Scene tree lists them, and a click on one reports it. A
 /// reconstruction that stores neither says so.
 #[test]
@@ -151,7 +151,7 @@ fn the_empty_state_lists_the_edges_and_a_link_selects_one() {
     let mut driver = Driver::new(&state, SIZE);
     for text in [
         NOTHING_SELECTED,
-        "The measurements measured stores:",
+        "The distances measured stores:",
         "The edges measured stores:",
         "Edge #0  ridge  3 vertices in 3 images",
         "Edge #2  eave  3 vertices in 2 images",
@@ -177,7 +177,7 @@ fn the_empty_state_lists_the_edges_and_a_link_selects_one() {
     for _ in 0..3 {
         let driver = Driver::new(&state, SIZE);
         assert!(!driver.paints("edged stores no annotations."));
-        assert!(!driver.paints("The measurements edged stores:"));
+        assert!(!driver.paints("The distances edged stores:"));
         state.delete_annotation(edge(id, 0)).unwrap();
     }
     let driver = Driver::new(&state, SIZE);

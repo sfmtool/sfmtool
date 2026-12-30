@@ -1513,9 +1513,9 @@ impl AnnotationView {
     }
 
     /// No annotation selected: one line saying so, then the reconstruction's
-    /// annotations, its measurements and then its edges, each as a link that
+    /// annotations, its distances and then its edges, each as a link that
     /// selects it, so the panel is usable without the Scene tree. The lists
-    /// scroll, so a long list of measurements does not put the edges out of
+    /// scroll, so a long list of distances does not put the edges out of
     /// reach.
     fn show_empty_state(
         &mut self,
@@ -1537,7 +1537,7 @@ impl AnnotationView {
                 }
                 if !rows.is_empty() {
                     ui.add_space(4.0);
-                    ui.weak(format!("The measurements {} stores:", node.label));
+                    ui.weak(format!("The distances {} stores:", node.label));
                 }
                 let unit = node.recon().metadata.world_space_unit.as_deref();
                 for (index, row) in rows.iter().enumerate() {

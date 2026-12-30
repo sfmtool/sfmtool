@@ -197,11 +197,6 @@ pub(crate) fn distance_rows(measurements: &MeasurementsData) -> Vec<DistanceRow>
         .collect()
 }
 
-/// How many measurements of every kind `measurements` holds.
-pub(crate) fn measurement_count(measurements: &MeasurementsData) -> usize {
-    measurements.distance_measurement_count()
-}
-
 /// What one version reads its measurements as: each distance measurement's
 /// endpoints resolved, in stored order.
 #[derive(Debug, Clone, Default, PartialEq)]

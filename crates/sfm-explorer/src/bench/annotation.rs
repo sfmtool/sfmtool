@@ -22,7 +22,7 @@ use sfmtool_core::bench::{self, Bench, BenchItem, EditableAnnotation, EditableMe
 use sfmtool_core::EditedReconstruction;
 
 use crate::action_log::{version_step_text, Kind};
-use crate::annotations::{AnnotationKind, AnnotationRef, DistanceRef, EdgeRef};
+use crate::annotations::{AnnotationRef, DistanceRef, EdgeRef};
 use crate::bench::{another_kind_of_item, FocusedItem, ViewOnlyStep};
 use crate::document::{AnnotationMap, MeasurementMap, PointMap, StoredRowMaps};
 use crate::scene::{ReconId, SceneNode};
@@ -80,10 +80,11 @@ impl<'a> AnnotationItem<'a> {
     }
 
     /// Its kind.
-    pub(crate) fn kind(self) -> AnnotationKind {
+    #[cfg(feature = "mcp")]
+    pub(crate) fn kind(self) -> crate::annotations::AnnotationKind {
         match self {
-            Self::Distance(_) => AnnotationKind::Distance,
-            Self::Edge(_) => AnnotationKind::Edge,
+            Self::Distance(_) => crate::annotations::AnnotationKind::Distance,
+            Self::Edge(_) => crate::annotations::AnnotationKind::Edge,
         }
     }
 
@@ -297,8 +298,8 @@ fn commit_refused(label: &str, refusal: &str) -> String {
 /// annotation item to go back to: the ways in.
 pub(crate) fn nothing_to_edit() -> String {
     "Nothing to edit: select an annotation, double-click a row in the \
-     Scene tree's Measurements or Annotations group, or double-click an item in its \
-     Bench Measurements or Bench Annotations group."
+     Scene tree's Annotations group, or double-click an item in its Bench Measurements or \
+     Bench Annotations group."
         .to_string()
 }
 

@@ -9,7 +9,7 @@
 //! of its own kind.
 
 use super::*;
-use crate::annotations::distance::{measurement_count, DistanceRef, EndpointSide};
+use crate::annotations::distance::{DistanceRef, EndpointSide};
 use crate::annotations::edge::fixture::measured_and_edged_state;
 use crate::click::Click;
 use crate::scene::{ImageRef, PointRef};
@@ -36,7 +36,7 @@ fn log_texts(state: &AppState) -> Vec<String> {
 /// How many measurements node `id` stores at the version it shows.
 fn measurements_stored(state: &AppState, id: ReconId) -> usize {
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
-    measurement_count(node.edited().measurements())
+    node.edited().measurements().distance_measurement_count()
 }
 
 /// Selecting an edge deselects the selected measurement and its endpoint,
