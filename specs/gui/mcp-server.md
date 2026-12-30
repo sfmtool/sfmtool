@@ -1967,7 +1967,7 @@ vertex's own image, pointing the way the vertex index increases, and
 `surface_left` and `surface_right` say whether there is a surface to the left
 and to the right of the edge there, left and right being a driver's when
 driving along the tangent on the image
-([sfmr-file-format.md](../formats/sfmr-file-format.md#12-annotations-optional-version-21)).
+([sfmr-file-format.md](../formats/sfmr-file-format.md#10-annotations-optional-version-17)).
 The pixel and the tangent are the file's `float32` values, so a tangent
 entered as `0.6` reads as the nearest `float32`. An edge's document holds what
 the file stores and no 3D position of a vertex.

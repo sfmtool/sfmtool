@@ -16,8 +16,8 @@ merged.
 The kernel lives in
 [point_correspondence.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence.rs),
 bound as `sfmtool.analysis.find_point_correspondences` and
-`merge_points_and_tracks`, and `merge_measurements` and `merge_annotations`
-beside it
+`merge_points_and_tracks`, and `merge_distance_annotations` and
+`merge_edge_annotations` beside it
 ([analysis/core.rs](../../../crates/sfmtool-py/src/analysis/core.rs)). The Python
 side wraps it twice: [_point_correspondence.py](../../../src/sfmtool/_point_correspondence.py)
 for the pairwise finders, and
@@ -241,12 +241,12 @@ its pose refinement ([merge/pose_refinement.py](../../../src/sfmtool/merge/pose_
 fits each image to the merged `keypoints_xy` and leaves the observations of a
 point at infinity out of PnP, which takes Euclidean positions only.
 
-## Merging distance measurements (`merge_measurements`)
+## Merging distances (`merge_distance_annotations`)
 
-`merge_measurements(reconstructions, image_mapping)`, in
-[point_correspondence/measurements.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/measurements.rs)
-and bound as `sfmtool.analysis.merge_measurements`, gives the
-[distance measurements](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
+`merge_distance_annotations(reconstructions, image_mapping)`, in
+[point_correspondence/distance_annotations.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/distance_annotations.rs)
+and bound as `sfmtool.analysis.merge_distance_annotations`, gives the
+[distances](../../formats/sfmr-file-format.md#distances-annotationsdistance)
 of a merge: the first input's rows, then the rows each later input adds, with
 their image indexes mapped through the `image_mapping` that
 `merge_points_and_tracks` takes. It reads no point and no pose.
@@ -278,24 +278,24 @@ of `image_mapping` out of range is the `MergePointsAndTracksError` that
 `merge/reconstructions.py` prints the counts and the conflicts
 ([merge-command.md](../../cli/reconstruction/merge-command.md#distance-measurements)).
 
-## Merging edges (`merge_annotations`)
+## Merging edges (`merge_edge_annotations`)
 
-`merge_annotations(reconstructions, image_mapping)`, in
-[point_correspondence/annotations.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/annotations.rs)
-and bound as `sfmtool.analysis.merge_annotations`, gives the
+`merge_edge_annotations(reconstructions, image_mapping)`, in
+[point_correspondence/edge_annotations.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/edge_annotations.rs)
+and bound as `sfmtool.analysis.merge_edge_annotations`, gives the
 [edges](../../formats/sfmr-file-format.md#edges-annotationsedge) of a merge:
 the first input's edges, then the edges each later input adds, each vertex's
 image index mapped through the `image_mapping` that `merge_points_and_tracks`
 takes. It reads no point and no pose.
 
 ```rust
-pub fn merge_annotations(
+pub fn merge_edge_annotations(
     reconstructions: &[&SfmrReconstruction],
     image_mapping: &[Vec<(usize, u32)>],
-) -> Result<MergedAnnotations, MergePointsAndTracksError>;
+) -> Result<MergedEdgeAnnotations, MergePointsAndTracksError>;
 
-pub struct MergedAnnotations {
-    pub annotations: AnnotationsData, // no kind present when no edge is kept
+pub struct MergedEdgeAnnotations {
+    pub edge: Option<EdgeAnnotationsData>, // None when no edge is kept
     pub repeated: usize,         // edges left out: an earlier input holds the same edge
     pub dropped_vertices: usize, // vertices in an image the mapping leaves out
     pub dropped_edges: usize,    // edges left with fewer than two vertices
@@ -329,8 +329,8 @@ in other images: it keeps both. Edges are compared between inputs, never
 within one. An entry of `image_mapping` out of range is the
 `MergePointsAndTracksError` that `merge_points_and_tracks` gives for it.
 
-`merge/reconstructions.py` passes the merged annotations to the merged
-reconstruction and prints the counts
+`merge/reconstructions.py` passes the merged distances and edges to the merged
+reconstruction as one `annotations` dict and prints the counts
 ([merge-command.md](../../cli/reconstruction/merge-command.md#edges)).
 
 ## Consumers
@@ -351,10 +351,10 @@ points at infinity (with a finite point, with each other, with cancelling
 directions, and inside a correspondence group), the choice of a merged point's
 normal and confidence, and of an observation's keypoint and readings, and the
 `embedded_patches` rejection.
-`point_correspondence/measurements/tests.rs` covers the merge of the distance
+`point_correspondence/distance_annotations/tests.rs` covers the merge of the distance
 measurements: the image mapping, repeats in either endpoint order and unit,
 conflicts, an absent length and an absent endpoint.
-`point_correspondence/annotations/tests.rs` covers the merge of the edges:
+`point_correspondence/edge_annotations/tests.rs` covers the merge of the edges:
 the image mapping, a repeat, an edge that differs in one part of one vertex or
 in the order of its vertices, edges of one input, a vertex in an unmapped
 image and an edge left with too few, and columns that disagree in length.

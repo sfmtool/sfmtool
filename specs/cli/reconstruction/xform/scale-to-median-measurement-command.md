@@ -55,8 +55,8 @@ sfm xform in.sfmr out.sfmr \
   --scale-to-median-measurement mm
 ```
 
-The measurements are the `.sfmr` file's own `measurements/distance/` section
-([sfmr-file-format.md](../../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)),
+The measurements are the `.sfmr` file's own distances, its `annotations/distance/` entries
+([sfmr-file-format.md](../../../formats/sfmr-file-format.md#distances-annotationsdistance)),
 which SfM Explorer's Annotation View writes
 ([gui/annotation-view.md](../../../gui/annotation-view.md)). The step reads
 nothing else: no side file and no Point ID.

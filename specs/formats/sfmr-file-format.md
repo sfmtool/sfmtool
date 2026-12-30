@@ -822,8 +822,12 @@ JSON structure describing the reconstruction:
   "rig_count": 1,
   "sensor_count": 6,
   "frame_count": 3,
-  "frame_count": 3,
-  "annotation_distance_count": 2ersion`: Format version number, `19` (see [Format versions](#format-versions)).
+  "annotation_distance_count": 2
+}
+```
+
+**Field descriptions:**
+- `version`: Format version number, `22` (see [Format versions](#format-versions)).
 - `feature_source`: (required) How each observation's 2D coordinate is carried
   — `"sift_files"` (a reference into a per-image `.sift` file) or
   `"embedded_patches"` (an inline patch-derived keypoint). A file is wholly one

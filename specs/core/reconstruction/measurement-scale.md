@@ -13,8 +13,8 @@ measurements that give no factor and why. Multiplying the reconstruction's
 coordinates by the factor puts it in that unit.
 
 The measurements are the `.sfmr` file's own
-([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
-§ 10 "Measurements", the distance kind). Each end of one is a pixel in an
+([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distances-annotationsdistance)
+§ 10 "Annotations", the distance kind). Each end of one is a pixel in an
 image, and [measurement-endpoint.md](measurement-endpoint.md) is how that pixel
 is read as a 3D position. The factor is what a person applies to give the
 reconstruction a unit from what it stores; the statistics are what they check
@@ -43,7 +43,7 @@ Python reaches it as `SfmrReconstruction.distance_measurement_scale`
 pub const SCALE_DISAGREEMENT_PERCENT: f64 = 5.0;
 
 pub fn distance_measurement_scale(
-    measurements: &MeasurementsData,
+    annotations: &AnnotationsData,
     readings: &[ResolvedDistanceMeasurement], // one per stored measurement
     unit: LengthUnit,                         // the unit to scale to
 ) -> Result<DistanceMeasurementScale, DistanceMeasurementScaleError>;
@@ -105,9 +105,9 @@ result on the scene node (`SceneNode::measurement_readings`,
 where its Scale to Median Measurement dialog reads them afresh every frame;
 taking `&[ResolvedDistanceMeasurement]` lets a caller holding them reuse them,
 and one that does not makes them with one call to
-`resolve_distance_measurements`. It takes `MeasurementsData`, the whole
-section, because that is what `EditedReconstruction::measurements` gives: a
-version's measurements are its own where an edit set them, so a caller reads
+`resolve_distance_measurements`. It takes `AnnotationsData`, the whole
+section, because that is what `EditedReconstruction::annotations` gives: a
+version's annotations are its own where an edit set them, so a caller reads
 them from the edited value rather than from the base. The readings must be the
 same version's, paired with the measurements by index; a count that differs
 from the stored measurements' is refused as `ReadingCountMismatch` rather than
@@ -161,7 +161,7 @@ use sfmtool_core::{LengthUnit, RotQuaternion, Se3Transform};
 
 let edited = EditedReconstruction::new(Arc::new(recon));
 let readings = resolve_distance_measurements(&edited, &MeasurementEndpointOptions::default());
-let scale = distance_measurement_scale(edited.measurements(), &readings, LengthUnit::Millimetre)?;
+let scale = distance_measurement_scale(edited.annotations(), &readings, LengthUnit::Millimetre)?;
 if scale.statistics.disagrees {
     for f in &scale.factors {
         println!("measurement {}: {:+.1}%", f.index, f.deviation_percent);

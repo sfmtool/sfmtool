@@ -196,8 +196,8 @@ pub(crate) fn distance_result(
     resolved: &ResolvedDistanceMeasurement,
     world_space_unit: Option<&str>,
 ) -> DistanceResult;
-/// A version's stored distance rows, read from the value's measurements.
-pub(crate) fn distance_rows(measurements: &MeasurementsData) -> Vec<DistanceRow>;
+/// A version's stored distance rows, read from the value's annotations.
+pub(crate) fn distance_rows(annotations: &AnnotationsData) -> Vec<DistanceRow>;
 /// A measurement item's live readings against a version.
 pub(crate) fn item_reading(edited: &EditedReconstruction,
                            item: &EditableMeasurement) -> ItemReading;
@@ -458,7 +458,7 @@ scaled alignment still reports the file's own error.
 
 A measurement may state no distance and may have an endpoint not placed, as
 the file allows
-([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)).
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#distances-annotationsdistance)).
 One with both endpoints and no stated distance is a ruler: it reads the
 reconstruction's distance between two places, which is what a person wants
 once the reconstruction has a scale. A distance measurement's result

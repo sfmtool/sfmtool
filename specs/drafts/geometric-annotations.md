@@ -16,9 +16,9 @@ makes every editing step on an edge on its bench over MCP, so that an edge
 of two or more vertices is built, edited and committed there from nothing
 (the step tools part of step 4). Their
 text is in
-[formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
+[formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#10-annotations-optional-version-17),
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
-[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations),
+[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_edge_annotations),
 [core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
 [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
 [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) and
@@ -76,10 +76,13 @@ edge are one selected vertex of the selected annotation
 (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
 The viewer's state and the `selection` block are built that way (panel step P5),
 and so are the Scene tree's one *Annotations* group, the MCP tools and the names
-in the viewer's code (panel step P6). The text below on the steps before P6 has
-the tools under the names they had then.
+in the viewer's code (panel step P6), and the `.sfmr` format, which stores the
+distances under `annotations/distance/` beside the edges, with core's and
+Python's names for them (panel step P7). The text below on the steps before P6
+has the tools under the names they had then, and that on the steps before P7
+the file's section `measurements/` and the names that followed it.
 Decided by the maintainer: the
-edges are stored in a section of their own beside `measurements/`, not as a
+edges are stored in a section of their own, `annotations/`, not as a
 kind of measurement, and that section is made to hold several kinds of
 geometric annotation, the edge first and a corner later
 (§ "[Where it is stored](#1-where-it-is-stored-and-what-it-is-called)"); in
@@ -146,7 +149,7 @@ as it projects into the image. A vertex's flags restrict which of that
 rule's candidates the vertex takes. The file still stores no 3D position.
 
 It added a section to
-[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#12-annotations-optional-version-21)
+[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#10-annotations-optional-version-17)
 (step 1) and a third kind of item to core's bench
 ([core/bench/bench.md](../core/bench/bench.md),
 [core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
@@ -168,7 +171,7 @@ that reads a measurement endpoint as a 3D position
 
 A reconstruction can store distance measurements: lengths between two
 **endpoints**, each a pixel in one image and not a 3D point
-([formats/sfmr-file-format.md § 10 "Measurements"](../formats/sfmr-file-format.md#10-measurements-optional-version-17)).
+([formats/sfmr-file-format.md § 10 "Annotations"](../formats/sfmr-file-format.md#10-annotations-optional-version-17)).
 This draft proposes that it can also store **edges drawn in its
 photographs**. An edge is a polyline in the scene, marked through the
 photographs. Each of its vertices is a pixel in one image, stored as a
@@ -234,10 +237,11 @@ designs no step that uses them (§ "[Not in this draft](#not-in-this-draft)").
 
 ## What exists
 
-The draft builds on these, each checked against the code:
+The draft builds on these, as they were before panel step P7 moved the
+distances:
 
 - **The `measurements/` section**
-  ([formats/sfmr-file-format.md § 10](../formats/sfmr-file-format.md#10-measurements-optional-version-17)).
+  ([formats/sfmr-file-format.md § 10](../formats/sfmr-file-format.md#10-annotations-optional-version-17)).
   One subdirectory per kind, each with its own `metadata.json.zst` and
   columns; `distance/` is the only kind. A kind is present if and only if
   its metadata is, and then has at least one row. Its count is a top-level
@@ -265,7 +269,7 @@ The draft builds on these, each checked against the code:
 - **The format-version rule**
   ([formats/format-versions.md § "When a format's version changes"](../formats/format-versions.md#when-a-formats-version-changes)):
   a new optional entry changes the version, and so does a change to what a
-  hash covers. `SFMR_FORMAT_VERSION` is 21.
+  hash covers.
 - **The editable measurement**
   ([core/bench/editable-measurement.md](../core/bench/editable-measurement.md)).
   `MeasurementKind` has one variant, `Distance`. `EditableMeasurement` holds
@@ -357,6 +361,11 @@ The first two sentences of the answer are the reason for
 § "[Step plan](#step-plan)".
 
 ## 1. Where it is stored and what it is called
+
+*Changed since* by the maintainer's decision of 2026-12-29: a distance is a kind
+of annotation, stored under `annotations/distance/` from version 22, with the
+count `annotation_distance_count` (panel step P7). What follows is the choice
+as it was made before that.
 
 **Decided:** a sibling section of `measurements/`, which holds geometric
 annotations of several kinds. The maintainer: "Probably a sibling section.
@@ -650,7 +659,7 @@ Two rules are left open because they depend on the editing steps (§ 6):
   annotations need what the measurements have, a kind enum, an editable
   item, a place in `ImageSet` and in `EditedReconstruction`'s overlay beside
   the measurements of the value's own
-  ([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md#measurements-of-the-values-own)),
+  ([core/reconstruction/edited-reconstruction.md](../core/reconstruction/edited-reconstruction.md#annotations-of-the-values-own)),
   a row map in the viewer's history, and a Scene tree group. Under
   `measurements/` they would have shared those, at the cost of every one of
   those readers meeting a kind with no quantity.
@@ -1581,7 +1590,7 @@ A vertex in a dropped image is dropped there with no other image looked for;
 the switch to another image below is step 10. Step 2 built `sfm merge`'s
 rule in the form this section describes below, the test that leaves out only
 an exact copy
-([core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations));
+([core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_edge_annotations));
 whether the merge should also treat two edges that differ as one stays open.
 
 **A file without annotations reads as before.** The section is optional. A
@@ -2956,7 +2965,8 @@ of its own. It changes what these rows of
 - **The file format.** `measurements/` and `annotations/` stay sibling
   sections, each with its kinds, its counts and its hash, as the maintainer
   decided (§ 1). The decision above is about the viewer's panel and
-  selection, and stores nothing.
+  selection, and stores nothing. Panel step P7 has since made them one
+  section.
 - **Core's editable types and the bench.** `EditableMeasurement` and
   `EditableAnnotation` stay two kinds of item with their own steps and
   commits, and the bench's item kinds stay `measurement` and `annotation`.
@@ -2976,7 +2986,8 @@ of its own. It changes what these rows of
   pair.
 - **The Python API.** `SfmrReconstruction.measurements` and `.annotations`,
   the counts, the `sfmtool.bench` functions and `sfmtool.fileio`'s keys are
-  untouched: none of them knows of a panel or a selection.
+  untouched: none of them knows of a panel or a selection. Panel step P7 has
+  since made the first two one, with the format's names.
 - **The measurement's own behaviour in the panel**: its bodies, its steps,
   its drawing and its Auto-Commit are as today.
 
@@ -2999,11 +3010,10 @@ This replaces the earlier rule, that Annotation View is the panel's name and a
 measurement is not spoken of as an annotation. The viewer's selection and its
 spec text follow it, and so do the `selection` block of `get_scene` (panel step
 P5), the MCP tools, the Scene tree's group and the names of the viewer's modules
-and files (panel step P6). Not yet changed: the `.sfmr`
-format's two sections, core's two families of types and the Python names. The
-format's `annotations/` section
-still holds the edges and not the distances, so the names that follow the
-section, `AnnotationsData` or `put_annotation` for instance, cover the edges
+and files (panel step P6), and the `.sfmr` format with core's and Python's names
+for what it stores (panel step P7). Not changed: core's two editable items on the
+bench, the editable measurement for a distance and the editable annotation for
+an edge, so `put_annotation` and `commit_annotation` cover the edges
 alone. The word has another use that the MCP catalog has to keep apart, a tool's
 annotations (§ 1).
 
@@ -3435,7 +3445,7 @@ can carry the edges.
    *Built.* The section's types and rules are in
    [`annotations.rs`](../../crates/sfmtool-sfmr-format/src/annotations.rs),
    read, written and verified beside the measurements; the format's text is
-   [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
+   [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#10-annotations-optional-version-17),
    and what a reconstruction in memory, each operation, the Python surface
    and each command do with the edges is
    [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md).
@@ -3486,7 +3496,7 @@ can carry the edges.
    Python surface and what each command does are in
    [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
    the merge of the edges in
-   [core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)
+   [core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_edge_annotations)
    and
    [cli/reconstruction/merge-command.md § "Edges"](../cli/reconstruction/merge-command.md#edges),
    and the line of `sfm inspect` in
@@ -3506,7 +3516,7 @@ can carry the edges.
      are not compared and the earlier edge keeps its label, and the edges of
      one input are not compared with each other.
    - *A vertex whose image the merge leaves out.* `sfm merge` keeps every
-     image, so it has none. `merge_annotations` takes any image mapping, and
+     image, so it has none. `merge_annotations`, since renamed `merge_edge_annotations`, takes any image mapping, and
      for one that leaves an image out it drops the vertex, and an edge left
      with fewer than two, as the image subset does, and returns both counts,
      which `sfm merge` would print.
@@ -4466,7 +4476,23 @@ position in its row, and the framing of an edge on a double-click.
     and the edge items, in the bench's own order, which is the order `get_bench`
     lists them in, and not the distances first as the stored group has them.
   - *Not built in this step:* anything of the `.sfmr` format, core or the Python
-    names.
+    names, which P7 has changed since.
+
+- **P7. One section in the file.** Decided by the maintainer on 2026-12-29:
+  "Let's move the distances into the annotations directory as you recommend".
+  *Built:* `.sfmr` version 22 stores the distances under `annotations/distance/`,
+  with the count `annotation_distance_count` and one hash for both kinds, and a
+  file of version 17 to 21 is read from `measurements/distance/`
+  ([formats/sfmr-file-format.md § "Version 21 → Version 22"](../formats/sfmr-file-format.md#version-21--version-22)).
+  In Rust and Python one value holds both kinds
+  ([core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md)).
+  Each point below is this step's choice, the maintainer's to change:
+
+  - *One value for both kinds.* `clone_with_changes(annotations=...)` replaces
+    every kind, so a caller that changes one passes the other along.
+  - *What keeps its name.* `resolve_distance_measurements` and
+    `distance_measurement_scale`, which compute with the length as a
+    measurement, and the bench's editable measurement and editable annotation.
 
 Step 5 then adds what it adds today, and three things to the panel: the
 crop of each vertex with its arrow and ticks, the raise of the panel by the
