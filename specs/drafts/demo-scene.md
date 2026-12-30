@@ -841,7 +841,8 @@ view carries none of that view's keypoint residual into the distance
 and two images test that.
 
 **The endpoints resolve to texels of observed patches.** An endpoint is a
-pixel, and `resolve_measurement_endpoint` gives it a 3D position only when the
+pixel, and the generator asks `resolve_measurement_endpoint` for its 3D position
+with `max_past_border_patch_widths` at `0`, so it has one only when the
 square of an observation in its image holds the pixel
 ([measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
 A corner is not a sampled point, so it must lie inside the patch of one that

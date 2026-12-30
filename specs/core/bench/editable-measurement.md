@@ -340,7 +340,7 @@ and pixel, or places one that is not placed, from one `EditableMeasurement`
 to the next with nothing else changed. It sets the image and the pixel and
 nothing more: the point the endpoint lands on, its texel and its 3D position
 follow from them through the resolver, so there is nothing else to set, and a
-pixel no square holds is still an endpoint, as it is in the file. SfM
+pixel no square reaches is still an endpoint, as it is in the file. SfM
 Explorer's *Switch image…* popup makes it with a pixel from `endpoint_views`
 ([`../reconstruction/measurement-endpoint.md`](../reconstruction/measurement-endpoint.md)
 § "The views of an endpoint"), and its endpoint fields, its two menus' *Set

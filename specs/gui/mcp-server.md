@@ -1918,12 +1918,17 @@ common fields a distance has its own:
               "error": -0.06, "error_percent": -0.5, "implied_scale": 1.005 },
   "vertices": [ { "vertex": 0, "endpoint": "a", "camera_image": 3,
                   "camera_image_name": "IMG_0004.jpg",
-                  "pixel": [412.3, 230.5], "resolved": true }, ... ] }
+                  "pixel": [412.3, 230.5], "resolved": true,
+                  "past_border_patch_widths": 0.0 }, ... ] }
 ```
 
 A distance always has two entries in `vertices`, and `vertex_count` 2: entry 0
 is endpoint `a` and entry 1 endpoint `b`, and one that is not placed is null.
 `camera_image_count` counts the images of the placed ones.
+`past_border_patch_widths` is how far the endpoint was extrapolated past the
+nearest patch's border, as a fraction of the patch's full width, `0` where a
+square holds the pixel and null where the endpoint has no position
+([measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)).
 
 `result.state` is one of `with_unit` (the file declares a `world_space_unit`:
 the reconstructed distance and the error in the distance's own unit, the
@@ -1944,11 +1949,14 @@ file's own coordinates: a display transform never scales one.
 file's `world_space_unit`, null where it declares none), its `resolution`
 (`chosen`, an index into
 `candidates`, and each candidate's `point`, `point_id`, `observation`,
-`patch_coords`, `position` or `direction`, `depth`, `standing`, `exclusion` and
-a ranked candidate's `cost` factors, as
+`patch_coords`, `past_border_patch_widths`, over `0` where no square holds the
+pixel and the position is extrapolated, `position` or `direction`, `depth`,
+`standing`, `exclusion` and a ranked candidate's `cost` factors, as
 [measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
-names them) and its `refusal` (`sentence`, which names the remedy, and
-`short`, the words the row shows), one of the two null. The distance also has
+names them) and its `refusal` (`sentence`, which names the remedy,
+`short`, the words the row shows, and `nearest`, for a pixel no square reaches
+the `point`, `observation` and `past_border_patch_widths` of the square that
+ends nearest it, null otherwise), one of the two null. The distance also has
 `median`, the header's comparison line (`count`,
 `median_unit_per_scene_unit`, `deviation_percent` and `text`), null with fewer
 than two distances that state a length and have a reading.
@@ -2498,8 +2506,9 @@ and `total`, `median`, `mean`, `sample_std` and `sample_std_percent`,
 `disagrees`), with `disagreement_percent`, the bar `disagrees` is measured
 against; `factors`, one per usable measurement with its `annotation_kind`,
 `annotation_index`, `label`, `stated_distance` and `stated_unit`, the stated
-distance in the unit (`stated_in_unit`), `scene_distance`, `factor` and the
-signed `deviation_percent`; and `excluded`, each measurement that gives no
+distance in the unit (`stated_in_unit`), `scene_distance`, `factor`, the
+signed `deviation_percent` and `past_border_patch_widths`, endpoint A's and
+B's; and `excluded`, each measurement that gives no
 factor with its `reason` sentence. Where the measurements give no scale in the
 unit, `refusal` is the sentence the dialog shows, `factor`, `statistics` and
 the texts are null, and `excluded` lists every measurement when none was

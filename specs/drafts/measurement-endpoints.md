@@ -4,8 +4,9 @@
 
 Amends [core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md),
 which resolves a measurement endpoint, a pixel in one image, to a texel of the
-patch of an observation in that image whose square holds the pixel, and to the
-3D position that texel stands for. Where several squares hold the pixel, that
+patch of an observation in that image whose square holds the pixel, or to a
+place a little past the nearest one where none does, and to the 3D position that
+texel or place stands for. Where several squares hold the pixel, that
 spec ranks the front layer by a cost `ℓ · S · O · A · Z` whose form and
 constants are starting values. Decided: the candidates, the texel, the
 position on the point's own patch, the front layer, the refusals, and that an

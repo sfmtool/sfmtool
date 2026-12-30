@@ -62,6 +62,7 @@ pub struct MeasurementScaleFactor {
     pub scene_distance: f64,    // in scene units
     pub factor: f64,            // stated / scene_distance
     pub deviation_percent: f64, // 100 · (factor / median − 1), signed
+    pub past_border_patch_widths: [f64; 2], // A, B; 0 where a square holds it
 }
 
 pub struct ScaleFactorStatistics {
@@ -180,7 +181,8 @@ scaled.metadata.world_space_unit = Some(LengthUnit::Millimetre.name().to_string(
 scale = recon.distance_measurement_scale("mm")
 scale["factor"]                  # the median
 scale["statistics"]["disagrees"]  # past disagreement_percent, 5
-for f in scale["factors"]:       # index, label, stated, scene_distance, factor, deviation_percent
+for f in scale["factors"]:       # index, label, stated, scene_distance, factor, deviation_percent,
+                                 # past_border_patch_widths (A's, B's)
     ...
 for e in scale["excluded"]:      # index, label, reason (a sentence)
     ...
@@ -224,6 +226,15 @@ their **median**, which one misplaced endpoint cannot move far; the mean and
 standard deviation are reported beside it for the spread, not used to choose.
 The median and the median absolute deviation come from `sfmtool_core::numeric`.
 
+A measurement with an **extrapolated** endpoint, one no square holds and that
+lies on the nearest patch's plane continued past its border
+([measurement-endpoint.md § "Past a square's border"](measurement-endpoint.md#past-a-squares-border)),
+counts as any other: its scene distance is finite, and the median limits what
+one such factor can do. Its factor says how far each endpoint was extrapolated,
+as a fraction of the patch's full width, so that every reader can say so beside
+the deviation: `sfm xform` prints a line for each such endpoint, and SfM
+Explorer's dialog and MCP report it.
+
 A measurement that states no distance is left out, as is one with an endpoint
 not placed. A measurement is left out where it has no finite scene distance:
 an endpoint the resolver refuses, an endpoint on a point at infinity (a direction, with no
@@ -259,6 +270,8 @@ reading's endpoint outcomes and scene distance:
 - A factor more than 5% from the median makes the measurements disagree, and
   factors within 5% do not.
 - A single measurement is the factor, with no sample deviation.
+- A measurement with an extrapolated endpoint is usable and its factor has each
+  endpoint's distance past the border; one past the limit is excluded.
 - An endpoint refused, an endpoint at infinity, a zero and an infinite scene
   distance, and a stated length that is negative or in no known unit are each
   excluded with their index and reason, a refusal before infinity.
