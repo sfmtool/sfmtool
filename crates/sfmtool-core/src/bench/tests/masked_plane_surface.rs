@@ -391,9 +391,9 @@ fn a_centre_the_views_disagree_over_is_an_island_in_the_surface_around_it() {
 /// A surface the four views agree on only to one side of the point: the patch
 /// is unmeasured, with that as the reason, and faces the masked fit's answer,
 /// on the bench and in a run alike. The slope of the cells at the centre is
-/// within its noise here, so they give no normal of their own to turn to; the
-/// Python test `test_a_surface_beside_the_centre_is_not_measured_and_one_around_it_is`
-/// covers a point where they do.
+/// within its noise here, so they give no normal of their own to turn to;
+/// [`an_unmeasured_patch_is_not_turned_to_the_slope_of_its_cells`] covers a
+/// point where they do.
 #[test]
 fn a_surface_to_one_side_of_the_centre_leaves_the_patch_unmeasured() {
     let n = truth();
@@ -446,6 +446,83 @@ fn a_surface_to_one_side_of_the_centre_leaves_the_patch_unmeasured() {
     .expect("the run refines");
     assert_eq!(surface_of(&report), MaskedPlaneSurface::CentreNotSurrounded);
     assert_eq!(rows_of(&run, 0), bench_rows);
+}
+
+/// A ramp through the point, its cells' slope at the centre well past its
+/// noise and steeper than the plane of the masked fit, which the flat ground
+/// on either side draws toward it. Where every view shows it, the patch is
+/// measured and turned to the slope. Where one view shows something else over
+/// a strip that holds the point, the cells there are measured from the other
+/// views, but the largest piece all the views agree on lies to one side: the
+/// patch is unmeasured and faces the masked fit's answer, not the slope.
+#[test]
+fn an_unmeasured_patch_is_not_turned_to_the_slope_of_its_cells() {
+    let n = truth();
+    let slope = 15f64.to_radians().tan();
+    let elsewhere = with_regions(
+        ramp(n, slope, 0.5 * HALF),
+        n,
+        |q| q[0] > -0.4 * HALF && q[0] < 1.1 * HALF,
+        |_| false,
+    );
+    let ground = ramp(n, slope, 0.5 * HALF);
+    let odd_view = four_views()[1];
+    for hidden in [false, true] {
+        let scene = Scene::looking_at(&four_views(), WORLD, camera(), |c, d| {
+            if hidden && c == odd_view {
+                elsewhere(c, d)
+            } else {
+                ground(c, d)
+            }
+        });
+        let edited = EditedReconstruction::new(Arc::new(surface_value(&scene, n)));
+        let (turned, step) = masked(&bench_track(&edited), &edited, &scene);
+        let NormalEstimate::MaskedPlane(fit) = &step.estimate else {
+            panic!("a masked-plane estimate");
+        };
+        let from_answer = degrees(patch_frame_of(&turned).normal(), Vector3::from(fit.normal));
+        if hidden {
+            assert_eq!(fit.surface, Some(MaskedPlaneSurface::CentreNotSurrounded));
+            assert!(from_answer < 1e-6, "{from_answer}");
+        } else {
+            assert!(
+                matches!(fit.surface, Some(MaskedPlaneSurface::Measured { .. })),
+                "{:?}",
+                fit.surface
+            );
+            assert!(from_answer > 1.0, "{from_answer}");
+        }
+    }
+}
+
+/// A textured ramp through `WORLD`: height `slope · x` along `n`, `x` the
+/// distance along the first of [`basis`]`(n)`, held at its value at `half`
+/// beyond `half` on either side.
+fn ramp(n: Vector3<f64>, slope: f64, half: f64) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
+    let (e1, e2) = basis(n);
+    // The slope and height at `x = 0` of each part, and where along `x` it
+    // lies.
+    let parts = [
+        (0.0, -slope * half, f64::NEG_INFINITY..=-half),
+        (slope, 0.0, -half..=half),
+        (0.0, slope * half, half..=f64::INFINITY),
+    ];
+    move |c, d| {
+        let (cv, dv) = (Vector3::from(c), Vector3::from(d));
+        // (p - W)·(n - m·e1) = h on the part of slope `m` and height `h`.
+        let nearest = (parts.iter())
+            .filter_map(|(m, h, along)| {
+                let normal = n - e1 * *m;
+                let t = (normal.dot(&(WORLD.coords - cv)) + h) / normal.dot(&dv);
+                let p = cv + dv * t - WORLD.coords;
+                (t > 0.0 && along.contains(&p.dot(&e1))).then_some((t, p))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let value = nearest.map_or(128.0, |(_, p)| {
+            128.0 + texture(p.dot(&e1), p.dot(&e2), 30.0, 1.0)
+        });
+        value + super::textured_scene::grain(c, d, 2.0)
+    }
 }
 
 /// A roof through `WORLD`: height `-slope · |p · a|` along `n`, `a` the first
