@@ -10,9 +10,10 @@ replacing the model the reconstruction holds. `Calibrate Images Not
 Calibrated` fits only the images the model holds as **not calibrated**,
 such as images added since the last joint calibration, each against the
 calibrated images that see the same points, and keeps every calibrated
-record and every camera's vignetting and response as they are. The first is the op
-`calibrate_colour_model` of [../../ops.md](../../ops.md#the-ops), whose entry opens a
-dialog of its settings. Each runs on
+record and every camera's vignetting and response as they are. They are the ops
+`calibrate_colour_model` and `calibrate_uncalibrated_images` of
+[../../ops.md](../../ops.md#the-ops), and the entry of each opens a dialog of its
+settings. Each runs on
 a worker thread, can be cancelled, and installs its answer as the node's
 next **version**, which an undo steps back out of. No point, camera or lens
 moves.
@@ -56,7 +57,7 @@ fill the model in and say what it holds.
 ## Invocation
 
 Right-click a reconstruction's row in the Scene Graph and choose `Calibrate
-Colour Model...` or `Calibrate Images Not Calibrated`. They sit directly under
+Colour Model...` or `Calibrate Images Not Calibrated...`. They sit directly under
 `Drop Patch Surfaces`, with `Drop Colour Model` under them, and the three are
 also the context menu of the reconstruction's Colour Model row, laid out by the
 same code: like the patch
@@ -64,9 +65,10 @@ surface pair above them, the three replace a part the reconstruction holds as
 one version, here its colour model, and the drop is the way back. Each acts
 on the node the menu was opened on, not on the selection.
 
-`Calibrate Colour Model...` is the entry `show_op_entry` draws for an op, so its
-name and hover text are the op's. It opens the op's settings dialog
-([The settings dialog](#the-settings-dialog)), and its hover text is:
+Each is the entry `show_op_entry` draws for an op, so its
+name and hover text are the op's, and it opens the op's settings dialog
+([The settings dialogs](#the-settings-dialogs)). The hover text of `Calibrate Colour
+Model...` is:
 
 > Fit every image's exposure and colour balance and every camera's vignetting
 > and response from the colours that the points' patches have in each
@@ -76,22 +78,22 @@ name and hover text are the op's. It opens the op's settings dialog
 > or removed. Opens its settings first. Runs on a worker thread, as one version,
 > and can be cancelled; Undo (Ctrl+Z) takes the version back.
 
-`Calibrate Images Not Calibrated` runs at once. The panel reports it as
-`SceneGraphResponse::calibrate_images_not_calibrated`, and `dock.rs` answers with
-`AppState::start_calibrate_images_not_calibrated`. Its hover text is:
+That of `Calibrate Images Not Calibrated...` is:
 
-> Fit the exposure and colour balance of each image that is not calibrated
-> against the calibrated images that see the same points, as one version.
-> Every calibrated image and every camera's vignetting and response stay as
-> they are. Reads
-> every photograph the points observe. Runs on a worker thread and can be
-> cancelled; Undo (Ctrl+Z) puts the colour model back.
+> Fit the exposure and colour balance of each image that the colour model holds as
+> not calibrated, such as one added since Calibrate Colour Model ran, by comparing
+> its views with the calibrated views of the same points. The records of the
+> calibrated images and every camera's vignetting and response stay as they are,
+> where Calibrate Colour Model fits all of them again. An image that its views do
+> not determine is left not calibrated. Points at infinity take part. No point is
+> moved or removed. Opens its settings first. Runs on a worker thread, as one
+> version, and can be cancelled; Undo (Ctrl+Z) takes the version back.
 
-`Calibrate Colour Model...` is greyed, with the reason as hover text, by
+Each is greyed, with the reason as hover text, by
 `op_refusal` ([`run_op.rs`](../../../crates/sfm-explorer/src/state/edits/run_op.rs)),
 which the dialog, the wire's tool and the start of the run also ask: the sentence
 of a busy node or of an open camera model proposal, and then what the op's check
-refuses, core's `calibrate_colour_model_preconditions`, in core's words:
+refuses, in core's words. Both ask core's `calibrate_colour_model_preconditions`:
 
 - the observations carry no inline keypoint (a `sift_files` reconstruction):
   *"The reconstruction's observations are .sift feature indexes with no inline
@@ -102,34 +104,16 @@ refuses, core's `calibrate_colour_model_preconditions`, in core's words:
 - an observation names an image that the reconstruction does not have, which no
   file read here holds.
 
-`Calibrate Images Not Calibrated` is greyed by
-`state::edits::calibrate_images_not_calibrated_refusal`
-([`colour_model.rs`](../../../crates/sfm-explorer/src/state/edits/colour_model.rs)),
-which the menu entry, the wire's tool and the operation itself all ask. Its first
-reasons are those of [refit-all-points.md](refit-all-points.md), asked through
-the same function, `whole_value_bench_refusal`, in sentences that name a
-calibration's work:
+`Calibrate Images Not Calibrated...` asks core's
+`calibrate_uncalibrated_images_preconditions`, which asks these first and then
+refuses two more:
 
-1. an operation is already running on the node (the busy sentence);
-2. a camera model proposal is open on the node (*"Apply or cancel the camera
-   model proposal first."*);
-3. the observations carry no inline keypoint (a `sift_files` reconstruction):
-   *"This reconstruction's observations are .sift feature indexes with no
-   inline keypoints, and a colour calibration renders each observation at its
-   keypoint. Convert to Embedded Patches first."*;
-4. the points carry no patch frame: *"This reconstruction's points carry no
-   patch frame, and a colour calibration renders each point's patch in every
-   image that sees it."*;
-5. no image carries a pose;
-6. the colour model has no calibrated image, so there is no joint calibration
-   to calibrate the others against. The sentence is the core's own refusal,
-   `SfmrReconstruction::can_calibrate_uncalibrated_images`, made a sentence:
-   *"The colour model has no calibrated image, so there is no joint
-   calibration to calibrate the other images against; calibrate the colour
-   model jointly first."*;
-7. every image is calibrated already: *"Every one of the 17 images of
-   seoul_bull is calibrated already."*, or *"The one image of ‹label› is
-   calibrated already."*.
+- the colour model has no calibrated image: *"The colour model has no calibrated
+  image, so there is no joint calibration to calibrate the other images against;
+  calibrate the colour model jointly first."*;
+- every image is calibrated, so there is none to calibrate: *"Every one of the
+  reconstruction's 17 images is calibrated already."*, or *"The reconstruction's one
+  image is calibrated already."*.
 
 Whether every photograph can be read is not asked by the gates: that reads
 files, and the menu asks the gates every frame it is open. The run fails on the worker
@@ -137,9 +121,9 @@ instead, as a failed entry.
 
 Over MCP the same actions are `calibrate_colour_model` and
 `calibrate_uncalibrated_images`, which defer to the worker and come back with
-the version. The first takes the settings of the dialog as arguments.
+the version. Each takes the settings of its dialog as arguments.
 
-### The settings dialog
+### The settings dialogs
 
 `Calibrate Colour Model...` opens the dialog of an op
 ([../property-sheet.md](../property-sheet.md#the-dialog-of-an-op)): the property
@@ -164,50 +148,41 @@ and no setting of the op. What each does is in
 A trim share of 0 is in the row's range, which has an inclusive start, and is
 refused by core's check at the row, before `Run`.
 
+The dialog of `Calibrate Images Not Calibrated...` is the sheet of core's
+`UncalibratedImageCalibrationOptions`: `min_observations`, `min_texels`, `trim_share`
+and `sampler`, with the defaults and ranges above. It has no `max_rounds` and no
+`tolerance_stops`, since an image's record is fitted in no rounds. There
+`min_observations` is one more than the calibrated views a point needs for a view of it
+to be compared with them, and never fewer than two are asked for.
+
 ---
 
 ## Mechanism
 
-The two run through different code.
-
-**Calibrate Colour Model** is an op of `sfmtool-ops`
-([`calibrate_colour_model.rs`](../../../crates/sfmtool-ops/src/calibrate_colour_model.rs)),
+Both are ops of `sfmtool-ops`
+([`calibrate_colour_model.rs`](../../../crates/sfmtool-ops/src/calibrate_colour_model.rs),
+[`calibrate_uncalibrated_images.rs`](../../../crates/sfmtool-ops/src/calibrate_uncalibrated_images.rs)),
 which `AppState::start_op` runs as it runs every op
-([../../ops.md](../../ops.md#the-surfaces)). Its task, `Calibrate colour model`, is
-cancellable, in the slow queue, writes an `Edit` row and locks its node. The run reads
+([../../ops.md](../../ops.md#the-surfaces)). Their tasks, `Calibrate colour model` and
+`Calibrate images not calibrated`, are
+cancellable, in the slow queue, write an `Edit` row and lock their node. A run reads
 the photographs of the images that some live point observes, folds the overlay in where
-it is not empty, and calls `SfmrReconstruction::calibrate_colour_model`; the op's
-description is in [../../ops.md § "The ops"](../../ops.md#the-ops).
+it is not empty, and calls `SfmrReconstruction::calibrate_colour_model` or
+`SfmrReconstruction::calibrate_uncalibrated_images`; the ops'
+descriptions are in [../../ops.md § "The ops"](../../ops.md#the-ops).
 
-**Calibrate Images Not Calibrated** is `Operation::CALIBRATE_IMAGES_NOT_CALIBRATED`
-(`Calibrate images not calibrated`), cancellable, `Kind::Edit`, in the slow queue and locking
-its node. It is started by `AppState::start_calibrate_images_not_calibrated`
-with the
-job `AppState::calibrate_images_not_calibrated_job`, in
-[`colour_model.rs`](../../../crates/sfm-explorer/src/state/edits/colour_model.rs).
-On the GUI thread the job asks the gate, clones the value at the cursor, and
-builds a `ViewSources` naming every image some live point observes, as Refit
-All Points does. Nothing is read there. On the worker it:
+An image no point observes is given no photograph and is left not calibrated, as it is
+with one. A photograph that cannot be read **fails the run** with
+*"Cannot read <image>."*, as one that is not its camera's size does with the
+two sizes, and no version is pushed, as `sfm xform` refuses
+it: a model fitted with one photograph silently left out would leave its
+image not calibrated for a reason the entry does not give.
 
-1. **decodes the photographs** through `ViewSources::decode`, in a `decode
-   images` phase. A photograph that cannot be read **fails the run** with
-   *"Cannot read <image>."*, as one that is not its camera's size does with the
-   two sizes, and no version is pushed, as `sfm xform` refuses
-   it: a model fitted with one photograph silently left out would leave its
-   image not calibrated for a reason the entry does not give;
-2. **folds the overlay in** where it is not empty, in a `materialise` phase;
-3. calls `SfmrReconstruction::calibrate_uncalibrated_images` on that value with
-   `ColourCalibrationOptions::default()`, the views (`ReadViews::available_views`:
-   one per image, `None` for an image no point observes, which is then not
-   calibrated, as it is with its photograph) and a region pool made for the
-   call.
-   Its phases (`render tiles`, then `fit colour
-   records`) nest under the operation's, and a `read regions` phase after
-   them notes how the reads reached their pixels.
-
-In both runs the bar splits 1 : 9 between the decode and the rest, the phases are the
-same but for `fit colour model` in the joint calibration, and a photograph that cannot
-be read fails the run in the same sentence. The cancel flag is read
+The bar splits 1 : 9 between the decode and the rest. The phases of the joint
+calibration are `decode images`, `materialise` where there are pending edits, `render
+tiles` and `fit colour model`, with a `read regions` phase after them that notes how the
+reads reached their pixels; the other calibration has `fit colour records` in place of
+`fit colour model`. The cancel flag is read
 in front of the decode, between the photographs, after the decode, and by the
 core operation through the render of the tiles and between its fits. A
 cancelled run pushes no version.
@@ -225,8 +200,8 @@ unchanged"*, as in `Calibrated the colour model of seoul_bull: 17 of 17 images,
 held-out leftover R 0.089, G 0.078, B 0.116 stops; the colour model is unchanged`, and
 the entry's sentence ends in the same clause. After it both have *"; pending edits
 merged"* where the node had some. A calibration of the images not calibrated that
-calibrated none of them answers with `Finished::NoChange`: it pushes no version, and its
-entry says so.
+calibrated none of them is such a run too: its label is `Calibrated no image of
+seoul_bull; the colour model is unchanged`.
 
 ---
 
@@ -241,10 +216,12 @@ One version, a bulk edit with a new base and an empty overlay, pushed by the
 frame that polls the finished task. No point moves and no index changes, so
 the selection stays where it is and the bench is carried along.
 
-**The values** of the joint calibration, the report `ColourCalibration` without the
-model and the points' terms, are kept with its version for the session, as those of every
-op's run are ([../../ops.md](../../ops.md#the-surfaces)). Among them are values per image,
-such as the standard errors of its record, and per camera, such as why its vignetting was
+**The values** of a run are kept with its version for the session, as those of every
+op's run are ([../../ops.md](../../ops.md#the-surfaces)): of the joint calibration the
+report `ColourCalibration` without the model and the points' terms, and of the other the
+report `UncalibratedImageCalibration` without the model. Among them are values per image,
+such as the standard errors of its record and, of the second, why it was left not
+calibrated, and, of the first, per camera, such as why its vignetting was
 not kept, which `get_op_values` reads over MCP.
 
 **The joint calibration's label** carries the images it calibrated of the
@@ -341,7 +318,7 @@ reason added to the core does not compile until the entry has words for it.
 
 Every count reads correctly for one and for many (`1 image`, `2 images`, `1
 point`, `1 round`, `that was`, `that were`). A calibration of the images not calibrated
-that pushes no version
+that calibrated none
 writes the same sentence with *"; the colour model is unchanged"* after it.
 
 **Undo** (Ctrl+Z) steps back to the version before, which holds the colour
@@ -396,9 +373,10 @@ The core operations' tests are
 § "Testing"; what is tested here is the wrapping, in
 [`colour_model/tests.rs`](../../../crates/sfm-explorer/src/state/edits/colour_model/tests.rs)
 where no other file is named, on the demo scene with each of its five photographs given
-its own exposure, so a calibration has something to find. The op itself is tested in
+its own exposure, so a calibration has something to find. The ops themselves are tested in
 [`sfmtool-ops/tests/calibrate_colour_model_ops.rs`](../../../crates/sfmtool-ops/tests/calibrate_colour_model_ops.rs)
-([../../ops.md § "Testing"](../../ops.md#testing)).
+and [`calibrate_uncalibrated_images_ops.rs`](../../../crates/sfmtool-ops/tests/calibrate_uncalibrated_images_ops.rs)
+beside it ([../../ops.md § "Testing"](../../ops.md#testing)).
 
 - **The joint calibration** pushes one version whose label carries `5 of 5
   images` and the leftover the stored record holds, whose entry carries the
@@ -412,17 +390,22 @@ its own exposure, so a calibration has something to find. The op itself is teste
   a calibrated value, pushes one version labelled `Calibrated 2 images of demo
   that were not calibrated` that calibrates both and keeps every other record,
   the vignetting and the responses; undo and redo restore each model bit for
-  bit, the responses included.
+  bit, the responses included. One whose image's photograph is white all over
+  calibrates none and pushes a version that holds the same model, whose label and
+  entry say that it is unchanged.
 - **A photograph that cannot be read** fails the run, naming the image, and
   pushes no version.
 - **The refusals**: on the identity model the calibration of the images not
-  calibrated is refused in the core's sentence, and on a model with every
-  image calibrated in its own; on a node with no patch frames both are
+  calibrated is refused, and on a model with every
+  image calibrated again, each in the core's sentence; on a node with no patch frames both are
   refused; a refused start logs a failure and pushes nothing.
-- **The settings dialog**
+- **The settings dialogs**
   ([`op_settings_prompt/tests/calibrate_colour_model.rs`](../../../crates/sfm-explorer/src/op_settings_prompt/tests/calibrate_colour_model.rs)):
   a row for each setting with its default and unit; `Run` at one round, which the entry
-  says did not meet the tolerance; and a trim share of 0 refused at its row.
+  says did not meet the tolerance; and a trim share of 0 refused at its row. In
+  [`calibrate_uncalibrated_images.rs`](../../../crates/sfm-explorer/src/op_settings_prompt/tests/calibrate_uncalibrated_images.rs)
+  beside it, the four settings of the other op with their defaults, and `Run` at the
+  defaults and at more texels than a tile has, which calibrates no image.
 - **The words**, over reports made without a run: the joint calibration's
   label and sentence, in the op's tests, for one image, for many, with one and with
   several left not calibrated and with none calibrated, with a response calibrated, with none,
@@ -433,14 +416,15 @@ its own exposure, so a calibration has something to find. The op itself is teste
   infinite standard errors, for one camera and for several, a camera with
   no data left out; the rounds of a fit that did not converge;
   the model's state sentence with and without a calibrated response; the
-  other calibration's entry for one, for many, with each reason and with
-  none calibrated.
+  other calibration's sentence, in its op's tests, for one, for many, with each reason and
+  with none calibrated.
 - **The Scene tree entries**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   are drawn directly under `Drop Patch Surfaces` in order and follow the model:
   on the identity model only the joint calibration is live, which opens its dialog, on a
   calibrated model the other is dead and the drop live with the model's state in its
-  hover text, and on a node with no patch frames all three are dead.
+  hover text, with an image not calibrated all three are live and the other opens its
+  dialog too, and on a node with no patch frames all three are dead.
 - **The operations are cancellable**, held to the claim by the test that
   cancels every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)),
@@ -466,8 +450,6 @@ its own exposure, so a calibration has something to find. The op itself is teste
 
 ## Non-goals
 
-- **Settings of the calibration of the images not calibrated.** It runs at
-  `ColourCalibrationOptions::default()`, and its wire tool takes none.
 - **Going ahead without a photograph.** A photograph that cannot be read fails
   the run rather than leaving its image out.
 - **Reading through the model.** No reading, score or mask is taken through

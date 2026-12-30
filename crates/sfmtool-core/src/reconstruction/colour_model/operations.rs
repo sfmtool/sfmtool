@@ -23,7 +23,7 @@ use super::{
     calibrate_colour_model_at_views, calibrate_uncalibrated_images_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourModelError, ImageCalibrationOutcome,
     SettledColourCalibration, SettledViewDirectionTerms, StoredColourModel,
-    UncalibratedImageCalibration,
+    UncalibratedImageCalibration, UncalibratedImageCalibrationOptions,
 };
 
 /// The shares of a calibration's progress that the calibration and the
@@ -103,6 +103,49 @@ pub fn calibrate_colour_model_preconditions(
                 image_count,
             });
         }
+    }
+    Ok(())
+}
+
+/// `Ok` where a calibration of the images of `edited` that are not calibrated
+/// ([`SfmrReconstruction::calibrate_uncalibrated_images`]) has what a joint
+/// calibration needs ([`calibrate_colour_model_preconditions`]), calibrated images
+/// to compare with, and an image to calibrate, and otherwise the error that says
+/// what is missing. It reads no photograph, so a caller asks it before it decodes
+/// any. The settings have a check of their own
+/// ([`UncalibratedImageCalibrationOptions::validate`]).
+///
+/// The calibration itself takes a reconstruction whose every image is calibrated,
+/// and gives the model it holds. A caller that offers the calibration as an edit
+/// refuses that with this function, since there is nothing to calibrate.
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::reconstruction::colour_model::calibrate_uncalibrated_images_preconditions;
+/// # fn run(edited: &sfmtool_core::EditedReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+/// calibrate_uncalibrated_images_preconditions(edited)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`calibrate_colour_model_preconditions`], then
+/// [`ColourCalibrationError::NoSettledCalibration`] for a colour model with no
+/// calibrated image and [`ColourCalibrationError::EveryImageCalibrated`] for one
+/// with no other.
+pub fn calibrate_uncalibrated_images_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ColourCalibrationError> {
+    calibrate_colour_model_preconditions(edited)?;
+    edited.base.can_calibrate_uncalibrated_images()?;
+    let model = edited.base.image_set.colour_model_in_step();
+    let images = model.model().images();
+    if images.iter().all(|record| record.calibrated) {
+        return Err(ColourCalibrationError::EveryImageCalibrated {
+            image_count: images.len(),
+        });
     }
     Ok(())
 }
@@ -275,7 +318,7 @@ impl SfmrReconstruction {
         &self,
         views: &[Option<ProjectedImage<'_>>],
         pool: &RegionPool,
-        options: &ColourCalibrationOptions,
+        options: &UncalibratedImageCalibrationOptions,
         progress: &Progress<'_>,
     ) -> Result<(Self, UncalibratedImageCalibration), ColourCalibrationError> {
         self.can_calibrate_uncalibrated_images()?;

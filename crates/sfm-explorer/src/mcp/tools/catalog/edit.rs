@@ -1613,36 +1613,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
             ],
         ),
-        ToolSpec {
-            name: "calibrate_uncalibrated_images",
-            description: "Calibrate the images of one reconstruction's colour model that are \
-                          not calibrated, as one version: each such image's record is fitted \
-                          against the calibrated images that see the same points, and kept \
-                          where its standard error is below the held-out leftover of the last \
-                          joint calibration in every channel; every calibrated record and \
-                          every camera's vignetting and response stay as they are. As sfm xform \
-                          --calibrate-colour-model images=uncalibrated does, at the default \
-                          settings. Reads the photograph of every image some point \
-                          observes; one that cannot be read refuses the run. Runs on a \
-                          worker thread, so one still going after 200 ms replies with \
-                          running: true and an operation_id instead of the version. The \
-                          report, the Action Log's sentence, counts the images newly \
-                          calibrated, the images left not calibrated with the reasons the \
-                          calibration gives (no view that can be compared with calibrated \
-                          views, or a standard error not below the leftover) and the images \
-                          calibrated already. A run that calibrates no image pushes no version \
-                          and replies changed: false. Refused on a reconstruction with no inline \
-                          keypoints, no patch frames or no posed image, on \
-                          a colour model with no calibrated image (calibrate_colour_model \
-                          first) and on one whose every image is calibrated.",
-            kind: Write,
-            category: ToolCategory::Editing,
-            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
-            examples: vec![example(
-                "Calibrate the images added since the last joint calibration",
-                json!({ "reconstruction_label": DINO }),
-            )],
-        },
+        op_tool(
+            &sfmtool_ops::CalibrateUncalibratedImages,
+            vec![
+                example(
+                    "Calibrate the images added since the last joint calibration",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Fit each view's gain on three quarters of its texels, those that agree best",
+                    json!({ "reconstruction_label": DINO, "trim_share": 0.75 }),
+                ),
+            ],
+        ),
         ToolSpec {
             name: "drop_colour_model",
             description: "Reset one reconstruction's colour model to the identity model, as \

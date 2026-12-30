@@ -7,20 +7,25 @@
 //! dropped, and each result saved and read again.
 
 use std::sync::atomic::AtomicBool;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+
+use sfmtool_params::Params;
 
 use super::super::{
-    assert_colour_model_carried, with_test_colour_model, ColourCalibration, ColourCalibrationError,
-    ColourCalibrationOptions, ColourCalibrationState, ColourModel, ColourModelError,
-    DroppedColourModel, ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart,
-    ImageRecordStandardErrors, StoredColourModel, UncalibratedImageReason,
+    assert_colour_model_carried, calibrate_uncalibrated_images_preconditions,
+    with_test_colour_model, ColourCalibration, ColourCalibrationError, ColourCalibrationOptions,
+    ColourCalibrationState, ColourModel, ColourModelError, DroppedColourModel,
+    ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart, ImageRecordStandardErrors,
+    StoredColourModel, UncalibratedImageCalibrationOptions, UncalibratedImageReason,
 };
-use super::{coarse_demo, demo_recon, mild_photographs, with_points, without_response};
+use super::{
+    coarse_demo, demo_recon, mild_photographs, plain_photographs, with_points, without_response,
+};
 use crate::camera::sampler::test_pool;
 use crate::progress::Progress;
 use crate::reconstruction::data::test_support::{test_figures, with_test_view_direction_terms};
 use crate::reconstruction::inconsistent_colour::{ClearInconsistentColourOptions, ColourTest};
-use crate::SfmrReconstruction;
+use crate::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_sfmr_format::{ViewDirectionStatus, ViewDirectionTermColumns};
 
 /// `recon` saved under a temporary directory and read again. The demo has
@@ -168,7 +173,7 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
 fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest_bit_for_bit() {
     use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated, NotCalibrated};
     let views = mild_photographs().views();
-    let options = ColourCalibrationOptions::default();
+    let options = UncalibratedImageCalibrationOptions::default();
     // The calibration of the whole scene, on a third of its points: image 0
     // is calibrated eight times below, each time on its views of them.
     let calibrated = with_points(&stored_calibration().calibrated, |p| p % 3 == 0);
@@ -412,7 +417,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
     let refused = recon.calibrate_uncalibrated_images(
         &views,
         test_pool(),
-        &ColourCalibrationOptions::default(),
+        &UncalibratedImageCalibrationOptions::default(),
         &Progress::none(),
     );
     assert_eq!(
@@ -440,7 +445,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
             .calibrate_uncalibrated_images(
                 &views,
                 test_pool(),
-                &ColourCalibrationOptions::default(),
+                &UncalibratedImageCalibrationOptions::default(),
                 &Progress::none(),
             )
             .err(),
@@ -521,4 +526,113 @@ fn dropping_the_colour_model_leaves_the_identity_model() {
         again.content_hash.content_xxh128,
         loaded.content_hash.content_xxh128
     );
+}
+
+/// The images not calibrated are calibrated where some image is calibrated and
+/// some is not, a point at infinity among the points, after what a joint
+/// calibration needs is there.
+#[test]
+fn the_images_not_calibrated_need_calibrated_ones_and_one_that_is_not() {
+    let mut recon = demo_recon().clone();
+    let far = &mut recon.point_set.points[5];
+    far.position = far.position.coords.normalize().into();
+    far.w = 0.0;
+    let refusal = |recon: &SfmrReconstruction| {
+        calibrate_uncalibrated_images_preconditions(&EditedReconstruction::new(Arc::new(
+            recon.clone(),
+        )))
+    };
+    assert_eq!(
+        refusal(&recon),
+        Err(ColourCalibrationError::NoSettledCalibration)
+    );
+    // The test model calibrates every image but image 1.
+    let (images, cameras) = (recon.image_count(), recon.camera_count());
+    let model = StoredColourModel::for_tests(images, cameras);
+    let mut recon = recon.with_colour_model(model.clone()).unwrap();
+    assert_eq!(refusal(&recon), Ok(()));
+
+    let mut records = model.model().images().to_vec();
+    records[1].calibrated = true;
+    let mut errors = model.image_record_standard_errors().to_vec();
+    errors[1] = errors[0];
+    let every = ColourModel::new(
+        records,
+        model.model().vignetting().to_vec(),
+        model.model().response().to_vec(),
+    );
+    let every = StoredColourModel::new(every.unwrap(), errors, model.calibration().cloned());
+    let every = recon.with_colour_model(every.unwrap()).unwrap();
+    let refused = refusal(&every).unwrap_err();
+    assert_eq!(
+        refused,
+        ColourCalibrationError::EveryImageCalibrated {
+            image_count: images
+        }
+    );
+    assert_eq!(
+        refused.to_string(),
+        format!("every one of the reconstruction's {images} images is calibrated already")
+    );
+    assert_eq!(
+        ColourCalibrationError::EveryImageCalibrated { image_count: 1 }.to_string(),
+        "the reconstruction's one image is calibrated already"
+    );
+    // The calibration itself takes it, and gives the model it holds.
+    let options = UncalibratedImageCalibrationOptions::default();
+    let views = plain_photographs().views();
+    let (same, report) = every
+        .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
+        .unwrap();
+    assert_eq!(same.colour_model(), every.colour_model());
+    assert!(report.not_calibrated_reasons.iter().all(Option::is_none));
+
+    // What the joint calibration needs is asked first.
+    recon.point_set.keypoints_xy = None;
+    assert_eq!(
+        refusal(&recon),
+        Err(ColourCalibrationError::NoInlineKeypoints)
+    );
+}
+
+/// The options that both calibrations have share their defaults and what is
+/// refused of them.
+#[test]
+fn the_options_are_the_joint_calibration_s_but_the_rounds() {
+    let options = UncalibratedImageCalibrationOptions::default();
+    let mut joint = ColourCalibrationOptions::default().to_value();
+    let shared = joint.as_object_mut().unwrap();
+    assert!(shared.remove("max_rounds").is_some());
+    assert!(shared.remove("tolerance_stops").is_some());
+    assert_eq!(options.to_value(), joint);
+    assert_eq!(options.validate(), Ok(()));
+    for (name, bad) in [
+        (
+            "min_observations",
+            UncalibratedImageCalibrationOptions {
+                min_observations: 1,
+                ..options
+            },
+        ),
+        (
+            "min_texels",
+            UncalibratedImageCalibrationOptions {
+                min_texels: 0,
+                ..options
+            },
+        ),
+        (
+            "trim_share",
+            UncalibratedImageCalibrationOptions {
+                trim_share: 0.0,
+                ..options
+            },
+        ),
+    ] {
+        let refused = bad.validate();
+        assert!(
+            matches!(&refused, Err(ColourCalibrationError::Options { name: n, .. }) if *n == name),
+            "{name}: {refused:?}"
+        );
+    }
 }

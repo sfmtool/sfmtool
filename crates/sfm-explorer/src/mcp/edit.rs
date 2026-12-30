@@ -809,24 +809,6 @@ pub(super) fn convert_to_embedded_patches(state: &mut AppState, label: &str) -> 
     }
 }
 
-/// `calibrate_uncalibrated_images`: the Scene panel's `Calibrate Images Not
-/// Calibrated`, started on a worker and answered with the version or a handle; a
-/// calibration that leaves the model as it was answers with `changed: false`. A
-/// refusal to begin is immediate, in the sentence the greyed menu entry carries.
-pub(super) fn calibrate_uncalibrated_images(state: &mut AppState, label: &str) -> super::Outcome {
-    let id = match resolve_reconstruction(state, Some(label)) {
-        Ok(id) => id,
-        Err(error) => return super::Outcome::Done(Err(error)),
-    };
-    let since = state.action_log.revision();
-    match state.start_calibrate_images_not_calibrated(id) {
-        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
-        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
-            unchanged_reply(state, id, since)
-        }),
-    }
-}
-
 /// `clear_inconsistent_colour`: the Scene panel's `Clear Inconsistent
 /// Colour`, started on a worker and answered as `prune_covered_observations`
 /// is, with the version or a handle; a run that changes nothing answers with

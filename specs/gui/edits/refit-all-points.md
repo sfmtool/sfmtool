@@ -71,11 +71,6 @@ reasons, in the order they are checked:
    view;
 5. no image carries a pose.
 
-The order and the checks are one function, `whole_value_bench_refusal`, which
-`refit_refusal` calls with the two sentences that name a refit's work, and
-which the gate of Calibrate Images Not Calibrated
-([calibrate-colour-model.md](calibrate-colour-model.md)) calls with its own.
-
 Whether every photograph can be read and whether the reconstruction's
 reprojection noise can be measured are not asked by the gate: the first reads
 files and the second walks every observation, and the gate runs every frame the

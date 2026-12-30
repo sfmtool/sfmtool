@@ -24,13 +24,15 @@ Observations, which retires the observations that finer ones cover, Resect
 Image, which estimates the pose of one image again, Convert to Patch Surfaces
 and Drop Patch Surfaces, which give a reconstruction patch surfaces and discard
 them, Drop Colour Model, which resets its colour model, Fill Surface Gaps,
-which adds a patch between neighbouring patch surfaces that overlap little, and
-Calibrate Colour Model, which fits the colour model to the photographs. The
-nine whose input is a reconstruction, which are all but the normal steps, run
+which adds a patch between neighbouring patch surfaces that overlap little,
+Calibrate Colour Model, which fits the colour model to the photographs, and
+Calibrate Images Not Calibrated, which fits only the records of the images that the
+model holds as not calibrated. The
+ten whose input is a reconstruction, which are all but the normal steps, run
 from Python through code that names no op, `sfmtool.ops.run`, with a Python
 function per op that calls the same code. Refine All Normals, Expand All Track
 Views and Prune Covered Observations run from `sfm xform` through `OpTransform`.
-In the viewer and its MCP endpoint the nine run through such code too,
+In the viewer and its MCP endpoint the ten run through such code too,
 `start_op`, and the normal steps, which turn one track, through code of their own
 ([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
@@ -245,6 +247,7 @@ pub struct DropPatchSurfaces;     // drop_patch_surfaces
 pub struct DropColourModel;       // drop_colour_model
 pub struct FillSurfaceGaps;       // fill_surface_gaps
 pub struct CalibrateColourModel;  // calibrate_colour_model
+pub struct CalibrateUncalibratedImages; // calibrate_uncalibrated_images
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
 pub struct TrackOutputs { pub track: Replaced<EditableTrack> } // Replaces("track")
@@ -302,7 +305,8 @@ pub struct SiftIndexViewSourceOptions {
 // Prune Covered Observations' params are core's PruneCoveredOptions, described
 // in core/reconstruction/prune-covered-observations.md, Fill Surface Gaps'
 // are core's FillSurfaceGapsOptions, described in core/bench/fill-surface-gaps.md, and
-// Calibrate Colour Model's are core's ColourCalibrationOptions, described in
+// Calibrate Colour Model's and Calibrate Images Not Calibrated's are core's
+// ColourCalibrationOptions and UncalibratedImageCalibrationOptions, described in
 // core/reconstruction/colour-model.md.
 
 // The params of three ops have no fields: ConvertToPatchSurfacesOptions,
@@ -363,7 +367,8 @@ pub struct SiftIndexViewSourceOptions {
   core's own functions, which the core steps ask too
   (`refine_normals_preconditions`, `expand_track_views_preconditions`,
   `prune_covered_preconditions`, `fill_surface_gaps_preconditions`,
-  `calibrate_colour_model_preconditions`, `track_normal_preconditions`), so a surface
+  `calibrate_colour_model_preconditions`, `calibrate_uncalibrated_images_preconditions`,
+  `track_normal_preconditions`), so a surface
   needs no gate of its own: a reconstruction with no inline keypoints, patch
   frames or posed image is refused before any photograph is decoded. `check`
   costs at most a pass over the observations, and its answer depends on its inputs
@@ -421,8 +426,10 @@ pub struct SiftIndexViewSourceOptions {
   the read and the kernel, half each for a normal step, one part to four for Drop Patch
   Surfaces, and one part to nine for Refine
   All Normals and Expand All Track Views, whose kernels go over every point, and for
-  Fill Surface Gaps, whose kernel measures a track per site, and Calibrate Colour Model,
-  whose kernel fits the model again for each of its held-out and jackknife fits. For Expand
+  Fill Surface Gaps, whose kernel measures a track per site, Calibrate Colour Model,
+  whose kernel fits the model again for each of its held-out and jackknife fits, and
+  Calibrate Images Not Calibrated, whose kernel renders views of every point that an image
+  not calibrated shares with enough calibrated ones. For Expand
   All Track Views, that is what the request for the index leaves: a quarter of the range where it
   built something, and all of it where it did not. The op writes the phases
   `decode images`, whose note says
@@ -500,8 +507,9 @@ pub struct SiftIndexViewSourceOptions {
   name: "Dropped the patch surfaces of 280 points of bull, discarding 31 measured
   surfaces". `Op::unchanged_text` is the text of a run that changed nothing, whose
   label has to say so, since a history lists the label alone. By default it is
-  `Op::text` with its sentence as its label too. Calibrate Colour Model, whose sentence
-  is hundreds of characters long, adds a clause to its short label instead. Values
+  `Op::text` with its sentence as its label too. Calibrate Colour Model and Calibrate
+  Images Not Calibrated, whose sentences
+  are hundreds of characters long, add a clause to their short labels instead. Values
   cannot be read back from JSON, so `DynOp` has no such
   function, and a `DynRun` carries the text of its run.
 - **An op declares the facts of a run that nothing else says, and no others.**
@@ -771,6 +779,29 @@ Its values are core's `ColourCalibration` without the model and the points' term
 are state of the reconstruction. Eleven of them have an entry per image or per camera
 ([params.md](params.md#a-value-per-element)).
 
+**Calibrate Images Not Calibrated.** It reads a reconstruction whose colour model a
+joint calibration fitted, and writes the next version of it with a record for each image
+that the model holds as not calibrated and that its views determine
+([core/reconstruction/colour-model.md](core/reconstruction/colour-model.md#calibrating-the-images-that-are-not-calibrated)).
+It is for images that were added after Calibrate Colour Model ran, or that it left out:
+each is compared with the calibrated images that see the same points, and no calibrated
+record, vignetting curve or response changes, where Calibrate Colour Model fits every one
+again. Its params are core's `UncalibratedImageCalibrationOptions`, those of the joint
+calibration but its rounds and their tolerance. Its two checks are that struct's
+`validate` and `calibrate_uncalibrated_images_preconditions`, which refuses what the joint
+calibration's refuses, a model with no calibrated image, and one with no other. Its run,
+which it shares with Calibrate Colour Model (`run_calibration`), differs in the call of
+`SfmrReconstruction::calibrate_uncalibrated_images` alone.
+
+A run that calibrates no image changed nothing. The op's `unchanged_text` adds `; the
+colour model is unchanged` to the label, `Calibrated no image of bull`, to the outcome
+and to the sentence, which gives the reasons the images were left not calibrated.
+
+Its values are core's `UncalibratedImageCalibration` without the model. Five of them have
+an entry per image: what became of it, why it was left not calibrated, its connected set,
+its observations used and the standard errors of its record, `null` for an image that was
+calibrated already.
+
 ## The surfaces
 
 Four surfaces take a value of the `track_normal` op choice from their caller,
@@ -981,8 +1012,9 @@ status 2 for a reconstruction with no patch surface, where the option exits with
 The fifth, `--calibrate-colour-model`
 ([calibrate-colour-model-command.md](cli/reconstruction/xform/calibrate-colour-model-command.md)),
 calls `SfmrReconstruction.calibrate_colour_model`, or `calibrate_uncalibrated_images`
-with `images=uncalibrated`. The second calibration is no op, so `OpTransform` has nothing
-to run for that key.
+with `images=uncalibrated`. Those are two ops, and `images` chooses between them, where an
+option that `OpTransform` runs names one. On a model whose every image is calibrated the
+second gives back the model that is held, where its op refuses.
 
 All five are to run through `OpTransform`
 ([drafts/operations.md § "Settled choices"](drafts/operations.md#settled-choices)).
@@ -1277,7 +1309,15 @@ nothing and says so, with pending edits too; the settings of the schema and the 
 one that a range cannot say; and the label and the sentence over reports made without a
 run. On the photographs of `seoul_bull_sculpture`, where some points have a view-direction
 term, it checks that a run after a save and a load changes nothing, and that a run on the
-same model with one term gone gives a next version that has it. `tests/normal_ops.rs`
+same model with one term gone gives a next version that has it.
+[`tests/calibrate_uncalibrated_images_ops.rs`](../crates/sfmtool-ops/tests/calibrate_uncalibrated_images_ops.rs)
+runs Calibrate Images Not Calibrated on the same scene, over a model that a joint
+calibration fitted without one of its images. It checks that the output and values are the
+core method's on the merged value, with and without pending edits and with a point at
+infinity, that the image's exposure is the one given and every other record is as it was,
+and that a second run is refused; which values are per image; that a run on a photograph
+white all over changes nothing and says so, with pending edits too; the settings; and the
+label and the sentence over reports made without a run. `tests/normal_ops.rs`
 checks the same of the normal ops, where it applies to them.
 In `tests/run_contract.rs`, `a_finished_run_leaves_no_pending_edits` goes through the
 registry and holds every op that edits one reconstruction to the rule on pending edits, on an input
@@ -1349,8 +1389,8 @@ checks the two patch surface ops through `start_op`: the versions, Action Log
 sentences, phases, undo and redo, refusals that name the node as it is called when
 they are shown, and the refusal while a camera model proposal is open. The tests of Fill
 Surface Gaps, in `tests/fill_surface_gaps.rs` beside it, are listed in its spec
-([gui/edits/fill-surface-gaps.md](gui/edits/fill-surface-gaps.md#testing)). Drop Colour
-Model's and Calibrate Colour Model's tests are in `state/edits/colour_model/tests.rs`
+([gui/edits/fill-surface-gaps.md](gui/edits/fill-surface-gaps.md#testing)). The tests of Drop
+Colour Model and the two calibrations are in `state/edits/colour_model/tests.rs`
 ([gui/edits/drop-colour-model.md](gui/edits/drop-colour-model.md#testing),
 [gui/edits/calibrate-colour-model.md](gui/edits/calibrate-colour-model.md#testing)).
 [`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
@@ -1398,7 +1438,9 @@ checks Fill Surface Gaps against `sfmtool.bench.fill_surface_gaps` on the value 
 pending edits merged, a run that writes no fill-in, and the refusals, and
 [`test_calibrate_colour_model_op_rust_bindings.py`](../tests/rust_bindings/ops/test_calibrate_colour_model_op_rust_bindings.py)
 Calibrate Colour Model against `SfmrReconstruction.calibrate_colour_model` in the same
-way. The tests of Refine All Normals and Expand All
+way, as
+[`test_calibrate_uncalibrated_images_op_rust_bindings.py`](../tests/rust_bindings/ops/test_calibrate_uncalibrated_images_op_rust_bindings.py)
+does Calibrate Images Not Calibrated against `calibrate_uncalibrated_images`. The tests of Refine All Normals and Expand All
 Track Views from Python are
 [`test_refine_all_normals_rust_bindings.py`](../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
 and

@@ -117,8 +117,8 @@ pub enum OpError {
     ExpandTrackViews(ExpandTrackViewsError),
     /// Fill Surface Gaps refused the reconstruction or its settings, or failed.
     FillSurfaceGaps(FillSurfaceGapsError),
-    /// Calibrate Colour Model refused the reconstruction or its settings, or
-    /// failed.
+    /// Calibrate Colour Model or Calibrate Images Not Calibrated refused the
+    /// reconstruction or its settings, or failed.
     ColourCalibration(ColourCalibrationError),
     /// Prune Covered Observations refused the reconstruction or its
     /// settings.
@@ -305,7 +305,9 @@ impl OpError {
                 | ColourCalibrationError::PatchFrames(_)
                 | ColourCalibrationError::NoPatchFrames
                 | ColourCalibrationError::NoPosedImage
-                | ColourCalibrationError::ImageOutOfRange { .. } => true,
+                | ColourCalibrationError::ImageOutOfRange { .. }
+                | ColourCalibrationError::NoSettledCalibration
+                | ColourCalibrationError::EveryImageCalibrated { .. } => true,
                 // What a caller of the kernel gave it beside the reconstruction,
                 // or a result that the reconstruction cannot store.
                 ColourCalibrationError::ViewCount { .. }
@@ -315,7 +317,6 @@ impl OpError {
                 | ColourCalibrationError::HeldOutLeftover { .. }
                 | ColourCalibrationError::HeldOutRecordVarianceRatio { .. }
                 | ColourCalibrationError::ViewDirectionTerms
-                | ColourCalibrationError::NoSettledCalibration
                 | ColourCalibrationError::Model(_)
                 | ColourCalibrationError::Photograph(_)
                 | ColourCalibrationError::Cancelled => false,

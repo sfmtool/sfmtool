@@ -9,6 +9,7 @@
 //! list.
 
 use crate::calibrate_colour_model::CalibrateColourModel;
+use crate::calibrate_uncalibrated_images::CalibrateUncalibratedImages;
 use crate::colour_model::DropColourModel;
 use crate::dyn_op::DynOp;
 use crate::expand::ExpandAllTrackViews;
@@ -32,6 +33,7 @@ pub static OPS: &[&dyn DynOp] = &[
     &DropColourModel,
     &FillSurfaceGaps,
     &CalibrateColourModel,
+    &CalibrateUncalibratedImages,
 ];
 
 /// The members of the [`TrackNormal`](crate::TrackNormal) family, the

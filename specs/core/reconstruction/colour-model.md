@@ -330,8 +330,8 @@ pub enum ColourCalibrationError {
     Options { name: &'static str, why: String },
     NoInlineKeypoints,
     PatchFrames(String),
-    NoPatchFrames,                                          // these three only from
-    NoPosedImage,                                           // calibrate_colour_model_preconditions
+    NoPatchFrames,                                          // these three only from the
+    NoPosedImage,                                           // two preconditions functions
     ImageOutOfRange { point: u32, image: u32, image_count: usize },
     ViewCount { views: usize, images: usize },
     LeftOutViewCount { flags: usize, observations: usize },
@@ -340,6 +340,7 @@ pub enum ColourCalibrationError {
     HeldOutLeftover { part: ImageRecordPart, value: f32 },
     HeldOutRecordVarianceRatio { value: f32 },
     NoSettledCalibration,
+    EveryImageCalibrated { image_count: usize },            // only from calibrate_uncalibrated_images_preconditions
     Model(ColourModelError),
 }
 
@@ -394,6 +395,18 @@ impl UncalibratedImageReason {
     pub fn name(self) -> &'static str; // "no_comparable_view" or "standard_error"
 }
 
+// Derives Params. The defaults, and what `validate` refuses, are ColourCalibrationOptions'.
+pub struct UncalibratedImageCalibrationOptions {
+    pub min_observations: usize, // one more than the calibrated views a point needs
+    pub min_texels: usize,
+    pub trim_share: f32,
+    pub sampler: SamplerChoice,
+}
+impl UncalibratedImageCalibrationOptions {
+    pub fn validate(&self) -> Result<(), ColourCalibrationError>;
+}
+
+// This and the enums it holds derive Values; `model` is `skip`.
 pub struct UncalibratedImageCalibration {
     pub model: ColourModel,
     pub image_outcomes: Vec<ImageCalibrationOutcome>,
@@ -407,7 +420,7 @@ pub struct UncalibratedImageCalibration {
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
-    pub options: ColourCalibrationOptions,
+    pub options: UncalibratedImageCalibrationOptions,
 }
 
 pub fn calibrate_uncalibrated_images(
@@ -415,7 +428,7 @@ pub fn calibrate_uncalibrated_images(
     photographs: &PhotographCache,
     pool: &RegionPool,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<UncalibratedImageCalibration, ColourCalibrationError>;
 
@@ -424,7 +437,7 @@ pub fn calibrate_uncalibrated_images_at_views(
     views: &[Option<ProjectedImage<'_>>],
     pool: &RegionPool,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<UncalibratedImageCalibration, ColourCalibrationError>;
 
@@ -490,6 +503,12 @@ pub fn calibrate_colour_model_preconditions(
     edited: &EditedReconstruction,
 ) -> Result<(), ColourCalibrationError>;
 
+// The same for the calibration of the images that are not calibrated: what the one above
+// refuses, then a model with no calibrated image, then one with no other.
+pub fn calibrate_uncalibrated_images_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ColourCalibrationError>;
+
 impl SfmrReconstruction {
     pub fn colour_model(&self) -> &StoredColourModel;
     pub fn with_colour_model(&self, model: StoredColourModel) -> Result<Self, ColourModelError>;
@@ -505,7 +524,7 @@ impl SfmrReconstruction {
         &self,
         views: &[Option<ProjectedImage<'_>>],
         pool: &RegionPool,
-        options: &ColourCalibrationOptions,
+        options: &UncalibratedImageCalibrationOptions,
         progress: &Progress<'_>,
     ) -> Result<(Self, UncalibratedImageCalibration), ColourCalibrationError>;
     pub fn can_calibrate_uncalibrated_images(&self) -> Result<(), ColourCalibrationError>;
@@ -693,8 +712,10 @@ Why it is shaped this way:
   leftover, runs no rounds and makes no connected sets of its own. As an
   option of the joint functions, half of `ColourCalibration`'s fields
   would mean nothing for one mode and the per-image outcome nothing for
-  the other. It shares `ColourCalibrationOptions`, of which it reads
-  `min_observations`, `min_texels`, `trim_share` and `sampler`, and
+  the other. Its options, `UncalibratedImageCalibrationOptions`, are the joint
+  calibration's `min_observations`, `min_texels`, `trim_share` and `sampler`, with their
+  defaults and ranges, and not its `max_rounds` and `tolerance_stops`, so no caller can
+  set what nothing reads. It shares
   `ColourCalibrationError`, and it has the same two entry points for the
   same reason.
 - **The leftover is an argument, not a default.** An added record is kept
@@ -764,6 +785,7 @@ its images, with the records of the others held:
 ```rust
 use sfmtool_core::reconstruction::colour_model::{
     calibrate_uncalibrated_images, ImageCalibrationOutcome, SettledColourCalibration,
+    UncalibratedImageCalibrationOptions,
 };
 
 let with_one_more = SfmrReconstruction::load("scene-with-one-more.sfmr".as_ref(), &Progress::none())?;
@@ -791,7 +813,7 @@ let added = calibrate_uncalibrated_images(
             SettledViewDirectionTerms::new(&calibration.point_view_direction_terms, figures)
         }),
     },
-    &ColourCalibrationOptions::default(),
+    &UncalibratedImageCalibrationOptions::default(),
     &Progress::none(),
 )?;
 if added.image_outcomes[recon.image_count()] == ImageCalibrationOutcome::NewlyCalibrated {
@@ -1385,7 +1407,7 @@ println!("{} rounds, leftover {:?} stops", report.rounds, report.held_out_leftov
 
 // Later, with images added or reset to not calibrated:
 let (added, outcomes) =
-    later.calibrate_uncalibrated_images(&views, &pool, &ColourCalibrationOptions::default(), &progress)?;
+    later.calibrate_uncalibrated_images(&views, &pool, &UncalibratedImageCalibrationOptions::default(), &progress)?;
 
 let (plain, dropped) = added.drop_colour_model();
 println!("{} images were calibrated", dropped.calibrated_images);
@@ -1437,7 +1459,10 @@ println!("{} images were calibrated", dropped.calibrated_images);
   photographs for the operation makes first, and the operation makes it
   itself. Its report gives, for each image it left not calibrated, why
   (`not_calibrated_reasons`,
-  [Which records are kept](#which-records-are-kept)).
+  [Which records are kept](#which-records-are-kept)). The report's `Values` and the
+  options are those of the op `calibrate_uncalibrated_images`, as the joint calibration's
+  are of its op. The operation takes a model whose every image is calibrated, and gives it
+  back; the op refuses it, with `calibrate_uncalibrated_images_preconditions`.
 - **`drop_colour_model`** gives the reconstruction the identity model of
   its images and cameras. A reconstruction that holds the identity model
   already is returned as it is, with its content hash, since nothing
@@ -4484,7 +4509,10 @@ a leftover far below what its views scatter left not calibrated with the
 reason `StandardError` naming the channel furthest above the leftover and
 the two figures, and the channel whose leftover is 0 where one is;
 `can_calibrate_uncalibrated_images` refusing what the operation refuses and
-passing a calibrated model;
+passing a calibrated model; `calibrate_uncalibrated_images_preconditions` refusing a
+reconstruction with no inline keypoints, a model with no calibrated image and one with no
+other, which the operation takes and gives back; the options sharing the joint
+calibration's defaults and refusals;
 `with_newly_calibrated_images` refusing a result of another size and one
 beside a model with no calibration record; `NoSettledCalibration` for the
 identity model and for a model with only a camera's curve; options out of
