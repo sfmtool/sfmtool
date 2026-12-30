@@ -11,7 +11,7 @@
 use serde_json::{Map, Value};
 
 use crate::error::{ParamPath, ParamsError, ParamsErrorKind};
-use crate::per_point::as_list;
+use crate::per_element::as_list;
 use crate::schema::{Constraints, Field, FieldType, Range, Schema, Variant};
 
 mod condition;
@@ -511,8 +511,8 @@ fn build_row(
             };
             RowContent::List { elements }
         }
-        FieldType::PerPoint(item) => {
-            let list = as_list(item);
+        FieldType::PerElement { element, item } => {
+            let list = as_list(*element, item);
             return build_row(meta, &list, value, default, path, within, unplaced);
         }
         FieldType::TaggedVariant { variants } => {

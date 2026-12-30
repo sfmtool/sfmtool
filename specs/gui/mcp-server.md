@@ -268,7 +268,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model` or `fill_surface_gaps` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model`, `fill_surface_gaps` or `calibrate_colour_model` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -284,7 +284,7 @@ spelling").
 | `convert_to_embedded_patches` | write | Change one reconstruction's observations from `.sift` feature indexes to inline keypoints against a patch frame, on a worker thread |
 | `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface, on a worker thread |
 | `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included, rendering those points again on the flat square, on a worker thread |
-| `calibrate_colour_model` | write | Calibrate one reconstruction's colour model jointly from its photographs, as one version, on a worker thread |
+| `calibrate_colour_model` | write | Calibrate one reconstruction's colour model jointly from its photographs, with the settings of the op Calibrate Colour Model, as one version, on a worker thread |
 | `calibrate_uncalibrated_images` | write | Calibrate the images of one reconstruction's colour model that are not calibrated, against its calibrated records, as one version, on a worker thread |
 | `drop_colour_model` | write | Reset one reconstruction's colour model to the identity model, as one version, on a worker thread |
 | `clear_inconsistent_colour` | write | Judge every view of one reconstruction by colour through its colour model and retire the views that differ over too much of their patch, as one version, on a worker thread |
@@ -576,8 +576,8 @@ and a human who has just read a serial off the panel can paste it into a call.
 `serial` is the field on a version and the argument that names one;
 `disk_serial` is the same attribute in the role of "the version the file holds",
 and `cursor` the same attribute in the role of "the version being shown", by the
-`<entity>_<attribute>` rule above. `label` on a version is the sentence the edit
-that made it recorded, which is what the panel draws and what
+`<entity>_<attribute>` rule above. `label` on a version is the text the edit that
+made it gave it, which is what the Edit History panel draws and what
 `get_reconstruction_history` carries.
 
 #### An edit names its reconstruction
@@ -1494,8 +1494,8 @@ cache and the operation it starts are in
   ([track-table.md](track-table.md) § "Computing the columns"), so a column
   either computed serves both, and the panel and a call with the same bounds see
   the same points. A call does not start the panel's job; a running one is asked
-  to stop when *Find points* is queued, and is queued again behind it. A bench step keeps the
-  document serial and so keeps the table; an edit, an undo or a redo moves it,
+  to stop when *Find points* is queued, and is queued again behind it. A bench step, and a run of an op that
+  leaves the reconstruction unchanged, keep the document serial and so keep the table; an edit, an undo or a redo moves it,
   and the cached table is then for another version and is not read. A node
   holds at most one entry: a table computed for another serial replaces it,
   and closing the node drops it.
@@ -5017,13 +5017,13 @@ human's. Neither is special-cased anywhere.
 **`changed` is whether the call moved the history**, except for a run of
 `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`,
 `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`,
-`drop_colour_model` or `fill_surface_gaps`. It is read off the cursor
+`drop_colour_model`, `fill_surface_gaps` or `calibrate_colour_model`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those eight tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those nine tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -5040,8 +5040,10 @@ resection's inlier count and rotation, the adjustment's residual before and
 after. Those numbers exist in exactly one place, the Action Log entry the
 `AppState` method wrote, in the words the human is reading off the panel, and
 the reply carries that text rather than a second rendering of the same report
-that could come to disagree with it. `label` is the version's own label, which
-is that sentence without the `(v6 → v7)` the entry appends.
+that could come to disagree with it. `label` is the version's own label. For many
+edits it is that sentence without the `(v6 → v7)` the entry appends; for the others,
+the runs of ops among them, it can be shorter
+([../ops.md](../ops.md#the-surfaces)).
 
 **A refusal pushes no version**, answers as a domain error in the state's own
 words, and leaves the Action Log one failed row. Which of the two writes that
@@ -6195,13 +6197,14 @@ entry in the Scene tree carries.
 
 The three edits that replace a node's colour model
 ([../core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)),
-the Scene tree's `Calibrate Colour Model`, `Calibrate Images Not Calibrated`
+the Scene tree's `Calibrate Colour Model...`, `Calibrate Images Not Calibrated`
 and `Drop Colour Model`
 ([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md),
 [edits/drop-colour-model.md](edits/drop-colour-model.md)).
 
 ```jsonc
 // calibrate_colour_model        { "reconstruction_label": "seoul_bull" }
+// calibrate_colour_model        { "reconstruction_label": "seoul_bull", "trim_share": 0.75 }
 // calibrate_uncalibrated_images { "reconstruction_label": "seoul_bull" }
 // drop_colour_model             { "reconstruction_label": "seoul_bull" }
 ```
@@ -6211,8 +6214,13 @@ the joint calibration, which also fits the points' view-direction terms, and
 `calibrate_uncalibrated_images` runs
 `calibrate_uncalibrated_images`, which fits only the images the model holds as
 not calibrated against its calibrated records; each reads the photograph of
-every image some point observes, at the calibration's default settings, and
-one that cannot be read refuses the run. `drop_colour_model` runs
+every image some point observes, and
+one that cannot be read fails the run.
+`calibrate_colour_model` is the op of its name ([../ops.md](../ops.md#the-ops)) and takes
+the op's settings, those of the entry's dialog
+([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md#the-settings-dialog));
+a setting out of its range is refused by its name. `calibrate_uncalibrated_images` runs at
+the calibration's default settings. `drop_colour_model` runs
 `drop_colour_model`, which leaves the identity model and reads no file. No
 point moves: every point keeps its index unless a point edit was pending,
 whose deleted slots close up first (§ "The editing family").
@@ -6230,23 +6238,33 @@ point did not converge, says so in the words of
 { "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
   "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.089, G 0.078, B 0.116 stops",
   "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.089, G 0.078, B 0.116 stops and R 3.1, G 2.6, B 3.1 stored levels, from 259 points and 1235 observations in 4 rounds; view-direction terms: at 179 of 259 points, leftover 0.046 stops with them and 0.058 without; vignetting kept: by no camera; vignetting not kept: camera 0 (not determined: its curve is not told from none, p 0.126, not under the 0.05 needed); response calibrated: by no camera; response not calibrated: camera 0 (not determined: its coefficient is 0.20 standard errors from zero, under the 3 needed) (v3 → v4)",
-  "dirty": true, "changed": true }
+  "dirty": true, "changed": true,
+  "values": { "state": "calibrated", "point_count": 259, "observation_count": 1235, "rounds": 4, "converged": true,
+              "held_out_leftover_stops_rgb": [0.089, 0.078, 0.116],
+              "image_record_standard_errors": { "count": 17 },     // one per image: get_op_values gives them
+              "camera_vignetting_reasons": { "count": 1 }, … } }   // one per camera
 ```
 
-The other two report *"Calibrated 1 image of seoul_bull that was not
-calibrated: judged against the held-out leftover 0.090 common and 0.048
-chromatic stops, 16 images calibrated already"*, with the images left not calibrated and
-their reasons where there are any, and *"Dropped the colour model of
-seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting
-curve and 0 had a calibrated response"*. `drop_colour_model` is an op of
-`sfmtool-ops`, so its reply also has those counts as the run's `values`
-([../ops.md](../ops.md#the-ops)). A calibration that leaves the model
-as it was pushes no version and replies `"changed": false`. `get_scene`'s `colour_model` and
-`get_camera_image`'s `colour_calibrated` read what each left.
+`values` is core's report `ColourCalibration` without the model and the points'
+view-direction terms, which the reconstruction holds. A figure that nothing was there to
+measure is `null`.
+
+The other two report *"Calibrated 1 image of seoul_bull that was not calibrated: judged
+against the held-out leftover 0.090 common and 0.048 chromatic stops, 16 images calibrated
+already"*, with the images left not calibrated and their reasons where there are any, and
+*"Dropped the colour model of seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera
+had a vignetting curve and 0 had a calibrated response"*. `drop_colour_model` is an op
+too, so its reply also has those counts as the run's `values`. A joint calibration that
+finds the model the node holds makes a version that holds the same reconstruction and
+replies `"changed": false`, as every op's tool does (§ "The editing family"), its label
+and its report both saying *"; the colour model is unchanged"*. A calibration of the
+images not calibrated that calibrates none pushes no version and replies
+`"changed": false`. `get_scene`'s `colour_model` and `get_camera_image`'s
+`colour_calibrated` read what each left.
 
 Each is refused at once, in the sentence its greyed entry in the Scene tree
 carries: the two calibrations for the reasons `refit_all_points` refuses for,
-in its order (no inline keypoint, no patch frame, no posed image);
+in its order (no inline keypoint, no patch frame, no posed image), the first in the op's words;
 `calibrate_uncalibrated_images` also on a colour model with no calibrated
 image, in the core's sentence, and on one whose every image is calibrated;
 `drop_colour_model` on a node that holds the identity model.
@@ -6915,10 +6933,11 @@ of the op's values schema:
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
 
-A value of the whole run is given as it is. A value with an entry per point
-(`PerPoint`, [../params.md](../params.md#a-value-per-point)) is given as `{
-"count": n }`, since a reconstruction can have hundreds of thousands of points;
-[`get_op_values`](#get_op_values) gives the entries of the points a call names. Which
+A value of the whole run is given as it is. A value with an entry per point, per
+image or per camera (`PerElement`, [../params.md](../params.md#a-value-per-element))
+is given as `{ "count": n }`, since a reconstruction can have hundreds of thousands
+of points and more than ten thousand images; [`get_op_values`](#get_op_values) gives
+the entries of the points, images and cameras a call names. Which
 is which comes from the schema, so no op is named in the code. The prune has no
 value per point.
 
@@ -6936,8 +6955,8 @@ carries a pose projects nothing.
 ### `get_op_values`
 
 What the run of an op that made one version of a reconstruction reported, with
-its record of each point the call names. It reads the runs of every op that goes
-through `AppState::start_op`, from its tool or from the Scene panel, and is
+its record of each point, camera image and camera the call names. It reads the runs of
+every op that goes through `AppState::start_op`, from its tool or from the Scene panel, and is
 implemented in
 [mcp/op_values.rs](../../crates/sfm-explorer/src/mcp/op_values.rs), which names no
 op. The run's values are kept with the version it made
@@ -6958,7 +6977,8 @@ op. The run's values are kept with the version it made
                                             "added": 1, "added_images": [4],
                                             "added_by_geometry": 1, /* … */ } } } },
     { "point": "pt3d_6e010380_40", "index": null, "records": null,
-      "refused": "seoul_bull: the point pt3d_6e010380_40 names is not in …" } ] }
+      "refused": "seoul_bull: the point pt3d_6e010380_40 names is not in …" } ],
+  "camera_images": [], "camera_intrinsics": [] }   // the call named none
 ```
 
 - **`serial`** is the version, as `jump_to_version` takes it. Without it the
@@ -6970,17 +6990,28 @@ op. The run's values are kept with the version it made
 - **A bare index is one of the version at the cursor**, and is followed from there
   to the run's version through the maps of the history. An id is found in the run's
   version, so the id of a point deleted since still reads its record.
-- **`records`** has one key per value per point of the op, the value's name, or its
-  dotted path where it is inside a group, with the point's record there without its
-  index, or null where the run reported nothing for the point.
-- **A point that the run's version does not have** has `index` and `records` null
-  and the reason in `refused`; the other points of the call are answered.
+- **`camera_images`** is at most 500 camera images, each an index or a name. A bare
+  index is one of the version at the cursor, and the image is found in the run's
+  version by its name, which an edit does not change. An entry of the reply has
+  `camera_image` as it was given, `index` and `records`.
+- **`camera_intrinsics_indexes`** is at most 500 indexes in the intrinsics table of
+  the run's version. The reply's `camera_intrinsics` has an entry per index, with
+  `camera_intrinsics_index`, the same number as `index`, and `records`. A camera has no
+  name to follow it by, so the index is not one of the version at the cursor.
+- **`records`** has one key per value of the op that is keyed by the element's type,
+  the value's name, or its
+  dotted path where it is inside a group, with the element's
+  record there without its
+  index, or null where the run reported nothing for it. The
+  values per image are not among the records of a point.
+- **An element that the run's version does not have** has `index` and `records` null
+  and the reason in `refused`; the other elements of the call are answered.
 - **A long list that belongs to no point**, `sites` of `fill_surface_gaps`, is given
   as its count, as it is in the run's own reply. `get_fill_surface_gaps_report` reads
   its entries.
 - **A version the history released** to keep within its memory budget
   ([document-model.md](document-model.md) § "The history budget") has lost its
-  records. Its `values` are still given, and a call that names points is refused.
+  records. Its `values` are still given, and a call that names an element is refused.
 - **It is refused where no op's run made the version**, naming the versions that
   one did, or saying that there is none. The values last for the session: they are
   not saved with the file.
@@ -9097,7 +9128,7 @@ where a test hands no host over.
   and a renumbering, and the id of the point deleted since still reads its record,
   which the later run's version refuses for that point alone; a version no op's run
   made is refused with the versions one did; and of a released version the values
-  are given and a call that names points is refused.
+  are given and a call that names an element is refused.
 - **The spec's own counts are read back**: the tool count, the number of reads
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go

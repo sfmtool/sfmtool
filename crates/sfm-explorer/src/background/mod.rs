@@ -419,30 +419,14 @@ impl Operation {
         locks: true,
     };
 
-    /// One node's colour model calibrated jointly from its photographs, as
-    /// `sfm xform --calibrate-colour-model` does
-    /// (`specs/gui/edits/calibrate-colour-model.md`).
-    ///
-    /// Cancellable because the photographs are decoded with the flag polled
-    /// between them, and `SfmrReconstruction::calibrate_colour_model` polls it
-    /// through the render of the tiles and between its fits, and hands back
-    /// `ColourCalibrationError::Cancelled` with nothing built.
-    pub(crate) const CALIBRATE_COLOUR_MODEL: Operation = Operation {
-        name: "Calibrate colour model",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-    };
-
     /// The images of one node's colour model that are not calibrated,
     /// calibrated against its calibrated records, as `sfm xform
     /// --calibrate-colour-model images=uncalibrated` does
     /// (`specs/gui/edits/calibrate-colour-model.md`).
     ///
-    /// Cancellable as [`Self::CALIBRATE_COLOUR_MODEL`] is:
-    /// `SfmrReconstruction::calibrate_uncalibrated_images` polls the flag
-    /// through the render of the tiles and between the images it fits.
+    /// Cancellable because the photographs are decoded with the flag polled
+    /// between them, and `SfmrReconstruction::calibrate_uncalibrated_images`
+    /// polls it through the render of the tiles and between the images it fits.
     pub(crate) const CALIBRATE_IMAGES_NOT_CALIBRATED: Operation = Operation {
         name: "Calibrate images not calibrated",
         cancellable: true,
@@ -841,12 +825,11 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 26] = [
+    pub(crate) const ALL: [Operation; 25] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
         Operation::TO_EMBEDDED_PATCHES,
-        Operation::CALIBRATE_COLOUR_MODEL,
         Operation::CALIBRATE_IMAGES_NOT_CALIBRATED,
         Operation::CLEAR_INCONSISTENT_COLOUR,
         Operation::RETRIANGULATE_ALL_POINTS,
@@ -1199,8 +1182,8 @@ pub(crate) struct FinishedTask {
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) consensus_found: Option<Box<crate::state::edits::ConsensusFound>>,
     /// What a run of an op reported, with the count of entries in the place of
-    /// each value per point, which the tool that ran it answers with once it
-    /// lands. The records per point are with the version the run made. `None`
+    /// each value per element, which the tool that ran it answers with once it
+    /// lands. The records per element are with the version the run made. `None`
     /// for every other operation, and for a run that was refused or cancelled.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) op_values: Option<sfmtool_params::serde_json::Value>,

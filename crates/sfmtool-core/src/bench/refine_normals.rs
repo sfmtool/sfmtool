@@ -383,7 +383,7 @@ impl RefineNormalsReport {
         report.median_turn_deg = (!turns.is_empty()).then(|| median_in_place(&mut turns));
         report.mean_agreement = (!agreements.is_empty())
             .then(|| agreements.iter().sum::<f64>() / agreements.len() as f64);
-        report.points = PerPoint::of_every_point(points);
+        report.points = PerPoint::of_every_element(points);
         report
     }
 

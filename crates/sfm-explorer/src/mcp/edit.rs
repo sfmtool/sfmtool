@@ -339,7 +339,7 @@ pub(super) fn refit_all_points(state: &mut AppState, label: &str) -> super::Outc
 /// after [`REPLY_DIRECTLY_WITHIN`] answers with a [`BackgroundReply`] the frame
 /// resolves. Every run that finishes makes a version, and the reply carries
 /// what the run reported as `values`, with the count of entries of each value
-/// per point, whose records [`super::op_values::get_op_values`] reads. A
+/// per element, whose records [`super::op_values::get_op_values`] reads. A
 /// refusal to begin is immediate and in the greyed menu entry's words.
 pub(super) fn run_op(
     state: &mut AppState,
@@ -809,23 +809,17 @@ pub(super) fn convert_to_embedded_patches(state: &mut AppState, label: &str) -> 
     }
 }
 
-/// `calibrate_colour_model` and `calibrate_uncalibrated_images`: the Scene
-/// panel's `Calibrate Colour Model` and `Calibrate Images Not Calibrated`,
-/// started on a worker and answered as an op's tool is, with the version or a
-/// handle; a calibration that leaves the model as it was answers with
-/// `changed: false`. A refusal to begin is immediate, in the sentence the
-/// greyed menu entry carries.
-pub(super) fn calibrate_colour_model(
-    state: &mut AppState,
-    label: &str,
-    kind: crate::state::edits::ColourCalibrationKind,
-) -> super::Outcome {
+/// `calibrate_uncalibrated_images`: the Scene panel's `Calibrate Images Not
+/// Calibrated`, started on a worker and answered with the version or a handle; a
+/// calibration that leaves the model as it was answers with `changed: false`. A
+/// refusal to begin is immediate, in the sentence the greyed menu entry carries.
+pub(super) fn calibrate_uncalibrated_images(state: &mut AppState, label: &str) -> super::Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,
         Err(error) => return super::Outcome::Done(Err(error)),
     };
     let since = state.action_log.revision();
-    match state.start_calibrate_colour_model(id, kind) {
+    match state.start_calibrate_images_not_calibrated(id) {
         Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
         Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
             unchanged_reply(state, id, since)

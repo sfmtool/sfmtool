@@ -490,7 +490,7 @@ released, oldest first, never the version at the cursor. A released version keep
 its place, its label, its serial and its map; it is simply no longer a version
 the cursor can reach, and undo refuses at it rather than stepping onto it. A version
 that an op's run made also keeps the values of the whole run, and loses the ones
-with an entry per point, whose bytes count toward the budget
+with an entry per point, per image or per camera, whose bytes count toward the budget
 ([../ops.md](../ops.md) § "The surfaces").
 
 The unshared cost of a version is what it holds that its predecessor did not: the

@@ -196,7 +196,7 @@ A description comes from one of two places
   output has no description, since a run that only measures may be a `Query` or a
   `Display`. The ops are Refine all normals, Expand all track views, Prune covered
   observations, Resect image, Convert to patch surfaces, Drop patch surfaces,
-  Drop colour model and Fill surface gaps, which `AppState::start_op` runs
+  Drop colour model, Fill surface gaps and Calibrate colour model, which `AppState::start_op` runs
   ([../ops.md](../ops.md#the-surfaces)), and the bench's Grown plane normal and
   Masked plane normal.
 - **A constant of `background::Operation`**, for every other operation in the table. The
@@ -1394,14 +1394,15 @@ the end of the range it is handed, and the collector never lets the fraction go
 back, so a step that handed it the whole range would show a full bar from the
 moment the photographs were read until the step ended. Each step splits its
 range first and hands the decode one part: `Refit all points`, `Refine all
-normals`, `Fill surface gaps` and `Expand all track views` give it 1 part in 10 and the run over the
-points or the sites the other 9, since that is most of the run; the
+normals`, `Fill surface gaps`, `Expand all track views` and the two colour calibrations
+give it 1 part in 10 and the run over the
+points or the sites, or the calibration, the other 9, since that is most of the run; the
 bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs), and
 `READ_AND_STEP` in [normal.rs](../../crates/sfmtool-ops/src/normal.rs) for the
 bench's normal steps, whose ops read their own photographs, as those of `Refine all
-normals`, `Fill surface gaps` and `Expand all track views` do), because a
+normals`, `Fill surface gaps`, `Expand all track views` and `Calibrate colour model` do), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` splits the half the
 decode leaves again (`READ_AND_FIND` in

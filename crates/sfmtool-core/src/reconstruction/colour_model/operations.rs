@@ -17,7 +17,7 @@ use crate::progress::Progress;
 use crate::reconstruction::inconsistent_colour::{
     read_colour_test_to_store, ClearInconsistentColourError,
 };
-use crate::SfmrReconstruction;
+use crate::{EditedReconstruction, SfmrReconstruction};
 
 use super::{
     calibrate_colour_model_at_views, calibrate_uncalibrated_images_at_views, ColourCalibration,
@@ -45,6 +45,66 @@ pub struct DroppedColourModel {
     /// The cameras whose response was calibrated
     /// ([`CameraResponse::calibrated`](super::CameraResponse::calibrated)).
     pub cameras_with_response: usize,
+}
+
+/// `Ok` where a joint calibration
+/// ([`SfmrReconstruction::calibrate_colour_model`]) of `edited`, its pending
+/// point edits included, has a patch, a keypoint and a pose to render views
+/// with, and otherwise the error that says what is missing. It reads no
+/// photograph, so a caller asks it before it decodes any. The settings have a
+/// check of their own ([`ColourCalibrationOptions::validate`]).
+///
+/// The calibration itself takes a reconstruction with no patch frame or no
+/// posed image: it finds no usable point, which is a result with no image
+/// calibrated and the identity model. A caller that offers the calibration as an
+/// edit refuses those with this function.
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::reconstruction::colour_model::calibrate_colour_model_preconditions;
+/// # fn run(edited: &sfmtool_core::EditedReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+/// calibrate_colour_model_preconditions(edited)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// [`ColourCalibrationError::NoInlineKeypoints`],
+/// [`ColourCalibrationError::NoPatchFrames`],
+/// [`ColourCalibrationError::NoPosedImage`], or
+/// [`ColourCalibrationError::ImageOutOfRange`] with the point named by its index
+/// in `edited`.
+pub fn calibrate_colour_model_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ColourCalibrationError> {
+    if !edited.has_keypoints() {
+        return Err(ColourCalibrationError::NoInlineKeypoints);
+    }
+    if !edited.has_patch_frames() {
+        return Err(ColourCalibrationError::NoPatchFrames);
+    }
+    if edited.posed_lens_count() == 0 {
+        return Err(ColourCalibrationError::NoPosedImage);
+    }
+    // The value's builders refuse such a row; this holds for a caller that wrote
+    // the public `point_set.tracks` field itself.
+    let image_count = edited.base.image_count();
+    for point in edited.live_indexes() {
+        let observations = edited.point(point).into_iter();
+        let lost = observations
+            .flat_map(|p| p.observations())
+            .find(|o| o.image_index as usize >= image_count);
+        if let Some(lost) = lost {
+            return Err(ColourCalibrationError::ImageOutOfRange {
+                point,
+                image: lost.image_index,
+                image_count,
+            });
+        }
+    }
+    Ok(())
 }
 
 impl SfmrReconstruction {
@@ -142,7 +202,6 @@ impl SfmrReconstruction {
                     ColourCalibrationError::Photograph(e)
                 }
                 ClearInconsistentColourError::Model(e) => ColourCalibrationError::Model(e),
-                ClearInconsistentColourError::Options(why) => ColourCalibrationError::Options(why),
                 ClearInconsistentColourError::NoInlineKeypoints => {
                     ColourCalibrationError::NoInlineKeypoints
                 }
@@ -159,9 +218,10 @@ impl SfmrReconstruction {
                     flags,
                     observations,
                 },
-                // Neither is returned before a view is judged: the model
-                // calibrates an image, and nothing is assembled.
-                e @ (ClearInconsistentColourError::NotCalibrated
+                // None is returned: the test is read at its default settings,
+                // the model calibrates an image, and nothing is assembled.
+                e @ (ClearInconsistentColourError::Options(_)
+                | ClearInconsistentColourError::NotCalibrated
                 | ClearInconsistentColourError::Reconstruction(_)) => {
                     ColourCalibrationError::Model(ColourModelError::Stored { why: e.to_string() })
                 }

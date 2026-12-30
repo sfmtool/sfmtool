@@ -1022,15 +1022,18 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "get_op_values",
             description: "What the run of an operation that made one version of one \
-                          reconstruction reported, with its record of each point asked about: \
+                          reconstruction reported, with its record of each point, camera image \
+                          and camera asked about: \
                           for a version made by refine_all_normals, expand_all_track_views, \
                           prune_covered_observations, resect_camera_image, \
                           convert_to_patch_surfaces, drop_patch_surfaces, \
-                          drop_colour_model or fill_surface_gaps, or by the menu \
+                          drop_colour_model, fill_surface_gaps or \
+                          calibrate_colour_model, or by the menu \
                           entry for one of them. serial is the version the run made, op the operation, label the \
                           version's label and cursor the version the viewer shows. values is \
                           what the run's own reply carried: the values of the whole run, with \
-                          only the count of entries of each value that has one per point, and of \
+                          only the count of entries of each value that has one per point, per image \
+                          or per camera, and of \
                           the sites of fill_surface_gaps, which get_fill_surface_gaps_report \
                           reads. points \
                           has one entry per point asked about, in the order asked: point as it \
@@ -1038,11 +1041,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           its record in each value per point, by the value's name, null where \
                           the run reported nothing for the point. A bare index is one of the \
                           version at the cursor and is followed from there to the run's version; \
-                          a pt3d_<hash>_<index> id is found in the run's version. A point that \
+                          a pt3d_<hash>_<index> id is found in the run's version. camera_images \
+                          has the same per camera image asked about, whose records are in the \
+                          values per image: a bare index is one of the version at the cursor, \
+                          and the image is found in the run's version by its name. \
+                          camera_intrinsics has the same per camera intrinsics record, by its \
+                          index in the run's version. An element that \
                           is not in the run's version has index and records null, and refused \
                           says why. Refused where no operation that reports values made the \
-                          version, and, with points, where the history has released the version \
-                          to keep within its memory budget. The values are session state, not \
+                          version, and, with an element asked about, where the history has \
+                          released the version to keep within its memory budget. The values are session state, not \
                           saved with the reconstruction.",
             kind: Read,
             category: ToolCategory::Editing,
@@ -1064,8 +1072,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                             "type": "array",
                             "maxItems": crate::mcp::read::MAX_LIMIT,
                             "description":
-                                "The 3D points whose records to give. With none, only the \
-                                 values of the whole run.",
+                                "The 3D points whose records to give. With no point, \
+                                 camera image or camera asked about, only the values of the \
+                                 whole run.",
                             "items": {
                                 "description":
                                     "A bare index in the version at the cursor of \
@@ -1075,6 +1084,26 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                                     { "type": "string" },
                                 ],
                             },
+                        }),
+                    ),
+                    (
+                        "camera_images",
+                        json!({
+                            "type": "array",
+                            "maxItems": crate::mcp::read::MAX_LIMIT,
+                            "description": "The camera images whose records to give.",
+                            "items": camera_image_schema(),
+                        }),
+                    ),
+                    (
+                        "camera_intrinsics_indexes",
+                        json!({
+                            "type": "array",
+                            "maxItems": crate::mcp::read::MAX_LIMIT,
+                            "description":
+                                "The camera intrinsics records whose records of the run to \
+                                 give, each by its index in the run's version.",
+                            "items": { "type": "integer", "minimum": 0 },
                         }),
                     ),
                 ],
