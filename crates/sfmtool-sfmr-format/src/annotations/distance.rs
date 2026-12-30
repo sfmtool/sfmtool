@@ -11,8 +11,8 @@
 //! columns store as a sentinel; [`DistanceAnnotationsData::row`] reads those as
 //! `None` and [`DistanceAnnotationsData::from_rows`] writes them, so no reader
 //! outside this crate tests a sentinel. A file of version 17 to 21 stores the
-//! same entries under `annotations/distance/`
-//! ([`DistanceNames`](crate::entries::DistanceNames)). See
+//! same entries under `measurements/distance/`
+//! ([`DistanceNames`]). See
 //! `specs/formats/sfmr-file-format.md` § "10. Annotations (Optional, version 17+)".
 
 use ndarray::{Array1, Array2, Array3};
