@@ -93,7 +93,9 @@ stroke is painting.
 - **Esc while the button is held cancels the stroke**: the painted points go
   back to their colours and nothing is deleted. The rest of the drag does
   nothing until the button comes up, as after Esc on a bench handle drag
-  ([`../viewer-3d-bench-layer.md`](../viewer-3d-bench-layer.md)).
+  ([`../viewer-3d-bench-layer.md`](../viewer-3d-bench-layer.md)). Image Detail's
+  *Add vertices*, which Esc turns off, leaves the key to the stroke
+  ([`../annotation-view.md`](../annotation-view.md) § "Adding vertices").
 - **Alt + left drag orbits.** Orbit is the unmodified left drag in Navigate,
   which the brush takes, so while the brush is on, Alt + left drag orbits
   around the target in its place. In Navigate, Alt + left drag is the nodal pan

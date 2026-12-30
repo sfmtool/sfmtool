@@ -1799,9 +1799,16 @@ what its label says (G10).
 - **A click** takes the tangent core offers for the vertex
   ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
   which at the end of an edge is the direction from the last vertex. It adds
-  nothing where core offers none: the first vertex, a vertex whose
-  last vertex is in another image, and a pixel at the last vertex. The hint
+  nothing where core offers none: the first vertex, and a vertex whose
+  last vertex is in another image. The hint
   then says that a drag is needed, and no Action Log row is written.
+- **A click on the last vertex** adds nothing either, wherever the vertices
+  before it are, and the hint says so: two clicks at one place are one vertex,
+  and the direction between them states nothing. *On* it is inside its mark as
+  it is drawn, within 5 points of the vertex, or 8 where it is the selected one,
+  the reach within which a released arrow's tip changes nothing. A drag from
+  there adds a vertex, and so does a click once zooming in has moved the place
+  out of the mark.
 - The release makes one version, one Action Log row and one undo, committed with
   the item where Auto-Commit is ticked, which stores the edge from its second
   vertex on. A step that is refused is one failed row, and *Add vertices* stays
@@ -1823,7 +1830,9 @@ side flags and the line from the last vertex where that is in the image shown,
 at 55% opacity. Where no tangent is offered there is no arrow, and the ticks are
 drawn as for an edge that runs up the panel. While the button is held, the
 vertex is drawn where it was pressed, at full opacity, with its arrow toward
-the pointer. No text is drawn beside the pointer.
+the pointer. Over the last vertex's mark, where a click adds nothing, no vertex
+is drawn before the press, nor while it is held until a drag gives it a
+direction. No text is drawn beside the pointer.
 
 **The hint.** A row of its own above the photograph, below the toolbar, says
 what the next press does, so it covers neither the pointer nor the drag:
@@ -1832,12 +1841,15 @@ what the next press does, so it covers neither the pointer nor the drag:
 |---|---|
 | An edge with no vertex | `Drag to place the first vertex and its direction. Esc: stop.` |
 | The last vertex is in the image shown | `Click to add a vertex, or drag to set its direction. Esc: stop.` |
-| The last vertex is in another image | `Drag to add a vertex and its direction. The last vertex is in IMG_0004.jpg. Esc: stop.` |
-| After a click that added nothing | `A click gives the first vertex no direction. Press and drag to place it. Esc: stop.`, and one such sentence for each of the other two |
+| The last vertex is in another image | `Drag to add a vertex and its direction: the last vertex is in another image. Esc: stop.` |
+| After a click that added nothing | `A click gives the first vertex no direction. Press and drag to place it. Esc: stop.`, `A click on the last vertex adds nothing. Press and drag, or click elsewhere. Esc: stop.` or `A click gives no direction here: the last vertex is in another image. Press and drag. Esc: stop.` |
+| No photograph is shown | `Show a photograph to add a vertex in it. Esc: stop.` |
 | The bench takes no step | `No vertex can be added now.` and the reason |
 
-The row is as high as the higher of the two texts a click changes between, so
-the photograph does not move under the pointer after a click.
+At each panel width the row is as high as the highest of these texts but the
+last, from the start of the edge on, and no text names an image, so the
+photograph does not move from one press to the next. A longer reason that the
+bench takes no step is cut off with `…`, with the whole of it as hover text.
 
 **Continuing in another photograph.** Showing another image of the
 reconstruction leaves *Add vertices* on, and the next press adds its vertex
@@ -1849,7 +1861,11 @@ too, and closing Image Detail. An edge with no vertex yet is also given up when
 another reconstruction is selected. Escape does nothing else in that press and
 abandons a held one; it is left to a text field that has the keyboard, an open
 menu, a dialog, and the panel in front where Image Detail is behind another
-tab. The item stays focused. An undo of any vertex but the first leaves *Add
+tab. **While a mouse button is held, Escape is that press's**, in whichever
+panel it began: it turns *Add vertices* off only where the press is one that
+adds a vertex. So it cancels a stroke of the eraser brush, a drag of a bench
+handle or any other drag, and *Add vertices* stays on; a stroke keeps the key
+until it is finished, a few frames after its release. The item stays focused. An undo of any vertex but the first leaves *Add
 vertices* on, so vertices are taken back one at a time. A redo of the first
 vertex puts the item back and turns nothing on.
 
@@ -2099,13 +2115,17 @@ at-infinity case is covered by the Rust tests.
   tangents and flags; the first vertex dragged from its mark and from elsewhere,
   and a click and a short drag that add none; the vertex as drawn before the
   press and while it is held; a press on a mark, a tip, a line and a
-  measurement; the presses that are not the tool's; the press that closes a menu
+  measurement; a click inside and just outside the last vertex's mark, selected
+  and not, at three zoom levels; the presses that are not the tool's; the press
+  that closes a menu
   and a double-click; a press given up when adding goes off or another
   photograph is drawn; an edge drawn over two photographs, committed, saved and
-  read back; a busy node; and the hint's height at three widths.
+  read back; a busy node; and the hint's height at every panel width from the
+  start of an edge into a second photograph.
   `bench/annotation/adding/tests.rs` covers one version and one undo for each
   vertex, Auto-Commit, everything that turns adding off, and what Escape is left
-  to. `ui_basic` draws an edge of three vertices in a window.
+  to; `viewer_3d/brush/tests.rs` covers Escape during an eraser stroke.
+  `ui_basic` draws an edge of three vertices in a window.
 - **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
   there, their greying and its reasons, the step each click asks for, and whose
   flags they are while adding.

@@ -20,8 +20,10 @@ use super::EdgeStep;
 use crate::action_log::Kind;
 use crate::bench::{FocusedItem, ViewOnlyStep};
 use crate::dock::Tab;
+use crate::image_detail::ImageDetail;
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
+use crate::viewer_3d::Viewer3D;
 
 #[cfg(test)]
 mod tests;
@@ -83,6 +85,9 @@ pub(crate) struct VertexPlacement {
     pub(crate) pixel: [f64; 2],
     /// The direction the press was dragged in, or `None` for a click.
     pub(crate) tangent: Option<[f64; 2]>,
+    /// Whether the press is inside the last vertex's mark as it is drawn,
+    /// where a click adds nothing.
+    pub(crate) on_last: bool,
 }
 
 /// `item` with one more vertex at index `at`, and the tangent core's
@@ -239,7 +244,7 @@ impl AppState {
     /// version.
     ///
     /// A click takes the tangent core offers for the vertex, and where core
-    /// offers none it adds nothing and marks that a drag is needed, which the
+    /// offers none, or the click is on the last vertex, it adds nothing and marks that a drag is needed, which the
     /// panel's hint then says; no row is written. The vertex after it copies
     /// its side flags. A step that is refused is one failed `Bench` row, and
     /// adding stays on.
@@ -248,6 +253,7 @@ impl AppState {
             image,
             pixel,
             tangent,
+            on_last,
         } = placement;
         let id = image.recon;
         // Taken for the call, since the start focuses the item it puts on the
@@ -259,6 +265,7 @@ impl AppState {
         let held = self.adding_vertices.take();
         let placed = match (&adding.to, tangent) {
             (AddingTo::New { .. }, None) => Ok(false),
+            (AddingTo::Item(_), None) if on_last => Ok(false),
             (AddingTo::New { .. }, Some(tangent)) => {
                 self.start_edge(image, pixel, tangent, sides).map(|_| {
                     if let Some(item) = self.focused_item().copied() {
@@ -352,15 +359,26 @@ impl AppState {
     /// Image Detail behind another tab, whatever is in front. `keyboard_taken`
     /// says whether a widget had the keyboard before the frame began: egui
     /// takes the focus off it at the start of a frame with Escape in it.
+    ///
+    /// It is also left to a press that is held, in any panel, but for one that
+    /// adds a vertex: the eraser brush's stroke, a drag of a bench handle and
+    /// every other drag that Escape cancels read it while the button is down.
+    /// A stroke reads it until its last answers are in, after the release.
     pub(crate) fn escape_adding_vertices(
         &mut self,
         ctx: &eframe::egui::Context,
         keyboard_taken: bool,
+        image_detail: &ImageDetail,
+        viewer_3d: &Viewer3D,
     ) {
         use eframe::egui::{Key, Modifiers, Popup};
+        let button = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        let press_elsewhere =
+            (button && !image_detail.holds_new_vertex_press()) || viewer_3d.brush_stroke.is_some();
         if self.adding_vertices.is_none()
             || !self.panel_is_in_front(Tab::ImageDetail)
             || keyboard_taken
+            || press_elsewhere
             || Popup::is_any_open(ctx)
             || self.dialog_is_open()
         {

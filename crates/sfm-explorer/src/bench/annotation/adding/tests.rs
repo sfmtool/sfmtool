@@ -15,6 +15,7 @@ fn press(id: ReconId, image: usize, x: f64, tangent: Option<[f64; 2]>) -> Vertex
         image: ImageRef::new(id, image),
         pixel: [x, 60.0],
         tangent,
+        on_last: false,
     }
 }
 
@@ -225,6 +226,7 @@ fn what_turns_adding_off() {
 #[test]
 fn escape_turns_adding_off_and_does_nothing_else() {
     let ctx = egui::Context::default();
+    let (detail, viewer) = (ImageDetail::new(), Viewer3D::new());
     // Run one frame with Escape pressed, and say whether anything after the
     // toggle still reads it.
     let escape = |state: &mut AppState, field: bool| {
@@ -252,7 +254,7 @@ fn escape_turns_adding_off_and_does_nothing_else() {
         let keyboard_taken = ctx.egui_wants_keyboard_input();
         assert_eq!(keyboard_taken, field, "test setup");
         ctx.run_ui(input(), |ui| {
-            state.escape_adding_vertices(ui.ctx(), keyboard_taken);
+            state.escape_adding_vertices(ui.ctx(), keyboard_taken, &detail, &viewer);
             left = ui.input(|i| i.key_pressed(egui::Key::Escape));
             if field {
                 ui.text_edit_singleline(&mut text);
@@ -280,4 +282,59 @@ fn escape_turns_adding_off_and_does_nothing_else() {
     assert!(!escape(&mut state, false), "read again");
     assert_eq!(state.adding_vertices, None);
     assert!(escape(&mut state, false), "taken with nothing to turn off");
+}
+
+/// Escape is a held press's, in whichever panel it began: with a button down, and in the frame it comes up, the key is left for what the
+/// press is of, and *Add vertices* stays on.
+#[test]
+fn escape_is_left_to_a_press_held_elsewhere() {
+    let key = || egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let pos = egui::pos2(50.0, 50.0);
+    let button = |button, pressed| egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    use egui::PointerButton::{Middle, Primary, Secondary};
+    for (which, comes_up) in [
+        (Primary, false),
+        (Primary, true),
+        (Middle, false),
+        (Secondary, false),
+    ] {
+        let case = format!("{which:?}, up {comes_up}");
+        let (mut state, _) = started(false);
+        state.show_panel(Tab::ImageDetail);
+        let (detail, viewer) = (ImageDetail::new(), Viewer3D::new());
+        let ctx = egui::Context::default();
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut read = false;
+            ctx.run_ui(input, |ui| {
+                state.escape_adding_vertices(ui.ctx(), false, &detail, &viewer);
+                read = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            })
+            .textures_delta
+            .clear();
+            (read, state.adding_vertices.is_some())
+        };
+        frame(vec![egui::Event::PointerMoved(pos), button(which, true)]);
+        let mut events = vec![key()];
+        if comes_up {
+            events.push(button(which, false));
+        }
+        assert_eq!(frame(events), (true, true), "{case}");
+        frame(vec![button(which, false)]);
+        assert_eq!(frame(vec![key()]), (false, false), "{case}, released");
+    }
 }

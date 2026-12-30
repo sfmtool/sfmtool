@@ -4098,6 +4098,9 @@ can carry the edges.
    - *A click and a drag.* A drag that ends within 5 points of the vertex is a
      click. The second click of a double-click adds nothing.
    - *A click with no tangent to offer.* It adds nothing, and the hint says why.
+   - *A click on the last vertex.* Inside its mark as drawn, 5 points or the
+     selected vertex's 8, it adds nothing, also where an earlier vertex would
+     give it a direction. A drag from there adds a vertex.
    - *The hint.* A row above the photograph, there while *Add vertices* is on, so
      the photograph is drawn lower and smaller then.
    - *The ticks before there is a tangent.* Drawn as for an edge that runs up the
@@ -4111,7 +4114,8 @@ can carry the edges.
    - *What turns it off* beside Escape and its own click: another focused item or
      none, the item leaving the bench, closing Image Detail and, for an edge with
      no vertex yet, another selected reconstruction. It stays on while another
-     tab covers Image Detail, and Escape is then the front panel's.
+     tab covers Image Detail, and Escape is then the front panel's. While a mouse
+     button is held on anything but a vertex being added, Escape is that press's.
    - *Undo and redo.* An undo takes back one vertex and leaves *Add vertices* on;
      that of the first takes the item off the bench and so turns it off, and a
      redo of it turns nothing on.

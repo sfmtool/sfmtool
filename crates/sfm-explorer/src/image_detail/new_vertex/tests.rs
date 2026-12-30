@@ -323,6 +323,75 @@ fn the_vertex_is_drawn_as_it_will_be_added() {
     }
 }
 
+/// A click inside the last vertex's mark, as large as it is drawn, adds
+/// nothing, also where an earlier vertex would give it a direction, and says
+/// so; before it and while it is held no vertex is drawn there. A click just
+/// outside the mark adds one, as does a drag from the mark, and as does a
+/// click at the same pixels once zooming in has parted them.
+#[test]
+fn a_click_on_the_last_vertex_adds_nothing() {
+    for zoom in [0.5, 1.0, 2.0] {
+        for selected in [false, true] {
+            let new = || {
+                let mut d = Drawing::with_a_vertex();
+                d.detail.zoom = zoom;
+                d.frame(Vec::new());
+                d.click(d.at().to_panel([300.0, 200.0]));
+                if selected {
+                    d.state.select_item_vertex(d.id, 1);
+                }
+                d.frame(Vec::new());
+                assert_eq!(d.vertices().len(), 2, "test setup");
+                d
+            };
+            let radius = if selected { 8.0 } else { 5.0 };
+            let mut d = new();
+            let last = d.at().to_panel([300.0, 200.0]);
+            for off in [0.0, 0.3, radius - 0.3] {
+                // Aslant, so that no part of the vertex's own drawing is where
+                // that of one at the press would be.
+                let pos = last + Vec2::new(0.6, 0.8) * off;
+                let hovering = d.move_to(pos);
+                let drawn = new_vertex(&hovering, pos, OTHER_OPACITY);
+                assert_eq!(drawn, NewVertexShapes::default(), "at {off}");
+                let held = d.frame(vec![press(pos, true)]);
+                // The item's own mark is there, and nothing at the press.
+                let drawn = new_vertex(&held, pos, 1.0);
+                assert!(
+                    off == 0.0 || drawn == NewVertexShapes::default(),
+                    "at {off}"
+                );
+                d.frame(vec![press(pos, false)]);
+                assert_eq!(d.vertices().len(), 2, "at {off}, zoom {zoom}");
+                assert!(d
+                    .hint()
+                    .starts_with("A click on the last vertex adds nothing."));
+            }
+
+            let by = Vec2::new(0.0, 20.0);
+            let held = d.drag(last + Vec2::new(0.0, 1.0), by);
+            let drawn = new_vertex(&held, last + Vec2::new(0.0, 1.0), 1.0);
+            assert!((drawn.arrow.unwrap() - Vec2::Y).length() < 1e-3);
+            assert_eq!(d.vertices().len(), 3, "a drag");
+
+            let mut d = new();
+            let near = last + Vec2::new(0.0, radius + 0.3);
+            assert!(new_vertex(&d.move_to(near), near, OTHER_OPACITY).mark);
+            d.click(near);
+            assert_eq!(d.vertices().len(), 3, "beside it, zoom {zoom}");
+        }
+    }
+
+    let mut d = Drawing::with_a_vertex();
+    d.click(d.at().to_panel([300.0, 200.0]));
+    d.click(d.at().to_panel([300.0, 202.0]));
+    assert_eq!(d.vertices().len(), 2, "two pixels are 2.8 points");
+    d.detail.zoom = 3.0;
+    d.frame(Vec::new());
+    d.click(d.at().to_panel([300.0, 202.0]));
+    assert_eq!(d.vertices().len(), 3, "two pixels are 8.4 points");
+}
+
 /// While adding, a plain press adds a vertex wherever it lands on the
 /// photograph: on a mark, an arrow's tip and a line of the edge, on another
 /// edge's mark and on a measurement's.
@@ -504,6 +573,40 @@ fn a_held_press_is_given_up_when_adding_goes_off() {
     assert_eq!(d.detail.measurement_press, None);
 }
 
+/// Escape during a press that adds a vertex turns *Add vertices* off, though a
+/// button is held, and the release adds nothing.
+#[test]
+fn escape_during_a_press_that_adds_a_vertex_turns_adding_off() {
+    let mut d = Drawing::with_a_vertex();
+    d.state.show_panel(crate::dock::Tab::ImageDetail);
+    let pos = d.at().to_panel([300.0, 300.0]);
+    d.move_to(pos);
+    d.frame(vec![press(pos, true)]);
+    d.move_to(pos + Vec2::new(20.0, 0.0));
+    let input = egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let viewer = crate::viewer_3d::Viewer3D::new();
+    let (state, detail) = (&mut d.state, &d.detail);
+    d.ctx
+        .run_ui(input, |ui| {
+            state.escape_adding_vertices(ui.ctx(), false, detail, &viewer);
+        })
+        .textures_delta
+        .clear();
+    assert!(d.state.adding_vertices.is_none());
+    d.frame(Vec::new());
+    d.frame(vec![press(pos + Vec2::new(20.0, 0.0), false)]);
+    assert_eq!(d.vertices().len(), 1);
+}
+
 /// Another image drawn, or a frame that draws none, while the button is down
 /// abandons the press (G13), whether it comes up before or after; and while
 /// the previous photograph is kept no vertex is drawn over it.
@@ -575,7 +678,7 @@ fn an_edge_goes_on_in_another_photograph_and_is_stored() {
     assert_eq!(shown.ticks.len(), 2);
     assert_eq!(
         d.hint(),
-        "Drag to add a vertex and its direction. The last vertex is in image_000.jpg. Esc: stop."
+        "Drag to add a vertex and its direction: the last vertex is in another image. Esc: stop."
     );
     d.click(pos);
     assert_eq!(d.vertices().len(), 2, "a click had a direction");
@@ -635,47 +738,81 @@ fn a_busy_node_takes_no_vertex() {
     );
 }
 
-/// The hint is a row of one height for an edge and an image, whichever of its
-/// texts it shows, wrapped inside a narrow panel and cut off nowhere, so the
-/// photograph under it does not move from press to press.
+/// The hint is a row of one height at each panel width, whichever of its texts
+/// it shows, from a new edge's start through its first vertex into another
+/// photograph and while a task holds the node, so the photograph under it does
+/// not move from press to press. Its texts wrap and are cut off nowhere, but
+/// for the reason that no vertex can be added.
 #[test]
 fn the_hint_keeps_its_height() {
     let mut d = Drawing::new();
-    d.new_edge_from(d.at().to_panel([310.0, 250.0]));
-    let ctx = egui::Context::default();
-    let below = |d: &Drawing, width: f32| {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                Pos2::ZERO,
-                Vec2::new(width, 400.0),
-            )),
-            ..Default::default()
-        };
-        let tool = NewVertexTool::of(&d.state, d.id).unwrap();
-        let mut top = 0.0;
-        let mut output = ctx.run_ui(input, |ui| {
-            tool.show_hint(ui, Some(ImageRef::new(d.id, d.shown)));
-            top = ui.available_rect_before_wrap().top();
-        });
-        output.textures_delta.clear();
-        for text in crate::test_support::output_text_rects(&output) {
-            assert!(
-                text.rect.right() <= width && text.rect.bottom() <= top,
-                "{text:?}"
-            );
-        }
-        top
-    };
     let start = d.at().to_panel([310.0, 250.0]);
-    let widths = [220.0, 480.0, 900.0];
-    let tops = widths.map(|width| below(&d, width));
-    assert!(tops[0] > tops[2], "it does not wrap: {tops:?}");
+    d.new_edge_from(start);
+    let ctx = egui::Context::default();
+    // The narrowest panel, the widths where one text wraps and another does
+    // not, and one where none does.
+    let widths: Vec<f32> = (20..=100).map(|tens| tens as f32 * 10.0).collect();
+    let below = |d: &Drawing, whole: bool| -> Vec<f32> {
+        let tool = NewVertexTool::of(&d.state, d.id).unwrap();
+        let image = ImageRef::new(d.id, d.shown);
+        let text = tool.hint(Some(image));
+        let row = |&width: &f32| {
+            let size = Vec2::new(width, 400.0);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut top = 0.0;
+            let mut output = ctx.run_ui(input, |ui| {
+                tool.show_hint(ui, Some(image));
+                top = ui.available_rect_before_wrap().top();
+            });
+            output.textures_delta.clear();
+            for clipped in &output.shapes {
+                if let egui::Shape::Text(t) = &clipped.shape {
+                    let rect = t.visual_bounding_rect();
+                    assert!(rect.right() <= width && rect.bottom() <= top, "{text}");
+                    assert!(!whole || !t.galley.elided, "{text} at {width}");
+                }
+            }
+            top
+        };
+        widths.iter().map(row).collect()
+    };
+    let tops = below(&d, true);
+    assert!(
+        tops[0] > tops[widths.len() - 1],
+        "it does not wrap: {tops:?}"
+    );
+    let same = |d: &Drawing, whole: bool| {
+        assert_eq!(below(d, whole), tops, "{}", d.hint());
+    };
+    let pressed = |d: &mut Drawing, count: usize| {
+        assert_eq!(d.vertices().len(), count, "test setup");
+        let needed = d.state.adding_vertices.as_ref().unwrap().needed_drag;
+        assert_eq!(needed.is_some(), d.hint().starts_with("A click"));
+        same(d, true);
+    };
     d.click(start);
-    assert_eq!(widths.map(|width| below(&d, width)), tops);
+    pressed(&mut d, 0);
     d.drag(start, Vec2::new(30.0, 0.0));
+    pressed(&mut d, 1);
     d.click(start);
-    let needed = d.state.adding_vertices.as_ref().unwrap().needed_drag;
-    assert!(needed.is_some(), "test setup");
-    let after = widths.map(|width| below(&d, width));
-    assert_eq!(after[2], tops[2]);
+    pressed(&mut d, 1);
+    d.state.select_image(Some(ImageRef::new(d.id, 1)));
+    d.shown = 1;
+    d.frame(Vec::new());
+    same(&d, true);
+    d.click(start);
+    pressed(&mut d, 1);
+    d.drag(start, Vec2::new(30.0, 0.0));
+    pressed(&mut d, 2);
+    d.state
+        .start_background_task(
+            crate::background::Operation::BENCH_FIT,
+            d.id,
+            Box::new(move |_| crate::background::Finished::Cancelled),
+        )
+        .unwrap();
+    same(&d, false);
 }

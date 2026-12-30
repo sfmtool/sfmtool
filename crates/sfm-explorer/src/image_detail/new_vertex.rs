@@ -20,6 +20,7 @@ use crate::bench::annotation::adding::{self, AddingTo, VertexPlacement};
 use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
     unmodified, NewVertexTarget, Press, Target, MARK_RADIUS, MARK_REACH, OTHER_OPACITY,
+    SELECTED_MARK_SCALE,
 };
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
@@ -55,10 +56,57 @@ pub(crate) struct NewVertexTool {
 #[derive(Debug, Clone)]
 struct LastVertex {
     image: ImageRef,
-    /// The image's name.
-    name: String,
     pixel: [f64; 2],
+    /// The radius its mark is drawn at.
+    mark_radius: f32,
 }
+
+impl LastVertex {
+    /// Whether `pos` is inside its mark as drawn at `at`.
+    fn is_under(&self, at: &Placement, pos: Pos2) -> bool {
+        self.image == at.image && pos.distance(at.to_panel(self.pixel)) <= self.mark_radius
+    }
+}
+
+/// What the hint says of the next press where the last vertex is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LastIs {
+    /// Nowhere: the edge has no vertex yet.
+    None,
+    /// In the image shown.
+    Here,
+    /// In another image.
+    Elsewhere,
+}
+
+impl LastIs {
+    /// What the next press does, and what the hint says after a click that
+    /// added nothing. No text names an image or an edge, so the row that holds
+    /// them all has one height for a panel width.
+    fn hints(self) -> [&'static str; 2] {
+        match self {
+            Self::None => [
+                "Drag to place the first vertex and its direction. Esc: stop.",
+                "A click gives the first vertex no direction. Press and drag to place it. Esc: \
+                 stop.",
+            ],
+            Self::Here => [
+                "Click to add a vertex, or drag to set its direction. Esc: stop.",
+                "A click on the last vertex adds nothing. Press and drag, or click elsewhere. \
+                 Esc: stop.",
+            ],
+            Self::Elsewhere => [
+                "Drag to add a vertex and its direction: the last vertex is in another image. \
+                 Esc: stop.",
+                "A click gives no direction here: the last vertex is in another image. Press and \
+                 drag. Esc: stop.",
+            ],
+        }
+    }
+}
+
+/// The hint with no photograph shown.
+const NO_PHOTOGRAPH_HINT: &str = "Show a photograph to add a vertex in it. Esc: stop.";
 
 impl NewVertexTool {
     /// The tool in the panel showing node `id`, or `None` while *Add vertices*
@@ -79,16 +127,17 @@ impl NewVertexTool {
                 (None, Some(item), ViewOnlyStep::AnnotationEdit)
             }
         };
-        let last = item
-            .as_ref()
-            .and_then(|item| item.as_edge()?.vertices.last())
-            .and_then(|vertex| {
-                Some(LastVertex {
-                    image: ImageRef::new(id, vertex.image as usize),
-                    name: name_of(vertex.image as usize)?,
-                    pixel: vertex.pixel,
-                })
-            });
+        let last = item.as_ref().and_then(|item| {
+            let vertices = &item.as_edge()?.vertices;
+            let vertex = vertices.last()?;
+            let selected = state.selected_item_vertex(id) == Some(vertices.len() - 1);
+            let scale = if selected { SELECTED_MARK_SCALE } else { 1.0 };
+            Some(LastVertex {
+                image: ImageRef::new(id, vertex.image as usize),
+                pixel: vertex.pixel,
+                mark_radius: MARK_RADIUS * scale,
+            })
+        });
         Some(Self {
             start,
             item,
@@ -127,7 +176,17 @@ impl NewVertexTool {
             image: at.image,
             pixel: target.pixel,
             tangent: dragged_toward(target, press, at).map(|d| [f64::from(d.x), f64::from(d.y)]),
+            on_last: self.is_on_last(at, target.pixel),
         })
+    }
+
+    /// Whether `pixel` is drawn inside the last vertex's mark, where a click
+    /// adds nothing: two clicks at one place are one vertex to a hand, and the
+    /// direction between them is noise.
+    fn is_on_last(&self, at: &Placement, pixel: [f64; 2]) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|last| last.is_under(at, at.to_panel(pixel)))
     }
 
     /// The tangent a vertex at `pixel` of `image` takes from a click.
@@ -146,63 +205,41 @@ impl NewVertexTool {
             return format!("No vertex can be added now. {why}");
         }
         let Some(image) = image else {
-            return "Show a photograph to add a vertex in it. Esc: stop.".to_string();
+            return NO_PHOTOGRAPH_HINT.to_string();
         };
-        self.hints_in(image)[usize::from(self.needed_drag == Some(image))].clone()
-    }
-
-    /// What the next press does in `image`, and what the hint says after a
-    /// click there that gave no direction.
-    fn hints_in(&self, image: ImageRef) -> [String; 2] {
-        let Some(last) = &self.last else {
-            return [
-                "Drag to place the first vertex and its direction. Esc: stop.".to_string(),
-                "A click gives the first vertex no direction. Press and drag to place it. Esc: \
-                 stop."
-                    .to_string(),
-            ];
+        let last_is = match &self.last {
+            None => LastIs::None,
+            Some(last) if last.image == image => LastIs::Here,
+            Some(_) => LastIs::Elsewhere,
         };
-        if last.image == image {
-            return [
-                "Click to add a vertex, or drag to set its direction. Esc: stop.".to_string(),
-                "A click where the last vertex is gives no direction. Press and drag, or click \
-                 elsewhere. Esc: stop."
-                    .to_string(),
-            ];
-        }
-        [
-            format!(
-                "Drag to add a vertex and its direction. The last vertex is in {}. Esc: stop.",
-                last.name
-            ),
-            format!(
-                "A click gives no direction here, since the last vertex is in {}. Press and drag. \
-                 Esc: stop.",
-                last.name
-            ),
-        ]
+        last_is.hints()[usize::from(self.needed_drag == Some(image))].to_string()
     }
 
     /// Draw the hint in a row of its own above the photograph, where it covers
-    /// neither the pointer nor what is drawn. The row is as high as the
-    /// highest text it can hold for this edge and image, so that the
-    /// photograph does not move from one press to the next.
+    /// neither the pointer nor what is drawn. The row is as high as the highest
+    /// of the texts that say what a press does, from the edge's start on, so
+    /// that the photograph does not move from one press to the next. The reason
+    /// that no vertex can be added is cut off with `…` where it is longer, with
+    /// the whole of it in the hover text.
     pub(crate) fn show_hint(&self, ui: &mut egui::Ui, image: Option<ImageRef>) {
         let width = ui.available_width();
         let font = egui::TextStyle::Body.resolve(ui.style());
         let color = ui.visuals().strong_text_color();
-        let layout = |text: String| ui.painter().layout(text, font.clone(), color, width);
-        let text = layout(self.hint(image));
-        let first = Self {
-            last: None,
-            ..self.clone()
+        let layout = |text: &str, max_rows: usize| {
+            let mut job =
+                egui::text::LayoutJob::simple(text.to_string(), font.clone(), color, width);
+            job.wrap.max_rows = max_rows;
+            ui.painter().layout_job(job)
         };
-        let height = image
+        let tallest = [LastIs::None, LastIs::Here, LastIs::Elsewhere]
             .into_iter()
-            .flat_map(|image| [self.hints_in(image), first.hints_in(image)])
-            .flatten()
-            .map(|hint| layout(hint).size().y)
-            .fold(text.size().y, f32::max);
+            .flat_map(LastIs::hints)
+            .chain([NO_PHOTOGRAPH_HINT])
+            .map(|hint| layout(hint, usize::MAX))
+            .max_by(|a, b| a.size().y.total_cmp(&b.size().y))
+            .expect("there are hints");
+        let height = tallest.size().y;
+        let text = layout(&self.hint(image), tallest.rows.len());
         ui.allocate_ui(egui::vec2(width, height), |ui| {
             ui.set_min_size(egui::vec2(width, height));
             ui.label(text);
@@ -220,6 +257,14 @@ fn dragged_toward(target: &NewVertexTarget, press: &Press, at: &Placement) -> Op
 }
 
 impl ImageDetail {
+    /// Whether a press that adds a vertex is held, whose Escape is *Add
+    /// vertices*' own.
+    pub(crate) fn holds_new_vertex_press(&self) -> bool {
+        self.measurement_press
+            .as_ref()
+            .is_some_and(|press| matches!(press.target, Target::NewVertex(_)))
+    }
+
     /// Give up a press that adds a vertex where it must add none: one that
     /// `began` in this frame by closing an open menu, which is all that press
     /// does, and one held while *Add vertices* went off. `released` is the
@@ -244,7 +289,9 @@ impl ImageDetail {
     /// where it has one; and as a release would add it while the press is
     /// held. The marked start of a new edge is drawn until then.
     ///
-    /// Nothing is drawn where a press would add nothing: with the pointer off
+    /// Nothing is drawn where a click would add nothing at a place that already
+    /// has a vertex, over the last vertex's mark, until a drag gives a
+    /// direction; nor where a press would add nothing: with the pointer off
     /// the photograph or a modifier held, under an open menu, while the image
     /// shown is the one before the selected one (G13), and while a step is
     /// refused.
@@ -279,10 +326,10 @@ impl ImageDetail {
             opacity,
         };
         if let Some((press, target)) = held.filter(|(press, _)| !press.cancelled) {
-            let tangent = dragged_toward(&target, press, at)
-                .map(|d| [d.x, d.y])
-                .or_else(|| tool.offered(edited, at.image, target.pixel));
-            if tool.refusal.is_none() {
+            let dragged = dragged_toward(&target, press, at).map(|d| [d.x, d.y]);
+            let adds_nothing = dragged.is_none() && tool.is_on_last(at, target.pixel);
+            let tangent = dragged.or_else(|| tool.offered(edited, at.image, target.pixel));
+            if tool.refusal.is_none() && !adds_nothing {
                 draw_new_vertex(painter, &drawing(target.pixel, tangent, 1.0));
             }
             return;
@@ -301,7 +348,8 @@ impl ImageDetail {
             .hover_pos()
             .filter(|_| takes_a_press)
             .and_then(|pos| tool.target(at, pos))
-            .filter(|target| start.is_none_or(|(_, pixel)| pixel != target.pixel));
+            .filter(|target| start.is_none_or(|(_, pixel)| pixel != target.pixel))
+            .filter(|target| !tool.is_on_last(at, target.pixel));
         if let Some(target) = hovered {
             let tangent = tool.offered(edited, at.image, target.pixel);
             draw_new_vertex(painter, &drawing(target.pixel, tangent, OTHER_OPACITY));
