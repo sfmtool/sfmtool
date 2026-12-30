@@ -1976,14 +1976,19 @@ maintainer's to change:**
 
 - *One setting.* `max_past_border_patch_widths` serves both and keeps its name:
   the edge of a measured surface is its border, whether or not it is the square's.
-  For a surface the distance is measured on the patch, from the nearest texel's
-  drawn edge to the place found.
-- *Nearest* is nearest to a texel's drawn outline and not to its centre. With the
-  centre, on a patch seen obliquely, a flat surface with every texel included
-  can pick a texel that is not beside the place, and would then not give the
-  flat square's distance. It is also the closer reading of "the nearest point we
-  rendered on the patch". It costs `(R + 1)²` projections where the centre costs
-  `R²`.
+  For a surface the distance is measured on the patch, from the place found to
+  the nearest texel there that is included and seen.
+- *The height comes from the texel nearest in the photograph*, as the maintainer
+  directed, *and the distance from the one nearest on the patch*, which can be
+  another. The two were one texel at first. On a foreshortened patch the nearest
+  point of the border in the photograph lies further along the border than the
+  place, so a flat surface came out further off than its flat square and some
+  pixels the square answers were refused.
+- *Nearest in the photograph* is nearest to a texel's drawn outline and not to its
+  centre. It is the closer reading of "the nearest point we rendered on the
+  patch". Measured, the centre gives the same medians, a longer tail close to
+  the edge and fewer views in other images. The outline costs `(R + 1)²`
+  projections where the centre costs `R²`.
 - *Included and seen.* A texel that is excluded, or that the observation does not
   see, is never continued from. A ray that meets the surface at an included texel
   the observation does not see stays a miss.
@@ -1995,7 +2000,7 @@ maintainer's to change:**
   nearer. Keeping step 6's answer there would let a flat square
   further off win over a nearer surface.
 - *A distance of 0 can be extrapolated*, where the place at the texel's height lies over
-  the texel although the ray passed the surface beside it. So a candidate has
+  a texel although the ray passed the surface beside it. So a candidate has
   `extrapolated_from`, `patch_plane` or `measured_surface`, and its texel, and
   that field and not the distance says that it was extrapolated.
 - *The views in other images* are offered only where the other photograph's
@@ -3298,8 +3303,8 @@ proposes none. That is the one part of question 12 still open.
    of the patch's width (all decided). Settled in step 7, the
    maintainer's to change (§ "[What step 7 took](#what-step-7-took)"): the
    nearest texel is the one whose drawn outline is nearest in the image, included
-   and seen by the observation; the distance is measured on the patch from that
-   texel's edge, with step 6's setting; a texel the observation does not
+   and seen by the observation; the distance is measured on the patch from the
+   nearest such texel there, with step 6's setting; a texel the observation does not
    see stays a miss; and a flat square and a surface compete by the same
    distance. Open, for step 8: whether a vertex's
    reading is given the extended

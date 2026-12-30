@@ -650,8 +650,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           past_border_patch_widths and extrapolated_from, which say, where no \
                           patch holds the pixel, how far the nearest one is continued to it and \
                           whether from its patch_plane or its measured_surface, null where it \
-                          holds it, extrapolated_from_texel (the surface's texel, row * R + \
-                          column, at whose height the place is), position or, at infinity, \
+                          holds it, extrapolated_from_texel (the surface's texel nearest the \
+                          pixel in the photograph, row * R + column, at whose height the place \
+                          is; past_border_patch_widths is measured from the one nearest the \
+                          place on the patch), position or, at infinity, \
                           direction, depth, standing alone, ranked, nearest or excluded, exclusion, \
                           and a ranked candidate's cost factors) or refusal (the sentence naming the \
                           remedy, its short form, and nearest, the point, observation and \

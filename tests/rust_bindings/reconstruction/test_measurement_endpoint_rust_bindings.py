@@ -123,26 +123,28 @@ def test_a_measured_surface_is_continued_to_the_same_place_as_its_flat_square(re
         patch_surface_status=(recon.positions_xyzw[:, 3] != 0).astype(np.uint8),
     )
     side = surfaces.patch_surface_resolution
+    limit = {"max_past_border_patch_widths": 0.5}
     continued = 0
     for x in range(0, 270, 5):
         xy = (x + 0.5, 240.5)
         try:
-            flat = recon.resolve_measurement_endpoint(0, xy)
+            flat = recon.resolve_measurement_endpoint(0, xy, **limit)
         except ValueError:
-            with pytest.raises(ValueError, match="patch widths from it"):
-                surfaces.resolve_measurement_endpoint(0, xy)
             continue
         flat = flat["candidates"][flat["chosen"]]
         if flat["standing"] != "nearest" or flat["position"] is None:
             continue
-        found = surfaces.resolve_measurement_endpoint(0, xy)
+        if flat["past_border_patch_widths"] > 0.49:
+            continue  # near the limit, where rounding could decide
+        found = surfaces.resolve_measurement_endpoint(0, xy, **limit)
         found = found["candidates"][found["chosen"]]
         assert found["extrapolated_from"] == "measured_surface"
         assert 0 <= found["extrapolated_from_texel"] < side * side
-        same = ("point", "patch_coords", "past_border_patch_widths", "position")
-        assert [found[k] for k in same] == [flat[k] for k in same]
+        assert found["point"] == flat["point"]
+        for key in ("patch_coords", "past_border_patch_widths", "position"):
+            assert found[key] == pytest.approx(flat[key], abs=1e-9), key
         continued += 1
-    assert continued > 0
+    assert continued > 5
 
 
 @pytest.mark.parametrize("limit", [-0.1, float("inf"), float("nan")])

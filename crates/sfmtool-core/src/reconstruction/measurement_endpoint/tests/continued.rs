@@ -46,72 +46,113 @@ fn from_texel(texel: usize) -> Option<ExtrapolatedFrom> {
     Some(ExtrapolatedFrom::MeasuredSurface { texel })
 }
 
-/// `p` turned about `y` by `degrees`, and in its own plane by an eighth of a
-/// turn, so that both its axes are foreshortened and not at a right angle in
-/// the photograph.
-fn oblique(mut p: Pt, h: f64, degrees: f64) -> Pt {
-    let along = Vector3::new(degrees.to_radians().cos(), 0.0, -degrees.to_radians().sin());
+/// `p` with a patch of half sides `sides`, tilted about `y` by `tilt` degrees
+/// and turned in its own plane by `turn` degrees, so that its axes are
+/// foreshortened and, turned, not at a right angle in the photograph.
+fn oblique(mut p: Pt, sides: [f64; 2], tilt: f64, turn: f64) -> Pt {
+    let (tilt, turn) = (tilt.to_radians(), turn.to_radians());
+    let along = Vector3::new(tilt.cos(), 0.0, -tilt.sin());
     let up = Vector3::y();
-    p.u = ((along + up) * (h / 2f64.sqrt())).into();
-    p.v = ((up - along) * (h / 2f64.sqrt())).into();
+    p.u = ((along * turn.cos() + up * turn.sin()) * sides[0]).into();
+    p.v = ((up * turn.cos() - along * turn.sin()) * sides[1]).into();
     p
 }
 
 /// A flat field with every texel included gives the flat square's place, depth
-/// and distance bit for bit past every side and corner, facing the camera and
-/// oblique to it, and the same nearest distance where it is refused.
+/// and distance past every side and corner, and the same nearest distance where
+/// it is refused, whatever the patch's tilt, turn and sides. On most of the
+/// oblique ones the texel nearest in the photograph is often not the one nearest
+/// on the patch.
 #[test]
 fn a_flat_surface_continues_as_the_flat_square_extends() {
-    for p in [
-        pt(0.1, -0.2, 0.0, 0.3),
-        oblique(pt(0.1, -0.2, 0.0, 0.3), 0.3, 65.0),
+    // Rounding alone separates the two; the distances tested are over 1e-3 from
+    // the limit, so it decides no answer.
+    const TOL: f64 = 1e-9;
+    let mut beside = 0;
+    for (sides, tilt, turn) in [
+        ([0.3, 0.3], 0.0, 0.0),
+        ([0.3, 0.3], 65.0, 45.0),
+        ([0.3, 0.3], 65.0, 25.0),
+        ([0.3, 0.3], 75.0, 30.0),
+        ([0.3, 0.12], 65.0, 45.0),
+        ([0.12, 0.3], -50.0, 60.0),
     ] {
-        let flat = scene(&[p]);
+        let what = format!("{sides:?} tilted {tilt} turned {turn}");
+        let flat = scene(&[oblique(pt(0.1, -0.2, 0.0, 0.3), sides, tilt, turn)]);
         let measured = with_surface(flat.clone(), &[Some(vec![0; SR * SR])], &[]);
         let (plain, surface) = (edited(flat.clone()), edited(measured));
         let (mut answered, mut refused) = (0, 0);
         for i in 0..29 {
             for j in 0..29 {
-                let (s, t) = (-1.4 + 0.1 * f64::from(i), -1.4 + 0.1 * f64::from(j));
-                if s.abs().max(t.abs()) < 1.05 {
+                let (s, t) = (
+                    -1.4 + 0.1 * f64::from(i) + 0.003,
+                    -1.4 + 0.1 * f64::from(j) - 0.004,
+                );
+                let past = (s.abs().max(t.abs()) - 1.0) / 2.0;
+                if past < 0.02 {
                     continue;
                 }
-                let pixel = pixel_of_texel(&flat, 0, 0, s + 0.003, t - 0.004);
+                assert!((past - 0.125).abs() > 1e-3);
+                let what = format!("{what}: {s}, {t}");
+                let pixel = pixel_of_texel(&flat, 0, 0, s, t);
                 match (resolve(&plain, 0, pixel), resolve(&surface, 0, pixel)) {
                     (Ok(a), Ok(b)) => {
                         answered += 1;
-                        let (mut a, mut b) = (a.chosen().clone(), b.chosen().clone());
+                        let (a, b) = (a.chosen(), b.chosen());
                         assert_eq!(a.extrapolated_from, Some(ExtrapolatedFrom::PatchPlane));
-                        assert!(b.extrapolated_from.unwrap().texel().is_some());
-                        a.extrapolated_from = None;
-                        b.extrapolated_from = None;
-                        assert_eq!(a, b, "{s}, {t}");
+                        let texel = b.extrapolated_from.unwrap().texel().unwrap();
+                        assert_eq!(b.standing, CandidateStanding::Nearest);
+                        for k in 0..2 {
+                            assert_close(a.patch_coords[k], b.patch_coords[k], TOL, &what);
+                        }
+                        let (at, bt) = (a.position.finite(), b.position.finite());
+                        for k in 0..3 {
+                            assert_close(at.unwrap()[k], bt.unwrap()[k], TOL, &what);
+                        }
+                        assert_close(a.depth, b.depth, TOL, &what);
+                        assert_close(
+                            a.past_border_patch_widths,
+                            b.past_border_patch_widths,
+                            TOL,
+                            &what,
+                        );
+                        // Whether the place is further from the height's texel
+                        // than from the surface.
+                        let centre = |k: usize| (2 * k + 1) as f64 / SR as f64 - 1.0;
+                        let off = (s - centre(texel % SR))
+                            .abs()
+                            .max((t + centre(texel / SR)).abs());
+                        beside += usize::from((off - 1.0 / SR as f64) / 2.0 > past + 1e-3);
                     }
                     (Err(a), Err(b)) => {
                         refused += 1;
-                        assert!(matches!(
-                            a,
-                            EndpointRefusal::NoSquareInReach {
-                                nearest: Some(_),
-                                ..
-                            }
-                        ));
-                        assert_eq!(a, b, "{s}, {t}");
+                        let nearest = |e| match e {
+                            EndpointRefusal::NoSquareInReach { nearest, .. } => nearest.unwrap(),
+                            other => panic!("{what}: {other:?}"),
+                        };
+                        assert_close(
+                            nearest(a).past_border_patch_widths,
+                            nearest(b).past_border_patch_widths,
+                            TOL,
+                            &what,
+                        );
                     }
-                    other => panic!("{s}, {t}: {other:?}"),
+                    other => panic!("{what}: {other:?}"),
                 }
             }
         }
         assert!(
             answered > 150 && refused > 100,
-            "{answered} answered, {refused} refused"
+            "{what}: {answered} answered, {refused} refused"
         );
     }
+    assert!(beside > 20, "{beside}");
 }
 
 /// Outside the square and over a hole inside it alike, the place is on the
 /// plane at the nearest texel's height, on the point's own patch, and its
-/// distance is from that texel's drawn edge.
+/// distance is from the edge of the nearest texel on the patch, here the same
+/// one.
 #[test]
 fn a_surface_is_continued_at_the_nearest_texels_height() {
     let codes = ramp();
@@ -287,7 +328,7 @@ fn a_continued_surface_seen_from_behind_is_excluded() {
 /// flat, facing the cameras and oblique: a pixel something holds resolves as
 /// with a limit of 0; the answer is the nearest place any limit finds, so
 /// leaving out observations by their least distance leaves out none that
-/// counts; and a place at no distance past its own texel is still said to be
+/// counts; and a place at no distance, over a texel, is still said to be
 /// extrapolated, and is refused at 0.
 #[test]
 fn leaving_out_far_observations_changes_no_answer() {
@@ -299,13 +340,13 @@ fn leaving_out_far_observations_changes_no_answer() {
         .collect();
     let recon = scene(&[
         pt(-0.5, 0.0, 0.0, 0.25),
-        oblique(pt(0.1, 0.1, 0.0, 0.25), 0.25, 60.0),
+        oblique(pt(0.1, 0.1, 0.0, 0.25), [0.25; 2], 60.0, 45.0),
         pt(0.65, -0.1, 0.0, 0.2),
-        oblique(pt(0.3, -0.7, 0.1, 0.2), 0.2, -50.0),
+        oblique(pt(0.3, -0.7, 0.1, 0.2), [0.2; 2], -50.0, 45.0),
     ]);
     let rows = [Some(rough.clone()), Some(rough), None, Some(ramp())];
     let value = edited(with_surface(recon, &rows, &[(0, 7), (2, 20), (2, 26)]));
-    let (mut held, mut continued, mut refused, mut over_its_texel) = (0, 0, 0, 0);
+    let (mut held, mut continued, mut refused, mut over_a_texel) = (0, 0, 0, 0);
     for x in (250..=390).step_by(2) {
         for y in (190..=310).step_by(2) {
             let pixel = [f64::from(x) + 0.3, f64::from(y) + 0.1];
@@ -330,7 +371,7 @@ fn leaving_out_far_observations_changes_no_answer() {
                     assert_eq!((c.point, c.position), (any.point, any.position));
                     if c.extrapolated_from.unwrap().texel().is_some() {
                         continued += 1;
-                        over_its_texel += usize::from(c.past_border_patch_widths == 0.0);
+                        over_a_texel += usize::from(c.past_border_patch_widths == 0.0);
                     }
                 }
                 Err(EndpointRefusal::NoSquareInReach { nearest, .. }) => {
@@ -346,7 +387,7 @@ fn leaving_out_far_observations_changes_no_answer() {
         }
     }
     assert!(
-        held > 500 && continued > 200 && refused > 500 && over_its_texel > 0,
-        "{held} held, {continued} continued, {refused} refused, {over_its_texel} over their texel"
+        held > 500 && continued > 200 && refused > 500 && over_a_texel > 0,
+        "{held} held, {continued} continued, {refused} refused, {over_a_texel} over a texel"
     );
 }

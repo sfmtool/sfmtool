@@ -95,8 +95,11 @@ pub enum ExtrapolatedFrom {
     /// A measured patch surface, past its included texels, outside the square
     /// or over a hole inside it.
     MeasuredSurface {
-        /// The texel it was continued from, at whose height the position
-        /// lies: `y · R + x` in the surface's `R × R` grid.
+        /// The texel it was continued from, the one nearest the pixel in the
+        /// photograph, at whose height the position lies: `y · R + x` in the
+        /// surface's `R × R` grid. The one nearest the position on the patch,
+        /// which [`EndpointCandidate::past_border_patch_widths`] is measured
+        /// from, can be another.
         texel: usize,
     },
 }
@@ -135,11 +138,12 @@ pub struct EndpointCandidate {
     pub patch_coords: [f64; 2],
     /// How far past the border [`Self::patch_coords`] lies, as a fraction of
     /// the patch's full width, the whole square's from side to side: past the
-    /// square's, `(max(|s|, |t|) − 1) / 2`, or, continued from a texel of a
-    /// measured surface, past that texel's drawn edge, measured the same way
-    /// along `s` or `t`. `0` where the square holds the pixel, and also where a
-    /// surface's place lies over the very texel it is continued from, which
-    /// its relief allows; [`Self::is_extrapolated`] tells the two apart.
+    /// square's, `(max(|s|, |t|) − 1) / 2`, or, on a measured surface
+    /// continued, past the edge of the nearest texel on the patch that is
+    /// included and that the observation sees, measured the same way along `s`
+    /// or `t`. `0` where the square holds the pixel, and also where a surface's
+    /// place lies over such a texel, which its relief allows;
+    /// [`Self::is_extrapolated`] tells the two apart.
     pub past_border_patch_widths: f64,
     /// What the position was continued from, or `None` where the square holds
     /// the pixel.
@@ -481,7 +485,7 @@ impl std::error::Error for EndpointRefusal {}
 pub struct MeasurementEndpointOptions {
     /// Where no square holds the pixel, how far past its border a flat square
     /// is extended along its patch's plane, or a measured surface past the
-    /// drawn edge of the texel it is continued from, to reach it, as a
+    /// nearest texel on the patch that it includes and the observation sees, as a
     /// fraction of the patch's **full width**, the whole square's from side to
     /// side and not its half-size. The limit itself is in reach. Finite and
     /// not negative; `0` extends nothing. A square is `2` wide in `(s, t)`, so the default,
@@ -736,7 +740,7 @@ fn meet_observed_surface(
 /// sees that lies nearest the pixel as the surface projects into the image, on
 /// the plane at that texel's height parallel to the patch's own, outside the
 /// square and over the holes inside it alike. How far is measured on the patch,
-/// from that texel's drawn edge. An observation whose surface the ray meets at
+/// from the edge of whichever such texel is nearest the place there. An observation whose surface the ray meets at
 /// a texel it does not see is not extended, since its photograph shows
 /// something else at the pixel.
 ///

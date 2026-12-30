@@ -6,11 +6,12 @@
 //! it: from the texel nearest the pixel as the surface projects into the
 //! image, on the plane through that texel's height parallel to the patch's
 //! own (`specs/core/reconstruction/measurement-endpoint.md` § "Past a measured
-//! surface").
+//! surface"). How far the place is past the surface is measured on the patch,
+//! from the included texel nearest the place there, which can be another one.
 //!
 //! The arithmetic is `f64`, the precision of the poses, the rays and the flat
 //! square's own meeting, so that a flat field with every texel included gives
-//! the flat square's place and distance exactly.
+//! the flat square's place and distance to within rounding.
 
 use nalgebra::{Matrix3, Point3, Vector3};
 
@@ -31,7 +32,8 @@ pub(super) struct Photograph<'a> {
 
 /// The place a surface is continued to.
 pub(super) struct ContinuedPlace {
-    /// The texel it is continued from, `y · R + x`.
+    /// The texel it is continued from, the nearest the pixel in the
+    /// photograph, `y · R + x`.
     pub(super) texel: usize,
     /// That texel's height, in half-extents: the place's own.
     pub(super) height: f64,
@@ -39,8 +41,9 @@ pub(super) struct ContinuedPlace {
     pub(super) depth: f64,
     /// The place's `(s, t)`.
     pub(super) patch_coords: [f64; 2],
-    /// How far the place lies past the drawn edge of [`Self::texel`], as a
-    /// fraction of the patch's full width; `0` over the texel itself.
+    /// How far the place lies on the patch from the square of the nearest
+    /// included texel the observation sees, whichever that is, as a fraction of
+    /// the patch's full width; `0` over such a texel.
     pub(super) past_border_patch_widths: f64,
 }
 
@@ -126,29 +129,57 @@ pub(super) fn continue_surface(
     if !patch_coords.iter().all(|c| c.is_finite()) {
         return None;
     }
-    // The texel's edges, written so that the outermost ones are exactly ±1.
-    let [s, t] = patch_coords;
-    let r = surface.heights.resolution();
-    let line = |k: usize| 2.0 * k as f64 / r as f64 - 1.0;
-    let (x, y) = (texel % r, texel / r);
-    let past_s = (line(x) - s).max(s - line(x + 1));
-    let past_t = (line(y) + t).max(-t - line(y + 1));
     Some(ContinuedPlace {
         texel,
         height,
         depth,
         patch_coords,
-        past_border_patch_widths: (past_s.max(past_t) / 2.0).max(0.0),
+        past_border_patch_widths: past_texels(surface, patch_coords, back_facing)?,
     })
 }
 
-/// The included texel the observation sees whose drawn outline lies nearest
-/// `pixel` in the photograph, the lowest index among equals.
+/// Whether a surface can be continued from `texel`: included, and seen by the
+/// observation unless its square is seen from behind.
+fn counts(surface: &BitmapSurface, texel: usize, back_facing: bool) -> bool {
+    surface.heights.texel_height(texel).is_some()
+        && (back_facing || surface.visible.get(texel).copied().unwrap_or(false))
+}
+
+/// How far `(s, t)` lies on the patch from the nearest texel that
+/// [`counts`], along `s` or `t`, as a fraction of the patch's full width; `0`
+/// over one.
+///
+/// On the patch and not in the photograph: where the patch is foreshortened the
+/// texel nearest in the photograph can lie further along the border, and a flat
+/// surface would then be further from a pixel than its flat square is.
+fn past_texels(surface: &BitmapSurface, [s, t]: [f64; 2], back_facing: bool) -> Option<f64> {
+    let r = surface.heights.resolution();
+    // Written so that the square's own edges are exactly ±1.
+    let line = |k: usize| 2.0 * k as f64 / r as f64 - 1.0;
+    let least = (0..r * r)
+        .filter(|&texel| counts(surface, texel, back_facing))
+        .map(|texel| {
+            let (x, y) = (texel % r, texel / r);
+            let past_s = (line(x) - s).max(s - line(x + 1));
+            let past_t = (line(y) + t).max(-t - line(y + 1));
+            past_s.max(past_t)
+        })
+        .fold(f64::INFINITY, f64::min);
+    least.is_finite().then(|| (least / 2.0).max(0.0))
+}
+
+/// The texel that [`counts`] whose drawn outline lies nearest `pixel` in the
+/// photograph, the lowest index among equals.
 ///
 /// A texel is drawn as the quadrilateral of its four corners on the surface,
 /// each at the mean height of the included texels that share it, which is
 /// what the surface's reading between texel centres gives there. Neighbouring
-/// texels share corners, so the surface costs `(R + 1)²` projections.
+/// texels share corners, so the surface costs `(R + 1)²` projections. A texel
+/// with a corner the camera model does not project, behind the camera or outside
+/// the model's domain, is skipped.
+///
+/// The outline and not the centre: beside a foreshortened texel, long and narrow
+/// in the photograph, the centre of a texel further along can be the nearer one.
 fn nearest_drawn_texel(
     square: &OrientedPatch,
     surface: &BitmapSurface,
@@ -158,10 +189,6 @@ fn nearest_drawn_texel(
 ) -> Option<usize> {
     let heights = &surface.heights;
     let r = heights.resolution();
-    let drawn = |texel: usize| {
-        heights.texel_height(texel).is_some()
-            && (back_facing || surface.visible.get(texel).copied().unwrap_or(false))
-    };
     // The square's frame in the camera's.
     let to_camera = photograph.cam_from_world;
     let centre = to_camera.transform_point_homogeneous(square.center.coords, 1.0);
@@ -201,7 +228,7 @@ fn nearest_drawn_texel(
         let below: Vec<Option<[f64; 2]>> = (0..=r).map(|x| corner(x, y + 1)).collect();
         for x in 0..r {
             let texel = y * r + x;
-            if !drawn(texel) {
+            if !counts(surface, texel, back_facing) {
                 continue;
             }
             let (Some(a), Some(b), Some(c), Some(d)) =

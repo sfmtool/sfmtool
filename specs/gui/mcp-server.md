@@ -1927,14 +1927,14 @@ A distance always has two entries in `vertices`, and `vertex_count` 2: entry 0
 is endpoint `a` and entry 1 endpoint `b`, and one that is not placed is null.
 `camera_image_count` counts the images of the placed ones.
 `past_border_patch_widths` is how far the endpoint was extrapolated past the
-nearest patch's border, or past the texel its measured surface is continued
-from, as a fraction of the patch's full width, `0` where a
+nearest patch's border, or past the texel of its measured surface nearest the
+place on the patch, as a fraction of the patch's full width, `0` where a
 square holds the pixel and null where the endpoint has no position
 ([measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)).
 `extrapolated_from` says which of the two was continued, `patch_plane` or
 `measured_surface`, and is null where the endpoint was not extrapolated or has
 no position. It is what says that an endpoint was extrapolated: a surface's
-place can be `0` past its texel.
+place can be `0` past it, over a texel.
 
 `result.state` is one of `with_unit` (the file declares a `world_space_unit`:
 the reconstructed distance and the error in the distance's own unit, the
@@ -1957,8 +1957,8 @@ file's `world_space_unit`, null where it declares none), its `resolution`
 `candidates`, and each candidate's `point`, `point_id`, `observation`,
 `patch_coords`, `past_border_patch_widths`, `extrapolated_from`, not null where
 no square holds the pixel and the position is extrapolated,
-`extrapolated_from_texel`, the texel of the surface continued, `row · R +
-column`, null for the other two, `position` or `direction`, `depth`,
+`extrapolated_from_texel`, the texel at whose height the surface is continued,
+`row · R + column`, null for the other two, `position` or `direction`, `depth`,
 `standing`, `exclusion` and a ranked candidate's `cost` factors, as
 [measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
 names them) and its `refusal` (`sentence`, which names the remedy,

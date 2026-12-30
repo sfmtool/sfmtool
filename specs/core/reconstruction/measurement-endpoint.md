@@ -77,7 +77,8 @@ impl EndpointCandidate { pub fn is_extrapolated(&self) -> bool; }
 /// What was continued to a pixel no square holds.
 pub enum ExtrapolatedFrom {
     PatchPlane,                       // a flat square's plane
-    MeasuredSurface { texel: usize }, // the surface, at this texel's height; y·R + x
+    MeasuredSurface { texel: usize }, // the surface, at the height of this texel, the
+                                      // nearest in the photograph; y·R + x
 }
 impl ExtrapolatedFrom {
     pub fn name(self) -> &'static str;      // "patch_plane", "measured_surface"
@@ -422,27 +423,35 @@ pixel whose ray meets no part of it: outside the square, past an edge the
 measurement gave up at, and over a hole inside the square alike. The code is
 [`measurement_endpoint/continued_surface.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/continued_surface.rs).
 
-- **The nearest texel, in the photograph.** Of the texels that are included and
-  that the observation sees, the one whose drawn outline lies nearest the pixel
-  in the image is the texel continued from, the lowest index among equals. A
-  texel is drawn as the quadrilateral of its four corners, each at the mean
-  height of the included texels that share it. An excluded texel or an unseen one
-  is never continued from. The outline is used and not the texel's centre
-  because on a patch seen obliquely the texel whose centre is nearest need not be
-  the one at the border the pixel lies past, and a flat surface would then not
-  give the flat square's distance.
+- **The height comes from the nearest texel in the photograph.** Of the texels
+  that are included and that the observation sees, the one whose drawn outline
+  lies nearest the pixel in the image is the texel continued from, the lowest
+  index among equals. A texel is drawn as the quadrilateral of its four corners,
+  each at the mean height of the included texels that share it. An excluded texel
+  or an unseen one is never continued from, and one with a corner the camera
+  model does not project, behind the camera or outside the model's domain, is
+  skipped. The outline is used and not the texel's centre: beside a foreshortened
+  texel, long and narrow in the photograph, the centre of a texel further along
+  can be the nearer one. In the measurement below the centre gives the same
+  medians, but on three of the four files a 99th percentile a quarter to a half
+  higher up to `1/32` past a side where the pixel's own patch answers, and 5 to 9
+  points fewer of the views of § "The views of an endpoint".
 - **At that texel's height.** The ray is met with the plane through that texel's
   height `h` parallel to the patch's own, on the square slid onto the keypoint,
   which gives `(s, t)`; the position is `X_p + s·u + t·v + h·e·n` on the point's
   own surface. The surface's slope is not used.
-- **The distance** is how far `(s, t)` lies outside that texel's own square of
-  the `(s, t)` grid, the larger of the two directions, as a fraction of the
-  patch's full width. The limit is the same `max_past_border_patch_widths`, so it
-  does not depend on the surface's resolution. For a surface that is flat with
-  every texel included, the place, the depth and the distance are the flat
-  square's, bit for bit.
+- **The distance is measured on the patch**, from `(s, t)` to the square, in the
+  `(s, t)` grid, of the nearest texel *there* that is included and seen: the
+  larger of the distances along `s` and `t`, as a fraction of the
+  patch's full width. That texel need not be the one the height comes from. On a
+  foreshortened patch the point of the border nearest the pixel in the photograph lies
+  further along the border than the place does, so measured from the height's texel
+  the distance of a flat surface would exceed the flat square's. The limit is the
+  same `max_past_border_patch_widths`, so it does not depend on the surface's
+  resolution. For a surface that is flat with every texel included, the place, the
+  depth and the distance are the flat square's, to within rounding.
 - **It can be 0.** Where the surface has relief, the place on the texel's plane can
-  lie over the texel itself although the ray passed the surface beside it.
+  lie over an included texel although the ray passed the surface beside it.
   `extrapolated_from`, not the distance, says that a candidate was extrapolated.
 - **A ray that meets an unseen texel stays a miss.** The photograph shows
   something else there, and a surface is not continued over it.
@@ -463,7 +472,7 @@ least distance of that part past the square's border bounds every candidate's
 distance from below. It takes one 3×3 inverse and decodes no surface. The observations
 are visited in ascending order of it, and once it is past both the limit and
 the nearest found so far the rest are left out; the bound changes no answer. A
-surface looked at costs `(R + 1)²` projections through the camera model. A hole
+surface looked at costs `(R + 1)²` projections through the camera model and one comparison a texel. A hole
 has the bound `0`, so a surface whose square the pixel is in is always looked at.
 
 Times of a read with a release build, on the copies described below, for 300 pixels
@@ -473,16 +482,16 @@ flat squares, on the same files:
 
 | Dataset | One endpoint, median (90th percentile) | 300 in one call |
 |---|---|---|
-| `dino_dog_toy`, 85 images | 0.5 ms (0.8 ms) | 8 to 9 ms |
-| the same, no surface continued | 0.35 ms (0.6 ms) | 6 ms |
-| `kerry_park`, 48 images | 0.1 ms (0.25 ms) | 2.8 ms |
-| the same, no surface continued | 0.04 ms (0.06 ms) | 0.6 ms |
-| `seattle_backyard`, 26 images | 0.2 ms (0.4 ms) | 3.3 ms |
-| the same, no surface continued | 0.1 ms (0.24 ms) | 2.1 ms |
-| `seoul_bull_sculpture`, 17 images | 0.06 ms (0.13 ms) | 1.2 ms |
-| the same, no surface continued | 0.02 ms (0.04 ms) | 0.5 ms |
+| `dino_dog_toy`, 85 images | 0.5 ms (0.9 ms) | 9 ms |
+| the same, no surface continued | 0.4 ms (0.7 ms) | 6.5 ms |
+| `kerry_park`, 48 images | 0.13 ms (0.3 ms) | 3.3 ms |
+| the same, no surface continued | 0.04 ms (0.07 ms) | 0.8 ms |
+| `seattle_backyard`, 26 images | 0.2 ms (0.4 ms) | 4 ms |
+| the same, no surface continued | 0.13 ms (0.3 ms) | 2.5 ms |
+| `seoul_bull_sculpture`, 17 images | 0.06 ms (0.15 ms) | 1.7 ms |
+| the same, no surface continued | 0.03 ms (0.05 ms) | 0.6 ms |
 
-The slowest single endpoint took 2.4 ms. A limit of `0` takes the same time, since
+The slowest single endpoint took 1.5 ms. A limit of `0` takes the same time, since
 its refusal names the nearest patch too. A pixel that something holds looks at no
 surface to continue.
 
@@ -493,33 +502,49 @@ measured points, 99% of their texels included), `seattle_backyard`'s (279, 97%)
 and `seoul_bull_sculpture`'s `_v01` (240, 93%), and `kerry_park`'s `_v02` (349,
 95%), at resolution 24. Part of every measured surface's included texels was excluded: *past
 a side*, all beyond a line across the patch at a random angle and offset; *over a
-hole*, a disc 0.4 half-extents in radius inside the square. Pixels the whole
+hole*, a disc 0.4 half-extents in radius inside the square; each four times over,
+or eight for `kerry_park`. Pixels the whole
 surface holds were then read from what was left with the limit raised to `1/4`,
 and compared with the whole surface's position. The error is in widths of the
 patch that answered, the median and in brackets the 90th percentile:
 
 | Dataset, hidden | Held by another patch | Up to `1/32` past | `1/32` to `1/16` | `1/16` to `1/8` | `1/8` to `1/4` |
 |---|---|---|---|---|---|
-| `dino_dog_toy`, side | 0.007 (0.02) | 0.003 (0.01) | 0.005 (0.03) | 0.006 (0.03) | 0.006 (0.04) |
-| `seattle_backyard`, side | 0.034 (0.11) | 0.007 (0.06) | 0.016 (0.12) | 0.024 (0.14) | 0.040 (0.24) |
-| `seoul_bull_sculpture`, side | 0.060 (0.25) | 0.006 (0.11) | 0.010 (0.11) | 0.014 (0.09) | 0.031 (0.18) |
-| `kerry_park`, side | 0.019 (0.12) | 0.005 (0.05) | 0.008 (0.17) | 0.009 (0.10) | 0.020 (0.15) |
-| `dino_dog_toy`, hole | 0.006 (0.02) | 0.002 (0.01) | 0.003 (0.02) | 0.004 (0.03) | |
-| `seattle_backyard`, hole | 0.032 (0.11) | 0.007 (0.05) | 0.011 (0.08) | 0.021 (0.11) | |
-| `seoul_bull_sculpture`, hole | 0.053 (0.27) | 0.005 (0.10) | 0.008 (0.09) | 0.010 (0.07) | |
-| `kerry_park`, hole | 0.017 (0.08) | 0.003 (0.03) | 0.005 (0.05) | 0.006 (0.04) | |
+| `dino_dog_toy`, side | 0.007 (0.02) | 0.004 (0.02) | 0.005 (0.02) | 0.006 (0.03) | 0.006 (0.04) |
+| `seattle_backyard`, side | 0.034 (0.17) | 0.011 (0.11) | 0.018 (0.14) | 0.029 (0.18) | 0.047 (0.23) |
+| `seoul_bull_sculpture`, side | 0.054 (0.28) | 0.007 (0.12) | 0.014 (0.13) | 0.020 (0.14) | 0.033 (0.16) |
+| `kerry_park`, side | 0.019 (0.09) | 0.006 (0.07) | 0.008 (0.07) | 0.013 (0.08) | 0.018 (0.11) |
+| `dino_dog_toy`, hole | 0.007 (0.02) | 0.002 (0.01) | 0.004 (0.02) | 0.004 (0.02) | |
+| `seattle_backyard`, hole | 0.029 (0.11) | 0.009 (0.05) | 0.014 (0.08) | 0.019 (0.08) | |
+| `seoul_bull_sculpture`, hole | 0.052 (0.22) | 0.006 (0.09) | 0.010 (0.12) | 0.014 (0.07) | |
+| `kerry_park`, hole | 0.016 (0.08) | 0.004 (0.05) | 0.006 (0.05) | 0.007 (0.04) | |
 
-A cell has 63 to 318 pixels; past `1/8` over a hole there were 10 to 33, too few
+A cell has 394 to 2367 pixels; past `1/8` over a hole there were 13 to 30, too few
 to state. A pixel on a texel that was left has the same position as before, so its error
 is 0 by construction, and the first column is the comparison: a hidden pixel
 that another patch holds, which is what answers with no extension. Up to `1/8`
 the median past a side is 0.1 to 0.9 times that column's.
 
-The tail comes from another patch than the pixel's own answering. The 99th
-percentile between `1/16` and `1/8` past a side is 0.07, 0.31, 0.37 and 3.7
-widths in the table's order; where the pixel's own patch answered it is 0.05, 0.22,
-0.12 and 0.17. The largest errors, 3 to 6 widths, are in `kerry_park`, where the
-nearest patch in its own widths can be at another depth.
+*The tail* is mostly pixels that another patch than their own answers, near a depth
+edge, where that patch is at another depth. Of the places within the limit, an error
+over one patch width was seen in none of 4519 on `dino_dog_toy`, 8 of 5844 on
+`seattle_backyard`, 32 of 4101 on `seoul_bull_sculpture` and 29 of 5816 on
+`kerry_park`. Another patch answered in all of them, at a depth more than 5% off.
+A pixel another patch holds is as far off in 0, 0.08, 1.7 and 0.3% of cases,
+against 0, 0.14, 0.8 and 0.5% here. The size of such an error is set by the depth
+between the two surfaces, not by the extension, so no bound on it is stated. Where
+the pixel's own patch answered, the 99th percentile between `1/16` and `1/8` past a
+side is 0.05, 0.36, 0.30 and 0.20 widths, in the same order, over 547 to 1018
+pixels, and the largest error within the limit was 0.9.
+
+*Where the height's texel is not the nearest on the patch*, which is so of 12% of
+the places within the limit on `dino_dog_toy` and 17 to 19% on the other three,
+the height can be of a part of the surface further off than the distance
+says: over `1/8` from the place in 3 to 5% of them, and at most 0.42. With relief that
+costs a little: where the pixel's own patch answered, the median error of those
+3 to 5% is 0.003, 0.033, 0.016 and 0.011 widths, against 0.002, 0.010, 0.006
+and 0.004 where one texel gives both, and their 99th percentile 0.06, 0.43, 0.37 and 0.16,
+against 0.04, 0.24, 0.17 and 0.16.
 
 Not measured: a place where the masked-plane step itself gave a surface up, whose
 true position no file holds, and which can be harder than a hidden part it did
@@ -678,7 +703,7 @@ measured by the harness in
 
 | Field | Default | Reason |
 |---|---|---|
-| `max_past_border_patch_widths` | `0.125` | How far a flat square is extended past its border, or a measured surface past the drawn edge of the texel it is continued from, to a pixel no square holds, as a fraction of the patch's full width, the whole square's; the limit itself is in reach, and `0` extends none. `1/8` is 3 texels at the patch resolution 24. § "Past a square's border" and § "Past a measured surface" state what is measured of the error there. |
+| `max_past_border_patch_widths` | `0.125` | How far a flat square is extended past its border, or a measured surface past its nearest texel on the patch, to a pixel no square holds, as a fraction of the patch's full width, the whole square's; the limit itself is in reach, and `0` extends none. `1/8` is 3 texels at the patch resolution 24. § "Past a square's border" and § "Past a measured surface" state what is measured of the error there. |
 | `layer_depth_factor` | `1.0` | Patches of one surface agree in depth to within about their own size. |
 | `offset_weight` | `1.0` | A texel at the patch edge counts as twice as loose as one at its centre. |
 | `placeholder_normal_factor` | `4.0` | A placeholder normal can be off by tens of degrees. |
@@ -741,7 +766,7 @@ observation's surface, continued to that pixel, gives the same place to within
 `10⁻³` half-extents. It gives another where that photograph is nearest another
 texel of another height, or where the observation does not see the texel; the
 endpoint would then move on the surface. On the copies described under "How far off a continued position is",
-continued places had such a view in 71 to 90% of the other observations of their points.
+continued places had such a view in 77 to 87% of the other observations of their points.
 
 **It shares the resolver's refusals.** Where the endpoint itself is refused
 there is no texel to carry anywhere, and the caller shows the same sentence
@@ -860,11 +885,12 @@ on synthetic reconstructions of two posed cameras and a few patches:
   within the bound stated above, and past the plane's horizon there is no nearest
   square; a square at infinity extends to a direction.
 - A flat surface with every texel included gives the flat square's answers past
-  every side and corner, bit for bit, on a patch facing the camera and an oblique
-  one
+  every side and corner, to within rounding, on a patch facing the camera and on
+  oblique ones of several tilts, turns and unequal sides, on which the texel
+  nearest in the photograph is often not the one nearest on the patch
   ([`measurement_endpoint/tests/continued.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/continued.rs)).
 - Past the square's side and over a hole, a surface with relief is continued at the
-  nearest texel's height with its distance from that texel's edge, up to the
+  nearest texel's height with its distance from the surface's edge, up to the
   limit; an unseen texel is passed over for the next one, and a ray that meets an
   unseen texel names no nearest patch.
 - A flat square and a measured surface compete by one distance, either winning.

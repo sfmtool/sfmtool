@@ -176,13 +176,14 @@ impl PySfmrReconstruction {
     ///     A dict with ``chosen`` (an index into ``candidates``) and
     ///     ``candidates``, each a dict with ``point``, ``observation``,
     ///     ``patch_coords`` ``(s, t)``, ``past_border_patch_widths`` (how far
-    ///     past the square's border, or past the texel a measured surface is
-    ///     continued from, the place lies, as a fraction of the patch's full
+    ///     past the square's border, or past the nearest texel on the patch
+    ///     of a measured surface, the place lies, as a fraction of the patch's full
     ///     width, ``0`` where the square holds the pixel),
     ///     ``extrapolated_from`` (``"patch_plane"``, ``"measured_surface"``, or
     ///     ``None`` where the square holds the pixel),
-    ///     ``extrapolated_from_texel`` (the texel a measured surface is
-    ///     continued from, ``row * R + column``, else ``None``), ``position``
+    ///     ``extrapolated_from_texel`` (the texel at whose height a
+    ///     measured surface is continued, the nearest in the photograph,
+    ///     ``row * R + column``, else ``None``), ``position``
     ///     (``None`` at infinity), ``direction`` (``None`` for a finite point),
     ///     ``depth``, ``standing`` (``"alone"``, ``"ranked"``, ``"nearest"`` or
     ///     ``"excluded"``), ``exclusion`` and ``cost`` (a dict of the cost's
