@@ -12,9 +12,8 @@ use std::sync::Arc;
 
 use ndarray::Array4;
 use sfmtool_sfmr_format::{
-    DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData,
-    EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, LengthUnit, NO_REFERENCE_IMAGE,
-    POINT_CONSTRAINT_RANGED,
+    DistanceAnnotationRow, DistanceAnnotationsData, DistanceEndpoint, EdgeAnnotationRow,
+    EdgeAnnotationsData, EdgeVertex, LengthUnit, NO_REFERENCE_IMAGE, POINT_CONSTRAINT_RANGED,
 };
 
 use super::{images_in_name_order, sort_images_by_name, SortImagesError};
@@ -51,19 +50,15 @@ fn ground_truth() -> SfmrReconstruction {
             .fill(i as u8 + 1);
     }
     recon.image_set.thumbnails_y_x_rgb = Some(Arc::new(thumbnails));
-    let endpoint = |image: u32, xy: [f32; 2]| Some(DistanceMeasurementEndpoint { image, xy });
-    recon.image_set.measurements.distance = Some(DistanceMeasurementsData::from_rows(&[
-        DistanceMeasurementRow {
+    let endpoint = |image: u32, xy: [f32; 2]| Some(DistanceEndpoint { image, xy });
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData::from_rows(&[
+        DistanceAnnotationRow {
             endpoints: [endpoint(1, [100.0, 200.0]), endpoint(15, [120.5, 210.5])],
             distance: Some(1.5),
             unit: LengthUnit::Metre,
             label: "rail".to_string(),
         },
     ]));
-    recon
-        .image_set
-        .measurements
-        .set_metadata_counts(&mut recon.metadata);
     let vertex = |image: u32, xy: [f32; 2], tangent_xy: [f32; 2]| EdgeVertex {
         image,
         xy,
@@ -185,7 +180,7 @@ fn reference_facts(recon: &SfmrReconstruction) -> Vec<String> {
         .collect();
     for row in recon
         .image_set
-        .measurements
+        .annotations
         .distance
         .as_ref()
         .unwrap()
@@ -275,7 +270,6 @@ fn every_image_value_and_reference_follows_its_image() {
     assert_eq!(got.images_xxh128, want.images_xxh128);
     assert_eq!(got.points3d_xxh128, want.points3d_xxh128);
     assert_eq!(got.tracks_xxh128, want.tracks_xxh128);
-    assert_eq!(got.measurements_xxh128, want.measurements_xxh128);
     assert!(got.annotations_xxh128.is_some());
     assert_eq!(got.annotations_xxh128, want.annotations_xxh128);
     assert_eq!(got.derived_xxh128, want.derived_xxh128);

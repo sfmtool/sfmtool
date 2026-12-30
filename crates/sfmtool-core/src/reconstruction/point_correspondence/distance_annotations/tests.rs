@@ -13,10 +13,10 @@ fn row(
     distance: Option<f32>,
     unit: LengthUnit,
     label: &str,
-) -> DistanceMeasurementRow {
-    DistanceMeasurementRow {
+) -> DistanceAnnotationRow {
+    DistanceAnnotationRow {
         endpoints: ends.map(|end| {
-            end.map(|(image, x)| DistanceMeasurementEndpoint {
+            end.map(|(image, x)| DistanceEndpoint {
                 image,
                 xy: [x, x + 0.5],
             })
@@ -30,23 +30,23 @@ fn row(
 /// Merge a first and a second input holding `first` and `second`, on
 /// [`SHIFTED`].
 fn merge(
-    first: &[DistanceMeasurementRow],
-    second: &[DistanceMeasurementRow],
-) -> MergedMeasurements {
-    let with = |rows: &[DistanceMeasurementRow]| {
+    first: &[DistanceAnnotationRow],
+    second: &[DistanceAnnotationRow],
+) -> MergedDistanceAnnotations {
+    let with = |rows: &[DistanceAnnotationRow]| {
         let mut recon = SfmrReconstruction::demo(2);
         if !rows.is_empty() {
-            recon.image_set.measurements.distance = Some(DistanceMeasurementsData::from_rows(rows));
+            recon.image_set.annotations.distance = Some(DistanceAnnotationsData::from_rows(rows));
         }
         recon
     };
     let mapping: Vec<_> = SHIFTED.iter().map(|m| m.to_vec()).collect();
-    merge_measurements(&[&with(first), &with(second)], &mapping).unwrap()
+    merge_distance_annotations(&[&with(first), &with(second)], &mapping).unwrap()
 }
 
-fn rows(merged: &MergedMeasurements) -> Vec<DistanceMeasurementRow> {
-    let distance = merged.measurements.distance.as_ref();
-    distance.map_or(Vec::new(), DistanceMeasurementsData::rows)
+fn rows(merged: &MergedDistanceAnnotations) -> Vec<DistanceAnnotationRow> {
+    let distance = merged.distance.as_ref();
+    distance.map_or(Vec::new(), DistanceAnnotationsData::rows)
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_later_inputs_measurement_follows_its_images() {
 
 #[test]
 fn no_measurements_merge_into_none() {
-    assert_eq!(merge(&[], &[]), MergedMeasurements::default());
+    assert_eq!(merge(&[], &[]), MergedDistanceAnnotations::default());
 }
 
 #[test]
@@ -183,14 +183,14 @@ fn a_row_on_an_image_the_mapping_leaves_out_is_counted() {
     let merged = merge(&[], &[on_unmapped]);
     assert_eq!(rows(&merged), []);
     assert_eq!(merged.unmapped, 1);
-    assert!(merged.measurements.is_empty());
+    assert!(merged.distance.is_none());
 }
 
 #[test]
 fn an_image_mapping_out_of_range_is_an_error() {
     let recon = SfmrReconstruction::demo(2);
     assert_eq!(
-        merge_measurements(&[&recon], &[vec![(3, 0)]]),
+        merge_distance_annotations(&[&recon], &[vec![(3, 0)]]),
         Err(MergePointsAndTracksError::ReconstructionIndexOutOfRange {
             argument: "image_mapping",
             recon_idx: 3,

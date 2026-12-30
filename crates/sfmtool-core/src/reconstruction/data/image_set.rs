@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use ndarray::Array4;
 use sfmtool_sfmr_format::{
-    parse_per_image_adjustment_names, AnnotationsData, DepthStatistics, MeasurementsData,
-    RigFrameData, PER_IMAGE_ADJUSTMENT_NAMES,
+    parse_per_image_adjustment_names, AnnotationsData, DepthStatistics, RigFrameData,
+    PER_IMAGE_ADJUSTMENT_NAMES,
 };
 
 use crate::camera::{
@@ -103,9 +103,8 @@ impl PerImageAdjustments {
 /// moves points leaves it alone. The columns are parallel to `images`, except
 /// `cameras` and `per_image_adjustments`, which `SfmrImage::camera_index`
 /// indexes into, `rig_frame_data`, which groups images into rig frames,
-/// `measurements`, which records physical distances between pixel pairs in
-/// `images`, `annotations`, whose edges are drawn through pixels of `images`,
-/// and the colour model, which holds one record per image and one
+/// `annotations`, whose distances join pairs of pixels of `images` and whose
+/// edges are drawn through pixels of them, and the colour model, which holds one record per image and one
 /// vignetting curve per camera.
 #[derive(Clone)]
 pub struct ImageSet {
@@ -147,21 +146,19 @@ pub struct ImageSet {
     pub depth_histogram_counts: Vec<Vec<u32>>,
     /// Rig definitions and frame groupings. `None` when no multi-camera rigs.
     pub rig_frame_data: Option<RigFrameData>,
-    /// The measurements stored with the reconstruction, one field per kind:
-    /// [`MeasurementsData::distance`] holds the physical distance measurements
-    /// between pairs of points observed in `images`. Every kind `None` (the
-    /// default) when the reconstruction carries no measurements.
-    pub measurements: MeasurementsData,
-    /// The geometric annotations stored with the reconstruction, one field
-    /// per kind: [`AnnotationsData::edge`] holds the edges drawn in the
-    /// photographs, each vertex a pixel of one of `images`. Every kind `None`
-    /// (the default) when the reconstruction carries no annotations.
+    /// The annotations stored with the reconstruction, one field per kind:
+    /// [`AnnotationsData::distance`] holds the physical distances between
+    /// pairs of points observed in `images`, and [`AnnotationsData::edge`] the
+    /// edges drawn in the photographs, each vertex a pixel of one of `images`.
+    /// Every kind `None` (the default) when the reconstruction carries no
+    /// annotations.
     ///
-    /// A vertex names its image by index, so an edit that drops or reorders
-    /// images gives each vertex its image's new index
+    /// An endpoint of a distance and a vertex of an edge name their image by
+    /// index, so an edit that drops or reorders images gives each its image's
+    /// new index
     /// ([`SfmrReconstruction::subset_by_image_indices`](super::SfmrReconstruction::subset_by_image_indices)),
-    /// and an edit that keeps every image at its index carries the edges as
-    /// they are.
+    /// and an edit that keeps every image at its index carries the
+    /// annotations as they are.
     pub annotations: AnnotationsData,
     /// The colour model: one record per image and one vignetting curve per
     /// camera, with each record's standard error and what the last joint
@@ -185,10 +182,10 @@ impl ImageSet {
         self.images.len()
     }
 
-    /// Number of physical distance measurements (`0` when
-    /// [`MeasurementsData::distance`] is `None`).
-    pub fn distance_measurement_count(&self) -> usize {
-        self.measurements.distance_measurement_count()
+    /// Number of physical distances (`0` when [`AnnotationsData::distance`] is
+    /// `None`).
+    pub fn annotation_distance_count(&self) -> usize {
+        self.annotations.annotation_distance_count()
     }
 
     /// Number of edges drawn in the photographs (`0` when

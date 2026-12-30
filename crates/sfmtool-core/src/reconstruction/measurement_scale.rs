@@ -11,7 +11,7 @@
 
 use crate::numeric;
 use crate::reconstruction::measurement_endpoint::{EndpointRefusal, ResolvedDistanceMeasurement};
-use crate::{LengthUnit, MeasurementsData};
+use crate::{AnnotationsData, LengthUnit};
 
 #[cfg(test)]
 mod tests;
@@ -242,7 +242,7 @@ impl std::fmt::Display for DistanceMeasurementScaleError {
 impl std::error::Error for DistanceMeasurementScaleError {}
 
 /// The uniform scale factor that puts a reconstruction in `unit`, from the
-/// distance measurements `measurements` stores and their `readings`, one per
+/// distance measurements `annotations` holds and their `readings`, one per
 /// stored measurement in stored order, as
 /// [`resolve_distance_measurements`](crate::reconstruction::measurement_endpoint::resolve_distance_measurements)
 /// gives them.
@@ -278,17 +278,17 @@ impl std::error::Error for DistanceMeasurementScaleError {}
 ///
 /// let edited = EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)));
 /// let readings = resolve_distance_measurements(&edited, &MeasurementEndpointOptions::default());
-/// match distance_measurement_scale(edited.measurements(), &readings, LengthUnit::Millimetre) {
+/// match distance_measurement_scale(edited.annotations(), &readings, LengthUnit::Millimetre) {
 ///     Ok(scale) => println!("scale by {} to millimetres", scale.factor()),
 ///     Err(e) => assert_eq!(e, DistanceMeasurementScaleError::NoMeasurements),
 /// }
 /// ```
 pub fn distance_measurement_scale(
-    measurements: &MeasurementsData,
+    annotations: &AnnotationsData,
     readings: &[ResolvedDistanceMeasurement],
     unit: LengthUnit,
 ) -> Result<DistanceMeasurementScale, DistanceMeasurementScaleError> {
-    let Some(m) = measurements.distance.as_ref() else {
+    let Some(m) = annotations.distance.as_ref() else {
         return Err(DistanceMeasurementScaleError::NoMeasurements);
     };
     if m.is_empty() {
@@ -364,7 +364,7 @@ pub fn distance_measurement_scale(
 /// reports them. A ruler that states no distance is left out for that,
 /// whatever its endpoints read.
 fn usable(
-    m: &crate::DistanceMeasurementsData,
+    m: &crate::DistanceAnnotationsData,
     index: usize,
     reading: &ResolvedDistanceMeasurement,
     unit: LengthUnit,

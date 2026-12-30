@@ -29,7 +29,7 @@ fn edge(vertices: &[EdgeVertex], label: &str) -> EdgeAnnotationRow {
 
 /// Merge a first and a second input holding `first` and `second`, on
 /// [`SHIFTED`].
-fn merge(first: &[EdgeAnnotationRow], second: &[EdgeAnnotationRow]) -> MergedAnnotations {
+fn merge(first: &[EdgeAnnotationRow], second: &[EdgeAnnotationRow]) -> MergedEdgeAnnotations {
     let with = |rows: &[EdgeAnnotationRow]| {
         let mut recon = SfmrReconstruction::demo(2);
         if !rows.is_empty() {
@@ -38,16 +38,16 @@ fn merge(first: &[EdgeAnnotationRow], second: &[EdgeAnnotationRow]) -> MergedAnn
         recon
     };
     let mapping: Vec<_> = SHIFTED.iter().map(|m| m.to_vec()).collect();
-    merge_annotations(&[&with(first), &with(second)], &mapping).unwrap()
+    merge_edge_annotations(&[&with(first), &with(second)], &mapping).unwrap()
 }
 
-fn rows(merged: &MergedAnnotations) -> Vec<EdgeAnnotationRow> {
-    let edge = merged.annotations.edge.as_ref();
+fn rows(merged: &MergedEdgeAnnotations) -> Vec<EdgeAnnotationRow> {
+    let edge = merged.edge.as_ref();
     edge.map_or(Vec::new(), EdgeAnnotationsData::rows)
 }
 
 /// What a merge left out: `(repeated, dropped_vertices, dropped_edges)`.
-fn left_out(merged: &MergedAnnotations) -> (usize, usize, usize) {
+fn left_out(merged: &MergedEdgeAnnotations) -> (usize, usize, usize) {
     (
         merged.repeated,
         merged.dropped_vertices,
@@ -79,7 +79,7 @@ fn a_later_inputs_edge_follows_its_images_vertex_by_vertex() {
 
 #[test]
 fn no_edges_merge_into_none() {
-    assert_eq!(merge(&[], &[]), MergedAnnotations::default());
+    assert_eq!(merge(&[], &[]), MergedEdgeAnnotations::default());
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn an_edge_is_compared_as_it_is_after_its_vertices_are_dropped() {
 #[test]
 fn no_edge_left_merges_into_none() {
     let merged = merge(&[], &[edge(&[vertex(5, 1.0), vertex(5, 2.0)], "gone")]);
-    assert!(merged.annotations.is_empty());
+    assert!(merged.edge.is_none());
     assert_eq!(left_out(&merged), (0, 2, 1));
 }
 
@@ -229,7 +229,7 @@ fn columns_that_disagree_in_length_do_not_panic() {
     let mut recon = SfmrReconstruction::demo(2);
     recon.image_set.annotations.edge = Some(columns);
     let mapping = [vec![(0, 0)], vec![(0, 1)]];
-    let merged = merge_annotations(&[&recon], &mapping).unwrap();
+    let merged = merge_edge_annotations(&[&recon], &mapping).unwrap();
     assert_eq!(
         rows(&merged),
         [edge(&[vertex(0, 1.0), vertex(1, 2.0)], "a")]
@@ -241,7 +241,7 @@ fn columns_that_disagree_in_length_do_not_panic() {
 fn an_image_mapping_out_of_range_is_an_error() {
     let recon = SfmrReconstruction::demo(2);
     assert_eq!(
-        merge_annotations(&[&recon], &[vec![(3, 0)]]),
+        merge_edge_annotations(&[&recon], &[vec![(3, 0)]]),
         Err(MergePointsAndTracksError::ReconstructionIndexOutOfRange {
             argument: "image_mapping",
             recon_idx: 3,
@@ -249,7 +249,7 @@ fn an_image_mapping_out_of_range_is_an_error() {
         })
     );
     assert_eq!(
-        merge_annotations(&[&recon], &[vec![(0, 99)]]),
+        merge_edge_annotations(&[&recon], &[vec![(0, 99)]]),
         Err(MergePointsAndTracksError::ImageIndexOutOfRange {
             recon_idx: 0,
             image_idx: 99,

@@ -38,8 +38,8 @@ use ndarray::Array2;
 
 use sfmtool_archive_io::parse_hash_bytes;
 use sfmtool_sfmr_format::{
-    AnnotationsData, ContentHash, MeasurementsData, SfmrMetadata, NO_REFERENCE_IMAGE,
-    POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
+    AnnotationsData, ContentHash, SfmrMetadata, NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE,
+    POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
 };
 use sfmtool_sift_format::{SiftContentHash, SiftError};
 
@@ -621,16 +621,10 @@ impl SfmrReconstruction {
         self.image_set.camera_count()
     }
 
-    /// Number of physical distance measurements (`0` when absent). See
-    /// [`ImageSet::distance_measurement_count`].
-    pub fn distance_measurement_count(&self) -> usize {
-        self.image_set.distance_measurement_count()
-    }
-
-    /// The measurements stored on this reconstruction, one field per kind,
-    /// every kind `None` when there are none.
-    pub fn measurements(&self) -> &MeasurementsData {
-        &self.image_set.measurements
+    /// Number of physical distances (`0` when absent). See
+    /// [`ImageSet::annotation_distance_count`].
+    pub fn annotation_distance_count(&self) -> usize {
+        self.image_set.annotation_distance_count()
     }
 
     /// Number of edges drawn in the photographs (`0` when absent). See
@@ -645,7 +639,7 @@ impl SfmrReconstruction {
         self.image_set.edge_vertex_count()
     }
 
-    /// The geometric annotations stored on this reconstruction, one field per
+    /// The annotations stored on this reconstruction, one field per
     /// kind, every kind `None` when there are none.
     pub fn annotations(&self) -> &AnnotationsData {
         &self.image_set.annotations

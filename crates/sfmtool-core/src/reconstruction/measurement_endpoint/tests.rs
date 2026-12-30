@@ -23,7 +23,7 @@ use crate::reconstruction::data::{
     Point3D, SfmrImage, SfmrReconstruction, TrackObservation,
 };
 use crate::reconstruction::EditedReconstruction;
-use crate::{DistanceMeasurementsData, LENGTH_UNIT_M};
+use crate::{DistanceAnnotationsData, LENGTH_UNIT_M};
 
 use super::*;
 
@@ -551,7 +551,7 @@ fn an_endpoint_at_infinity_has_a_direction_and_no_distance() {
         assert_close(direction[c], expected[c], 1e-6, "direction");
     }
 
-    recon.image_set.measurements.distance = Some(DistanceMeasurementsData {
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
         distances: array![1.0_f32, 1.0_f32],
         units: array![LENGTH_UNIT_M, LENGTH_UNIT_M],
         image_indexes: array![[0_u32, 0_u32], [0_u32, 1_u32]],
@@ -576,7 +576,7 @@ fn an_endpoint_at_infinity_has_a_direction_and_no_distance() {
 
     // An absent endpoint reads as not placed, beside the other one resolved,
     // and the measurement has no distance.
-    let m = recon.image_set.measurements.distance.as_mut().unwrap();
+    let m = recon.image_set.annotations.distance.as_mut().unwrap();
     m.image_indexes[[1, 1]] = u32::MAX;
     m.endpoints_xy[[1, 1, 0]] = f32::NAN;
     m.endpoints_xy[[1, 1, 1]] = f32::NAN;
@@ -608,7 +608,7 @@ fn a_similarity_transform_keeps_texels_and_scales_lengths() {
     let mut recon = with_readings(recon, rows);
     let p = pixel_of_texel(&recon, 0, 0, 0.85, 0.1);
     let q = pixel_of_texel(&recon, 2, 1, -0.4, 0.3);
-    recon.image_set.measurements.distance = Some(DistanceMeasurementsData {
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData {
         distances: array![1.0_f32],
         units: array![LENGTH_UNIT_M],
         image_indexes: array![[0_u32, 1_u32]],

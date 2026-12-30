@@ -1,14 +1,12 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Merging the distance measurements of several reconstructions.
+//! Merging the distances several reconstructions store.
 
 use std::collections::HashMap;
 
 use crate::SfmrReconstruction;
-use sfmtool_sfmr_format::{
-    DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData, MeasurementsData,
-};
+use sfmtool_sfmr_format::{DistanceAnnotationRow, DistanceAnnotationsData, DistanceEndpoint};
 
 use super::{merged_image_indexes, MergePointsAndTracksError};
 
@@ -17,16 +15,16 @@ use super::{merged_image_indexes, MergePointsAndTracksError};
 /// one length given in two units differs by about `1e-7` of itself.
 const SAME_LENGTH_RELATIVE_TOLERANCE: f64 = 1e-6;
 
-/// The measurements of several reconstructions merged into one set, and what
-/// was left out. The value of [`merge_measurements`].
+/// The distances of several reconstructions merged into one set, and what
+/// was left out. The value of [`merge_distance_annotations`].
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MergedMeasurements {
-    /// The merged measurements, their image indexes those of the merged
-    /// images: the first input's rows in order, then each later input's rows
-    /// that were added. No kind is present when no input has a measurement.
-    pub measurements: MeasurementsData,
+pub struct MergedDistanceAnnotations {
+    /// The merged distances, their image indexes those of the merged images:
+    /// the first input's rows in order, then each later input's rows that
+    /// were added. `None` when no distance is kept.
+    pub distance: Option<DistanceAnnotationsData>,
     /// Number of rows left out because an earlier input holds the same
-    /// measurement.
+    /// distance.
     pub repeated: usize,
     /// The rows left out because an earlier input states another length
     /// between the same two pixels.
@@ -36,39 +34,39 @@ pub struct MergedMeasurements {
     pub unmapped: usize,
 }
 
-/// A measurement [`merge_measurements`] left out because an earlier input
+/// A distance [`merge_distance_annotations`] left out because an earlier input
 /// states another length between the same two pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasurementConflict {
     /// The input the row left out is from.
     pub recon_idx: usize,
     /// The row left out, its images those of the merge.
-    pub left_out: DistanceMeasurementRow,
+    pub left_out: DistanceAnnotationRow,
     /// The input that states the length kept.
     pub kept_recon_idx: usize,
     /// The row kept.
-    pub kept: DistanceMeasurementRow,
+    pub kept: DistanceAnnotationRow,
 }
 
-/// Merge the distance measurements of `reconstructions`, mapping each row's
+/// Merge the distances of `reconstructions`, mapping each row's
 /// image indexes through `image_mapping`, which has the layout
 /// [`super::merge_points_and_tracks`] takes.
 ///
-/// A measurement is a stated length between two pixels, so two rows with both
-/// endpoints present are the same measurement when they join the same two
+/// A distance is a stated length between two pixels, so two rows with both
+/// endpoints present are the same distance when they join the same two
 /// pixels of the same two merged images, in either order. A row of a later
 /// input is compared with the rows kept from the earlier ones:
 ///
 /// - no earlier row joins its two pixels: it is added;
 /// - an earlier one states the same length, in whatever unit, or it states
 ///   none itself: it is left out and counted in
-///   [`MergedMeasurements::repeated`], and the earlier row keeps its label;
+///   [`MergedDistanceAnnotations::repeated`], and the earlier row keeps its label;
 /// - the earlier ones state no length and it does: the earlier row takes its
 ///   length and unit, and it is counted in `repeated`;
 /// - an earlier one states another length: it is left out and listed in
-///   [`MergedMeasurements::conflicts`].
+///   [`MergedDistanceAnnotations::conflicts`].
 ///
-/// A row with an absent endpoint does not say which measurement it is, so it
+/// A row with an absent endpoint does not say which distance it is, so it
 /// is a repeat only of an earlier row equal to it in every column. Rows of one
 /// input are never compared with each other, so an input that states a length
 /// twice keeps both rows, also where the first of them gave its length to an
@@ -80,18 +78,18 @@ pub struct MeasurementConflict {
 /// [`MergePointsAndTracksError::ReconstructionIndexOutOfRange`] and
 /// [`MergePointsAndTracksError::ImageIndexOutOfRange`] when `image_mapping`
 /// names a reconstruction or an image that does not exist.
-pub fn merge_measurements(
+pub fn merge_distance_annotations(
     reconstructions: &[&SfmrReconstruction],
     image_mapping: &[Vec<(usize, u32)>],
-) -> Result<MergedMeasurements, MergePointsAndTracksError> {
+) -> Result<MergedDistanceAnnotations, MergePointsAndTracksError> {
     let merged_images = merged_image_indexes(reconstructions, image_mapping)?;
-    let mut merged = MergedMeasurements::default();
+    let mut merged = MergedDistanceAnnotations::default();
     // Each kept row with the input that states its length.
-    let mut kept: Vec<(usize, DistanceMeasurementRow)> = Vec::new();
+    let mut kept: Vec<(usize, DistanceAnnotationRow)> = Vec::new();
     let mut by_pixels: HashMap<PixelPair, Vec<usize>> = HashMap::new();
 
     for (recon_idx, recon) in reconstructions.iter().enumerate() {
-        let Some(distance) = &recon.image_set.measurements.distance else {
+        let Some(distance) = &recon.image_set.annotations.distance else {
             continue;
         };
         let earlier_count = kept.len();
@@ -164,7 +162,7 @@ pub fn merge_measurements(
 
     if !kept.is_empty() {
         let rows: Vec<_> = kept.into_iter().map(|(_, row)| row).collect();
-        merged.measurements.distance = Some(DistanceMeasurementsData::from_rows(&rows));
+        merged.distance = Some(DistanceAnnotationsData::from_rows(&rows));
     }
     Ok(merged)
 }
@@ -174,8 +172,8 @@ type PixelPair = [(u32, [u32; 2]); 2];
 
 /// The two pixels `row` joins, the same for either order of its endpoints, or
 /// `None` when an endpoint is absent.
-fn pixel_pair(row: &DistanceMeasurementRow) -> Option<PixelPair> {
-    let pixel = |e: DistanceMeasurementEndpoint| (e.image, e.xy.map(f32::to_bits));
+fn pixel_pair(row: &DistanceAnnotationRow) -> Option<PixelPair> {
+    let pixel = |e: DistanceEndpoint| (e.image, e.xy.map(f32::to_bits));
     let mut pair = [pixel(row.endpoints[0]?), pixel(row.endpoints[1]?)];
     pair.sort_unstable();
     Some(pair)
@@ -183,9 +181,9 @@ fn pixel_pair(row: &DistanceMeasurementRow) -> Option<PixelPair> {
 
 /// Whether both rows state a length and the two are the same
 /// ([`SAME_LENGTH_RELATIVE_TOLERANCE`]).
-fn same_length(a: &DistanceMeasurementRow, b: &DistanceMeasurementRow) -> bool {
+fn same_length(a: &DistanceAnnotationRow, b: &DistanceAnnotationRow) -> bool {
     let metres =
-        |row: &DistanceMeasurementRow| row.distance.map(|d| f64::from(d) * row.unit.in_metres());
+        |row: &DistanceAnnotationRow| row.distance.map(|d| f64::from(d) * row.unit.in_metres());
     match (metres(a), metres(b)) {
         (Some(a), Some(b)) => (a - b).abs() <= SAME_LENGTH_RELATIVE_TOLERANCE * a.max(b),
         _ => false,

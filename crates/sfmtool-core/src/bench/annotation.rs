@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use sfmtool_sfmr_format::{validate_annotations, SfmrCamera};
+use sfmtool_sfmr_format::{validate_edge_annotations, SfmrCamera};
 
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::{
@@ -40,9 +40,11 @@ use super::{image_stem, Bench, BenchItem};
 /// large angle. At `150°` the length is about `0.52`.
 pub const EDGE_DOUBLE_BACK_TURN_DEG: f64 = 150.0;
 
-/// The kind of a stored annotation, which names the subdirectory of the
-/// file's `annotations/` section its rows are in. Each kind's rows are
-/// numbered within that kind.
+/// The kind of a stored annotation that is put on the bench as an
+/// [`EditableAnnotation`], which names the subdirectory of the file's
+/// `annotations/` section its rows are in. The distance is not one of them:
+/// it is put on the bench as an [`EditableMeasurement`](super::EditableMeasurement).
+/// Each kind's rows are numbered within that kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum AnnotationKind {
     /// A polyline along an edge of the scene, under `annotations/edge/`.
@@ -1347,19 +1349,21 @@ fn planned(
             (rows.len() - 1) as u32
         }
     };
-    let annotations = AnnotationsData {
-        edge: Some(EdgeAnnotationsData::from_rows(&rows)),
-    };
+    let edges = EdgeAnnotationsData::from_rows(&rows);
     // The rows as a whole are asked what a file's are, by the check the
     // reader, the writer and the verifier share, so a commit never gives a
     // value a save would refuse.
     let images = &base.base.image_set;
     let camera_indexes: Vec<u32> = images.images.iter().map(|i| i.camera_index).collect();
     let cameras: Vec<SfmrCamera> = images.cameras.iter().map(SfmrCamera::from).collect();
-    validate_annotations(&annotations, &camera_indexes, &cameras)
+    validate_edge_annotations(&edges, &camera_indexes, &cameras)
         .map_err(AnnotationCommitRefusal::Invalid)?;
     Ok(Planned::Write {
-        annotations: Box::new(annotations),
+        // The other kinds of annotation stay as `base` holds them.
+        annotations: Box::new(AnnotationsData {
+            edge: Some(edges),
+            ..held.clone()
+        }),
         index,
     })
 }
@@ -1383,8 +1387,8 @@ pub fn commit_annotation_preconditions(
 /// a row where `origin_row` is `None`.
 ///
 /// The caller resolves the item's origin to a row of `base` first. The new
-/// value replaces the annotations and nothing else: it shares `base`'s base
-/// and carries its point overlay and its measurements across unchanged
+/// value replaces the edges and nothing else: it shares `base`'s base and
+/// carries its point overlay and its distances across unchanged
 /// ([`EditedReconstruction::with_annotations`]).
 ///
 /// A row that already holds exactly what the item holds, as the file stores
@@ -1460,6 +1464,7 @@ pub fn delete_annotation(
                 .collect();
             let annotations = AnnotationsData {
                 edge: (!rows.is_empty()).then(|| EdgeAnnotationsData::from_rows(&rows)),
+                ..base.annotations().clone()
             };
             Ok((base.with_annotations(annotations), map))
         }
