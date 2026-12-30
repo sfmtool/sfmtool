@@ -408,7 +408,7 @@ fn offer_edge_vertex_tangent(
 ///
 /// The caller resolves the annotation's origin to a row of `edited` first.
 /// The new value shares `edited`'s points, tracks and patch bitmaps and
-/// carries its point edits and measurements across unchanged. A row that
+/// carries its point edits and distances across unchanged. A row that
 /// already holds exactly what the annotation holds, as the file stores it, is
 /// not written.
 ///

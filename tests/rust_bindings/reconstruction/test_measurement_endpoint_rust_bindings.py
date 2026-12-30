@@ -89,7 +89,7 @@ def test_distance_measurements_resolve_with_their_scene_distance(demo_workspace_
     scene distance of 1 m."""
     demo = SfmrReconstruction.load(demo_workspace_once)
     assert (
-        demo.clone_with_changes(measurements=None).resolve_distance_measurements() == []
+        demo.clone_with_changes(annotations=None).resolve_distance_measurements() == []
     )
     endpoints = [
         _project(demo, image, corner)
@@ -97,10 +97,10 @@ def test_distance_measurements_resolve_with_their_scene_distance(demo_workspace_
     ]
     # The projections are the endpoints the demo stores, to their f32 rounding.
     np.testing.assert_allclose(
-        demo.measurements["distance"]["endpoints_xy"][0], endpoints, atol=1e-4
+        demo.annotations["distance"]["endpoints_xy"][0], endpoints, atol=1e-4
     )
     measured = demo.clone_with_changes(
-        measurements={
+        annotations={
             "distance": {
                 "distances": np.array([1.0], dtype=np.float32),
                 "units": np.array([LENGTH_UNIT_NAMES.index("m")], dtype=np.uint8),

@@ -19,14 +19,14 @@ def demo(demo_workspace_once):
 def test_the_cube_edge_gives_the_scale_in_each_unit(demo):
     (m,) = demo.resolve_distance_measurements()
     stated_m = (
-        float(demo.measurements["distance"]["distances"][0])
+        float(demo.annotations["distance"]["distances"][0])
         * {
             "mm": 0.001,
             "cm": 0.01,
             "m": 1.0,
             "in": 0.0254,
             "ft": 0.3048,
-        }[LENGTH_UNIT_NAMES[int(demo.measurements["distance"]["units"][0])]]
+        }[LENGTH_UNIT_NAMES[int(demo.annotations["distance"]["units"][0])]]
     )
 
     mm = demo.distance_measurement_scale("mm")
@@ -52,11 +52,11 @@ def test_the_cube_edge_gives_the_scale_in_each_unit(demo):
 def test_a_measurement_that_disagrees_is_reported(demo):
     """Three measurements of the same edge, one stated 20% too long: the
     factor is the median, the other two's, and the long one is 20% off it."""
-    d = demo.measurements["distance"]
+    d = demo.annotations["distance"]
     one = demo.distance_measurement_scale("m")["factor"]
     stated = d["distances"][0]
     three = demo.clone_with_changes(
-        measurements={
+        annotations={
             "distance": {
                 "distances": np.array([stated, stated, 1.2 * stated], dtype=np.float32),
                 "units": np.repeat(d["units"][:1], 3),
@@ -83,13 +83,13 @@ def test_a_measurement_that_disagrees_is_reported(demo):
 
 def test_no_measurement_raises_cores_sentence(demo):
     with pytest.raises(ValueError, match="stores no distance measurement"):
-        demo.clone_with_changes(measurements=None).distance_measurement_scale("mm")
+        demo.clone_with_changes(annotations=None).distance_measurement_scale("mm")
 
 
 def test_no_usable_measurement_raises_with_each_reason(demo):
-    d = demo.measurements["distance"]
+    d = demo.annotations["distance"]
     bare = demo.clone_with_changes(
-        measurements={
+        annotations={
             "distance": {
                 "distances": d["distances"][:1],
                 "units": d["units"][:1],
@@ -107,13 +107,13 @@ def test_no_usable_measurement_raises_with_each_reason(demo):
 
 
 def test_a_ruler_and_an_endpoint_not_placed_are_left_out_with_their_reasons(demo):
-    d = demo.measurements["distance"]
+    d = demo.annotations["distance"]
     endpoints = np.repeat(d["endpoints_xy"][:1], 3, axis=0)
     endpoints[2, 1] = np.nan
     images = np.repeat(d["image_indexes"][:1], 3, axis=0)
     images[2, 1] = 0xFFFFFFFF
     mixed = demo.clone_with_changes(
-        measurements={
+        annotations={
             "distance": {
                 "distances": np.array(
                     [d["distances"][0], np.nan, d["distances"][0]], dtype=np.float32

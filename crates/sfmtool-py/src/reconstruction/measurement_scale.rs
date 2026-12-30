@@ -77,13 +77,13 @@ impl PySfmrReconstruction {
             .detach(|| {
                 let readings =
                     resolve_distance_measurements(&value, &MeasurementEndpointOptions::default());
-                distance_measurement_scale(value.measurements(), &readings, length_unit)
+                distance_measurement_scale(value.annotations(), &readings, length_unit)
             })
             .map_err(value_err)?;
         // The call succeeded, so the distance kind is present and each index
         // is one of its rows.
         let labels: &[String] = value
-            .measurements()
+            .annotations()
             .distance
             .as_ref()
             .map_or(&[], |distance| &distance.labels);

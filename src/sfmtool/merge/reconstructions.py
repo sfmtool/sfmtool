@@ -96,8 +96,8 @@ def merge_reconstructions(
     click.echo("\n[5/7] Merging 3D points and tracks...")
     step_start = time.perf_counter()
     from .._sfmtool.analysis import (
-        merge_annotations as _rust_merge_annotations,
-        merge_measurements as _rust_merge_measurements,
+        merge_distance_annotations as _rust_merge_distance_annotations,
+        merge_edge_annotations as _rust_merge_edge_annotations,
         merge_points_and_tracks as _rust_merge_points_and_tracks,
     )
 
@@ -137,8 +137,16 @@ def merge_reconstructions(
     # [7/7] Create merged reconstruction
     click.echo("\n[7/7] Creating merged reconstruction...")
     step_start = time.perf_counter()
-    merged_measurements = _rust_merge_measurements(reconstructions, image_mapping)
-    merged_annotations = _rust_merge_annotations(reconstructions, image_mapping)
+    merged_distances = _rust_merge_distance_annotations(reconstructions, image_mapping)
+    merged_edges = _rust_merge_edge_annotations(reconstructions, image_mapping)
+    merged_annotations = {
+        kind: columns
+        for kind, columns in (
+            ("distance", merged_distances["distance"]),
+            ("edge", merged_edges["edge"]),
+        )
+        if columns is not None
+    }
     result = _create_merged_reconstruction(
         cameras=merged_cameras,
         per_image_adjustments=merged_flags,
@@ -146,8 +154,7 @@ def merge_reconstructions(
         images=merged_images,
         points=merged_points,
         tracks=merged_tracks,
-        measurements=merged_measurements["measurements"],
-        annotations=merged_annotations["annotations"],
+        annotations=merged_annotations or None,
         source_reconstructions=reconstructions,
         camera_mapping=camera_mapping,
     )
@@ -160,8 +167,8 @@ def merge_reconstructions(
     # with it: say so, since that input's calibration is not in the output.
     if any(not recon.colour_model_is_identity for recon in reconstructions[1:]):
         click.echo(COLOUR_MODEL_NOTE)
-    _report_measurements(result, merged_measurements, reconstructions, labels)
-    _report_edges(result, merged_annotations, reconstructions)
+    _report_distances(result, merged_distances, reconstructions, labels)
+    _report_edges(result, merged_edges, reconstructions)
     _report_world_space_unit(reconstructions, labels)
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
 
@@ -171,21 +178,21 @@ def merge_reconstructions(
     return result
 
 
-def _report_measurements(result, merged_measurements, reconstructions, labels) -> None:
+def _report_distances(result, merged_distances, reconstructions, labels) -> None:
     """Print how many distance measurements the merge holds and which rows of
-    the inputs it leaves out; nothing when no input has a measurement."""
-    total = result.distance_measurement_count
+    the inputs it leaves out; nothing when no input has one."""
+    total = result.annotation_distance_count
     if total == 0:
         return
-    from_first = reconstructions[0].distance_measurement_count
+    from_first = reconstructions[0].annotation_distance_count
     click.echo(
         f"  Distance measurements: {total} ({from_first} from the first "
         f"reconstruction, {total - from_first} from the others)"
     )
-    repeated = merged_measurements["repeated"]
+    repeated = merged_distances["repeated"]
     if repeated:
         click.echo(f"    Left out {repeated} that an earlier reconstruction also holds")
-    conflicts = merged_measurements["conflicts"]
+    conflicts = merged_distances["conflicts"]
     if conflicts:
         click.echo(
             f"    Left out {len(conflicts)} for which an earlier reconstruction "
@@ -200,7 +207,7 @@ def _report_measurements(result, merged_measurements, reconstructions, labels) -
         )
 
 
-def _report_edges(result, merged_annotations, reconstructions) -> None:
+def _report_edges(result, merged_edges, reconstructions) -> None:
     """Print how many edges the merge holds, of how many the inputs store,
     and what it left out or dropped; nothing when no input stores an edge."""
     stored = sum(recon.annotation_edge_count for recon in reconstructions)
@@ -209,11 +216,11 @@ def _report_edges(result, merged_annotations, reconstructions) -> None:
     click.echo(
         f"  Edges: {result.annotation_edge_count}, of the {stored} the inputs store"
     )
-    repeated = merged_annotations["repeated"]
+    repeated = merged_edges["repeated"]
     if repeated:
         click.echo(f"    Left out {repeated} that an earlier reconstruction also holds")
-    dropped_vertices = merged_annotations["dropped_vertices"]
-    dropped_edges = merged_annotations["dropped_edges"]
+    dropped_vertices = merged_edges["dropped_vertices"]
+    dropped_edges = merged_edges["dropped_edges"]
     if dropped_vertices or dropped_edges:
         click.echo(
             f"    Dropped {_count(dropped_vertices, 'vertex', 'vertices')} in an "
@@ -804,7 +811,6 @@ def _create_merged_reconstruction(
     images,
     points,
     tracks,
-    measurements,
     annotations,
     source_reconstructions,
     camera_mapping,
@@ -884,9 +890,8 @@ def _create_merged_reconstruction(
         observation_counts=observation_counts,
         keypoints_xy=tracks["keypoints_xy"],
         observation_readings=tracks["observation_readings"],
-        measurements=measurements,
-        # The merged edges, in place of the first reconstruction's, which
-        # name its own image indexes.
+        # The merged distances and edges, in place of the first
+        # reconstruction's, which name its own image indexes.
         annotations=annotations,
         rig_frame_data=rig_frame_data,
     )

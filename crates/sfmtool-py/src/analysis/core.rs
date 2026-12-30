@@ -8,6 +8,7 @@ use numpy::{PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
+use crate::annotations::{distance_annotations_to_py, edge_annotations_to_py};
 use crate::geometry::se3_transform::PySe3Transform;
 use crate::helpers::value_err;
 use crate::PySfmrReconstruction;
@@ -414,12 +415,12 @@ pub fn merge_points_and_tracks_py(
     Ok(dict.unbind())
 }
 
-/// Merge the distance measurements of several reconstructions.
+/// Merge the distances several reconstructions store.
 ///
 /// Each row's image indexes are mapped through ``image_mapping``. Two rows
-/// with both endpoints present are the same measurement when they join the
+/// with both endpoints present are the same distance when they join the
 /// same two pixels, in either order. A row of a later input is left out when
-/// an earlier input holds the same measurement with the same length, or when
+/// an earlier input holds the same distance with the same length, or when
 /// the row states no length; it gives its length and unit to an earlier row
 /// that states none; and it is left out as a conflict when an earlier input
 /// states another length. A row with an absent endpoint is left out only when
@@ -431,8 +432,9 @@ pub fn merge_points_and_tracks_py(
 ///         in the merged image order.
 ///
 /// Returns:
-///     Dict with keys: measurements, in the form ``clone_with_changes`` takes,
-///     or None when no input has one; repeated, the number of rows left out as
+///     Dict with keys: distance, the ``"distance"`` kind of the
+///     ``annotations`` dict ``clone_with_changes`` takes, or None when no
+///     distance is kept; repeated, the number of rows left out as
 ///     already held; conflicts, one dict per row left out for stating another
 ///     length, with reconstruction_index, label, distance and unit of the row
 ///     and kept_reconstruction_index, kept_label, kept_distance and kept_unit of
@@ -443,8 +445,8 @@ pub fn merge_points_and_tracks_py(
 ///     ValueError: image_mapping names a reconstruction or an image that does
 ///         not exist.
 #[pyfunction]
-#[pyo3(name = "merge_measurements")]
-pub fn merge_measurements_py(
+#[pyo3(name = "merge_distance_annotations")]
+pub fn merge_distance_annotations_py(
     py: Python<'_>,
     reconstructions: &Bound<'_, PyList>,
     image_mapping: &Bound<'_, PyDict>,
@@ -453,7 +455,7 @@ pub fn merge_measurements_py(
     let inner_refs: Vec<&sfmtool_core::SfmrReconstruction> =
         recon_refs.iter().map(|r| r.inner()).collect();
     let mapping = image_mapping_from_py(image_mapping)?;
-    let merged = sfmtool_core::reconstruction::point_correspondence::merge_measurements(
+    let merged = sfmtool_core::reconstruction::point_correspondence::merge_distance_annotations(
         &inner_refs,
         &mapping,
     )
@@ -474,8 +476,12 @@ pub fn merge_measurements_py(
     }
     let dict = PyDict::new(py);
     dict.set_item(
-        "measurements",
-        crate::measurements::measurements_to_py(py, &merged.measurements)?,
+        "distance",
+        merged
+            .distance
+            .as_ref()
+            .map(|d| distance_annotations_to_py(py, d))
+            .transpose()?,
     )?;
     dict.set_item("repeated", merged.repeated)?;
     dict.set_item("conflicts", conflicts)?;
@@ -499,8 +505,8 @@ pub fn merge_measurements_py(
 ///         in the merged image order.
 ///
 /// Returns:
-///     Dict with keys: annotations, in the form ``clone_with_changes`` takes,
-///     or None when no edge is kept; repeated, the number of edges left out as
+///     Dict with keys: edge, the ``"edge"`` kind of the ``annotations`` dict
+///     ``clone_with_changes`` takes, or None when no edge is kept; repeated, the number of edges left out as
 ///     already held; dropped_vertices, the number of vertices dropped for an
 ///     image that image_mapping does not name; and dropped_edges, the number
 ///     of edges dropped because fewer than two of their vertices were left.
@@ -509,8 +515,8 @@ pub fn merge_measurements_py(
 ///     ValueError: image_mapping names a reconstruction or an image that does
 ///         not exist.
 #[pyfunction]
-#[pyo3(name = "merge_annotations")]
-pub fn merge_annotations_py(
+#[pyo3(name = "merge_edge_annotations")]
+pub fn merge_edge_annotations_py(
     py: Python<'_>,
     reconstructions: &Bound<'_, PyList>,
     image_mapping: &Bound<'_, PyDict>,
@@ -519,7 +525,7 @@ pub fn merge_annotations_py(
     let inner_refs: Vec<&sfmtool_core::SfmrReconstruction> =
         recon_refs.iter().map(|r| r.inner()).collect();
     let mapping = image_mapping_from_py(image_mapping)?;
-    let merged = sfmtool_core::reconstruction::point_correspondence::merge_annotations(
+    let merged = sfmtool_core::reconstruction::point_correspondence::merge_edge_annotations(
         &inner_refs,
         &mapping,
     )
@@ -527,8 +533,12 @@ pub fn merge_annotations_py(
 
     let dict = PyDict::new(py);
     dict.set_item(
-        "annotations",
-        crate::annotations::annotations_to_py(py, &merged.annotations)?,
+        "edge",
+        merged
+            .edge
+            .as_ref()
+            .map(|e| edge_annotations_to_py(py, e))
+            .transpose()?,
     )?;
     dict.set_item("repeated", merged.repeated)?;
     dict.set_item("dropped_vertices", merged.dropped_vertices)?;
@@ -547,7 +557,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(merge_points_and_tracks_py, m)?)?;
-    m.add_function(wrap_pyfunction!(merge_measurements_py, m)?)?;
-    m.add_function(wrap_pyfunction!(merge_annotations_py, m)?)?;
+    m.add_function(wrap_pyfunction!(merge_distance_annotations_py, m)?)?;
+    m.add_function(wrap_pyfunction!(merge_edge_annotations_py, m)?)?;
     Ok(())
 }
