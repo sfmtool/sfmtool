@@ -30,10 +30,10 @@ use super::{
     MenuTarget, Viewer3D, ALIGN_NORMAL_TO_Z_LABEL, EDIT_ON_BENCH_LABEL, RETRIANGULATE_POINT_LABEL,
     SET_TO_ORIGIN_LABEL, TRANSLATE_TO_ORIGIN_LABEL, TRANSLATE_TO_XY_PLANE_LABEL,
 };
+use crate::annotations::distance::PointSpot;
+use crate::bench::annotation::distance::NEW_MEASUREMENT_HERE_LABEL;
 use crate::bench::geometry::{self, PatchEdit};
-use crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL;
 use crate::image_menu::ImageMenuAction;
-use crate::measurements::PointSpot;
 use crate::platform::ScrollInput;
 use crate::save_patch::SAVE_PATCH_LABEL;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
@@ -3142,11 +3142,11 @@ fn settled_over(mut state: AppState) -> (Viewer3D, egui::Context, AppState) {
 /// choosing one reports that endpoint and the point. With none focused the two are not offered.
 #[test]
 fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
-    use crate::bench::measurement::set_endpoint_here_label;
-    use crate::measurements::EndpointSide;
-    let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    use crate::annotations::distance::EndpointSide;
+    use crate::bench::annotation::distance::set_endpoint_here_label;
+    let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     state
-        .put_measurement_on_bench(crate::measurements::MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     let (mut viewer, ctx, mut state) = settled_over(state);
     let point = PointRef::new(id, 0);
@@ -3205,11 +3205,11 @@ fn a_focused_measurement_adds_the_set_endpoint_entries_to_the_point_menu() {
 /// point with no reference pixel; the point's own entries stay live.
 #[test]
 fn the_set_endpoint_entries_are_greyed_on_a_point_with_no_reference_pixel() {
-    use crate::bench::measurement::set_endpoint_here_label;
-    use crate::measurements::EndpointSide;
-    let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    use crate::annotations::distance::EndpointSide;
+    use crate::bench::annotation::distance::set_endpoint_here_label;
+    let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     state
-        .put_measurement_on_bench(crate::measurements::MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     let (mut viewer, ctx, mut state) = settled_over(state);
     viewer.endpoint_target = state.endpoint_target();
@@ -3255,7 +3255,7 @@ fn the_set_endpoint_entries_are_greyed_on_a_point_with_no_reference_pixel() {
 /// gesture on that point.
 #[test]
 fn the_point_menu_offers_new_measurement_from_here() {
-    let (state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    let (state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     let (mut viewer, ctx, mut state) = settled_over(state);
     viewer.measurement_start = state.measurement_start();
     let point = PointRef::new(id, 0);
@@ -3295,7 +3295,7 @@ fn the_point_menu_offers_new_measurement_from_here() {
 #[test]
 fn new_measurement_from_here_is_greyed_where_it_cannot_start() {
     use crate::background::{Finished, Operation};
-    let (state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    let (state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     let (mut viewer, ctx, mut state) = settled_over(state);
     viewer.measurement_start = state.measurement_start();
     // Point 1 has no reference observation.
@@ -3368,7 +3368,7 @@ fn facing_point_0_with(
     bitmaps: bool,
     edit: impl FnOnce(&mut ndarray::Array4<u8>),
 ) -> (Viewer3D, egui::Context, AppState, ReconId, egui::Rect) {
-    let mut recon = crate::measurements::fixture::referenced_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::referenced_reconstruction(Some("m"));
     if bitmaps {
         let points = recon.point_set.points.len();
         let mut grey = ndarray::Array4::from_elem((points, 8, 8, 4), 128u8);
@@ -3589,11 +3589,11 @@ fn the_texel_is_read_where_the_right_click_landed_not_where_the_pointer_went() {
 /// the pixel that shows the spot the menu was opened on.
 #[test]
 fn the_set_endpoint_entries_take_the_spot_right_clicked() {
-    use crate::bench::measurement::set_endpoint_here_label;
-    use crate::measurements::EndpointSide;
+    use crate::annotations::distance::EndpointSide;
+    use crate::bench::annotation::distance::set_endpoint_here_label;
     let (mut viewer, ctx, mut state, id, rect) = facing_point_0(true);
     state
-        .put_measurement_on_bench(crate::measurements::MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     let label = state.focused_measurement_label(id).unwrap().to_string();
     let point = PointRef::new(id, 0);
@@ -3671,7 +3671,7 @@ fn the_point_menu_takes_the_point_s_centre_off_its_drawn_square() {
         .endpoints[0]
         .unwrap();
     let reference =
-        crate::measurements::reference_pixel(state.node(id).unwrap().edited(), 0).unwrap();
+        crate::annotations::distance::reference_pixel(state.node(id).unwrap().edited(), 0).unwrap();
     assert_eq!((a.image, a.pixel), (reference.image, reference.pixel));
 
     // On the square, read at the size the surfel is drawn.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! An annotation on the bench, on the fixture in
-//! [`crate::annotations::fixture`]: putting a stored edge on and focusing
+//! [`crate::annotations::edge::fixture`]: putting a stored edge on and focusing
 //! it, starting a new one, following an item's origin across the edits that
 //! renumber rows, the commit, the direct delete, and the selection rules a
 //! focused annotation item keeps.
@@ -12,12 +12,13 @@ use std::sync::Arc;
 use sfmtool_core::bench::{self, BenchItem, EdgeSides, EditableAnnotation};
 use sfmtool_core::EdgeAnnotationRow;
 
-use crate::annotations::fixture::{
+use crate::annotations::edge::edge_rows;
+use crate::annotations::edge::fixture::{
     edged_reconstruction, edges, editable_edged_state as edged_state, with_edges, SLANTED,
 };
-use crate::annotations::{edge_rows, EdgeRef};
+use crate::annotations::EdgeRef;
+use crate::bench::annotation::distance::{AutoCommit, FocusedCommitted};
 use crate::bench::annotation::{AnnotationCommitted, AnnotationStep};
-use crate::bench::measurement::{AutoCommit, FocusedCommitted};
 use crate::bench::ViewOnlyStep;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
@@ -704,20 +705,20 @@ fn a_bench_annotation_rows_double_click_focuses_it_and_raises_annotation_view() 
 /// on.
 #[test]
 fn the_edit_box_puts_focuses_and_unfocuses_an_edge() {
-    use crate::measurements::MeasurementRef;
-    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    use crate::annotations::distance::DistanceRef;
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     assert_eq!(
         state.set_annotation_editing(id, true),
-        Err(crate::bench::measurement::nothing_to_edit())
+        Err(crate::bench::annotation::distance::nothing_to_edit())
     );
     let other = state.append_node(crate::scene::SceneNode::from_path(
         std::path::Path::new("other.sfmr"),
-        crate::annotations::fixture::editable_edged_reconstruction(),
+        crate::annotations::edge::fixture::editable_edged_reconstruction(),
     ));
     state.select_annotation(EdgeRef::new(id, 1));
     assert_eq!(
         state.set_annotation_editing(other, true),
-        Err(crate::bench::measurement::nothing_to_edit())
+        Err(crate::bench::annotation::distance::nothing_to_edit())
     );
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench_annotation(id, "edge #1"), None);
@@ -729,7 +730,7 @@ fn the_edit_box_puts_focuses_and_unfocuses_an_edge() {
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
 
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let tick_with_nothing_selected = |state: &mut AppState| {
         state.unfocus_bench_item();
@@ -797,7 +798,7 @@ fn the_commit_buttons_refusal_is_the_commits() {
     let busy = state.busy_refusal(id).expect("busy");
     assert_eq!(refusal(&mut state, id, "edge #1"), busy);
 
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     state.put_annotation_on_bench(EdgeRef::new(id, 1)).unwrap();
     assert!(refusal(&mut state, id, "edge #1").contains("view-only"));
 }

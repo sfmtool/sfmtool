@@ -9,7 +9,7 @@
 //! See `specs/gui/bench.md` § "Annotation items". The item and its pure steps
 //! are core's (`sfmtool_core::bench::annotation`,
 //! `specs/core/bench/editable-annotation.md`); what this module adds is what
-//! [`crate::bench::measurement`] adds for a measurement: the version each
+//! [`crate::bench::annotation::distance`] adds for a measurement: the version each
 //! step is pushed as, its Action Log row, and following the origin through
 //! the node's version graph.
 
@@ -21,7 +21,7 @@ use sfmtool_core::bench::{
 
 use crate::action_log::{version_step_text, Kind};
 use crate::annotations::EdgeRef;
-use crate::bench::measurement::{lower_first, AutoCommit};
+use crate::bench::annotation::distance::{lower_first, AutoCommit};
 use crate::bench::FocusedItem;
 use crate::bench::ViewOnlyStep;
 use crate::document::AnnotationMap;
@@ -29,6 +29,7 @@ use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::version_before;
 use crate::state::AppState;
 
+pub(crate) mod distance;
 mod selected_vertex;
 
 pub(crate) use selected_vertex::{SelectedVertex, VertexMove, VertexOwner};
@@ -585,7 +586,7 @@ impl AppState {
         let place = |image: u32, pixel: [f64; 2]| {
             format!(
                 "{} ({:.1}, {:.1})",
-                crate::measurements::image_name(node.recon(), image),
+                crate::annotations::distance::image_name(node.recon(), image),
                 pixel[0],
                 pixel[1]
             )

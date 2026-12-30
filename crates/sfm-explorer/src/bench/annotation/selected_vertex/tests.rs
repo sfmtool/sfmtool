@@ -13,9 +13,9 @@
 use sfmtool_core::bench::EdgeSides;
 
 use super::*;
-use crate::annotations::fixture::{editable_edged_state, measured_and_edged_state};
+use crate::annotations::distance::DistanceRef;
+use crate::annotations::edge::fixture::{editable_edged_state, measured_and_edged_state};
 use crate::annotations::EdgeRef;
-use crate::measurements::MeasurementRef;
 
 /// Edge 2 of the fixture on the bench, `eave`: vertices at `x` 15 and 16 of
 /// image 0 and 17 of image 2, each at `y = 20`.
@@ -233,14 +233,14 @@ fn another_image_and_another_focus_clear_the_selected_vertex() {
 fn one_of_each(id: ReconId) -> [(AnnotationRef, usize, usize); 2] {
     [
         (EdgeRef::new(id, 1).into(), 1, 2),
-        (MeasurementRef::distance(id, 4).into(), 0, 1),
+        (DistanceRef::new(id, 4).into(), 0, 1),
     ]
 }
 
 /// Put `annotation` on the bench and focus its item.
 fn edit(state: &mut AppState, annotation: AnnotationRef) {
     match annotation {
-        AnnotationRef::Measurement(measurement) => {
+        AnnotationRef::Distance(measurement) => {
             state.put_measurement_on_bench(measurement).unwrap();
         }
         AnnotationRef::Edge(edge) => {
@@ -385,7 +385,7 @@ fn stored_x(state: &AppState, id: ReconId) -> Option<f32> {
     assert_eq!(state.focused_item, None);
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
     let vertex = state.selected_annotation_vertex()?;
-    let rows = annotations::edge_rows(state.node(id)?.edited().annotations());
+    let rows = edge::edge_rows(state.node(id)?.edited().annotations());
     Some(rows[2].vertices[vertex].xy[0])
 }
 

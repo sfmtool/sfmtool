@@ -62,7 +62,6 @@ pub(crate) mod annotation;
 pub(crate) mod geometry;
 pub(crate) mod live;
 pub(crate) mod masked_plane_states;
-pub(crate) mod measurement;
 pub(crate) mod nearby_tracks;
 pub(crate) mod surface_tiling;
 pub(crate) mod track_at_pixel;
@@ -964,10 +963,10 @@ impl AppState {
     }
 
     /// Why `label` names no track on `id`'s bench: it names a measurement
-    /// ([`measurement::not_a_track`]), or nothing.
+    /// ([`annotation::distance::not_a_track`]), or nothing.
     fn no_such_track(&self, id: ReconId, label: &str) -> String {
         match self.bench(id).and_then(|bench| bench.measurement(label)) {
-            Some(_) => measurement::not_a_track(label),
+            Some(_) => annotation::distance::not_a_track(label),
             None => format!("Nothing on the bench is called {label}."),
         }
     }
@@ -3434,8 +3433,12 @@ impl AppState {
         let bench = Arc::clone(self.scene[index].history.current_bench());
         let track = match bench.get(label) {
             Some(BenchItem::Track(track)) => Arc::clone(track),
-            Some(BenchItem::Measurement(_)) => return Err(measurement::not_a_track(label)),
-            Some(BenchItem::Annotation(_)) => return Err(measurement::an_edge_not_a_track(label)),
+            Some(BenchItem::Measurement(_)) => {
+                return Err(annotation::distance::not_a_track(label))
+            }
+            Some(BenchItem::Annotation(_)) => {
+                return Err(annotation::distance::an_edge_not_a_track(label))
+            }
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         Ok((index, bench, track))

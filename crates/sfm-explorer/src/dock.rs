@@ -1002,7 +1002,7 @@ impl TabContext<'_> {
                 &endpoint_target,
             ) {
                 self.state
-                    .set_endpoint(&crate::bench::measurement::EndpointSet {
+                    .set_endpoint(&crate::bench::annotation::distance::EndpointSet {
                         node: target.node,
                         item: target.item.clone(),
                         side,
@@ -1247,7 +1247,7 @@ impl TabContext<'_> {
                 switch.side,
                 switch.image,
                 switch.pixel,
-                crate::bench::measurement::EndpointMove::Switch,
+                crate::bench::annotation::distance::EndpointMove::Switch,
             ) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
@@ -1286,7 +1286,7 @@ impl TabContext<'_> {
         &mut self,
         ui: &egui::Ui,
         id: crate::measurement_marks::DrawnId,
-        side: crate::measurements::EndpointSide,
+        side: crate::annotations::distance::EndpointSide,
     ) {
         let target = match id {
             crate::measurement_marks::DrawnId::Item { node, .. } => {

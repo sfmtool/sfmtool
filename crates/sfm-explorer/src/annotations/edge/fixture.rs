@@ -145,13 +145,13 @@ pub(crate) fn edges_in_three_images() -> Vec<EdgeAnnotationRow> {
     ]
 }
 
-/// The measured fixture ([`crate::measurements::fixture`]), in metres, also
+/// The measured fixture ([`crate::annotations::distance::fixture`]), in metres, also
 /// storing [`edges_in_three_images`], in a fresh viewer state, as its one
 /// node, labelled `measured`, with its id: five distance measurements and
 /// three edges in one reconstruction, for the tests of the one selection of
 /// both kinds. Its bench takes every step.
 pub(crate) fn measured_and_edged_state() -> (crate::state::AppState, crate::scene::ReconId) {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     recon.image_set.annotations.edge =
         Some(EdgeAnnotationsData::from_rows(&edges_in_three_images()));
     let mut state = crate::state::AppState::new();

@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The step tools of an annotation item on the fixture in
-//! `crate::annotations::fixture`: an edge built from nothing, committed, read
+//! `crate::annotations::edge::fixture`: an edge built from nothing, committed, read
 //! back, edited and committed again; each step as one bench version that an
 //! undo takes back, and with Auto-Commit ticked as one version with its
 //! commit; the offered tangent, read and taken by a vertex added with none;
 //! and the refusals.
 
 use super::*;
-use crate::annotations::fixture::SLANTED;
+use crate::annotations::edge::fixture::SLANTED;
 use crate::bench::annotation::AnnotationStep;
 
 /// The fixture's edges on a reconstruction with embedded patches, whose bench
 /// takes every step, labelled `edged`. Its images are 1920 x 1080.
 fn editable() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::editable_edged_state();
+    let (state, id) = crate::annotations::edge::fixture::editable_edged_state();
     (state, id, Viewer3D::new())
 }
 
@@ -372,7 +372,7 @@ fn each_step_is_a_bench_version_that_an_undo_takes_back() {
 fn the_edge_tools_follow_auto_commit() {
     let (mut state, id, mut viewer) = editable();
     let stored = |state: &AppState| {
-        crate::annotations::edge_rows(state.node(id).unwrap().edited().annotations())
+        crate::annotations::edge::edge_rows(state.node(id).unwrap().edited().annotations())
     };
     let made = step(
         &mut state,

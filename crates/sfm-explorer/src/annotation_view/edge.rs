@@ -13,7 +13,7 @@ use super::{
     draft_field, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse, DraftField,
     HeaderColumns, ToolbarItem,
 };
-use crate::annotations::{self, EdgeRef};
+use crate::annotations::{edge, EdgeRef};
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::scene::{ImageRef, SceneNode};
@@ -62,10 +62,10 @@ impl VertexShown {
         [
             format!(
                 "Vertex {index}  {}",
-                one_line(&crate::measurements::image_name(recon, self.image))
+                one_line(&crate::annotations::distance::image_name(recon, self.image))
             ),
             format!("({x:.1}, {y:.1})  tangent ({tx:.3}, {ty:.3})"),
-            annotations::sides_words(self.left, self.right).to_string(),
+            edge::sides_words(self.left, self.right).to_string(),
         ]
     }
 
@@ -83,8 +83,8 @@ impl VertexShown {
         format!(
             "Vertex {index}: {}\npixel ({x}, {y})\ntangent ({tx}, {ty}), pointing the way the \
              vertex index increases\n{}\n{gestures}",
-            crate::measurements::image_name(recon, self.image),
-            annotations::sides_words(self.left, self.right),
+            crate::annotations::distance::image_name(recon, self.image),
+            edge::sides_words(self.left, self.right),
         )
     }
 }
@@ -118,7 +118,7 @@ impl AnnotationView {
         annotation: EdgeRef,
         response: &mut AnnotationViewResponse,
     ) {
-        let rows = annotations::edge_rows(node.edited().annotations());
+        let rows = edge::edge_rows(node.edited().annotations());
         let Some(row) = rows.get(annotation.index()) else {
             return;
         };
@@ -270,7 +270,7 @@ impl AnnotationView {
         state: &AppState,
         response: &mut AnnotationViewResponse,
     ) {
-        ui.label(annotations::count_text(vertices.iter().map(|v| v.image)));
+        ui.label(edge::count_text(vertices.iter().map(|v| v.image)));
         ui.separator();
         let recon = node.recon();
         let selected = state.selected_annotation_vertex();
@@ -371,7 +371,7 @@ impl AnnotationView {
         ui.weak(format!("The edges {} stores:", node.label));
         for (index, row) in edges.iter().enumerate() {
             let annotation = EdgeRef::new(node.id, index);
-            let link = ui.link(one_line(&annotations::row_text(annotation, row)));
+            let link = ui.link(one_line(&edge::row_text(annotation, row)));
             self.annotation_links.push(link.rect);
             if link.clicked() {
                 response.select_annotation = Some(annotation.into());

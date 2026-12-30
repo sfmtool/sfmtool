@@ -61,7 +61,6 @@ mod frame;
 mod input;
 mod layout;
 mod logged;
-mod measurements;
 mod op_values;
 mod panel_rect;
 mod read;
@@ -185,7 +184,7 @@ pub(crate) enum Command {
     /// stored row, which is then read live.
     GetMeasurement {
         reconstruction_label: Option<String>,
-        measurement_kind: crate::measurements::MeasurementKind,
+        measurement_kind: sfmtool_core::bench::MeasurementKind,
         measurement_index: Option<usize>,
         item: Option<String>,
     },
@@ -198,7 +197,7 @@ pub(crate) enum Command {
     /// `item` names an annotation item on the bench instead of a stored row.
     GetAnnotation {
         reconstruction_label: Option<String>,
-        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_kind: sfmtool_core::bench::AnnotationKind,
         annotation_index: Option<usize>,
         item: Option<String>,
     },
@@ -214,7 +213,7 @@ pub(crate) enum Command {
     GetMeasurementEndpointViews {
         reconstruction_label: String,
         item: Option<String>,
-        endpoint: crate::measurements::EndpointSide,
+        endpoint: crate::annotations::distance::EndpointSide,
     },
     /// A point's reference pixel: the image and keypoint of its reference
     /// observation, which the 3D view's point menu sets an endpoint to where
@@ -268,7 +267,7 @@ pub(crate) enum Command {
     /// click on its row or its block does.
     SelectMeasurement {
         reconstruction_label: Option<String>,
-        measurement_kind: crate::measurements::MeasurementKind,
+        measurement_kind: sfmtool_core::bench::MeasurementKind,
         measurement_index: usize,
         vertex: Option<usize>,
     },
@@ -276,7 +275,7 @@ pub(crate) enum Command {
     /// the Scene tree or on the vertex's in Annotation View does.
     SelectAnnotation {
         reconstruction_label: Option<String>,
-        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_kind: sfmtool_core::bench::AnnotationKind,
         annotation_index: usize,
         vertex: Option<usize>,
     },
@@ -433,20 +432,20 @@ pub(crate) enum Command {
     /// Delete a stored measurement: a direct edit of the reconstruction.
     DeleteMeasurement {
         reconstruction_label: String,
-        measurement_kind: crate::measurements::MeasurementKind,
+        measurement_kind: sfmtool_core::bench::MeasurementKind,
         measurement_index: usize,
     },
     /// Delete a stored annotation: a direct edit of the reconstruction.
     DeleteAnnotation {
         reconstruction_label: String,
-        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_kind: sfmtool_core::bench::AnnotationKind,
         annotation_index: usize,
     },
     /// Put a stored annotation on the bench and focus it, or focus its item
     /// where it is on the bench already.
     PutAnnotationOnBench {
         reconstruction_label: String,
-        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_kind: sfmtool_core::bench::AnnotationKind,
         annotation_index: usize,
     },
     /// Start a new edge item with one vertex, at a pixel of a camera image
@@ -532,7 +531,7 @@ pub(crate) enum Command {
     /// where it is on the bench already.
     PutMeasurementOnBench {
         reconstruction_label: String,
-        measurement_kind: crate::measurements::MeasurementKind,
+        measurement_kind: sfmtool_core::bench::MeasurementKind,
         measurement_index: usize,
     },
     /// Start a new measurement item at a pixel of a camera image and focus
@@ -567,7 +566,7 @@ pub(crate) enum Command {
     SetBenchMeasurementEndpoint {
         reconstruction_label: String,
         item: Option<String>,
-        endpoint: crate::measurements::EndpointSide,
+        endpoint: crate::annotations::distance::EndpointSide,
         camera_image: CameraImageSel,
         pixel: [f64; 2],
     },
@@ -1779,7 +1778,7 @@ pub(crate) fn apply_with_window(
         Command::GetPoint { point } => done(read::get_point(state, &point)),
         Command::ListMeasurements {
             reconstruction_label,
-        } => done(measurements::list_measurements(
+        } => done(annotations::distance::list_measurements(
             state,
             reconstruction_label.as_deref(),
         )),
@@ -1804,7 +1803,7 @@ pub(crate) fn apply_with_window(
         Command::GetMeasurementScale {
             reconstruction_label,
             unit,
-        } => done(measurements::get_measurement_scale(
+        } => done(annotations::distance::get_measurement_scale(
             state,
             reconstruction_label.as_deref(),
             unit,
@@ -1814,7 +1813,7 @@ pub(crate) fn apply_with_window(
             measurement_kind,
             measurement_index,
             item,
-        } => done(measurements::get_measurement(
+        } => done(annotations::distance::get_measurement(
             state,
             reconstruction_label.as_deref(),
             measurement_kind,
@@ -1825,7 +1824,7 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             item,
             endpoint,
-        } => done(measurements::get_measurement_endpoint_views(
+        } => done(annotations::distance::get_measurement_endpoint_views(
             state,
             &reconstruction_label,
             item.as_deref(),
@@ -1834,7 +1833,7 @@ pub(crate) fn apply_with_window(
         Command::GetPointReferencePixel {
             reconstruction_label,
             point,
-        } => done(measurements::get_point_reference_pixel(
+        } => done(annotations::distance::get_point_reference_pixel(
             state,
             &reconstruction_label,
             &point,
@@ -1882,7 +1881,7 @@ pub(crate) fn apply_with_window(
             measurement_kind,
             measurement_index,
             vertex,
-        } => done(measurements::select_measurement(
+        } => done(annotations::distance::select_measurement(
             state,
             reconstruction_label.as_deref(),
             measurement_kind,
@@ -2028,7 +2027,7 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             measurement_kind,
             measurement_index,
-        } => done(measurements::delete_measurement(
+        } => done(annotations::distance::delete_measurement(
             state,
             &reconstruction_label,
             measurement_kind,
@@ -2190,7 +2189,7 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             measurement_kind,
             measurement_index,
-        } => done(measurements::put_measurement_on_bench(
+        } => done(annotations::distance::put_measurement_on_bench(
             state,
             &reconstruction_label,
             measurement_kind,
@@ -2200,20 +2199,22 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             camera_image,
             pixel,
-        } => done(measurements::create_bench_measurement(
+        } => done(annotations::distance::create_bench_measurement(
             state,
             &reconstruction_label,
             &camera_image,
             pixel,
         )),
-        Command::GetMeasurementAutoCommit => done(measurements::get_measurement_auto_commit(state)),
-        Command::SetMeasurementAutoCommit { enabled } => {
-            done(measurements::set_measurement_auto_commit(state, enabled))
+        Command::GetMeasurementAutoCommit => {
+            done(annotations::distance::get_measurement_auto_commit(state))
         }
+        Command::SetMeasurementAutoCommit { enabled } => done(
+            annotations::distance::set_measurement_auto_commit(state, enabled),
+        ),
         Command::CommitBenchMeasurement {
             reconstruction_label,
             item,
-        } => done(measurements::commit_bench_measurement(
+        } => done(annotations::distance::commit_bench_measurement(
             state,
             &reconstruction_label,
             item.as_deref(),
@@ -2222,7 +2223,7 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             item,
             label,
-        } => done(measurements::set_bench_measurement_label(
+        } => done(annotations::distance::set_bench_measurement_label(
             state,
             &reconstruction_label,
             item.as_deref(),
@@ -2234,7 +2235,7 @@ pub(crate) fn apply_with_window(
             endpoint,
             camera_image,
             pixel,
-        } => done(measurements::set_bench_measurement_endpoint(
+        } => done(annotations::distance::set_bench_measurement_endpoint(
             state,
             &reconstruction_label,
             item.as_deref(),
@@ -2246,7 +2247,7 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             item,
             distance,
-        } => done(measurements::set_bench_measurement_distance(
+        } => done(annotations::distance::set_bench_measurement_distance(
             state,
             &reconstruction_label,
             item.as_deref(),

@@ -820,13 +820,13 @@ pub(crate) enum PointGesture {
     /// endpoint of the focused measurement item to the pixel that shows this
     /// spot on the point.
     SetEndpointHere(
-        crate::measurements::PointSpot,
-        crate::measurements::EndpointSide,
+        crate::annotations::distance::PointSpot,
+        crate::annotations::distance::EndpointSide,
     ),
     /// `New Measurement from Here` was chosen: start a measurement item with
     /// endpoint A at the pixel that shows this spot on the point, and show
     /// Annotation View.
-    NewMeasurementHere(crate::measurements::PointSpot),
+    NewMeasurementHere(crate::annotations::distance::PointSpot),
     /// `Save Patch...` was chosen: ask for a path and write the point as a
     /// patch file ([`crate::save_patch`]).
     SavePatch(PointRef),
@@ -1292,9 +1292,9 @@ impl AppState {
         // The measurements move with the image set, which the selected one
         // follows below.
         let measurement_rows =
-            crate::measurements::distance_rows_after_deleting_image(source, removed);
+            crate::annotations::distance::distance_rows_after_deleting_image(source, removed);
         // So do the stored edges, and the selected one follows its row.
-        let edge_rows = crate::annotations::edge_rows_after_deleting_image(source, removed);
+        let edge_rows = crate::annotations::edge::edge_rows_after_deleting_image(source, removed);
         let subset = {
             let _phase = collector.phase("subset");
             source
@@ -1358,11 +1358,11 @@ impl AppState {
                 map,
                 crate::document::StoredRowMaps {
                     measurements: crate::document::MeasurementMap::of(
-                        crate::measurements::MeasurementKind::Distance,
+                        sfmtool_core::bench::MeasurementKind::Distance,
                         measurement_rows.clone(),
                     ),
                     annotations: crate::document::AnnotationMap::of(
-                        crate::annotations::AnnotationKind::Edge,
+                        sfmtool_core::bench::AnnotationKind::Edge,
                         edge_rows.clone(),
                     ),
                 },

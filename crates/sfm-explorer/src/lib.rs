@@ -64,7 +64,6 @@ mod layout;
 mod mcp;
 mod measurement_marks;
 mod measurement_scale_prompt;
-mod measurements;
 mod metrics;
 mod motion;
 mod normal_settings_prompt;

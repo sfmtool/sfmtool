@@ -559,7 +559,7 @@ fn the_tooltip_is_back_once_another_photograph_is_drawn() {
     let at = placement(&state, &ImageDetail::new());
     let mark = at.to_panel([100.0, 100.0]);
     // Measurement 1's endpoint B is on a feature of image 1.
-    let measured = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let measured = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let distance = measured.image_set.measurements.distance.as_ref().unwrap();
     let feature = [0, 1].map(|c| f64::from(distance.endpoints_xy[[1, 1, c]]));
     let feature = at.to_panel(feature);

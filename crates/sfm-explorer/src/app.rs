@@ -1703,7 +1703,7 @@ fn apply_bench_edit(
 pub(crate) fn apply_measurement_open(
     state: &mut crate::state::AppState,
     viewer_3d: &mut crate::viewer_3d::Viewer3D,
-    measurement: crate::measurements::MeasurementRef,
+    measurement: crate::annotations::distance::DistanceRef,
     current_time: f64,
 ) {
     if let Err(why) = state.put_measurement_on_bench(measurement) {
@@ -1714,7 +1714,7 @@ pub(crate) fn apply_measurement_open(
         crate::dock::Tab::AnnotationView,
         crate::dock::Tab::SceneGraph,
     );
-    let points = crate::measurements::world_endpoints(&state.scene, measurement);
+    let points = crate::annotations::distance::world_endpoints(&state.scene, measurement);
     viewer_3d.frame_keeping_orientation(&points, current_time);
 }
 

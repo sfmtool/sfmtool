@@ -128,7 +128,7 @@ fn a_refused_endpoint_and_one_at_infinity_name_their_side() {
 #[test]
 fn a_scaled_display_transform_never_scales_a_reading() {
     let (mut state, id) = measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 0);
+    let measurement = DistanceRef::new(id, 0);
     let before = world_endpoints(&state.scene, measurement);
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
     let plain = readings(node);
@@ -162,7 +162,7 @@ fn the_rows_read_as_the_scene_tree_draws_them() {
     let (rows, readings) = read(Some("m"));
     let text = |i: usize, unit| {
         row_text(
-            MeasurementRef::distance(id, i),
+            DistanceRef::new(id, i),
             &rows[i],
             &readings.distance[i],
             unit,
@@ -183,7 +183,7 @@ fn the_rows_read_as_the_scene_tree_draws_them() {
     let (rows, readings) = read(None);
     assert_eq!(
         row_text(
-            MeasurementRef::distance(id, 0),
+            DistanceRef::new(id, 0),
             &rows[0],
             &readings.distance[0],
             None
@@ -270,7 +270,7 @@ fn a_ruler_reads_its_distance_and_an_unplaced_endpoint_says_so() {
     // whatever the row's own unit is.
     assert_close(reconstructed, 1.5, 1e-5, "reconstructed");
     assert_eq!(unit, Some(LengthUnit::Centimetre));
-    let measurement = MeasurementRef::distance(crate::scene::ReconId::from_raw(0), 0);
+    let measurement = DistanceRef::new(crate::scene::ReconId::from_raw(0), 0);
     assert_eq!(
         row_text(measurement, &rows[0], &readings.distance[0], Some("cm")),
         format!("Distance #0  ear to ear  {ARROW} 1.500 cm")
@@ -361,17 +361,14 @@ fn the_readings_are_resolved_once_per_version() {
 fn selecting_a_measurement_selects_nothing_else_and_clears_the_endpoint() {
     let (mut state, id) = measured_state(Some("m"));
     state.select_point(crate::scene::PointRef::new(id, 1));
-    state.select_vertex(MeasurementRef::distance(id, 0), EndpointSide::B.index());
+    state.select_vertex(DistanceRef::new(id, 0), EndpointSide::B.index());
     assert_eq!(
         state.selected_annotation_vertex(),
         Some(EndpointSide::B.index())
     );
     let image_before = state.selected_image;
-    state.select_annotation(MeasurementRef::distance(id, 1));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 1))
-    );
+    state.select_annotation(DistanceRef::new(id, 1));
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     assert_eq!(state.selected_annotation_vertex(), None);
     assert_eq!(state.selected_image, image_before);
     assert_eq!(
@@ -390,12 +387,12 @@ fn selecting_a_measurement_selects_nothing_else_and_clears_the_endpoint() {
 fn selecting_an_endpoint_selects_its_image_and_asks_image_detail_to_reveal_it() {
     let (mut state, id) = measured_state(Some("m"));
     state.select_point(crate::scene::PointRef::new(id, 2));
-    let measurement = MeasurementRef::distance(id, 1);
+    let measurement = DistanceRef::new(id, 1);
     state.select_vertex(measurement, EndpointSide::B.index());
     let row = state.distance_row(measurement).unwrap();
     assert_eq!(row.image(EndpointSide::B), 1);
     let image = ImageRef::new(id, 1);
-    assert_eq!(state.selected_measurement(), Some(measurement));
+    assert_eq!(state.selected_distance(), Some(measurement));
     assert_eq!(
         state.selected_annotation_vertex(),
         Some(EndpointSide::B.index())
@@ -419,7 +416,7 @@ fn selecting_an_endpoint_selects_its_image_and_asks_image_detail_to_reveal_it() 
     // image it was selected with.
     state.select_image(Some(ImageRef::new(id, 0)));
     assert_eq!(state.selected_annotation_vertex(), None);
-    assert_eq!(state.selected_measurement(), Some(measurement));
+    assert_eq!(state.selected_distance(), Some(measurement));
 }
 
 // ── Ctrl-click (G1) ─────────────────────────────────────────────────────────
@@ -508,7 +505,7 @@ fn a_ctrl_click_on_the_selected_point_deselects_it_alone() {
 fn a_ctrl_click_on_the_selected_reconstruction_keeps_what_is_inside_it() {
     let (mut state, id) = measured_state(Some("m"));
     let point = crate::scene::PointRef::new(id, 1);
-    let measurement = MeasurementRef::distance(id, 1);
+    let measurement = DistanceRef::new(id, 1);
     state.select_point(point);
     state.select_vertex(measurement, EndpointSide::B.index());
     let image = state.selected_image;
@@ -519,7 +516,7 @@ fn a_ctrl_click_on_the_selected_reconstruction_keeps_what_is_inside_it() {
         assert_eq!(state.selected_recon, Some(id), "{click:?}");
         assert_eq!(state.selected_image, image, "{click:?}");
         assert_eq!(state.selected_point, Some(point), "{click:?}");
-        assert_eq!(state.selected_measurement(), Some(measurement), "{click:?}");
+        assert_eq!(state.selected_distance(), Some(measurement), "{click:?}");
         assert_eq!(
             state.selected_annotation_vertex(),
             Some(EndpointSide::B.index()),
@@ -539,7 +536,7 @@ fn a_ctrl_click_on_the_selected_reconstruction_keeps_what_is_inside_it() {
 #[test]
 fn a_ctrl_click_on_the_selected_measurement_or_endpoint_deselects_it() {
     let (mut state, id) = measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 1);
+    let measurement = DistanceRef::new(id, 1);
     state.click_vertex(measurement, EndpointSide::B.index(), Click::Toggle);
     assert_eq!(
         state.selected_annotation_vertex(),
@@ -560,24 +557,24 @@ fn a_ctrl_click_on_the_selected_measurement_or_endpoint_deselects_it() {
     );
     state.click_vertex(measurement, EndpointSide::A.index(), Click::Toggle);
     assert_eq!(state.selected_annotation_vertex(), None);
-    assert_eq!(state.selected_measurement(), Some(measurement));
+    assert_eq!(state.selected_distance(), Some(measurement));
     assert_eq!(last_row(&state).as_deref(), Some("Deselected endpoint"));
 
     state.select_vertex(measurement, EndpointSide::B.index());
     state.click_annotation(measurement, Click::Select);
     assert_eq!(
-        state.selected_measurement(),
+        state.selected_distance(),
         Some(measurement),
         "a click toggled it off"
     );
     state.select_vertex(measurement, EndpointSide::B.index());
     state.click_annotation(measurement, Click::Toggle);
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.selected_distance(), None);
     assert_eq!(state.selected_annotation_vertex(), None);
     assert_eq!(last_row(&state).as_deref(), Some("Deselected measurement"));
     state.click_annotation(measurement, Click::Toggle);
     assert_eq!(
-        state.selected_measurement(),
+        state.selected_distance(),
         Some(measurement),
         "a Ctrl-click selects"
     );
@@ -588,7 +585,7 @@ fn a_ctrl_click_on_the_selected_measurement_or_endpoint_deselects_it() {
 #[test]
 fn a_ctrl_click_on_the_focused_item_s_selected_endpoint_deselects_it() {
     let (mut state, id) = measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 1);
+    let measurement = DistanceRef::new(id, 1);
     state
         .put_measurement_on_bench(measurement)
         .expect("the row is stored");
@@ -620,14 +617,11 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
     let (mut state, id) = measured_state(Some("m"));
     // Image 1 holds an endpoint of measurements 1 and 4, so measurement 2
     // becomes row 1.
-    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.select_annotation(DistanceRef::new(id, 2));
     state
         .delete_image(ImageRef::new(id, 1))
         .expect("the delete runs");
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 1))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
     assert_eq!(measurement_count(node.edited().measurements()), 3);
     assert_eq!(
@@ -636,11 +630,11 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
     );
 
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 4));
+    state.select_annotation(DistanceRef::new(id, 4));
     state
         .delete_image(ImageRef::new(id, 1))
         .expect("the delete runs");
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.selected_distance(), None);
 }
 
 /// Undo and redo carry the selection across the delete that renumbered the
@@ -654,22 +648,22 @@ fn undo_and_redo_carry_the_selection_with_its_measurement() {
         .delete_image(ImageRef::new(id, 1))
         .expect("the delete runs");
     // Row 2 of the three rows left, which was row 3 before the delete.
-    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.select_annotation(DistanceRef::new(id, 2));
     state.undo(id).expect("an undo");
     state.prune_selected_annotation();
     assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 3)),
+        state.selected_distance(),
+        Some(DistanceRef::new(id, 3)),
         "the selection follows its measurement back to its own row"
     );
     // Row 4 has an endpoint in image 1, so the redo drops it.
-    state.select_annotation(MeasurementRef::distance(id, 4));
+    state.select_annotation(DistanceRef::new(id, 4));
     state.redo(id).expect("a redo");
     state.prune_selected_annotation();
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.selected_distance(), None);
     state.undo(id).expect("an undo");
     state.prune_selected_annotation();
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.selected_distance(), None);
 }
 
 /// The fixture's measurement endpoints land on its points: the first two
@@ -695,7 +689,7 @@ fn the_fixtures_endpoints_resolve_to_its_points() {
 /// not placed, which no delete drops.
 #[test]
 fn deleting_an_image_of_mismatched_measurement_columns_does_not_panic() {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let m = recon.image_set.measurements.distance.as_mut().unwrap();
     // Five distances, but image indexes and units for the first four only.
     m.image_indexes = m.image_indexes.slice(ndarray::s![..4, ..]).to_owned();
@@ -705,7 +699,7 @@ fn deleting_an_image_of_mismatched_measurement_columns_does_not_panic() {
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    state.select_annotation(MeasurementRef::distance(id, 3));
+    state.select_annotation(DistanceRef::new(id, 3));
     state
         .delete_image(ImageRef::new(id, 2))
         .expect("the delete runs");
@@ -717,10 +711,7 @@ fn deleting_an_image_of_mismatched_measurement_columns_does_not_panic() {
         distance_rows(node.edited().measurements())[4].endpoints,
         [None, None]
     );
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 3))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 3)));
 }
 
 // ── A point's reference pixel ───────────────────────────────────────────

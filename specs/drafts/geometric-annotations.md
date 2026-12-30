@@ -4378,7 +4378,7 @@ position in its row, and the framing of an edge on a double-click.
   [gui/mcp-server.md § "The edge item's step tools"](../gui/mcp-server.md#the-edge-items-step-tools);
   the code is
   [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs),
-  [`bench/measurement.rs`](../../crates/sfm-explorer/src/bench/measurement.rs),
+  [`bench/annotation/distance.rs`](../../crates/sfm-explorer/src/bench/annotation/distance.rs),
   [`annotation_view/edge.rs`](../../crates/sfm-explorer/src/annotation_view/edge.rs)
   and
   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).

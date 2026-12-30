@@ -759,14 +759,14 @@ fn a_save_writes_the_value_s_own_measurements() {
     let mut state = AppState::new();
     // The fixture's images carry no readings, which a save must write; the
     // demo's are taken for each, since they are not what is tested here.
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let demo = SfmrReconstruction::demo(1);
     recon.image_set.image_to_gray = demo.image_set.image_to_gray.clone();
     for image in &mut recon.image_set.images {
         image.readings = demo.image_set.images[0].readings;
     }
     let id = state.append_node(SceneNode::from_path(&path, recon));
-    let first = crate::measurements::MeasurementRef::distance(id, 0);
+    let first = crate::annotations::distance::DistanceRef::new(id, 0);
     let put = state.put_measurement_on_bench(first).expect("a stored row");
     state.delete_measurement(first).expect("a stored row");
     let committed = state

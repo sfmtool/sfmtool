@@ -4,7 +4,7 @@
 //! Headless tests of what Annotation View shows of an edge, stored and on the
 //! bench: the header, the count line, the vertex rows and their gestures, the
 //! toolbar, and the empty state's links, on the fixtures in
-//! [`crate::annotations::fixture`].
+//! [`crate::annotations::edge::fixture`].
 
 use egui::accesskit::Role;
 use sfmtool_core::bench::EdgeSides;
@@ -12,7 +12,7 @@ use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
 
 use super::super::edge::ANNOTATION_RENAME_NAME;
 use super::super::*;
-use crate::annotations::fixture::{edges, editable_edged_state, measured_and_edged_state};
+use crate::annotations::edge::fixture::{edges, editable_edged_state, measured_and_edged_state};
 use crate::annotations::EdgeRef;
 use crate::bench::annotation::AnnotationStep;
 use crate::test_support::FormDriver;
@@ -110,7 +110,7 @@ fn edge(id: ReconId, index: usize) -> EdgeRef {
 
 /// Node `id`'s one stored edge, replaced by hand with one the test makes.
 fn state_storing(row: EdgeAnnotationRow) -> (AppState, ReconId) {
-    let mut recon = crate::annotations::fixture::editable_edged_reconstruction();
+    let mut recon = crate::annotations::edge::fixture::editable_edged_reconstruction();
     recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[row]));
     let mut state = AppState::new();
     let id = state.append_node(crate::scene::SceneNode::from_path(
@@ -504,7 +504,7 @@ fn an_annotation_items_label_field_is_greyed_while_the_step_is_refused() {
         Box::new(move |_| Finished::Cancelled),
     )
     .expect("nothing else is running");
-    let (mut view_only, other) = crate::annotations::fixture::edged_state();
+    let (mut view_only, other) = crate::annotations::edge::fixture::edged_state();
     view_only.put_annotation_on_bench(edge(other, 1)).unwrap();
     for state in [&held, &view_only] {
         let mut driver = Driver::new(state, SIZE);
@@ -524,7 +524,7 @@ fn a_label_being_typed_belongs_to_its_item() {
     let (mut state, id) = editable_edged_state();
     let other = state.append_node(crate::scene::SceneNode::from_path(
         std::path::Path::new("other.sfmr"),
-        crate::annotations::fixture::editable_edged_reconstruction(),
+        crate::annotations::edge::fixture::editable_edged_reconstruction(),
     ));
     for annotation in [edge(id, 1), edge(other, 1)] {
         state.put_annotation_on_bench(annotation).unwrap();
@@ -772,11 +772,11 @@ fn a_rename_field_closes_when_another_item_is_focused() {
     let (mut state, id) = measured_and_edged_state();
     let other = state.append_node(crate::scene::SceneNode::from_path(
         std::path::Path::new("other.sfmr"),
-        crate::annotations::fixture::editable_edged_reconstruction(),
+        crate::annotations::edge::fixture::editable_edged_reconstruction(),
     ));
     for index in [0, 1] {
         state
-            .put_measurement_on_bench(MeasurementRef::distance(id, index))
+            .put_measurement_on_bench(DistanceRef::new(id, index))
             .unwrap();
     }
     for annotation in [edge(id, 0), edge(id, 1), edge(other, 0)] {
@@ -874,8 +874,8 @@ fn a_vertex_rows_text_is_shortened_to_the_row() {
 /// panel's bottom edge comes into view with the wheel, and its link selects it.
 #[test]
 fn the_empty_states_lists_scroll_to_the_last_edge() {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
-    let rows = vec![crate::annotations::fixture::edges_in_three_images().remove(0); 60];
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
+    let rows = vec![crate::annotations::edge::fixture::edges_in_three_images().remove(0); 60];
     recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&rows));
     let mut state = AppState::new();
     let id = state.append_node(crate::scene::SceneNode::from_path(

@@ -72,10 +72,10 @@ use crate::action_log::{
     interactive_text, point_style_text, visibility_text, ActionLog, Kind, Layer,
 };
 use crate::align::AlignOptions;
+use crate::annotations::distance::DistanceRef;
 use crate::annotations::{AnnotationRef, EdgeRef};
 use crate::click::Click;
 use crate::index_files::IndexFileState;
-use crate::measurements::MeasurementRef;
 use crate::scene::{point_id, CameraRef, ImageRef, PointRef, PointStyle, ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -324,9 +324,9 @@ pub(crate) struct SceneGraphResponse {
     /// the panel also keeps the request for
     /// [`SceneGraphPanel::take_measurement_open`], which `app.rs` drains once
     /// the dock is back in the state.
-    pub(crate) open_measurement: Option<MeasurementRef>,
+    pub(crate) open_measurement: Option<DistanceRef>,
     /// *Delete* chosen in a Measurements row's menu.
-    pub(crate) delete_measurement: Option<MeasurementRef>,
+    pub(crate) delete_measurement: Option<DistanceRef>,
     /// A Measurements row or an Annotations row was clicked: select that
     /// annotation and nothing else.
     pub(crate) select_annotation: Option<AnnotationRef>,
@@ -368,7 +368,7 @@ pub(crate) struct SceneGraphPanel {
     /// A Measurements row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See
     /// [`SceneGraphPanel::take_measurement_open`].
-    measurement_open: Option<MeasurementRef>,
+    measurement_open: Option<DistanceRef>,
     /// An Annotations row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See
     /// [`SceneGraphPanel::take_annotation_open`].
@@ -414,7 +414,7 @@ impl SceneGraphPanel {
     ///
     /// Drained by `app.rs` once the dock is back in the state, for the reason
     /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
-    pub(crate) fn take_measurement_open(&mut self) -> Option<MeasurementRef> {
+    pub(crate) fn take_measurement_open(&mut self) -> Option<DistanceRef> {
         self.measurement_open.take()
     }
 
@@ -525,7 +525,7 @@ impl SceneGraphPanel {
         let selected_image = state.selected_image;
         let selected_camera = state.selected_camera;
         let selected_point = state.selected_point;
-        let selected_measurement = state.selected_measurement();
+        let selected_distance = state.selected_distance();
         let selected_edge = state.selected_edge();
         let hovered_image = state.hovered_image;
         let focused_item = state.focused_item().copied();
@@ -568,7 +568,7 @@ impl SceneGraphPanel {
                         selected_image,
                         selected_camera,
                         selected_point,
-                        selected_measurement,
+                        selected_distance,
                         selected_edge,
                         hovered_image,
                         selection_moved,
@@ -748,7 +748,7 @@ struct NodeContext {
     /// and "the camera the image you picked was taken through".
     selected_camera: Option<CameraRef>,
     selected_point: Option<PointRef>,
-    selected_measurement: Option<MeasurementRef>,
+    selected_distance: Option<DistanceRef>,
     selected_edge: Option<EdgeRef>,
     hovered_image: Option<ImageRef>,
     selection_moved: bool,
@@ -1297,7 +1297,7 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
                 .map(|(endpoint, side)| match endpoint {
                     Some(e) => format!(
                         "endpoint {side} in {}",
-                        crate::measurements::image_name(node.recon(), e.image)
+                        crate::annotations::distance::image_name(node.recon(), e.image)
                     ),
                     None => format!("endpoint {side} not placed"),
                 })
@@ -1319,7 +1319,7 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
                     entry.label,
                     annotation.kind(),
                     annotation.label,
-                    crate::annotations::count_text(images),
+                    crate::annotations::edge::count_text(images),
                 ),
             )
         }

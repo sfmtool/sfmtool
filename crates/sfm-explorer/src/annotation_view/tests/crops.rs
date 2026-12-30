@@ -57,7 +57,7 @@ fn uploading_frame(
 /// has `budget_bytes` and whose reads wait in the queue answered beside it,
 /// with that measurement selected.
 fn on_disk(dir: &std::path::Path, budget_bytes: u64) -> (AppState, ReconId, TaskQueue) {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     recon.workspace_dir = dir.to_path_buf();
     for (i, image) in recon.image_set.images.iter_mut().enumerate() {
         image.name = format!("image_{i:03}.png");
@@ -92,7 +92,7 @@ fn on_disk(dir: &std::path::Path, budget_bytes: u64) -> (AppState, ReconId, Task
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(DistanceRef::new(id, TWO_PHOTOGRAPHS));
     (state, id, queue)
 }
 
@@ -136,10 +136,10 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
 
         let node = state.node(id).expect("loaded");
         let recon = node.recon();
-        let readings = crate::measurements::MeasurementReadings::of(node.edited());
+        let readings = crate::annotations::distance::MeasurementReadings::of(node.edited());
         let resolved = &readings.distance[TWO_PHOTOGRAPHS];
-        let row =
-            &crate::measurements::distance_rows(&recon.image_set.measurements)[TWO_PHOTOGRAPHS];
+        let row = &crate::annotations::distance::distance_rows(&recon.image_set.measurements)
+            [TWO_PHOTOGRAPHS];
         for side in EndpointSide::BOTH {
             let image = row.image(side);
             let pixel = row.pixel(side);
@@ -158,7 +158,7 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
             else {
                 panic!("endpoint {side:?} has no crop");
             };
-            let square = crate::measurements::endpoint(resolved, side)
+            let square = crate::annotations::distance::endpoint(resolved, side)
                 .as_ref()
                 .ok()
                 .map(|resolution| (resolution.chosen().point, resolution.chosen().observation));
@@ -188,10 +188,10 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
 /// has run off the GUI thread, says *no crop*, and why on hover.
 #[test]
 fn an_endpoint_whose_photograph_cannot_be_read_says_so() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (requests, queue) = PhotographRequests::queued();
     state.photograph_requests = requests;
-    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(DistanceRef::new(id, TWO_PHOTOGRAPHS));
     let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     let texts = painted(&mut panel, &ctx, &state);
@@ -219,10 +219,10 @@ fn an_endpoint_whose_photograph_cannot_be_read_says_so() {
 /// header read ends while it draws the panel.
 #[test]
 fn an_unreadable_crop_is_drawn_once_its_photograph_arrives() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (requests, queue) = PhotographRequests::queued();
     state.photograph_requests = requests;
-    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(DistanceRef::new(id, TWO_PHOTOGRAPHS));
     let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     painted(&mut panel, &ctx, &state);
@@ -267,7 +267,7 @@ fn out_of_core_on_disk(
     budget_bytes: u64,
 ) -> (AppState, TaskQueue, Vec<std::path::PathBuf>) {
     use crate::state::build_mipmaps::tests::out_of_core_photographs_of;
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let paths = out_of_core_photographs_of(&mut recon, dir, &[0, 1]);
     for (i, path) in paths.iter().enumerate() {
         image::RgbImage::from_fn(1600, 480, |x, y| {
@@ -291,7 +291,7 @@ fn out_of_core_on_disk(
         std::path::Path::new("measured.sfmr"),
         recon,
     ));
-    state.select_annotation(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
+    state.select_annotation(DistanceRef::new(id, TWO_PHOTOGRAPHS));
     (state, queue, paths)
 }
 

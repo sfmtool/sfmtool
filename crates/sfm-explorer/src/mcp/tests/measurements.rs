@@ -1,15 +1,15 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The measurement tools on the fixture in `crate::measurements::fixture`:
+//! The measurement tools on the fixture in `crate::annotations::distance::fixture`:
 //! `get_scene`'s counts, `list_measurements`, `get_measurement` and
 //! `select_measurement`.
 
 use super::*;
-use crate::measurements::{EndpointSide, MeasurementRef};
+use crate::annotations::distance::{DistanceRef, EndpointSide};
 
 fn measured() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     (state, id, Viewer3D::new())
 }
 
@@ -62,7 +62,7 @@ fn list_measurements_gives_each_row_and_reading() {
 /// `not_placed`, in `list_measurements` and in `get_measurement`.
 #[test]
 fn a_ruler_and_an_unplaced_endpoint_read_as_null_and_their_states() {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let m = recon.image_set.measurements.distance.as_mut().unwrap();
     m.distances[0] = f32::NAN;
     m.image_indexes[[1, 1]] = u32::MAX;
@@ -201,10 +201,7 @@ fn select_measurement_selects_the_measurement_and_its_endpoint() {
     );
     assert_eq!(reply["selection"]["vertex"], 0);
     assert_eq!(reply["selection"]["camera_image"]["index"], 1);
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 4))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 4)));
     assert_eq!(
         state.selected_annotation_vertex(),
         Some(EndpointSide::A.index())
@@ -353,10 +350,7 @@ fn delete_and_commit_a_measurement_over_the_wire() {
             "replaced": false,
         })
     );
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 4))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 4)));
     let error = refused_call(
         &mut state,
         &mut viewer,
@@ -579,9 +573,11 @@ fn an_endpoint_switched_over_the_wire_lands_on_the_same_point() {
     let chosen = resolution["chosen"].as_u64().unwrap() as usize;
     assert_eq!(resolution["candidates"][chosen]["point"], 1);
     assert_eq!(
-        crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements())[1]
-            .endpoints
-            .map(|e| e.map(|e| e.image)),
+        crate::annotations::distance::distance_rows(
+            state.node(id).unwrap().edited().measurements()
+        )[1]
+        .endpoints
+        .map(|e| e.map(|e| e.image)),
         [Some(0), Some(1)],
         "the stored row changed"
     );
@@ -642,8 +638,8 @@ fn the_endpoint_tools_refuse_in_the_panel_s_words() {
 /// entry's sentence.
 #[test]
 fn get_point_reference_pixel_gives_the_pixel_the_point_menu_takes() {
-    use crate::measurements::{AT_INFINITY_FOR_PIXEL, NO_REFERENCE_FOR_PIXEL};
-    let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    use crate::annotations::distance::{AT_INFINITY_FOR_PIXEL, NO_REFERENCE_FOR_PIXEL};
+    let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     let mut viewer = Viewer3D::new();
     let reference = call(
         &mut state,
@@ -725,7 +721,7 @@ fn get_point_reference_pixel_gives_the_pixel_the_point_menu_takes() {
 /// row. A pixel outside the image is refused in the commit's words.
 #[test]
 fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
     let mut viewer = Viewer3D::new();
@@ -1065,8 +1061,10 @@ fn the_step_tools_follow_auto_commit() {
         "Set the label of distance #2 to \"paw width\" and committed distance #2 in measured"
     );
     assert_eq!(
-        crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements())[2]
-            .label,
+        crate::annotations::distance::distance_rows(
+            state.node(id).unwrap().edited().measurements()
+        )[2]
+        .label,
         "paw width"
     );
 
@@ -1101,8 +1099,9 @@ fn the_step_tools_follow_auto_commit() {
     );
     assert_eq!(ticked["measurement_auto_commit"]["enabled"], true);
     assert_eq!(ticked["committed"], row, "{ticked}");
-    let stored =
-        crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let stored = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(stored[2].stated, Some(42.0));
 
     let moved = call(
@@ -1168,8 +1167,10 @@ fn create_bench_measurement_appends_its_row_or_says_why_not() {
         "{refused}"
     );
     assert_eq!(
-        crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements())[5]
-            .stated,
+        crate::annotations::distance::distance_rows(
+            state.node(id).unwrap().edited().measurements()
+        )[5]
+        .stated,
         None
     );
 }

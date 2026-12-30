@@ -916,7 +916,7 @@ Distance #3  8 cm  → 0.317 su
 
 Each row names its kind and index, its label where it has one, its stated
 distance, and the reconstruction's reading of it, from the node's cached
-readings (`crate::measurements::readings`). A **click** (G1) selects the
+readings (`annotations::distance::readings`). A **click** (G1) selects the
 measurement and its reconstruction, and nothing more.
 A **double-click** (G2, a stored measurement) puts it on the bench and focuses
 it, or focuses its item where it is on the bench already, which selects it;
@@ -950,7 +950,7 @@ Edge #1  sill  2 vertices in 1 image
 ```
 
 Each row names its kind and index, its label, and how many vertices the edge
-has in how many different images (`annotations::row_text`). An edge
+has in how many different images (`annotations::edge::row_text`). An edge
 states no quantity, so a row has no reading. Its hover text lists each
 vertex with its image, pixel, tangent and flagged sides, as the file stores
 them, and then the row's gestures. The group has no eye, as the Measurements
@@ -961,7 +961,7 @@ group has none: Image Detail draws an edge while it is selected, or while its
 A stored edge and a stored measurement are both annotations, and one annotation
 is selected in the whole viewer. It is
 `AppState::selected_annotation`, an `AnnotationRef`, which holds a
-`MeasurementRef` or an `EdgeRef`, the latter naming its node
+`DistanceRef` or an `EdgeRef`, the latter naming its node
 and its row within the edges; `AppState::selected_edge()` reads
 it as the selected edge, or none where a measurement is selected
 ([annotation-view.md](annotation-view.md) § "The selection"). A **click**
@@ -1006,7 +1006,7 @@ rows:
 - **Deleting an image** drops each vertex in it and each edge left with fewer
   than two vertices, and the edges after a dropped one take lower indexes. The
   selected edge moves to its new row, or the selection is cleared where its
-  edge was dropped (`annotations::edge_rows_after_deleting_image`,
+  edge was dropped (`annotations::edge::edge_rows_after_deleting_image`,
   `AppState::follow_annotation_step`). The delete's Action Log row says how
   many vertices and edges it dropped.
 - **Sort Images by Name** keeps every edge at its row and gives each vertex
@@ -1920,7 +1920,7 @@ bundle from `retain_nodes` on the next frame.
   on Bench* and *Delete* report the edge, *Delete* greyed while a task holds
   the node; a Ctrl-click reports
   the Ctrl-click; and an annotation item is listed under Bench Annotations
-  with its hover text. `annotations/tests.rs` covers the rows' text, that
+  with its hover text. `annotations/edge/tests.rs` covers the rows' text, that
   selecting an edge leaves the image and the point selected and logs one row,
   the Ctrl-click, that selecting another reconstruction or an image, a camera
   or a point of one clears the selected edge, the selection following its
@@ -1928,7 +1928,7 @@ bundle from `retain_nodes` on the next frame.
   columns of mismatched lengths, undo and redo carrying the selection through
   each step's row map, the prune, and an
   image sort keeping each edge at its row with each vertex in the same
-  photograph. `annotations/tests/one_selection.rs` covers the one selection
+  photograph. `annotations/tests.rs` covers the one selection
   an edge shares with a measurement ([bench.md](bench.md) § "Testing").
   `ui_basic` opens a copy of the seoul_bull ground truth that
   stores two edges, finds the group and its two rows in the Scene tree, and

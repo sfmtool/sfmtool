@@ -562,11 +562,11 @@ fn set_to_origin_after_a_bake_is_the_identity_to_rounding() {
 
 /// The factor the measurement fixture's good measurements give to
 /// millimetres: 1.02 m per scene unit.
-const TO_MM: f64 = 1000.0 * crate::measurements::fixture::GOOD_SCALE;
+const TO_MM: f64 = 1000.0 * crate::annotations::distance::fixture::GOOD_SCALE;
 
 /// The measurement fixture, declaring metres, with its point 0 on the bench.
 fn measured() -> (AppState, ReconId, String) {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let label = state
         .put_point_on_bench(PointRef::new(id, 0), None)
         .expect("a live point with a patch frame");

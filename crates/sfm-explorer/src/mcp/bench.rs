@@ -166,13 +166,13 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
         Some(sfmtool_core::bench::BenchItem::Measurement(_)) => {
             return Err(ToolError::new(format!(
                 "{} Read it with get_measurement and item.",
-                crate::bench::measurement::not_a_track(&item)
+                crate::bench::annotation::distance::not_a_track(&item)
             )))
         }
         Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
             return Err(ToolError::new(format!(
                 "{} Read it with get_annotation and item.",
-                crate::bench::measurement::an_edge_not_a_track(&item)
+                crate::bench::annotation::distance::an_edge_not_a_track(&item)
             )))
         }
         None => return Err(no_such_item(bench, &item)),
@@ -1663,7 +1663,7 @@ fn no_focused_item(state: &AppState, id: ReconId) -> ToolError {
 /// one says what it is, as the panel's steps do.
 fn no_such_item(bench: &Bench, item: &str) -> ToolError {
     if bench.measurement(item).is_some() {
-        return ToolError::new(crate::bench::measurement::not_a_track(item));
+        return ToolError::new(crate::bench::annotation::distance::not_a_track(item));
     }
     let labels: Vec<String> = bench.labels().map(|label| format!("{label:?}")).collect();
     let on_it = if labels.is_empty() {

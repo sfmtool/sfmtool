@@ -330,7 +330,7 @@ fn measurement_lines(
         lines.push(match (endpoint, state.node(node)) {
             (Some(e), Some(node)) => format!(
                 "Endpoint {side}: {}",
-                crate::measurements::image_name(node.recon(), e.image)
+                crate::annotations::distance::image_name(node.recon(), e.image)
             ),
             _ => format!("Endpoint {side}: not placed"),
         });

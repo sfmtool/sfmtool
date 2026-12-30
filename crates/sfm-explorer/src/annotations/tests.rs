@@ -1,22 +1,26 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The rows' text, the selection, and what an image delete, an image sort,
-//! an undo and a redo do to the selected edge, on the fixture in
-//! [`super::fixture`].
+//! The one selection of a stored annotation, a distance or an edge, on a
+//! reconstruction that stores both
+//! ([`measured_and_edged_state`](crate::annotations::edge::fixture::measured_and_edged_state)):
+//! selecting one kind replaces the other, the focused item of either kind
+//! keeps the selection on its origin, and the selection follows the row map
+//! of its own kind.
 
-use sfmtool_core::{EdgeAnnotationRow, SfmrReconstruction};
-
-use super::fixture::{edged_reconstruction, edged_state, edges, with_edges};
 use super::*;
+use crate::annotations::distance::{measurement_count, DistanceRef, EndpointSide};
+use crate::annotations::edge::fixture::measured_and_edged_state;
 use crate::click::Click;
-use crate::scene::{CameraRef, ImageRef, PointRef, SceneNode};
+use crate::scene::{ImageRef, PointRef};
 use crate::state::AppState;
+use sfmtool_core::bench::EdgeSides;
+use sfmtool_core::EdgeAnnotationRow;
 
 /// The stored edges of node `id`, at the version it shows.
 fn stored(state: &AppState, id: ReconId) -> Vec<EdgeAnnotationRow> {
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
-    edge_rows(node.edited().annotations())
+    edge::edge_rows(node.edited().annotations())
 }
 
 /// The last Action Log row's text.
@@ -24,301 +28,404 @@ fn last_row(state: &AppState) -> Option<String> {
     state.action_log.entries().last().map(|e| e.text.clone())
 }
 
-/// A row reads as its title, its label, and how many vertices it has in how
-/// many images, each in the singular for one; the count is of every edge.
+/// Every Action Log row's text, oldest first.
+fn log_texts(state: &AppState) -> Vec<String> {
+    state.action_log.entries().map(|e| e.text.clone()).collect()
+}
+
+/// How many measurements node `id` stores at the version it shows.
+fn measurements_stored(state: &AppState, id: ReconId) -> usize {
+    let node = crate::scene::node_by_id(&state.scene, id).unwrap();
+    measurement_count(node.edited().measurements())
+}
+
+/// Selecting an edge deselects the selected measurement and its endpoint,
+/// and selecting a measurement deselects the selected edge. Each writes its
+/// one `Selected …` row and no `Deselected …` row, and the image the
+/// endpoint selected stays.
 #[test]
-fn the_rows_read_as_the_scene_tree_draws_them() {
-    let recon = edged_reconstruction();
-    let rows = edge_rows(&recon.image_set.annotations);
-    let id = ReconId::next();
-    let texts: Vec<String> = rows
-        .iter()
-        .enumerate()
-        .map(|(index, row)| row_text(EdgeRef::new(id, index), row))
-        .collect();
+fn selecting_one_kind_replaces_a_selection_of_the_other() {
+    let (mut state, id) = measured_and_edged_state();
+    let distance = DistanceRef::new(id, 4);
+    let edge = EdgeRef::new(id, 1);
+    state.select_vertex(distance, EndpointSide::A.index());
+    assert_eq!(state.selected_distance(), Some(distance), "test setup");
     assert_eq!(
-        texts,
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::A.index()),
+        "test setup"
+    );
+    let image = state.selected_image;
+    assert_eq!(image, Some(ImageRef::new(id, 1)), "test setup");
+    let rows = log_texts(&state).len();
+
+    state.select_annotation(edge);
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_distance(), None);
+    assert_eq!(state.selected_annotation_vertex(), None);
+    assert_eq!(
+        state.selected_image, image,
+        "selecting an edge moved the image"
+    );
+    assert_eq!(
+        log_texts(&state)[rows..],
+        ["Selected edge #1 in measured"],
+        "one row, and none for the measurement it replaced"
+    );
+
+    let rows = log_texts(&state).len();
+    state.select_annotation(distance);
+    assert_eq!(state.selected_distance(), Some(distance));
+    assert_eq!(state.selected_edge(), None);
+    assert_eq!(
+        log_texts(&state)[rows..],
+        ["Selected distance #4 in measured"],
+        "one row, and none for the edge it replaced"
+    );
+}
+
+/// A Ctrl-click on a row not selected selects it, which replaces a selection
+/// of the other kind, and a Ctrl-click on the selected row clears the one
+/// selection: the other kind is not selected again.
+#[test]
+fn a_ctrl_click_replaces_the_other_kind_and_then_clears_the_selection() {
+    let (mut state, id) = measured_and_edged_state();
+    let distance = DistanceRef::new(id, 0);
+    let edge = EdgeRef::new(id, 2);
+    state.select_annotation(distance);
+    assert_eq!(state.selected_distance(), Some(distance), "test setup");
+
+    state.click_annotation(edge, Click::Toggle);
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_distance(), None);
+    state.click_annotation(edge, Click::Toggle);
+    assert_eq!(state.selected_annotation, None);
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected edge"));
+
+    state.select_annotation(edge);
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+    state.click_annotation(distance, Click::Toggle);
+    assert_eq!(state.selected_distance(), Some(distance));
+    assert_eq!(state.selected_edge(), None);
+    state.click_annotation(distance, Click::Toggle);
+    assert_eq!(state.selected_annotation, None);
+    assert_eq!(last_row(&state).as_deref(), Some("Deselected measurement"));
+}
+
+/// `clear_selection` clears the one selection whichever kind it holds, with
+/// one row.
+#[test]
+fn clear_selection_clears_either_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    state.select_annotation(EdgeRef::new(id, 0));
+    assert!(state.selected_edge().is_some(), "test setup");
+    state.clear_selection();
+    assert_eq!(state.selected_annotation, None);
+    assert_eq!(last_row(&state).as_deref(), Some("Cleared selection"));
+
+    state.select_vertex(DistanceRef::new(id, 1), EndpointSide::B.index());
+    assert!(state.selected_distance().is_some(), "test setup");
+    assert!(state.selected_annotation_vertex().is_some(), "test setup");
+    state.clear_selection();
+    assert_eq!(state.selected_annotation, None);
+    assert_eq!(state.selected_annotation_vertex(), None);
+}
+
+/// Selecting a stored measurement unfocuses a focused annotation item, and
+/// selecting a stored edge unfocuses a focused measurement item, each with
+/// the `Stopped editing` row before the selection's. A put of the other kind
+/// does the same and focuses its own item.
+#[test]
+fn selecting_a_row_of_the_other_kind_unfocuses_the_focused_item() {
+    let (mut state, id) = measured_and_edged_state();
+    let distance = DistanceRef::new(id, 0);
+    let edge = EdgeRef::new(id, 1);
+    state.put_annotation_on_bench(edge).unwrap();
+    assert_eq!(state.focused_item_label(id), Some("edge #1"), "test setup");
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+
+    state.select_annotation(distance);
+    assert_eq!(state.focused_item_label(id), None);
+    assert_eq!(state.selected_distance(), Some(distance));
+    assert_eq!(state.selected_edge(), None);
+    let texts = log_texts(&state);
+    assert_eq!(
+        texts[texts.len() - 2..],
         [
-            "Edge #0  ridge  3 vertices in 3 images",
-            "Edge #1  sill  2 vertices in 2 images",
-            "Edge #2  eave  3 vertices in 2 images",
+            "Stopped editing edge #1",
+            "Selected distance #0 in measured"
         ]
     );
-    assert_eq!(annotation_count(&recon.image_set.annotations), 3);
+
+    state.put_measurement_on_bench(distance).unwrap();
     assert_eq!(
-        annotation_count(&SfmrReconstruction::demo(8).image_set.annotations),
-        0
-    );
-
-    // A row a file cannot hold, read without a label and in the singular.
-    let short = EdgeAnnotationRow {
-        vertices: rows[0].vertices[..1].to_vec(),
-        label: String::new(),
-    };
-    assert_eq!(
-        row_text(EdgeRef::new(id, 7), &short),
-        "Edge #7  1 vertex in 1 image"
-    );
-}
-
-/// Selecting an edge selects its reconstruction and nothing else: the image
-/// and the point stay as they were. It logs one row, selecting it again logs
-/// none, and an edge the version does not hold selects nothing.
-#[test]
-fn selecting_an_edge_selects_nothing_else() {
-    let (mut state, id) = edged_state();
-    state.select_image(Some(ImageRef::new(id, 2)));
-    state.select_point(PointRef::new(id, 1));
-    state.select_annotation(EdgeRef::new(id, 1));
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
-    assert_eq!(state.selected_image, Some(ImageRef::new(id, 2)));
-    assert_eq!(state.selected_point, Some(PointRef::new(id, 1)));
-    assert_eq!(
-        last_row(&state).as_deref(),
-        Some("Selected edge #1 in edged")
-    );
-    let rows = state.action_log.entries().count();
-
-    state.select_annotation(EdgeRef::new(id, 1));
-    assert_eq!(state.action_log.entries().count(), rows, "a row was logged");
-    state.select_annotation(EdgeRef::new(id, 3));
-    assert_eq!(
-        state.selected_edge(),
-        Some(EdgeRef::new(id, 1)),
-        "an edge the version does not hold was selected"
-    );
-}
-
-/// A Ctrl-click on an edge not selected selects it as a click does; a click
-/// on the selected edge keeps it; a Ctrl-click on it deselects it.
-#[test]
-fn a_ctrl_click_on_the_selected_edge_deselects_it() {
-    let (mut state, id) = edged_state();
-    let edge = EdgeRef::new(id, 2);
-    state.click_annotation(edge, Click::Toggle);
-    assert_eq!(state.selected_edge(), Some(edge), "a Ctrl-click selects");
-    state.click_annotation(edge, Click::Select);
-    assert_eq!(state.selected_edge(), Some(edge), "a click toggled it");
-    state.click_annotation(edge, Click::Toggle);
-    assert_eq!(state.selected_edge(), None);
-    assert_eq!(last_row(&state).as_deref(), Some("Deselected edge"));
-}
-
-/// The selected edge is inside the selected reconstruction: selecting another
-/// reconstruction, or an image, a camera or a point of one, clears it, and
-/// `clear_selection` clears it where it is the only selection.
-#[test]
-fn the_selected_edge_stays_inside_the_selected_reconstruction() {
-    type Select = fn(&mut AppState, ReconId);
-    let select_other: [(&str, Select); 4] = [
-        ("reconstruction", |state, other| state.select_recon(other)),
-        ("image", |state, other| {
-            state.select_image(Some(ImageRef::new(other, 0)))
-        }),
-        ("camera", |state, other| {
-            state.select_camera(Some(CameraRef::new(other, 0)))
-        }),
-        ("point", |state, other| {
-            state.select_point(PointRef::new(other, 0))
-        }),
-    ];
-    let mut cleared_by = Vec::new();
-    for (what, select) in select_other {
-        let (mut state, id) = edged_state();
-        let other = state.append_node(SceneNode::demo(SfmrReconstruction::demo(8)));
-        state.select_annotation(EdgeRef::new(id, 0));
-        assert_eq!(
-            state.selected_edge(),
-            Some(EdgeRef::new(id, 0)),
-            "test setup"
-        );
-        select(&mut state, other);
-        if state.selected_edge().is_none() {
-            cleared_by.push(what);
-        }
-    }
-    assert_eq!(cleared_by, ["reconstruction", "image", "camera", "point"]);
-
-    let (mut state, id) = edged_state();
-    state.select_annotation(EdgeRef::new(id, 0));
-    state.clear_selection();
-    assert_eq!(state.selected_edge(), None);
-    assert_eq!(last_row(&state).as_deref(), Some("Cleared selection"));
-}
-
-/// Deleting an image drops the edges left with fewer than two vertices and
-/// renumbers the rest: a selection on a later row moves with its edge, one on
-/// a dropped row is cleared, and one on an edge that only lost a vertex
-/// stays.
-#[test]
-fn a_deleted_image_moves_the_selection_with_its_edge_or_clears_it() {
-    // Image 1 holds a vertex of `ridge`, which keeps two, and one of the two
-    // of `sill`, which is dropped, so `eave` becomes row 1.
-    for (selected, after) in [(2, Some(1)), (1, None), (0, Some(0))] {
-        let (mut state, id) = edged_state();
-        state.select_annotation(EdgeRef::new(id, selected));
-        state
-            .delete_image(ImageRef::new(id, 1))
-            .expect("the delete runs");
-        assert_eq!(
-            state.selected_edge(),
-            after.map(|index| EdgeRef::new(id, index)),
-            "edge {selected}"
-        );
-        let labels: Vec<String> = stored(&state, id).into_iter().map(|r| r.label).collect();
-        assert_eq!(labels, ["ridge", "eave"]);
-    }
-}
-
-/// The row map of an image delete counts a vertex in an image past the set
-/// as dropped, as the subset does, and reads columns of mismatched lengths
-/// without a panic.
-#[test]
-fn the_row_map_of_a_delete_follows_the_subset() {
-    let mut recon = edged_reconstruction();
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 1),
-        [Some(0), None, Some(1)]
-    );
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 0),
-        [Some(0), Some(1), None]
-    );
-    // `sill`'s second vertex names an image the set does not have.
-    let edge = recon.image_set.annotations.edge.as_mut().unwrap();
-    edge.image_indexes[4] = 99;
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 7),
-        [Some(0), None, Some(1)]
-    );
-    // The last edge's count names more vertices than the columns hold.
-    let edge = recon.image_set.annotations.edge.as_mut().unwrap();
-    edge.vertex_counts[2] = 50;
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 7),
-        [Some(0), None, Some(1)]
-    );
-}
-
-/// An undo or a redo carries the selected edge through the row map of each
-/// step: it stays at its row across a step that moves no row, moves with its
-/// edge across an image delete that dropped an earlier edge, and is cleared
-/// where the step it crosses dropped its edge.
-#[test]
-fn undo_and_redo_carry_the_selected_edge_through_each_steps_row_map() {
-    let (mut state, id) = edged_state();
-    // Image 5 holds no vertex, so the delete drops nothing.
-    state
-        .delete_image(ImageRef::new(id, 5))
-        .expect("the delete runs");
-    state.select_annotation(EdgeRef::new(id, 1));
-    state.undo(id).expect("an undo");
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
-    state.redo(id).expect("a redo");
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
-
-    // Image 1's delete drops `sill`, so `eave` is row 1 after it and row 2
-    // before it.
-    state
-        .delete_image(ImageRef::new(id, 1))
-        .expect("the delete runs");
-    state.select_annotation(EdgeRef::new(id, 1));
-    assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
-    state.undo(id).expect("an undo");
-    assert_eq!(stored(&state, id)[2].label, "eave", "test setup");
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
-    state.redo(id).expect("a redo");
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
-
-    // Selected before the redo, `sill` is row 1 of three; the redo drops it,
-    // and row 1 of the two left is `eave`, which the prune alone would keep
-    // selected.
-    state.undo(id).expect("an undo");
-    state.select_annotation(EdgeRef::new(id, 1));
-    assert_eq!(stored(&state, id)[1].label, "sill", "test setup");
-    state.redo(id).expect("a redo");
-    assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
-    assert_eq!(state.selected_edge(), None);
-}
-
-/// A selection on a row the version on screen does not hold is cleared by
-/// the once-a-frame prune, and one on a row it holds is kept.
-#[test]
-fn the_prune_clears_a_selection_past_the_rows() {
-    let (mut state, id) = edged_state();
-    state.select_annotation(EdgeRef::new(id, 2));
-    state.prune_selected_annotation();
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
-    state.selected_annotation = Some(crate::annotations::AnnotationRef::Edge(EdgeRef::new(id, 3)));
-    state.prune_selected_annotation();
-    assert_eq!(state.selected_edge(), None);
-}
-
-/// Sorting the images by name keeps every edge at its row with each vertex
-/// in the same photograph at its new index, and the selected edge selected;
-/// undo puts the indexes back.
-#[test]
-fn sorting_the_images_keeps_each_edge_at_its_row_in_its_photographs() {
-    let demo = SfmrReconstruction::demo(64);
-    let order: Vec<u32> = (0..demo.image_count() as u32).rev().collect();
-    let reversed = demo.subset_by_image_indices(&order, false).unwrap();
-    let mut state = AppState::new();
-    let id = state.append_node(SceneNode::demo(with_edges(reversed)));
-    let photographs = |state: &AppState| -> Vec<Vec<String>> {
-        let node = crate::scene::node_by_id(&state.scene, id).unwrap();
-        stored(state, id)
-            .iter()
-            .map(|row| {
-                row.vertices
-                    .iter()
-                    .map(|v| crate::measurements::image_name(node.recon(), v.image))
-                    .collect()
-            })
-            .collect()
-    };
-    let images = |state: &AppState| -> Vec<Vec<u32>> {
-        stored(state, id)
-            .iter()
-            .map(|row| row.vertices.iter().map(|v| v.image).collect())
-            .collect()
-    };
-    let names_before = photographs(&state);
-    assert_eq!(
-        names_before[0],
-        ["image_007.jpg", "image_006.jpg", "image_004.jpg"],
+        state.focused_item_label(id),
+        Some("distance #0"),
         "test setup"
     );
     state.select_annotation(EdgeRef::new(id, 2));
-
-    state.sort_images_by_name(id).expect("the sort runs");
-    assert_eq!(images(&state), [vec![7, 6, 4], vec![6, 5], vec![7, 7, 5]]);
-    assert_eq!(photographs(&state), names_before);
-    let labels: Vec<String> = stored(&state, id).into_iter().map(|r| r.label).collect();
-    assert_eq!(labels, ["ridge", "sill", "eave"]);
-    let kept: Vec<_> = stored(&state, id)
-        .iter()
-        .map(|row| {
-            row.vertices
-                .iter()
-                .map(|v| (v.xy, v.tangent_xy, v.surface_left, v.surface_right))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let expected: Vec<_> = edges()
-        .iter()
-        .map(|row| {
-            row.vertices
-                .iter()
-                .map(|v| (v.xy, v.tangent_xy, v.surface_left, v.surface_right))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    assert_eq!(kept, expected);
+    assert_eq!(state.focused_item_label(id), None);
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
+    assert_eq!(state.selected_distance(), None);
+    let texts = log_texts(&state);
+    assert_eq!(
+        texts[texts.len() - 2..],
+        [
+            "Stopped editing distance #0",
+            "Selected edge #2 in measured"
+        ]
+    );
 
-    state.undo(id).expect("an undo");
-    assert_eq!(images(&state), [vec![0, 1, 3], vec![1, 2], vec![0, 0, 2]]);
-    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
+    // A put of a stored edge while a measurement item is focused selects the
+    // edge and leaves its own item the focused one.
+    state.focus_bench_item(id, "distance #0").unwrap();
+    assert_eq!(state.selected_distance(), Some(distance), "test setup");
+    state.put_annotation_on_bench(edge).unwrap();
+    assert_eq!(state.focused_item_label(id), Some("edge #1"));
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_distance(), None);
 }
 
-mod one_selection;
+/// Focusing an item of either kind selects its origin, or clears the one
+/// selection where it has none, whichever kind was selected before.
+#[test]
+fn focusing_an_item_sets_or_clears_the_one_selection_for_both_kinds() {
+    let (mut state, id) = measured_and_edged_state();
+    // With the box clear a new measurement is not committed, so it has no
+    // origin.
+    state.measurement_auto_commit = false;
+    let distance = DistanceRef::new(id, 2);
+    let edge = EdgeRef::new(id, 0);
+    state.put_measurement_on_bench(distance).unwrap();
+    state.put_annotation_on_bench(edge).unwrap();
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+
+    // An item with an origin, of each kind, over a selection of the other.
+    state.focus_bench_item(id, "distance #2").unwrap();
+    assert_eq!(state.selected_distance(), Some(distance));
+    assert_eq!(state.selected_edge(), None);
+    assert_eq!(log_texts(&state).last().unwrap(), "Editing distance #2");
+    state.focus_bench_item(id, "edge #0").unwrap();
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_distance(), None);
+    assert_eq!(log_texts(&state).last().unwrap(), "Editing edge #0");
+
+    // A new edge has no origin: starting it focuses it, which clears a
+    // selected measurement and its endpoint.
+    state.unfocus_bench_item();
+    state.select_vertex(distance, EndpointSide::A.index());
+    assert_eq!(state.selected_distance(), Some(distance), "test setup");
+    assert_eq!(
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::A.index()),
+        "test setup"
+    );
+    let sides = EdgeSides {
+        left: true,
+        right: false,
+    };
+    let new_edge = state
+        .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], sides)
+        .unwrap()
+        .label;
+    assert_eq!(state.focused_item_label(id), Some(new_edge.as_str()));
+    assert_eq!(state.selected_annotation, None);
+    assert_eq!(state.selected_annotation_vertex(), None);
+
+    // A new measurement has no origin either: starting it clears a selected
+    // edge.
+    state.unfocus_bench_item();
+    state.select_annotation(edge);
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+    let started = state
+        .start_measurement(ImageRef::new(id, 0), [20.0, 20.0])
+        .unwrap();
+    assert_eq!(state.focused_item_label(id), Some(started.label.as_str()));
+    assert_eq!(state.selected_annotation, None);
+}
+
+/// An image delete renumbers both kinds, and the selection follows the map
+/// of its own kind: with image 2 deleted every measurement keeps its row,
+/// while edge 1 is dropped and edge 2 becomes edge 1. An undo and a redo
+/// carry the selection through the same map.
+#[test]
+fn an_image_delete_and_its_undo_follow_the_row_map_of_the_selections_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    let image = ImageRef::new(id, 2);
+
+    // A measurement at row 2, where the annotation map would move it to 1.
+    state.select_annotation(DistanceRef::new(id, 2));
+    state.delete_image(image).unwrap();
+    assert_eq!(measurements_stored(&state, id), 5, "test setup");
+    let labels: Vec<String> = stored(&state, id).into_iter().map(|r| r.label).collect();
+    assert_eq!(labels, ["ridge", "eave"], "test setup");
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
+
+    // A measurement at row 1, where the annotation map would clear it.
+    state.select_annotation(DistanceRef::new(id, 1));
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
+    state.undo(id).unwrap();
+
+    // An edge at row 2, where the measurement map would leave it at 2, a row
+    // the version after the delete does not hold.
+    state.select_annotation(EdgeRef::new(id, 2));
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
+
+    // The edge the delete drops is cleared, and stays cleared on the undo.
+    state.select_annotation(EdgeRef::new(id, 1));
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_annotation, None);
+}
+
+/// A delete of one kind renumbers that kind's rows alone: a selection of the
+/// other kind stays on its row across the delete and its undo.
+#[test]
+fn a_delete_of_one_kind_leaves_a_selection_of_the_other_kind_on_its_row() {
+    let (mut state, id) = measured_and_edged_state();
+    state.select_annotation(EdgeRef::new(id, 2));
+    state.delete_measurement(DistanceRef::new(id, 0)).unwrap();
+    assert_eq!(measurements_stored(&state, id), 4, "test setup");
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
+
+    state.select_annotation(DistanceRef::new(id, 3));
+    state.delete_annotation(EdgeRef::new(id, 0)).unwrap();
+    assert_eq!(stored(&state, id).len(), 2, "test setup");
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 3)));
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 3)));
+}
+
+/// A commit selects the row it wrote, which replaces a selection of the
+/// other kind, and an undo of it with the item focused keeps the selection
+/// on the item's origin.
+#[test]
+fn a_commit_selects_its_row_over_a_selection_of_the_other_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    state.measurement_auto_commit = false;
+    let edge = EdgeRef::new(id, 1);
+    state
+        .put_measurement_on_bench(DistanceRef::new(id, 3))
+        .unwrap();
+    state.unfocus_bench_item();
+    state.select_annotation(edge);
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
+    assert_eq!(state.selected_distance(), Some(committed.measurement));
+    assert_eq!(state.selected_edge(), None);
+
+    state.put_annotation_on_bench(edge).unwrap();
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+    // The stored edge is deleted, so the focused item's origin is gone and
+    // nothing is selected; the undo brings the row back and selects it.
+    state.delete_annotation(edge).unwrap();
+    assert_eq!(state.focused_item_label(id), Some("edge #1"));
+    assert_eq!(state.selected_annotation, None);
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_edge(), Some(edge));
+    assert_eq!(state.selected_distance(), None);
+}
+
+/// A commit of an item that is not the focused one selects the row it
+/// wrote, so it unfocuses a focused item of the other kind and clears that
+/// item's selected endpoint: an annotation commit with a new measurement
+/// focused, and a measurement commit with an annotation item focused.
+#[test]
+fn a_commit_unfocuses_a_focused_item_of_the_other_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    state.measurement_auto_commit = false;
+    let edge = EdgeRef::new(id, 1);
+    state.put_annotation_on_bench(edge).unwrap();
+    let started = state
+        .start_measurement(ImageRef::new(id, 0), [20.0, 20.0])
+        .unwrap();
+    state.select_item_vertex(id, EndpointSide::A.index());
+    assert_eq!(
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::A.index()),
+        "test setup"
+    );
+    assert_eq!(
+        state.focused_item_label(id),
+        Some(started.label.as_str()),
+        "test setup"
+    );
+    let committed = state.commit_bench_annotation(id, "edge #1").unwrap();
+    assert_eq!(state.selected_edge(), Some(committed.annotation));
+    assert_eq!(state.focused_item_label(id), None);
+    assert_eq!(state.selected_annotation_vertex(), None);
+
+    state
+        .put_measurement_on_bench(DistanceRef::new(id, 3))
+        .unwrap();
+    state.focus_bench_item(id, "edge #1").unwrap();
+    assert_eq!(state.selected_edge(), Some(edge), "test setup");
+    assert_eq!(state.focused_item_label(id), Some("edge #1"), "test setup");
+    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
+    assert_eq!(state.selected_distance(), Some(committed.measurement));
+    assert_eq!(state.selected_edge(), None);
+    assert_eq!(state.focused_item_label(id), None);
+}
+
+/// A focused track stays focused while the one selection changes kind, and
+/// the selection keeps its kind across an undo and a redo of a commit of the
+/// other kind: a selected measurement stays on its row, and a selected edge
+/// that the undone commit had appended is cleared and no measurement is
+/// selected in its place.
+#[test]
+fn a_focused_track_stays_and_an_undone_commit_leaves_the_other_kind() {
+    let (mut state, id) = measured_and_edged_state();
+    state.measurement_auto_commit = false;
+    state
+        .put_point_on_bench(PointRef::new(id, 0), None)
+        .unwrap();
+    let track = state.focused_item_label(id).map(str::to_string);
+    assert!(track.is_some(), "test setup");
+    state.select_vertex(DistanceRef::new(id, 4), EndpointSide::A.index());
+    assert_eq!(
+        state.selected_annotation_vertex(),
+        Some(EndpointSide::A.index()),
+        "test setup"
+    );
+    state.select_annotation(EdgeRef::new(id, 0));
+    assert_eq!(state.focused_item_label(id).map(str::to_string), track);
+    assert_eq!(state.selected_annotation_vertex(), None);
+    assert_eq!(state.selected_distance(), None);
+    state.select_annotation(DistanceRef::new(id, 4));
+    assert_eq!(state.focused_item_label(id).map(str::to_string), track);
+    assert_eq!(state.selected_edge(), None);
+    state.unfocus_bench_item();
+
+    // An item whose stored row was deleted commits as a new row, edge 2.
+    let edge = EdgeRef::new(id, 1);
+    let distance = DistanceRef::new(id, 3);
+    state.put_annotation_on_bench(edge).unwrap();
+    state.delete_annotation(edge).unwrap();
+    state.select_annotation(distance);
+    assert_eq!(state.focused_item_label(id), None, "test setup");
+    let committed = state.commit_bench_annotation(id, "edge #1").unwrap();
+    assert_eq!(committed.annotation, EdgeRef::new(id, 2), "test setup");
+    assert_eq!(state.selected_edge(), Some(committed.annotation));
+
+    state.select_annotation(distance);
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_distance(), Some(distance));
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_distance(), Some(distance));
+
+    state.select_annotation(committed.annotation);
+    assert_eq!(
+        state.selected_edge(),
+        Some(committed.annotation),
+        "test setup"
+    );
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_annotation, None);
+}

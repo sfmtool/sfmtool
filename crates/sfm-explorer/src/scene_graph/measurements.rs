@@ -12,14 +12,14 @@
 //! ```
 //!
 //! The rows sit directly under the group while distance is the one kind. Each
-//! row's reading is the node's cached one ([`crate::measurements::readings`]),
+//! row's reading is the node's cached one ([`crate::annotations::distance::readings`]),
 //! read in the file's own coordinates.
 
 use eframe::egui;
 
 use super::{row_id, NodeContext, TreeOutput, ROW_HEIGHT};
+use crate::annotations::distance::{self, DistanceRef};
 use crate::click::Click;
-use crate::measurements::{self, MeasurementRef};
 use crate::scene::SceneNode;
 
 /// `[▸] Measurements (4)` and, expanded, one row per measurement.
@@ -43,12 +43,12 @@ pub(super) fn show_measurements_group(
     out: &mut TreeOutput,
 ) {
     let recon = node.recon();
-    let rows = measurements::distance_rows(node.edited().measurements());
+    let rows = distance::distance_rows(node.edited().measurements());
     if rows.is_empty() {
         return;
     }
     let id = node.id;
-    let readings = measurements::readings(node);
+    let readings = distance::readings(node);
     let unit = recon.metadata.world_space_unit.as_deref();
     let state = egui::collapsing_header::CollapsingState::load_with_default_open(
         ui.ctx(),
@@ -60,7 +60,7 @@ pub(super) fn show_measurements_group(
         let title = ui.add(
             egui::Label::new(format!(
                 "Measurements ({})",
-                measurements::measurement_count(node.edited().measurements())
+                distance::measurement_count(node.edited().measurements())
             ))
             .selectable(false),
         );
@@ -68,12 +68,12 @@ pub(super) fn show_measurements_group(
     });
     header.body(|ui| {
         for (index, row) in rows.iter().enumerate() {
-            let measurement = MeasurementRef::distance(id, index);
+            let measurement = DistanceRef::new(id, index);
             let Some(resolved) = readings.distance.get(index) else {
                 continue;
             };
-            let text = measurements::row_text(measurement, row, resolved, unit);
-            let selected = ctx.selected_measurement == Some(measurement);
+            let text = distance::row_text(measurement, row, resolved, unit);
+            let selected = ctx.selected_distance == Some(measurement);
             let response = ui
                 .push_id(("measurement", index), |ui| {
                     ui.add(egui::Button::selectable(selected, text))
@@ -123,12 +123,12 @@ pub(super) fn show_measurements_group(
 /// whole sentence where an endpoint has none, then the gestures.
 fn row_hover(
     recon: &sfmtool_core::SfmrReconstruction,
-    row: &measurements::DistanceRow,
+    row: &distance::DistanceRow,
     resolved: &sfmtool_core::reconstruction::measurement_endpoint::ResolvedDistanceMeasurement,
     unit: Option<&str>,
 ) -> String {
     let mut lines = Vec::new();
-    for side in measurements::EndpointSide::BOTH {
+    for side in distance::EndpointSide::BOTH {
         let Some(endpoint) = row.endpoint(side) else {
             lines.push(format!("Endpoint {} is not placed", side.letter()));
             continue;
@@ -137,9 +137,9 @@ fn row_hover(
         lines.push(format!(
             "Endpoint {}: {} at ({x:.1}, {y:.1})",
             side.letter(),
-            measurements::image_name(recon, endpoint.image)
+            distance::image_name(recon, endpoint.image)
         ));
-        if let Err(refusal) = measurements::endpoint(resolved, side) {
+        if let Err(refusal) = distance::endpoint(resolved, side) {
             lines.push(format!("  No position: {refusal}"));
         }
     }

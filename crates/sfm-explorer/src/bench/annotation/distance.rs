@@ -20,11 +20,11 @@ use sfmtool_core::bench::{self, BenchItem, EditableMeasurement, ItemKind};
 use sfmtool_core::LengthUnit;
 
 use crate::action_log::{version_step_text, Kind};
+use crate::annotations::distance::{DistanceRef, EndpointSide};
 use crate::annotations::AnnotationRef;
 use crate::bench::annotation::AnnotationCommitted;
 use crate::bench::ViewOnlyStep;
 use crate::document::MeasurementMap;
-use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::version_before;
 use crate::state::AppState;
@@ -48,7 +48,7 @@ pub(crate) struct PutMeasurement {
 pub(crate) struct MeasurementCommitted {
     /// The row written, or the row that already held the item where the
     /// commit wrote nothing.
-    pub(crate) measurement: MeasurementRef,
+    pub(crate) measurement: DistanceRef,
     /// Whether a stored row was replaced, rather than one appended.
     pub(crate) replaced: bool,
     /// Whether a version was pushed.
@@ -191,20 +191,20 @@ impl EndpointTarget {
 
     /// Where *Set Endpoint … Here* on `spot` in the 3D view would set the
     /// endpoint to, the pixel that shows the spot
-    /// ([`crate::measurements::spot_pixel`]), or why it cannot: the refusals
+    /// ([`crate::annotations::distance::spot_pixel`]), or why it cannot: the refusals
     /// of [`Self::refusal_on`] for the point's node, then the point's own.
     pub(crate) fn at_point(
         &self,
         scene: &[SceneNode],
-        spot: crate::measurements::PointSpot,
-    ) -> Result<crate::measurements::ReferencePixel, String> {
+        spot: crate::annotations::distance::PointSpot,
+    ) -> Result<crate::annotations::distance::ReferencePixel, String> {
         let point = spot.point;
         if let Some(why) = self.refusal_on(point.recon) {
             return Err(why);
         }
         let node = crate::scene::node_by_id(scene, point.recon)
             .ok_or_else(|| "That reconstruction is closed.".to_string())?;
-        crate::measurements::spot_pixel(node.edited(), point.point, spot.texel)
+        crate::annotations::distance::spot_pixel(node.edited(), point.point, spot.texel)
     }
 }
 
@@ -228,20 +228,20 @@ pub(crate) struct MeasurementStart {
 impl MeasurementStart {
     /// Where *New Measurement from Here* on `spot` in the 3D view would start
     /// the measurement, the pixel that shows the spot
-    /// ([`crate::measurements::spot_pixel`]), or why it cannot: the node's
+    /// ([`crate::annotations::distance::spot_pixel`]), or why it cannot: the node's
     /// refusal, then the point's own.
     pub(crate) fn at_point(
         &self,
         scene: &[SceneNode],
-        spot: crate::measurements::PointSpot,
-    ) -> Result<crate::measurements::ReferencePixel, String> {
+        spot: crate::annotations::distance::PointSpot,
+    ) -> Result<crate::annotations::distance::ReferencePixel, String> {
         let point = spot.point;
         if let Some((_, why)) = self.refusals.iter().find(|(id, _)| *id == point.recon) {
             return Err(why.clone());
         }
         let node = crate::scene::node_by_id(scene, point.recon)
             .ok_or_else(|| "That reconstruction is closed.".to_string())?;
-        crate::measurements::spot_pixel(node.edited(), point.point, spot.texel)
+        crate::annotations::distance::spot_pixel(node.edited(), point.point, spot.texel)
     }
 }
 
@@ -355,26 +355,19 @@ impl AppState {
     ///
     /// While a measurement item is focused, the selected measurement is this
     /// or none.
-    pub(crate) fn focused_measurement_origin(&self) -> Option<MeasurementRef> {
+    pub(crate) fn focused_measurement_origin(&self) -> Option<DistanceRef> {
         let focused = *self.focused_item()?;
         let node = self.node(focused.node)?;
         let bench = node.history.current_bench();
         let item = bench.measurement(bench.label_of(focused.item)?)?;
         let index = self.resolved_measurement_origin(node, item)?;
-        Some(MeasurementRef {
-            recon: focused.node,
-            kind: item.kind(),
-            index,
-        })
+        Some(DistanceRef::new(focused.node, index as usize))
     }
 
     /// The label of the item on `measurement`'s node's bench that came from
     /// that stored measurement: its origin, followed to the cursor, is that
     /// row. `None` when no item did.
-    pub(crate) fn bench_item_from_measurement(
-        &self,
-        measurement: MeasurementRef,
-    ) -> Option<String> {
+    pub(crate) fn bench_item_from_measurement(&self, measurement: DistanceRef) -> Option<String> {
         let node = self.node(measurement.recon)?;
         node.history
             .current_bench()
@@ -382,7 +375,7 @@ impl AppState {
             .iter()
             .find(|entry| match &entry.item {
                 BenchItem::Measurement(item) => {
-                    item.kind() == measurement.kind
+                    item.kind() == measurement.kind()
                         && self.resolved_measurement_origin(node, item) == Some(measurement.index)
                 }
                 BenchItem::Track(_) | BenchItem::Annotation(_) => false,
@@ -396,7 +389,7 @@ impl AppState {
     pub(crate) fn focused_item_endpoint(
         &self,
         id: ReconId,
-        side: crate::measurements::EndpointSide,
+        side: crate::annotations::distance::EndpointSide,
     ) -> Option<(crate::scene::ImageRef, [f64; 2])> {
         let label = self.focused_measurement_label(id)?;
         let item = self.bench_measurement(id, label)?;
@@ -424,16 +417,16 @@ impl AppState {
     /// how it is viewed there, and every step that edits it is refused.
     pub(crate) fn put_measurement_on_bench(
         &mut self,
-        measurement: MeasurementRef,
+        measurement: DistanceRef,
     ) -> Result<PutMeasurement, String> {
         let index = self.node_index(measurement.recon)?;
         if self.distance_row(measurement).is_none() {
             let node = &self.scene[index];
-            let count = measurement.kind.count(node.edited().measurements());
+            let count = measurement.kind().count(node.edited().measurements());
             return Err(format!(
                 "{} stores {count} {} measurement{}, so there is no {}.",
                 node.label,
-                measurement.kind.name(),
+                measurement.kind().name(),
                 if count == 1 { "" } else { "s" },
                 measurement.lower_title()
             ));
@@ -451,7 +444,7 @@ impl AppState {
         let (next, label) = bench::put_measurement(
             node.history.current_bench(),
             node.edited(),
-            measurement.kind,
+            measurement.kind(),
             measurement.index,
             serial.as_u64(),
         )
@@ -534,13 +527,13 @@ impl AppState {
 
     /// *New Measurement from Here* in the 3D view's point menu: a measurement
     /// started at the pixel that shows `spot`
-    /// ([`crate::measurements::spot_pixel`]), as
+    /// ([`crate::annotations::distance::spot_pixel`]), as
     /// [`Self::start_measurement_here`] starts one. A point with no reference
     /// pixel is one failed `Bench` row, in the sentence the entry is greyed
     /// with.
     pub(crate) fn start_measurement_at_point(
         &mut self,
-        spot: crate::measurements::PointSpot,
+        spot: crate::annotations::distance::PointSpot,
         from: crate::dock::Tab,
     ) {
         match self.measurement_start().at_point(&self.scene, spot) {
@@ -659,11 +652,7 @@ impl AppState {
                 return Ok(AutoCommit::Refused(why));
             }
         };
-        let written = MeasurementRef {
-            recon: id,
-            kind: commit.kind,
-            index: commit.index,
-        };
+        let written = DistanceRef::new(id, commit.index as usize);
         if !commit.wrote {
             self.push_bench_step(index, next_bench, text);
             return Ok(AutoCommit::Committed(MeasurementCommitted {
@@ -838,7 +827,7 @@ impl AppState {
         let (distance, unit) = bench::parse_stated_distance(text, bare).map_err(refused)?;
         let stated = format!(
             "{} {}",
-            crate::measurements::length_number(distance),
+            crate::annotations::distance::length_number(distance),
             unit.name()
         );
         let held = item.as_distance().and_then(|d| Some((d.distance?, d.unit)));
@@ -893,7 +882,7 @@ impl AppState {
         let letter = side.letter();
         let held = item.as_distance().and_then(|d| d.endpoints[side.index()]);
         let recon = self.scene[index].recon();
-        let name = |image: u32| crate::measurements::image_name(recon, image);
+        let name = |image: u32| crate::annotations::distance::image_name(recon, image);
         let place = format!("{} ({:.1}, {:.1})", name(image), pixel[0], pixel[1]);
         let text = match (how, held) {
             (EndpointMove::Switch, None) => {
@@ -968,13 +957,13 @@ impl AppState {
 
     /// *Set Endpoint A Here* or *Set Endpoint B Here* in the 3D view's point
     /// menu: endpoint `side` of the focused measurement item set to the pixel
-    /// that shows `spot` ([`crate::measurements::spot_pixel`]), as
+    /// that shows `spot` ([`crate::annotations::distance::spot_pixel`]), as
     /// [`Self::set_endpoint`] sets it. A point with no reference pixel, no
     /// measurement item focused, or one on another node is one failed `Bench`
     /// row, in the sentence the entry is greyed with.
     pub(crate) fn set_endpoint_at_point(
         &mut self,
-        spot: crate::measurements::PointSpot,
+        spot: crate::annotations::distance::PointSpot,
         side: EndpointSide,
     ) {
         let asked = self
@@ -1014,7 +1003,7 @@ impl AppState {
             .selected_annotation
             .filter(|selected| selected.recon() == id);
         match selected {
-            Some(AnnotationRef::Measurement(measurement)) => {
+            Some(AnnotationRef::Distance(measurement)) => {
                 self.put_measurement_on_bench(measurement).map(|_| ())
             }
             Some(AnnotationRef::Edge(edge)) => self.put_annotation_on_bench(edge).map(|_| ()),
@@ -1096,11 +1085,7 @@ impl AppState {
         let node_label = node.label.clone();
         let commit = bench::commit_measurement(node.edited(), &item, origin)
             .map_err(|e| commit_refused(label, &e))?;
-        let written = MeasurementRef {
-            recon: id,
-            kind: commit.kind,
-            index: commit.index,
-        };
+        let written = DistanceRef::new(id, commit.index as usize);
         if !commit.wrote {
             self.no_effect(commit.label(&node_label));
             self.select_annotation(written);
@@ -1149,14 +1134,14 @@ impl AppState {
     /// through the version graph. An item whose origin was the deleted row
     /// stays on the bench with no row to replace, so committing it adds the
     /// measurement back.
-    pub(crate) fn delete_measurement(&mut self, measurement: MeasurementRef) -> Result<(), String> {
+    pub(crate) fn delete_measurement(&mut self, measurement: DistanceRef) -> Result<(), String> {
         let index = self.node_index(measurement.recon)?;
         if let Some(why) = self.edit_refusal(measurement.recon) {
             return Err(why);
         }
         let node = &self.scene[index];
         let (value, rows) =
-            bench::delete_measurement(node.edited(), measurement.kind, measurement.index)
+            bench::delete_measurement(node.edited(), measurement.kind(), measurement.index)
                 .map_err(|e| format!("Cannot delete that measurement: {e}"))?;
         let text = format!("Deleted {} in {}", measurement.lower_title(), node.label);
         let node = &mut self.scene[index];
@@ -1166,7 +1151,7 @@ impl AppState {
             bench,
             None,
             crate::document::PointMap::Removed(Vec::new()),
-            MeasurementMap::of(measurement.kind, rows).into(),
+            MeasurementMap::of(measurement.kind(), rows).into(),
             text.clone(),
             None,
         );

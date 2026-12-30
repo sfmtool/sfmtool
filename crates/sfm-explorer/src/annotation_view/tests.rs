@@ -3,13 +3,13 @@
 
 //! Headless tests for Annotation View: the empty state and its links, the
 //! header, the result block, and the endpoint blocks' gestures, on the fixture
-//! in [`crate::measurements::fixture`]. The frames run through
+//! in [`crate::annotations::distance::fixture`]. The frames run through
 //! `Context::run_ui`, which needs neither a GPU nor a window. The fixture's
 //! photographs are not on disk, so the crops say so; the pictures are not what
 //! is tested here.
 
 use super::*;
-use crate::measurements::fixture::measured_state;
+use crate::annotations::distance::fixture::measured_state;
 use crate::state::AppState;
 
 mod crops;
@@ -124,7 +124,7 @@ fn the_empty_state_lists_the_measurements_and_a_link_selects_one() {
     );
     assert_eq!(
         responses.last().unwrap().select_annotation,
-        Some(MeasurementRef::distance(id, 3).into())
+        Some(DistanceRef::new(id, 3).into())
     );
 }
 
@@ -133,7 +133,7 @@ fn the_empty_state_lists_the_measurements_and_a_link_selects_one() {
 #[test]
 fn a_selected_measurement_draws_its_header_endpoints_and_result() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    state.select_annotation(DistanceRef::new(id, 0));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
     for expected in [
@@ -159,10 +159,13 @@ fn a_selected_measurement_draws_its_header_endpoints_and_result() {
 #[test]
 fn the_result_block_reads_scene_units_infinity_and_a_refusal() {
     let (rows, readings) = {
-        let recon = crate::measurements::fixture::measured_reconstruction(None);
-        let rows = crate::measurements::distance_rows(&recon.image_set.measurements);
+        let recon = crate::annotations::distance::fixture::measured_reconstruction(None);
+        let rows = crate::annotations::distance::distance_rows(&recon.image_set.measurements);
         let edited = sfmtool_core::EditedReconstruction::new(std::sync::Arc::new(recon));
-        (rows, crate::measurements::MeasurementReadings::of(&edited))
+        (
+            rows,
+            crate::annotations::distance::MeasurementReadings::of(&edited),
+        )
     };
     let lines = |i: usize| -> Vec<String> {
         result_lines(&rows[i], &readings.distance[i], None)
@@ -188,7 +191,7 @@ fn the_result_block_reads_scene_units_infinity_and_a_refusal() {
 #[test]
 fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
     let state_with = |unit: Option<&str>| {
-        let mut recon = crate::measurements::fixture::measured_reconstruction(unit);
+        let mut recon = crate::annotations::distance::fixture::measured_reconstruction(unit);
         let m = recon.image_set.measurements.distance.as_mut().unwrap();
         m.distances[0] = f32::NAN;
         m.image_indexes[[1, 1]] = u32::MAX;
@@ -206,7 +209,7 @@ fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
         (None, "Reconstructed: 1.500 su"),
     ] {
         let (mut state, id) = state_with(unit);
-        state.select_annotation(MeasurementRef::distance(id, 0));
+        state.select_annotation(DistanceRef::new(id, 0));
         let (mut panel, ctx) = settled(&state);
         let texts = painted(&mut panel, &ctx, &state);
         for expected in ["No stated distance", reading] {
@@ -223,7 +226,7 @@ fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
         );
     }
     let (mut state, id) = state_with(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 1));
+    state.select_annotation(DistanceRef::new(id, 1));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
     for expected in [
@@ -244,7 +247,7 @@ fn a_stored_ruler_and_an_unplaced_endpoint_read_as_such() {
 #[test]
 fn a_refused_endpoint_says_why_in_its_block() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.select_annotation(DistanceRef::new(id, 2));
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
     assert!(
@@ -261,7 +264,7 @@ fn a_refused_endpoint_says_why_in_its_block() {
 #[test]
 fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     let (mut state, id) = measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 1);
+    let measurement = DistanceRef::new(id, 1);
     state.select_annotation(measurement);
     let (mut panel, ctx) = settled(&state);
     let at = panel
@@ -340,7 +343,7 @@ fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
 #[test]
 fn a_ctrl_click_on_an_endpoint_block_reports_the_ctrl_click() {
     let (mut state, id) = measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 1);
+    let measurement = DistanceRef::new(id, 1);
     state.select_annotation(measurement);
     let (mut panel, ctx) = settled(&state);
     let at = panel
@@ -384,7 +387,7 @@ fn a_ctrl_click_on_an_endpoint_block_reports_the_ctrl_click() {
 #[test]
 fn ticking_the_edit_box_asks_to_edit_the_selected_measurement() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    state.select_annotation(DistanceRef::new(id, 0));
     let (mut panel, ctx) = settled(&state);
     assert!(panel.toolbar().is_empty());
     let texts = painted(&mut panel, &ctx, &state);
@@ -414,7 +417,7 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let (mut panel, ctx) = settled(&state);
     let toolbar: Vec<&str> = panel.toolbar().iter().map(|(t, _)| t.as_str()).collect();
@@ -439,7 +442,7 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
             "{expected:?} not in {texts:?}"
         );
     }
-    let stored = crate::measurements::readings(state.node(id).unwrap());
+    let stored = crate::annotations::distance::readings(state.node(id).unwrap());
     let reading = panel.item_reading().expect("read").clone();
     assert_eq!(Some(&reading.resolved), stored.distance.first());
 
@@ -448,8 +451,9 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
     let index = state.node_index(id).unwrap();
     let mut moved = (**state.bench_measurement(id, "distance #0").unwrap()).clone();
     let sfmtool_core::bench::EditableMeasurementBody::Distance(d) = &mut moved.body;
-    let row4 =
-        &crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements())[4];
+    let row4 = &crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    )[4];
     d.endpoints[1] = row4.endpoints[1];
     let bench = state.scene[index]
         .history
@@ -474,7 +478,7 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
         .point;
     assert_eq!(chosen, 2);
     assert_eq!(
-        crate::measurements::readings(state.node(id).unwrap()).distance,
+        crate::annotations::distance::readings(state.node(id).unwrap()).distance,
         stored.distance
     );
 }
@@ -485,7 +489,7 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
 fn an_unplaced_endpoint_says_so_and_leaves_commit_enabled() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_measurement_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     // Deleting image 1 clears endpoint B, which was in it.
     state.delete_image(ImageRef::new(id, 1)).unwrap();
@@ -514,7 +518,7 @@ fn an_unplaced_endpoint_says_so_and_leaves_commit_enabled() {
 fn an_item_with_no_stated_distance_reads_as_a_ruler() {
     let (mut state, id) = measured_state(Some("cm"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let index = state.node_index(id).unwrap();
     let mut ruler = (**state.bench_measurement(id, "distance #0").unwrap()).clone();
@@ -565,7 +569,7 @@ fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
 /// A settled panel showing the focused item `distance #0`.
 fn editing(state: &mut AppState, id: ReconId) -> (AnnotationView, egui::Context) {
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     settled(state)
 }
@@ -744,7 +748,7 @@ fn the_fields_are_greyed_while_a_step_would_be_refused() {
     use crate::background::{Finished, Operation};
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state
         .start_background_task(
@@ -839,11 +843,11 @@ fn run_narrow(panel: &mut AnnotationView, ctx: &egui::Context, state: &AppState,
 #[test]
 fn the_endpoint_blocks_never_overlap() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 1));
+    state.select_annotation(DistanceRef::new(id, 1));
     for editing in [false, true] {
         if editing {
             state
-                .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+                .put_measurement_on_bench(DistanceRef::new(id, 1))
                 .unwrap();
         }
         let mut panel = AnnotationView::new();
@@ -879,13 +883,13 @@ fn the_endpoint_blocks_never_overlap() {
 #[test]
 fn switch_image_is_greyed_where_there_is_nothing_to_offer() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.select_annotation(DistanceRef::new(id, 2));
     let (panel, _ctx) = settled(&state);
     assert!(panel.switch_button(EndpointSide::A).is_none());
 
     // Distance #2's B is a pixel no square holds.
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_measurement_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     let (panel, _ctx) = settled(&state);
     assert_eq!(panel.switch_button(EndpointSide::A).unwrap().1, None);
@@ -905,7 +909,7 @@ fn switch_image_is_greyed_where_there_is_nothing_to_offer() {
 
     // Deleting image 1 clears distance #1's B.
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_measurement_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     state.delete_image(ImageRef::new(id, 1)).unwrap();
     let (panel, _ctx) = settled(&state);
@@ -934,7 +938,7 @@ fn switch_image_is_greyed_where_there_is_nothing_to_offer() {
 fn the_switch_popup_opens_from_the_menu_and_a_row_asks_for_the_switch() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_measurement_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let (mut panel, ctx) = settled(&state);
     let at = panel.name_rect(EndpointSide::A).unwrap().center();
@@ -1009,7 +1013,7 @@ fn the_switch_popup_opens_from_the_menu_and_a_row_asks_for_the_switch() {
 fn the_switch_button_opens_the_popup_with_its_readings() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let (mut panel, ctx) = settled(&state);
     let button = panel.switch_button(EndpointSide::B).unwrap().0;
@@ -1115,7 +1119,9 @@ fn pixel_field(panel: &AnnotationView, side: EndpointSide, axis: PixelAxis) -> e
 }
 
 /// Every endpoint set asked for over `responses`.
-fn sets(responses: &[AnnotationViewResponse]) -> Vec<crate::bench::measurement::EndpointSet> {
+fn sets(
+    responses: &[AnnotationViewResponse],
+) -> Vec<crate::bench::annotation::distance::EndpointSet> {
     responses
         .iter()
         .filter_map(|r| r.set_endpoint.clone())
@@ -1134,8 +1140,8 @@ fn set_of(
     side: EndpointSide,
     image: u32,
     pixel: [f64; 2],
-) -> crate::bench::measurement::EndpointSet {
-    crate::bench::measurement::EndpointSet {
+) -> crate::bench::annotation::distance::EndpointSet {
+    crate::bench::annotation::distance::EndpointSet {
         node: id,
         item: "distance #0".to_string(),
         side,
@@ -1326,7 +1332,7 @@ fn the_endpoint_fields_are_greyed_while_a_step_would_be_refused() {
     use crate::background::{Finished, Operation};
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state
         .start_background_task(
@@ -1401,7 +1407,7 @@ fn a_new_measurement_says_how_to_finish_it() {
 
     // B placed: its block has fields and no instructions, and the result no
     // longer says it is missing.
-    state.set_endpoint(&crate::bench::measurement::EndpointSet {
+    state.set_endpoint(&crate::bench::annotation::distance::EndpointSet {
         node: id,
         item: label.clone(),
         side: EndpointSide::B,
@@ -1442,7 +1448,7 @@ fn a_pixel_field_fits_its_coordinate() {
             EndpointSide::A,
             image,
             [117.847664, y],
-            crate::bench::measurement::EndpointMove::Set,
+            crate::bench::annotation::distance::EndpointMove::Set,
         )
         .unwrap();
     let value = pixel_text(117.847664);
@@ -1602,7 +1608,7 @@ fn an_unplaced_endpoint_s_instruction_is_not_justified() {
 fn the_panel_and_the_drawing_share_one_item_reading() {
     let (mut state, id) = measured_state(Some("m"));
     let put = state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     // The drawing alone resolves it once, however many frames and views.
     for show_all in [false, true, false] {
@@ -1637,7 +1643,7 @@ fn the_panel_and_the_drawing_share_one_item_reading() {
 fn auto_commit_hides_commit_while_the_row_holds_the_item() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let (mut panel, ctx) = settled(&state);
     let toolbar: Vec<&str> = panel.toolbar().iter().map(|(t, _)| t.as_str()).collect();
@@ -1647,7 +1653,7 @@ fn auto_commit_hides_commit_while_the_row_holds_the_item() {
     assert!(
         texts
             .iter()
-            .any(|t| t == crate::bench::measurement::AUTO_COMMIT_LABEL),
+            .any(|t| t == crate::bench::annotation::distance::AUTO_COMMIT_LABEL),
         "{texts:?}"
     );
     let at = panel.auto_commit_box().expect("the box was drawn").center();
@@ -1677,7 +1683,7 @@ fn a_refused_auto_commit_shows_its_refusal_under_the_toolbar() {
     use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_measurement_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     state
         .open_camera_model_proposal(crate::scene::CameraRef::new(id, 0), None)

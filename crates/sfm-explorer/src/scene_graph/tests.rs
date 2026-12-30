@@ -5429,7 +5429,7 @@ fn the_measurements_group_appears_only_on_a_node_with_measurements() {
         .hit_rect(row_id(plain, "measurement_distance_0"))
         .is_none());
 
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (mut panel, ctx) = settled(&mut state);
     assert!(drawn(&ctx, row_id(id, "measurements")));
     for i in 0..5 {
@@ -5455,11 +5455,11 @@ fn the_measurements_group_appears_only_on_a_node_with_measurements() {
 /// double-click asks for it to be opened, which the panel keeps for `app.rs`.
 #[test]
 fn a_measurement_rows_click_selects_it_and_its_double_click_opens_it() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "measurement_distance_1");
     let response = click(&mut panel, &ctx, &mut state, row);
-    let measurement = crate::measurements::MeasurementRef::distance(id, 1);
+    let measurement = crate::annotations::distance::DistanceRef::new(id, 1);
     assert_eq!(response.select_annotation, Some(measurement.into()));
     assert_eq!(response.open_measurement, None);
     assert_eq!(response.select_image, None);
@@ -5478,7 +5478,7 @@ fn a_measurement_rows_click_selects_it_and_its_double_click_opens_it() {
 /// `app.rs`.
 #[test]
 fn a_right_click_on_a_measurement_row_selects_nothing() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (mut panel, ctx) = settled(&mut state);
     let pos = panel
         .hit_rect(row_id(id, "measurement_distance_1"))
@@ -5516,7 +5516,7 @@ fn a_right_click_on_a_measurement_row_selects_nothing() {
 /// opened on rather than the selection.
 #[test]
 fn the_scale_to_median_measurement_entry_is_live_on_a_measured_node() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state.append_node(file_node("/runs/run_b.sfmr", 8, "IMG"));
     let other = state.scene[1].id;
     state.selected_recon = Some(other);
@@ -5590,8 +5590,8 @@ fn the_scale_entry_is_greyed_on_a_node_with_no_measurements() {
 
 #[test]
 fn the_scale_entry_is_greyed_where_no_measurement_gives_a_factor() {
-    let recon = crate::measurements::fixture::keeping(
-        crate::measurements::fixture::measured_reconstruction(Some("m")),
+    let recon = crate::annotations::distance::fixture::keeping(
+        crate::annotations::distance::fixture::measured_reconstruction(Some("m")),
         &[2, 3],
     );
     let mut state = AppState::new();
@@ -5615,7 +5615,7 @@ fn the_scale_entry_is_greyed_where_no_measurement_gives_a_factor() {
 
 #[test]
 fn the_scale_entry_is_greyed_while_the_node_is_busy() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (open, held) = std::sync::mpsc::channel::<()>();
     state
         .start_background_task(
@@ -5640,7 +5640,7 @@ fn the_scale_entry_is_greyed_while_the_node_is_busy() {
 
 #[test]
 fn the_scale_entry_is_greyed_while_a_camera_model_proposal_is_open() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
         .open_camera_model_proposal(crate::scene::CameraRef::new(id, 0), None)
         .expect("opens");
@@ -5758,11 +5758,11 @@ fn a_ctrl_click_on_a_row_reports_the_ctrl_click() {
 /// Ctrl double-click puts nothing on the bench and opens no panel.
 #[test]
 fn a_ctrl_click_on_a_measurement_row_reports_the_ctrl_click() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "measurement_distance_1");
     let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
-    let measurement = crate::measurements::MeasurementRef::distance(id, 1);
+    let measurement = crate::annotations::distance::DistanceRef::new(id, 1);
     assert_eq!(response.select_annotation, Some(measurement.into()));
     assert_eq!(response.click, Click::Toggle);
 
@@ -5824,7 +5824,7 @@ fn the_annotations_group_appears_only_on_a_node_with_annotations() {
     assert!(!drawn(&ctx, row_id(plain, "annotations")));
     assert!(panel.hit_rect(row_id(plain, "annotation_edge_0")).is_none());
 
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     let (mut panel, ctx) = settled(&mut state);
     assert!(drawn(&ctx, row_id(id, "annotations")));
     for i in 0..3 {
@@ -5850,7 +5850,7 @@ fn the_annotations_group_appears_only_on_a_node_with_annotations() {
 /// tangent and flagged sides, then the gesture.
 #[test]
 fn hovering_an_annotation_row_lists_its_vertices() {
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     let (mut panel, ctx) = settled(&mut state);
     let row = panel
         .hit_rect(row_id(id, "annotation_edge_1"))
@@ -5879,7 +5879,7 @@ fn the_annotations_group_sits_after_the_measurements_group() {
         surface_left: true,
         surface_right: false,
     };
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[EdgeAnnotationRow {
         vertices: vec![vertex(0), vertex(1)],
         label: "ridge".into(),
@@ -5912,7 +5912,7 @@ fn the_annotations_group_sits_after_the_measurements_group() {
 /// one drawn selected.
 #[test]
 fn an_annotation_rows_click_selects_it_and_nothing_else() {
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "annotation_edge_1");
     let edge = crate::annotations::EdgeRef::new(id, 1);
@@ -6008,9 +6008,9 @@ fn rows_drawn_selected(
 /// on a measurement's row leaves the edge's.
 #[test]
 fn one_measurements_or_annotations_row_is_drawn_selected() {
-    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     let (mut panel, ctx) = settled(&mut state);
-    let distance = crate::measurements::MeasurementRef::distance(id, 1);
+    let distance = crate::annotations::distance::DistanceRef::new(id, 1);
     let edge = crate::annotations::EdgeRef::new(id, 2);
     let mut drawn = |state: &mut AppState| {
         (
@@ -6031,7 +6031,7 @@ fn one_measurements_or_annotations_row_is_drawn_selected() {
 /// and *Delete* asks for it to be deleted.
 #[test]
 fn a_right_click_on_an_annotation_row_selects_nothing_and_opens_its_menu() {
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     let edge = crate::annotations::EdgeRef::new(id, 1);
     let (mut panel, ctx) = settled(&mut state);
     let pos = panel
@@ -6094,7 +6094,7 @@ fn a_right_click_on_an_annotation_row_selects_nothing_and_opens_its_menu() {
 #[test]
 fn an_annotation_rows_delete_is_greyed_while_the_node_is_busy() {
     use crate::background::{Finished, Operation};
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     state
         .start_background_task(
             Operation::BENCH_FIT,
@@ -6139,7 +6139,7 @@ fn an_annotation_rows_delete_is_greyed_while_the_node_is_busy() {
 /// it asks for nothing to be put on the bench.
 #[test]
 fn a_ctrl_double_click_on_an_annotation_row_opens_nothing() {
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "annotation_edge_1");
     let pos = panel.hit_rect(row).expect("the row was drawn").center();
@@ -6157,7 +6157,7 @@ fn a_ctrl_double_click_on_an_annotation_row_opens_nothing() {
 /// and its vertex count, and a click on its row reports the item.
 #[test]
 fn an_annotation_item_is_listed_under_bench_annotations() {
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     let (mut panel, ctx) = settled(&mut state);
     assert_eq!(
         bench_titles(&mut panel, &ctx, &mut state),
@@ -6191,7 +6191,7 @@ fn an_annotation_item_is_listed_under_bench_annotations() {
 /// the dock hands to `AppState::click_annotation`.
 #[test]
 fn a_ctrl_click_on_an_annotation_row_reports_the_ctrl_click() {
-    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::edged_state();
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, "annotation_edge_1");
     let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);

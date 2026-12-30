@@ -808,14 +808,14 @@ fn a_double_click_on_a_cluster_row_leaves_the_view_alone() {
 /// measurement with no finite endpoint leaves the view where it is.
 #[test]
 fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
-    use crate::measurements::MeasurementRef;
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    use crate::annotations::distance::DistanceRef;
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state.hide_panel(crate::dock::Tab::AnnotationView);
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     let orientation = viewer.camera.camera.orientation;
-    let measurement = MeasurementRef::distance(id, 0);
+    let measurement = DistanceRef::new(id, 0);
     super::apply_measurement_open(&mut state, &mut viewer, measurement, 0.0);
-    assert_eq!(state.selected_measurement(), Some(measurement));
+    assert_eq!(state.selected_distance(), Some(measurement));
     assert!(state.is_panel_open(crate::dock::Tab::AnnotationView));
     let (position, end_orientation, _, camera_view) =
         viewer.transition_end().expect("the view moves");
@@ -826,7 +826,7 @@ fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
     assert_eq!(camera_view, None);
     let aspect = 16.0 / 9.0;
     let tan_y = (viewer.camera.vertical_fov(aspect) / 2.0).tan();
-    for p in crate::measurements::world_endpoints(&state.scene, measurement) {
+    for p in crate::annotations::distance::world_endpoints(&state.scene, measurement) {
         let local = end_orientation * (p - position);
         let depth = -local.z;
         assert!(depth > 0.0);
@@ -842,11 +842,11 @@ fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
     // has no endpoint, and the view stays where it is.
     let mut one = crate::viewer_3d::Viewer3D::new();
     let distance = one.camera.camera.target_distance;
-    super::apply_measurement_open(&mut state, &mut one, MeasurementRef::distance(id, 3), 0.0);
+    super::apply_measurement_open(&mut state, &mut one, DistanceRef::new(id, 3), 0.0);
     let (_, _, end_distance, _) = one.transition_end().expect("the view centres the endpoint");
     assert_eq!(end_distance, distance);
     let mut still = crate::viewer_3d::Viewer3D::new();
-    super::apply_measurement_open(&mut state, &mut still, MeasurementRef::distance(id, 9), 0.0);
+    super::apply_measurement_open(&mut state, &mut still, DistanceRef::new(id, 9), 0.0);
     assert!(
         still.transition_end().is_none(),
         "the view moved for nothing"
@@ -859,11 +859,11 @@ fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
 #[test]
 fn opening_a_measurement_never_covers_the_scene_tree() {
     use crate::dock::Tab;
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     crate::test_support::dock_behind_the_scene_tree(&mut state, Tab::AnnotationView);
     assert_eq!(state.focused_item(), None);
     let mut viewer = crate::viewer_3d::Viewer3D::new();
-    let measurement = crate::measurements::MeasurementRef::distance(id, 0);
+    let measurement = crate::annotations::distance::DistanceRef::new(id, 0);
     super::apply_measurement_open(&mut state, &mut viewer, measurement, 0.0);
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
     assert!(state.panel_is_in_front(Tab::SceneGraph));
@@ -878,7 +878,7 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
     use crate::annotations::EdgeRef;
     use crate::background::{Finished, Operation};
     use crate::dock::Tab;
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     state.hide_panel(Tab::AnnotationView);
     assert!(!state.is_panel_open(Tab::AnnotationView));
     super::apply_annotation_open(&mut state, EdgeRef::new(id, 1));
@@ -911,7 +911,7 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
 fn opening_an_annotation_never_covers_the_scene_tree() {
     use crate::annotations::EdgeRef;
     use crate::dock::Tab;
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     crate::test_support::dock_behind_the_scene_tree(&mut state, Tab::AnnotationView);
     assert_eq!(state.focused_item(), None);
     super::apply_annotation_open(&mut state, EdgeRef::new(id, 1));

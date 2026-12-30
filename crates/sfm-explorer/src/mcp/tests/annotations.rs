@@ -1,13 +1,13 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The annotation tools on the fixture in `crate::annotations::fixture`:
+//! The annotation tools on the fixture in `crate::annotations::edge::fixture`:
 //! `get_scene`'s counts and selection block, `list_annotations` and
 //! `get_annotation`, their refusals, and what they list after an image is
 //! deleted and after the images are sorted.
 
 use super::*;
-use crate::annotations::fixture::{ALONG_X, SLANTED};
+use crate::annotations::edge::fixture::{ALONG_X, SLANTED};
 use crate::annotations::EdgeRef;
 use crate::bench::annotation::AnnotationStep;
 
@@ -16,14 +16,14 @@ const NO_NEIGHBOUR: &str = "no neighbouring vertex is in this vertex's image at 
                             nothing gives a direction there";
 
 fn edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::edged_state();
+    let (state, id) = crate::annotations::edge::fixture::edged_state();
     (state, id, Viewer3D::new())
 }
 
 /// The same edges on a reconstruction with embedded patches, whose bench
 /// takes every step.
 fn editable() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::editable_edged_state();
+    let (state, id) = crate::annotations::edge::fixture::editable_edged_state();
     (state, id, Viewer3D::new())
 }
 
@@ -247,7 +247,7 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
 /// without a panic: an edge has the vertices its columns hold.
 #[test]
 fn mismatched_columns_are_read_without_a_panic() {
-    let mut recon = crate::annotations::fixture::edged_reconstruction();
+    let mut recon = crate::annotations::edge::fixture::edged_reconstruction();
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
     edge.vertex_counts[2] = 50;
     edge.labels.truncate(2);
@@ -358,7 +358,7 @@ fn the_listing_follows_an_image_sort() {
     let mut state = AppState::new();
     state.append_node(crate::scene::SceneNode::from_path(
         std::path::Path::new("edged.sfmr"),
-        crate::annotations::fixture::with_edges(reversed),
+        crate::annotations::edge::fixture::with_edges(reversed),
     ));
     let mut viewer = Viewer3D::new();
     let places = |state: &mut AppState, viewer: &mut Viewer3D| -> Vec<(u64, String)> {
@@ -861,7 +861,7 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
 
 /// A reconstruction that stores five measurements and three edges.
 fn measured_and_edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     (state, id, Viewer3D::new())
 }
 
@@ -987,7 +987,7 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
 fn a_selection_tool_selects_a_vertex_the_annotation_has() {
     let (mut state, id, mut viewer) = measured_and_edged();
     let vertices =
-        crate::annotations::edge_rows(&state.node(id).unwrap().recon().image_set.annotations)
+        crate::annotations::edge::edge_rows(&state.node(id).unwrap().recon().image_set.annotations)
             .remove(1)
             .vertices;
     let last = vertices.len() - 1;
@@ -1230,7 +1230,7 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
     );
     assert_eq!(state.selected_edge(), None);
 
-    let mut recon = crate::annotations::fixture::edged_reconstruction();
+    let mut recon = crate::annotations::edge::fixture::edged_reconstruction();
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
     edge.vertex_counts[2] = 50;
     edge.labels.truncate(2);

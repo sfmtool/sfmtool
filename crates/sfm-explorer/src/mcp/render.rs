@@ -116,7 +116,7 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         "world_space_unit": recon.metadata.world_space_unit,
         // How many measurements of each kind the version on screen stores,
         // which list_measurements lists.
-        "measurement_counts": super::measurements::counts(node.edited()),
+        "measurement_counts": super::annotations::distance::counts(node.edited()),
         // The same for the stored annotations, which list_annotations lists.
         "annotation_counts": super::annotations::counts(node.edited()),
         "transformed": node.has_transform(),
@@ -245,7 +245,7 @@ pub(super) fn selection(state: &AppState) -> Value {
         // at that index within its kind's rows.
         "annotation": state.selected_annotation.map(|annotation| json!({
             "reconstruction_label": label_of(state, annotation.recon()),
-            "annotation_kind": annotation.kind_name(),
+            "annotation_kind": annotation.kind().name(),
             "annotation_index": annotation.index(),
         })),
         // The selected vertex of the focused annotation item, or of

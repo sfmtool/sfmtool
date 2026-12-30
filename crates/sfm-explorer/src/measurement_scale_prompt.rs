@@ -28,8 +28,8 @@ use sfmtool_core::reconstruction::measurement_scale::{
 };
 use sfmtool_core::LengthUnit;
 
+use crate::annotations::distance::{self, DistanceRef, DistanceRow};
 use crate::histogram::{self, Histogram};
-use crate::measurements::{self, DistanceRow, MeasurementRef};
 use crate::scene::{ReconId, SceneNode};
 
 #[cfg(test)]
@@ -122,7 +122,7 @@ pub(crate) fn default_unit(node: &SceneNode) -> LengthUnit {
         .find_map(|unit| node_scale(node, unit).ok())
         .map(|scale| scale.factors.iter().map(|f| f.index).collect())
         .unwrap_or_default();
-    let rows = measurements::distance_rows(node.edited().measurements());
+    let rows = distance::distance_rows(node.edited().measurements());
     let count = |unit: LengthUnit| {
         usable
             .iter()
@@ -148,7 +148,7 @@ pub(crate) fn number_text(value: f64) -> String {
     let rounded = format!("{value:.3e}").parse::<f64>().unwrap_or(value);
     let magnitude = rounded.abs();
     if rounded == 0.0 || !rounded.is_finite() || (1e-4..1e7).contains(&magnitude) {
-        measurements::significant(rounded, 4)
+        distance::significant(rounded, 4)
     } else {
         format!("{value:.3e}")
     }
@@ -164,7 +164,7 @@ pub(crate) fn percent_text(percent: f64) -> String {
 /// A signed percentage, `+0.42` or `−0.20`, with `+0.00` for one that rounds to
 /// zero, as the table prints deviations.
 pub(crate) fn signed_percent_text(percent: f64) -> String {
-    measurements::signed(percent, 2)
+    distance::signed(percent, 2)
 }
 
 /// `1 scene unit = 2.716 mm`: what the factor says, in words.
@@ -221,7 +221,7 @@ impl ScaleView {
             label: node.label.clone(),
             file_unit: node.recon().metadata.world_space_unit.clone(),
             unit,
-            rows: measurements::distance_rows(node.edited().measurements()),
+            rows: distance::distance_rows(node.edited().measurements()),
             scale: node_scale(node, unit),
         }
     }
@@ -229,7 +229,7 @@ impl ScaleView {
     /// `Distance #4  paw width`: a measurement's title and its label, the
     /// label left out where it is empty.
     pub(crate) fn title(&self, recon: ReconId, index: usize) -> String {
-        let title = MeasurementRef::distance(recon, index).title();
+        let title = DistanceRef::new(recon, index).title();
         match self.rows.get(index) {
             Some(row) if !row.label.is_empty() => format!("{title}  {}", row.label),
             _ => title,
@@ -251,7 +251,7 @@ impl ScaleView {
                 (Some(std), Some(percent)) => format!(
                     "Standard deviation {} ({}% of the median)",
                     n(std),
-                    measurements::significant(percent, 3)
+                    distance::significant(percent, 3)
                 ),
                 _ => "Standard deviation: none for a single measurement".to_string(),
             },
@@ -269,7 +269,7 @@ impl ScaleView {
         }) {
             lines.push(format!(
                 "Largest deviation {}% ({})",
-                measurements::signed(worst.deviation_percent, 2),
+                distance::signed(worst.deviation_percent, 2),
                 self.title(recon, worst.index)
             ));
         }
@@ -295,7 +295,7 @@ impl ScaleView {
         Some(format!(
             "{} The measurements disagree: {them} more than {SCALE_DISAGREEMENT_PERCENT}% from \
              the median. Check their endpoints before applying.",
-            measurements::WARNING
+            distance::WARNING
         ))
     }
 
@@ -451,7 +451,7 @@ fn body(ui: &mut egui::Ui, recon: ReconId, view: &ScaleView) {
     ui.add_space(6.0);
 
     let shown = deviation_histogram(scale);
-    let value = |v: f64| format!("{}%", measurements::signed(v, 2));
+    let value = |v: f64| format!("{}%", distance::signed(v, 2));
     let name = |i: usize| format!("#{i}");
     let labels = histogram::Labels {
         component: "deviation from the median",
@@ -609,12 +609,12 @@ fn factor_table(
                         ui.label(cell(stated));
                         ui.label(cell(format!(
                             "{} su",
-                            measurements::significant(f.scene_distance, 4)
+                            distance::significant(f.scene_distance, 4)
                         )));
                         ui.label(cell(number_text(f.factor)));
                         ui.label(cell(format!(
                             "{}%",
-                            measurements::signed(f.deviation_percent, 2)
+                            distance::signed(f.deviation_percent, 2)
                         )));
                         ui.end_row();
                     }

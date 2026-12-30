@@ -20,7 +20,7 @@ use eframe::egui;
 
 use super::measurements::EDIT_ON_BENCH_LABEL;
 use super::{row_id, NodeContext, TreeOutput, ROW_HEIGHT};
-use crate::annotations::{self, EdgeRef};
+use crate::annotations::{edge, EdgeRef};
 use crate::click::Click;
 use crate::scene::SceneNode;
 
@@ -42,8 +42,7 @@ pub(super) fn show_annotations_group(
     ctx: &NodeContext,
     out: &mut TreeOutput,
 ) {
-    let stored = node.edited().annotations();
-    let rows = annotations::edge_rows(stored);
+    let rows = edge::edge_rows(node.edited().annotations());
     if rows.is_empty() {
         return;
     }
@@ -58,7 +57,7 @@ pub(super) fn show_annotations_group(
         let title = ui.add(
             egui::Label::new(format!(
                 "Annotations ({})",
-                annotations::annotation_count(stored)
+                crate::annotations::AnnotationKind::Edge.count(node.edited())
             ))
             .selectable(false),
         );
@@ -67,7 +66,7 @@ pub(super) fn show_annotations_group(
     header.body(|ui| {
         for (index, row) in rows.iter().enumerate() {
             let annotation = EdgeRef::new(id, index);
-            let text = annotations::row_text(annotation, row);
+            let text = edge::row_text(annotation, row);
             let selected = ctx.selected_edge == Some(annotation);
             let response = ui
                 .push_id(("annotation", index), |ui| {
@@ -125,10 +124,10 @@ fn row_hover(
         .map(|(index, vertex)| {
             let [x, y] = vertex.xy;
             let [tx, ty] = vertex.tangent_xy;
-            let sides = annotations::sides_words(vertex.surface_left, vertex.surface_right);
+            let sides = edge::sides_words(vertex.surface_left, vertex.surface_right);
             format!(
                 "Vertex {index}: {} at ({x:.1}, {y:.1}), tangent ({tx:.2}, {ty:.2}), {sides}",
-                crate::measurements::image_name(recon, vertex.image)
+                crate::annotations::distance::image_name(recon, vertex.image)
             )
         })
         .collect();

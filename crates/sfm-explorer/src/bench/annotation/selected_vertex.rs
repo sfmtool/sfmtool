@@ -10,11 +10,11 @@ use sfmtool_core::bench::{EditableAnnotation, ItemId, ItemKind};
 use sfmtool_core::EdgeVertex;
 
 use crate::action_log::Kind;
-use crate::annotations::{self, AnnotationRef, EdgeRef};
+use crate::annotations::distance::{EndpointSide, RowEndpoint};
+use crate::annotations::{edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::AnnotationStep;
 use crate::bench::FocusedItem;
 use crate::click::Click;
-use crate::measurements::{EndpointSide, RowEndpoint};
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 
@@ -281,16 +281,14 @@ impl AppState {
     /// hold it.
     fn vertices_of(&self, of: VertexOwner) -> Option<Vertices> {
         match of {
-            VertexOwner::Stored(AnnotationRef::Measurement(measurement)) => {
+            VertexOwner::Stored(AnnotationRef::Distance(measurement)) => {
                 let row = self.distance_row(measurement)?;
                 let endpoints = EndpointSide::BOTH.map(|side| row.endpoint(side));
                 Some(Vertices::Distance(endpoints))
             }
             VertexOwner::Stored(AnnotationRef::Edge(edge)) => {
                 let stored = self.node(edge.recon)?.edited().annotations();
-                let row = annotations::edge_rows(stored)
-                    .into_iter()
-                    .nth(edge.index())?;
+                let row = edge::edge_rows(stored).into_iter().nth(edge.index())?;
                 Some(Vertices::Edge(row.vertices))
             }
             VertexOwner::Item(item) => {
@@ -458,7 +456,7 @@ impl AppState {
         };
         self.selected_vertex = None;
         let distance = match selected.of {
-            VertexOwner::Stored(annotation) => matches!(annotation, AnnotationRef::Measurement(_)),
+            VertexOwner::Stored(annotation) => matches!(annotation, AnnotationRef::Distance(_)),
             VertexOwner::Item(_) => self.focused_item_kind() == Some(ItemKind::Measurement),
         };
         let text = if distance {

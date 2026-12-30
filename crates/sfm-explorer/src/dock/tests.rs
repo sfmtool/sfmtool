@@ -235,7 +235,7 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
 /// inside the panel.
 #[test]
 fn the_side_controls_wrap_as_one_group_unless_the_panel_is_narrower() {
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     state
         .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .unwrap();
@@ -600,9 +600,9 @@ fn an_image_detail_sighting_edit_starts_no_sequence() {
 /// double-click on a Track View row does.
 #[test]
 fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
-    use crate::measurements::{EndpointSide, MeasurementRef};
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 1);
+    use crate::annotations::distance::{DistanceRef, EndpointSide};
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
+    let measurement = DistanceRef::new(id, 1);
     let row = state.distance_row(measurement).expect("row 1");
     let image = ImageRef::new(id, row.image(EndpointSide::B) as usize);
     let [x, y] = row.pixel(EndpointSide::B);
@@ -653,7 +653,7 @@ fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
 #[test]
 fn a_vertex_rows_gestures_select_and_look_through_its_image() {
     use crate::click::Click;
-    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     let edge = crate::annotations::EdgeRef::new(id, 1);
     let image = ImageRef::new(id, 1);
     let pixel = [13.0, 20.0];
@@ -718,7 +718,7 @@ fn vertex_at(image: ImageRef) -> crate::measurement_marks::VertexTarget {
 fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     use crate::click::Click;
     use crate::measurement_marks::MeasurementGesture;
-    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     let edge = crate::annotations::EdgeRef::new(id, 1);
     let mut track_view = TrackView::new();
     let mut apply = |state: &mut AppState, gesture| {
@@ -760,7 +760,7 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
 #[test]
 fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
     use crate::measurement_marks::MeasurementGesture;
-    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     let origin = crate::annotations::EdgeRef::new(id, 1);
     let other = crate::annotations::EdgeRef::new(id, 0);
     state.put_annotation_on_bench(origin).unwrap();
@@ -794,7 +794,7 @@ fn an_edge_items_gestures_reach_their_steps() {
     use crate::bench::annotation::AnnotationStep;
     use crate::click::Click;
     use crate::measurement_marks::MeasurementGesture;
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     state
         .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .unwrap();
@@ -893,7 +893,7 @@ fn an_edges_requests_reach_their_steps() {
     use crate::annotation_view::AnnotationViewResponse;
     use crate::annotations::EdgeRef;
     use crate::bench::annotation::AnnotationStep;
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     let mut track_view = TrackView::new();
     let mut apply = |state: &mut AppState, response: AnnotationViewResponse| {
         with_tabs(state, &mut track_view, |tabs, ui| {
@@ -927,7 +927,7 @@ fn an_edges_requests_reach_their_steps() {
     state.step_bench_annotation(id, "edge #1", &step).unwrap();
     let label = |state: &AppState| {
         let node = state.node(id).unwrap();
-        crate::annotations::edge_rows(node.edited().annotations())[1]
+        crate::annotations::edge::edge_rows(node.edited().annotations())[1]
             .label
             .clone()
     };
@@ -971,7 +971,7 @@ fn an_edges_requests_reach_their_steps() {
 /// and a click there keeps it.
 #[test]
 fn a_viewed_row_s_ctrl_click_on_the_selected_image_clears_it() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     let image = ImageRef::new(id, 1);
     state.select_image(Some(image));
     let camera = state.selected_camera;
@@ -998,10 +998,10 @@ fn a_viewed_row_s_ctrl_click_on_the_selected_image_clears_it() {
 /// refuses is a failed row in the step's words.
 #[test]
 fn the_measurement_header_fields_reach_their_steps() {
-    use crate::measurements::MeasurementRef;
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    use crate::annotations::distance::DistanceRef;
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let mut track_view = TrackView::new();
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
@@ -1049,12 +1049,12 @@ fn the_measurement_header_fields_reach_their_steps() {
 /// bench version, labelled by the two images, moving the endpoint.
 #[test]
 fn a_switch_popup_row_reaches_its_step() {
-    use crate::measurements::{EndpointSide, MeasurementRef};
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    use crate::annotations::distance::{DistanceRef, EndpointSide};
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_measurement_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let before = state.node(id).unwrap().history.versions().len();
     let mut track_view = TrackView::new();
@@ -1090,13 +1090,13 @@ fn a_switch_popup_row_reaches_its_step() {
 /// number is the failed row the panel wrote.
 #[test]
 fn the_endpoint_fields_reach_their_step() {
-    use crate::bench::measurement::EndpointSet;
-    use crate::measurements::{EndpointSide, MeasurementRef};
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    use crate::annotations::distance::{DistanceRef, EndpointSide};
+    use crate::bench::annotation::distance::EndpointSet;
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_measurement_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let set = |pixel: [f64; 2]| EndpointSet {
         node: id,
@@ -1186,7 +1186,7 @@ fn dock_frame_with_pointer_in_the_middle(state: &mut AppState) {
 #[test]
 fn a_panel_that_produces_no_hover_clears_both_hover_fields() {
     for tab in [Tab::EditHistory, Tab::ActionLog, Tab::BackgroundTasks] {
-        let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+        let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
         state.dock = egui_dock::DockState::new(vec![tab]);
         state.hovered_image = Some(ImageRef::new(id, 1));
         state.hovered_point = Some(PointRef::new(id, 0));
@@ -1202,7 +1202,7 @@ fn a_panel_that_produces_no_hover_clears_both_hover_fields() {
 /// in which no panel owns it.
 #[test]
 fn track_view_edited_mode_owns_both_hover_fields() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state.hovered_point = Some(PointRef::new(id, 0));
     let mut track_view = TrackView::new();
     let response = TrackBodyResponse {

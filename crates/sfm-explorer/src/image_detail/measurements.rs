@@ -245,7 +245,7 @@ impl ImageDetail {
                     && !press.click.toggles()
                 {
                     response.measurement_gesture = Some(MeasurementGesture::SetEndpoint(
-                        crate::bench::measurement::EndpointSet {
+                        crate::bench::annotation::distance::EndpointSet {
                             node: *node,
                             item: label.clone(),
                             side: *side,

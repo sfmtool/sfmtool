@@ -24,9 +24,7 @@ const WIDTHS: [(f32, bool); 5] = [
 /// The measurement fixture with long image names, in a node with a long
 /// label, as a file of a real dataset has.
 fn long_named_state() -> (AppState, ReconId) {
-    long_named(crate::measurements::fixture::measured_reconstruction(Some(
-        "m",
-    )))
+    long_named(crate::annotations::distance::fixture::measured_reconstruction(Some("m")))
 }
 
 /// `recon` with long image names, in a node with a long label.
@@ -177,7 +175,7 @@ fn the_read_only_panel_fits_every_width() {
     let (mut state, id) = long_named_state();
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "with nothing selected: {faults:#?}");
-    state.select_annotation(MeasurementRef::distance(id, 1));
+    state.select_annotation(DistanceRef::new(id, 1));
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "{faults:#?}");
 }
@@ -188,7 +186,7 @@ fn the_read_only_panel_fits_every_width() {
 fn the_edited_panel_fits_every_width() {
     let (mut state, id) = long_named_state();
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_measurement_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "{faults:#?}");
@@ -212,8 +210,8 @@ fn an_unplaced_endpoint_fits_every_width() {
 #[test]
 fn an_edge_fits_every_width() {
     use crate::annotations::EdgeRef;
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
-    let mut rows = crate::annotations::fixture::edges_in_three_images();
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
+    let mut rows = crate::annotations::edge::fixture::edges_in_three_images();
     rows[0].label = "ridge_of_the_roof".repeat(40);
     recon.image_set.annotations.edge = Some(sfmtool_core::EdgeAnnotationsData::from_rows(&rows));
     let (mut state, id) = long_named(recon);
@@ -239,11 +237,11 @@ fn an_edge_fits_every_width() {
 #[test]
 fn the_first_frame_at_a_new_width_fits_it() {
     let (mut state, id) = long_named_state();
-    state.select_annotation(MeasurementRef::distance(id, 1));
+    state.select_annotation(DistanceRef::new(id, 1));
     for editing in [false, true] {
         if editing {
             state
-                .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+                .put_measurement_on_bench(DistanceRef::new(id, 1))
                 .unwrap();
         }
         for (width, side_by_side) in WIDTHS {

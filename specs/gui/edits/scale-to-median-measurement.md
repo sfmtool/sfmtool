@@ -326,7 +326,7 @@ on the entry put it up for a screenshot.
 ## Testing
 
 `sfm-explorer` lib tests, headless, on the measurement fixture
-([measurements/fixture.rs](../../../crates/sfm-explorer/src/measurements/fixture.rs)),
+([annotations/distance/fixture.rs](../../../crates/sfm-explorer/src/annotations/distance/fixture.rs)),
 whose three usable measurements imply 1.02 m, 1.02 m and 1.2 m per scene unit,
 with one endpoint refused and one at infinity:
 

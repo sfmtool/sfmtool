@@ -212,7 +212,7 @@ fn reconstruction_label_schema() -> Value {
 fn measurement_kind_schema() -> Value {
     json!({
         "type": "string",
-        "enum": crate::measurements::MeasurementKind::ALL.map(|kind| kind.name()),
+        "enum": sfmtool_core::bench::MeasurementKind::ALL.map(|kind| kind.name()),
         "description": "The kind of measurement, the subsection of the file's measurements \
                         its index counts in. Defaults to distance, the one kind.",
     })
@@ -223,7 +223,7 @@ fn measurement_kind_schema() -> Value {
 fn annotation_kind_schema() -> Value {
     json!({
         "type": "string",
-        "enum": crate::annotations::AnnotationKind::ALL.map(|kind| kind.name()),
+        "enum": sfmtool_core::bench::AnnotationKind::ALL.map(|kind| kind.name()),
         "description": "The kind of annotation, the subdirectory of the file's annotations \
                         section its index counts in. Defaults to edge, the one kind.",
     })

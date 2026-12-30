@@ -1682,8 +1682,11 @@ impl Args<'_> {
     }
 
     /// The endpoint `name` spells on the wire, `a` or `b`.
-    fn endpoint_side(&self, name: &str) -> Result<crate::measurements::EndpointSide, ToolError> {
-        crate::measurements::EndpointSide::from_wire_name(name).ok_or_else(|| {
+    fn endpoint_side(
+        &self,
+        name: &str,
+    ) -> Result<crate::annotations::distance::EndpointSide, ToolError> {
+        crate::annotations::distance::EndpointSide::from_wire_name(name).ok_or_else(|| {
             self.error(format!(
                 "does not know the endpoint {name:?} — expected a or b."
             ))
@@ -1707,10 +1710,10 @@ impl Args<'_> {
 
     /// The `measurement_kind` a measurement tool names, `distance` when it
     /// names none.
-    fn measurement_kind(&self) -> Result<crate::measurements::MeasurementKind, ToolError> {
+    fn measurement_kind(&self) -> Result<sfmtool_core::bench::MeasurementKind, ToolError> {
         match self.optional_string("measurement_kind")? {
-            None => Ok(crate::measurements::MeasurementKind::Distance),
-            Some(name) => crate::measurements::MeasurementKind::from_name(&name).ok_or_else(|| {
+            None => Ok(sfmtool_core::bench::MeasurementKind::Distance),
+            Some(name) => sfmtool_core::bench::MeasurementKind::from_name(&name).ok_or_else(|| {
                 self.error(format!(
                     "does not know the measurement_kind {name:?} — expected distance."
                 ))
@@ -1720,10 +1723,10 @@ impl Args<'_> {
 
     /// The `annotation_kind` an annotation tool names, `edge` when it names
     /// none.
-    fn annotation_kind(&self) -> Result<crate::annotations::AnnotationKind, ToolError> {
+    fn annotation_kind(&self) -> Result<sfmtool_core::bench::AnnotationKind, ToolError> {
         match self.optional_string("annotation_kind")? {
-            None => Ok(crate::annotations::AnnotationKind::Edge),
-            Some(name) => crate::annotations::AnnotationKind::from_name(&name).ok_or_else(|| {
+            None => Ok(sfmtool_core::bench::AnnotationKind::Edge),
+            Some(name) => sfmtool_core::bench::AnnotationKind::from_name(&name).ok_or_else(|| {
                 self.error(format!(
                     "does not know the annotation_kind {name:?} — expected edge."
                 ))

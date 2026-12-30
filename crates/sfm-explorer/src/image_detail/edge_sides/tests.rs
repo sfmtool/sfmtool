@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The side controls of Image Detail's toolbar, on the fixture in
-//! [`crate::annotations::fixture`]: when they are there, what they show, the
+//! [`crate::annotations::edge::fixture`]: when they are there, what they show, the
 //! step a click asks for, and why they are greyed.
 
 use super::*;
-use crate::annotations::fixture::editable_edged_state;
+use crate::annotations::edge::fixture::editable_edged_state;
 use crate::annotations::EdgeRef;
 use crate::click::Click;
 

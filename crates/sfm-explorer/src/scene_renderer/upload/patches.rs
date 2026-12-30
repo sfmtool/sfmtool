@@ -831,7 +831,7 @@ pub(super) fn marched_surface(
 /// drawn as its flat square under every style ([`marched_surface`]'s rule):
 /// the stored codes with every texel whose alpha is `0` excluded. What the 3D
 /// view reads a pointer onto a drawn surface with
-/// (`crate::measurements::texel_under_ray`), so it meets the surface the
+/// (`crate::annotations::distance::texel_under_ray`), so it meets the surface the
 /// Patches style draws.
 pub(crate) fn marched_codes(
     heights: ndarray::ArrayView2<'_, i8>,

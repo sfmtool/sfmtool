@@ -304,18 +304,18 @@ impl AppState {
 }
 
 // Measurement items, in
-// [bench/measurement.rs](../../crates/sfm-explorer/src/bench/measurement.rs)
+// [bench/annotation/distance.rs](../../crates/sfm-explorer/src/bench/annotation/distance.rs)
 // (§ "Measurement items").
 impl AppState {
     /// The row a measurement item's origin names at the cursor.
     pub(crate) fn resolved_measurement_origin(&self, node: &SceneNode,
                                               item: &EditableMeasurement) -> Option<u32>;
     /// The item that came from a stored measurement, by its label.
-    pub(crate) fn bench_item_from_measurement(&self, measurement: MeasurementRef)
+    pub(crate) fn bench_item_from_measurement(&self, measurement: DistanceRef)
         -> Option<String>;
     /// Put a stored measurement on the bench and focus it, or focus the item
     /// already there.
-    pub(crate) fn put_measurement_on_bench(&mut self, measurement: MeasurementRef)
+    pub(crate) fn put_measurement_on_bench(&mut self, measurement: DistanceRef)
         -> Result<PutMeasurement, String>;
     /// Put a new measurement item on the bench with endpoint A at `pixel` of
     /// `image`, and focus it; its label, and what became of the commit
@@ -352,7 +352,7 @@ impl AppState {
     pub(crate) fn commit_bench_measurement(&mut self, id: ReconId, label: &str)
         -> Result<MeasurementCommitted, String>;
     /// A direct edit of the reconstruction, not a bench step.
-    pub(crate) fn delete_measurement(&mut self, measurement: MeasurementRef)
+    pub(crate) fn delete_measurement(&mut self, measurement: DistanceRef)
         -> Result<(), String>;
 }
 
@@ -2102,7 +2102,7 @@ An agent gets the same bench a human does, through fifty-one MCP tools
 ([mcp-server.md](mcp-server.md) § "The bench family"), in
 [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs) and, for a
 measurement item,
-[mcp/measurements.rs](../../crates/sfm-explorer/src/mcp/measurements.rs),
+[mcp/annotations/distance.rs](../../crates/sfm-explorer/src/mcp/annotations/distance.rs),
 and for an annotation item
 [mcp/annotations.rs](../../crates/sfm-explorer/src/mcp/annotations.rs).
 **Each one is one of
@@ -2748,7 +2748,7 @@ takes back by id; a pixel every member refuses is a tool error whose lines are
 each member's stage in the order tried; and a pixel off the photograph is
 refused in the call with no task.
 
-[bench/measurement/tests.rs](../../crates/sfm-explorer/src/bench/measurement/tests.rs),
+[bench/annotation/distance/tests.rs](../../crates/sfm-explorer/src/bench/annotation/distance/tests.rs),
 headless, over the measurement fixture of
 [annotation-view.md](annotation-view.md) § "Artificial measurements", covers
 measurement items: a put and a second put of the same row, the selection a
@@ -2851,7 +2851,7 @@ measurement tool refusing an annotation item.
 The one selection of a stored annotation is covered on a
 reconstruction that stores five measurements and three edges
 (`annotations::fixture::measured_and_edged_state`).
-`annotations/tests/one_selection.rs`: selecting an edge deselecting the
+`annotations/tests.rs`: selecting an edge deselecting the
 selected measurement and its endpoint, and the reverse, each with one
 `Selected …` row; a Ctrl-click replacing the other kind and then clearing the
 selection; `clear_selection` clearing either kind; a stored row of the other

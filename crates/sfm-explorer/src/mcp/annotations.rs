@@ -21,14 +21,17 @@ use sfmtool_core::bench::{
 };
 use sfmtool_core::EdgeAnnotationRow;
 
-use super::measurements::insert_auto_commit;
 use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
-use crate::annotations::{self, AnnotationKind, AnnotationRef, EdgeRef};
+use crate::annotations::{distinct_images, edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::{
     a_measurement_not_an_edge, a_track_not_an_annotation, AnnotationCommitted, AnnotationStep,
 };
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
+use distance::insert_auto_commit;
+use sfmtool_core::bench::AnnotationKind;
+
+pub(super) mod distance;
 
 /// `list_annotations`: every annotation of every kind of one reconstruction,
 /// each as its Scene tree row shows it.
@@ -36,7 +39,7 @@ pub(super) fn list_annotations(state: &AppState, reconstruction_label: Option<&s
     let id = resolve_reconstruction(state, reconstruction_label)?;
     let node = state.node(id).expect("just resolved");
     let stored = node.edited().annotations();
-    let listed: Vec<Value> = annotations::edge_rows(stored)
+    let listed: Vec<Value> = edge::edge_rows(stored)
         .iter()
         .enumerate()
         .map(|(index, row)| summary(EdgeRef::new(id, index), row))
@@ -75,7 +78,7 @@ pub(super) fn get_annotation(
     let annotation = resolve_annotation(state, id, kind, index)?;
     let node = state.node(id).expect("just resolved");
     let row = match kind {
-        AnnotationKind::Edge => annotations::edge_rows(node.edited().annotations())
+        AnnotationKind::Edge => edge::edge_rows(node.edited().annotations())
             .into_iter()
             .nth(index)
             .expect("resolved against the rows"),
@@ -214,7 +217,7 @@ pub(super) fn bench_entry(
 
 /// How many different images the vertices of an annotation item are in.
 fn item_image_count(annotation: &EditableAnnotation) -> usize {
-    annotations::distinct_images(
+    distinct_images(
         annotation
             .as_edge()
             .into_iter()
@@ -542,9 +545,9 @@ fn summary(annotation: EdgeRef, row: &EdgeAnnotationRow) -> Value {
         "annotation_kind": annotation.kind().name(),
         "annotation_index": annotation.index(),
         "label": row.label,
-        "row_text": annotations::row_text(annotation, row),
+        "row_text": edge::row_text(annotation, row),
         "vertex_count": row.vertices.len(),
-        "camera_image_count": annotations::distinct_images(
+        "camera_image_count": distinct_images(
             row.vertices.iter().map(|vertex| vertex.image),
         ),
     })

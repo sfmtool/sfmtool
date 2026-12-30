@@ -62,17 +62,17 @@ the reconstruction row's menu), [mcp-server.md](mcp-server.md) (the tools), and
 ## Interface
 
 The code is in
-[measurements.rs](../../crates/sfm-explorer/src/measurements.rs) (the
+[annotations/distance.rs](../../crates/sfm-explorer/src/annotations/distance.rs) (the
 reference, the readings and their text, and an item's live readings),
 [annotation_view.rs](../../crates/sfm-explorer/src/annotation_view.rs) (the
 panel and a measurement's body),
 [annotation_view/edge.rs](../../crates/sfm-explorer/src/annotation_view/edge.rs)
 (what it shows of an edge),
-[bench/measurement.rs](../../crates/sfm-explorer/src/bench/measurement.rs)
+[bench/annotation/distance.rs](../../crates/sfm-explorer/src/bench/annotation/distance.rs)
 (putting a measurement on the bench, the commit and the delete),
 [scene_graph/measurements.rs](../../crates/sfm-explorer/src/scene_graph/measurements.rs)
 (the Scene tree group),
-[mcp/measurements.rs](../../crates/sfm-explorer/src/mcp/measurements.rs) (the
+[mcp/annotations/distance.rs](../../crates/sfm-explorer/src/mcp/annotations/distance.rs) (the
 tools), and, for the drawing,
 [measurement_marks.rs](../../crates/sfm-explorer/src/measurement_marks.rs)
 (which measurements are drawn, the marks and lines on screen, their hit test,
@@ -87,7 +87,7 @@ the press and the indicator, shared by both views),
 pub(crate) use sfmtool_core::bench::MeasurementKind;
 
 /// One measurement of one loaded reconstruction.
-pub(crate) struct MeasurementRef {
+pub(crate) struct DistanceRef {
     pub(crate) recon: ReconId,
     pub(crate) kind: MeasurementKind,
     pub(crate) index: u32, // row of that kind's section
@@ -98,7 +98,7 @@ pub(crate) enum EndpointSide { A, B } // endpoint 0 and 1 of the format
 /// A stored annotation of either kind (annotations.rs). `From` takes each
 /// kind's own reference, which the calls below accept as `impl Into`.
 pub(crate) enum AnnotationRef {
-    Measurement(MeasurementRef),
+    Distance(DistanceRef),
     Edge(EdgeRef), // the node and the row
 }
 
@@ -109,7 +109,7 @@ pub(crate) selected_vertex: Option<SelectedVertex>, // bench.md § "The selected
 impl AppState {
     /// The selected annotation where it is a measurement, and where it is an
     /// edge.
-    pub(crate) fn selected_measurement(&self) -> Option<MeasurementRef>;
+    pub(crate) fn selected_distance(&self) -> Option<DistanceRef>;
     pub(crate) fn selected_edge(&self) -> Option<EdgeRef>;
     pub(crate) fn select_annotation(&mut self, annotation: impl Into<AnnotationRef>);
     pub(crate) fn select_vertex(&mut self, annotation: impl Into<AnnotationRef>, vertex: usize);
@@ -123,7 +123,7 @@ impl AppState {
     pub(crate) fn prune_selected_annotation(&mut self);
 
     // The bench (bench.md § "Measurement items").
-    pub(crate) fn put_measurement_on_bench(&mut self, measurement: MeasurementRef)
+    pub(crate) fn put_measurement_on_bench(&mut self, measurement: DistanceRef)
         -> Result<PutMeasurement, String>;
     /// A new item with endpoint A at `pixel` of `image`, focused
     /// (§ "Creating a measurement"); its label, and what became of the commit
@@ -173,7 +173,7 @@ impl AppState {
     pub(crate) fn set_endpoint_at_point(&mut self, spot: PointSpot, side: EndpointSide);
     /// The focused measurement item as the two menus see it, or `None`.
     pub(crate) fn endpoint_target(&self) -> Option<EndpointTarget>;
-    pub(crate) fn delete_measurement(&mut self, measurement: MeasurementRef)
+    pub(crate) fn delete_measurement(&mut self, measurement: DistanceRef)
         -> Result<(), String>;
     /// Select vertex `vertex` of the focused annotation item, as
     /// `select_vertex` does for a stored row.
@@ -220,7 +220,7 @@ pub(crate) fn texel_under_ray(patch_frame: &OrientedPatch,
 // on AppState: Annotation View's Auto-Commit, ticked at launch
 pub(crate) measurement_auto_commit: bool,
 
-// bench/measurement.rs
+// bench/annotation/distance.rs
 /// What became of the commit Auto-Commit makes with a step (§ "Auto-Commit"),
 /// on a measurement item, or on an annotation item with an `AnnotationCommitted`
 /// for the row.
@@ -268,7 +268,7 @@ impl MeasurementStart {
 
 // measurement_marks.rs
 /// A stored row, or the focused item by its label on its node's bench.
-pub(crate) enum DrawnId { Stored(MeasurementRef), Item { node: ReconId, label: String } }
+pub(crate) enum DrawnId { Stored(DistanceRef), Item { node: ReconId, label: String } }
 /// What one view draws this frame, in draw order: the others, the selected
 /// measurement, the focused item.
 pub(crate) struct MeasurementLayer { pub(crate) drawn: Vec<DrawnMeasurement> }
@@ -336,10 +336,10 @@ disagree (G8):
 
 ```rust
 // A click on endpoint B's mark of distance #2, in either view.
-MeasurementGesture::SelectEndpoint(DrawnId::Stored(MeasurementRef::distance(id, 2)),
+MeasurementGesture::SelectEndpoint(DrawnId::Stored(DistanceRef::new(id, 2)),
                                    EndpointSide::B, Click::Select)
 // applied as
-state.click_vertex(MeasurementRef::distance(id, 2), EndpointSide::B.index(), Click::Select);
+state.click_vertex(DistanceRef::new(id, 2), EndpointSide::B.index(), Click::Select);
 ```
 
 On the focused item a mark's click is applied through
@@ -347,7 +347,7 @@ On the focused item a mark's click is applied through
 and a click on the item's line asks for nothing.
 
 The reference pixel and the spot's pixel are in
-[measurements.rs](../../crates/sfm-explorer/src/measurements.rs) rather than
+[annotations/distance.rs](../../crates/sfm-explorer/src/annotations/distance.rs) rather than
 beside the 3D view's menu because three things read the reference pixel: the
 menu's *Set Endpoint … Here* entries, its *New Measurement from Here*, and the
 wire's `get_point_reference_pixel`. The texel-to-pixel mapping itself is
@@ -365,11 +365,11 @@ gestures and the wire cannot disagree:
 
 ```rust
 // A row click.
-state.click_annotation(MeasurementRef::distance(id, 2), Click::Select);
+state.click_annotation(DistanceRef::new(id, 2), Click::Select);
 // A click on endpoint A's block.
-state.click_vertex(MeasurementRef::distance(id, 2), EndpointSide::A.index(), Click::Select);
+state.click_vertex(DistanceRef::new(id, 2), EndpointSide::A.index(), Click::Select);
 // The select_measurement tool with vertex 0, which is endpoint A.
-state.select_vertex(MeasurementRef::distance(id, 2), 0);
+state.select_vertex(DistanceRef::new(id, 2), 0);
 ```
 
 ## The selection
@@ -377,7 +377,7 @@ state.select_vertex(MeasurementRef::distance(id, 2), 0);
 An annotation is selected the way a point is: one selected annotation in the
 whole viewer, of either kind, inside the selected reconstruction.
 `AppState::selected_annotation` holds it as an `AnnotationRef`, and
-`AppState::selected_measurement()` and `AppState::selected_edge()` read it where
+`AppState::selected_distance()` and `AppState::selected_edge()` read it where
 only one kind is wanted. Selecting an annotation replaces the selected one and
 clears the selected vertex, by every gesture, step and tool that selects
 one: a click on a row, on a link in the panel's empty state or on its
@@ -1189,7 +1189,7 @@ block then shows which point it resolved to, as for any endpoint.
 
 The focused item's readings are computed from the item, not read from the
 stored row: each placed endpoint is resolved against the version at the cursor
-with the resolver's default options (`measurements::item_reading`, which calls
+with the resolver's default options (`annotations::distance::item_reading`, which calls
 core's `resolve_distance_endpoints`), and the result block and the median line
 are computed from those. The node keeps them against the item's `Arc` and the
 version's document serial (`SceneNode::item_reading`, beside
@@ -1829,7 +1829,7 @@ frames, and measurements change none of those.
 
 **In Rust tests** (`sfm-explorer` lib tests, headless): a small synthetic
 reconstruction built in the test
-([measurements/fixture.rs](../../crates/sfm-explorer/src/measurements/fixture.rs)),
+([annotations/distance/fixture.rs](../../crates/sfm-explorer/src/annotations/distance/fixture.rs)),
 as the resolver's tests build theirs, whose five measurements cover two
 endpoints in one image, endpoints in two images, a refused endpoint, an
 endpoint at infinity, and a bad measurement among good ones, each with a
@@ -1866,7 +1866,7 @@ at-infinity case is covered by the Rust tests.
 
 ## Testing
 
-- **The readings** (`measurements/tests.rs`): with a unit, the error and
+- **The readings** (`annotations/distance/tests.rs`): with a unit, the error and
   implied scale against hand-computed values; without one, the scene distance
   and the length of a scene unit; a file in metres with a measurement in
   inches; a refused endpoint and one at infinity naming their side; a node
@@ -1874,7 +1874,7 @@ at-infinity case is covered by the Rust tests.
   its drawn endpoints scale; the row text of each case; the median line
   flagging the bad measurement and absent with one reading; the readings
   resolved once per version (the same `Arc` twice, a new one after an edit).
-- **The selection** (`measurements/tests.rs`): selecting a measurement selects
+- **The selection** (`annotations/distance/tests.rs`): selecting a measurement selects
   nothing else and clears the selected vertex; selecting an endpoint selects its image
   with a reveal of its pixel and keeps the selected point, and another image
   clears it; deleting an image moves the selection with its measurement or
@@ -1983,13 +1983,13 @@ at-infinity case is covered by the Rust tests.
   `list_measurements`' rows and results, `get_measurement`'s resolutions,
   refusal and median line, an index past the rows refused with the count, and
   `select_measurement` with and without an endpoint.
-- **Undo and redo** (`bench/measurement/tests.rs`, `measurements/tests.rs`):
+- **Undo and redo** (`bench/annotation/distance/tests.rs`, `annotations/distance/tests.rs`):
   the selection carried back onto its own measurement by an undo of a
   measurement delete and of an image delete, and down again by the redo; a
   redo that drops the selected row clearing it.
 - **The save** (`state/save/tests.rs`): a save after a delete and an
   appending commit writes the value's own rows, read back from the file.
-- **The bench** (`bench/measurement/tests.rs`): a put copies the row and
+- **The bench** (`bench/annotation/distance/tests.rs`): a put copies the row and
   focuses the item, selecting its row and leaving the point selection; a
   second put focuses the same item with no version; a point selection keeps a
   focused measurement and another measurement's unfocuses it; Track View's and
@@ -2036,11 +2036,11 @@ at-infinity case is covered by the Rust tests.
   whose entry opens the popup; the button opening it too; a row's heading,
   readings and mark; a click on a row asking for the switch once and closing
   the popup. (`dock/tests.rs`): a row reaching its step.
-  (`bench/measurement/tests.rs`): the step's label, its undo and redo, the
+  (`bench/annotation/distance/tests.rs`): the step's label, its undo and redo, the
   point and texel kept, the stored row and the dirty flag left alone, the
   no-effect row, the labels of a pixel set outright and of an endpoint placed,
   and the refusals.
-- **The label and the stated distance** (`bench/measurement/tests.rs`): each
+- **The label and the stated distance** (`bench/annotation/distance/tests.rs`): each
   step's label in the Edit History, the stored row and the dirty flag left
   alone, the item's ID kept, undo and redo; a bare number in the file's unit,
   in feet, and in metres with no unit; the no-effect row; text that does not
@@ -2075,13 +2075,13 @@ at-infinity case is covered by the Rust tests.
   entry reporting its endpoint and point; both greyed, asking for nothing, on a point with no reference
   pixel; each entry setting its endpoint to the pixel that shows the spot
   right-clicked under a display transform, resolving back to the point at that
-  texel. (`bench/measurement/tests.rs`): *Set Endpoint B Here* moving B to the
+  texel. (`bench/annotation/distance/tests.rs`): *Set Endpoint B Here* moving B to the
   reference pixel in one step that selects the point, keeps the item focused
   and leaves the node clean; *Set Endpoint A Here* placing an
   endpoint not placed; a point with no reference pixel a failed row; the
   target absent with nothing or a track focused, and its refusals on another
   node, while busy and on a view-only bench.
-- **Creating a measurement** (`bench/measurement/tests.rs`): *New Measurement
+- **Creating a measurement** (`bench/annotation/distance/tests.rs`): *New Measurement
   from Here* in Image Detail as one version labelled by where it starts,
   endpoint A alone, the item focused with no origin, the selected measurement
   cleared, the node clean, Annotation View raised, a second at the same
@@ -2112,7 +2112,7 @@ at-infinity case is covered by the Rust tests.
   `create_bench_measurement` starting an item, focused with no panel raised,
   that the other tools finish and commit as a new row, and its refusal of a
   pixel outside the image.
-- **The reference pixel and the spot** (`measurements/tests.rs`): the
+- **The reference pixel and the spot** (`annotations/distance/tests.rs`): the
   keypoint of the reference observation in its own image, which resolves alone
   to texel `(0, 0)` of the point's patch; and the three refusals, with no
   column at all counted as no reference observation. The texel a ray meets on
@@ -2124,7 +2124,7 @@ at-infinity case is covered by the Rust tests.
   spot's pixel resolving to its point at its texel, and the reference pixel
   where the texel's place is off the reference image, on a square facing away
   from its camera, and outside the square, with the three refusals kept.
-- **Auto-Commit** (`bench/measurement/tests.rs`): the box ticked at launch;
+- **Auto-Commit** (`bench/annotation/distance/tests.rs`): the box ticked at launch;
   with it ticked, the label, the stated distance and an endpoint each
   committed with the step as one version labelled with both, one `Edit` row,
   the node dirty and the row selected, one undo taking back the item and the

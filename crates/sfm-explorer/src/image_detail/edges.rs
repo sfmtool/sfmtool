@@ -20,7 +20,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use sfmtool_core::bench::EditableAnnotation;
 
-use crate::annotations::{self, AnnotationRef, EdgeRef};
+use crate::annotations::{edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::{AnnotationStep, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
@@ -187,7 +187,7 @@ impl EdgeLayer {
         if crate::scene::is_visible(node, state.solo) && (show_all || selected.is_some()) {
             let [r, g, b] = node.tint.rgb().unwrap_or(STORED_RGB);
             let color = Color32::from_rgb(r, g, b);
-            let rows = annotations::edge_rows(node.edited().annotations());
+            let rows = edge::edge_rows(node.edited().annotations());
             let mut add = |index: usize, role: Role, color: Color32, width: f32| {
                 let edge = EdgeRef::new(id, index);
                 let row = &rows[index];
@@ -195,7 +195,7 @@ impl EdgeLayer {
                     DrawnEdge {
                         stored: Some(edge),
                         role,
-                        hover: annotations::row_text(edge, row),
+                        hover: edge::row_text(edge, row),
                         color,
                         width,
                     },
@@ -236,7 +236,7 @@ impl EdgeLayer {
                     hover: format!(
                         "{label}  {}  {}",
                         item.label,
-                        annotations::count_text(vertices.iter().map(|v| v.image))
+                        edge::count_text(vertices.iter().map(|v| v.image))
                     ),
                     color: crate::bench::verdict_color(sfmtool_core::bench::Verdict::In),
                     width: ITEM_LINE_WIDTH,
