@@ -1827,7 +1827,7 @@ fn the_scene_panel_lists_the_loaded_reconstruction() {
 /// edits apply, *Convert to Embedded Patches* does not, *Switch SIFT Extraction
 /// to sfmtool* is not there, and the demo holds no patch surfaces, so *Convert to
 /// Patch Surfaces* applies and *Drop Patch Surfaces* does not, and it holds the
-/// identity colour model, so *Calibrate Colour Model* applies and *Calibrate Images Not Calibrated*,
+/// identity colour model, so *Calibrate Colour Model...* applies and *Calibrate Images Not Calibrated*,
 /// *Drop Colour Model* and *Clear Inconsistent Colour*, which compares views
 /// through a calibrated model, do not. When each
 /// entry is enabled is covered headlessly in `scene_graph/tests.rs`; this test
@@ -1886,7 +1886,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Convert to Embedded Patches", false),
             ("Convert to Patch Surfaces", true),
             ("Drop Patch Surfaces", false),
-            ("Calibrate Colour Model", true),
+            ("Calibrate Colour Model...", true),
             ("Calibrate Images Not Calibrated", false),
             ("Drop Colour Model", false),
             ("Clear Inconsistent Colour", false),
@@ -3464,16 +3464,30 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
         "put_measurement_on_bench",
         json!({ "reconstruction_label": label, "measurement_index": 0 }),
     );
-    // Photograph 3 with the pixel (135, 240) at the middle of the panel,
-    // magnified so a few points of toolbar between the panel's middle and the
-    // picture's are a fraction of a photograph pixel.
-    let asked = [135.0, 240.0];
+    // Image Detail in a column too narrow for its toolbar's one row, so the
+    // photograph is small and well below the panel's top, and the pixel
+    // right-clicked is away from the one in the middle of the picture: only an
+    // exact aim sets it.
+    viewer.ok(
+        "set_window_layout",
+        json!({
+            "layout": {
+                "main": {
+                    "split": "left_right",
+                    "fraction": 0.25,
+                    "first": { "tabs": ["image_detail"], "active": "image_detail" },
+                    "second": { "tabs": ["annotation_view"], "active": "annotation_view" },
+                },
+                "windows": [],
+            },
+        }),
+    );
     let view = viewer.ok(
         "set_image_detail_view",
         json!({
             "reconstruction_label": label,
             "camera_image": 3,
-            "pixel": asked,
+            "pixel": [135.0, 240.0],
             "zoom": 16.0,
         }),
     );
@@ -3481,20 +3495,15 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
         .as_str()
         .expect("the view names its photograph")
         .to_string();
-    let size = viewer.wait_for(
-        json!({ "panel_name": "image_detail" }),
-        "Image Detail never drew photograph 3",
-        |listing| {
-            let drawn = viewer.ok("get_image_detail_view", json!({}));
-            (drawn["image_detail_view"]["camera_image"] == 3)
-                .then(|| listing["target"]["size_px"].clone())
-        },
+    let drawn = DrawnPhotograph::wait_for(&viewer, 3);
+    assert!(
+        drawn.origin[1] > 60.0 * drawn.px_per_point,
+        "the toolbar did not wrap: {drawn:?}"
     );
-    let n = |i: usize| size[i].as_i64().expect("a whole number of pixels");
-    let middle = json!([n(0) / 2, n(1) / 2]);
+    let asked = [130.0, 246.0];
 
     let reply = viewer.click(json!({
-        "panel_name": "image_detail", "at_px": middle, "mouse_button": "right",
+        "panel_name": "image_detail", "at_px": drawn.panel_px(asked), "mouse_button": "right",
     }));
     let menu = reply["menus"]
         .as_array()
@@ -3515,7 +3524,10 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
     assert_eq!(b["camera_image"], 3, "{item}");
     for (c, want) in asked.iter().enumerate() {
         let got = b["pixel"][c].as_f64().expect("a pixel");
-        assert!((got - want).abs() < 4.0, "endpoint B at {b} for {asked:?}");
+        assert!(
+            (got - want).abs() * drawn.px_per_photograph_px < 1.0,
+            "endpoint B at {b} for {asked:?}, more than a panel pixel off: {drawn:?}"
+        );
     }
     let history = viewer.ok(
         "get_reconstruction_history",
@@ -3598,9 +3610,9 @@ fn wait_for_in_annotation_view<T>(
     }
 }
 
-/// Right-click the middle of Image Detail showing photograph `image` with
-/// `pixel` at the middle of the panel, magnified, and choose `entry` from
-/// the menu, which must be enabled. The photograph's name comes back.
+/// Right-click `pixel` of photograph `image` in Image Detail, which is first
+/// made to show it magnified, and choose `entry` from the menu, which must be
+/// enabled. The photograph's name comes back.
 fn choose_in_image_detail(
     viewer: &McpViewer,
     label: &str,
@@ -3621,20 +3633,9 @@ fn choose_in_image_detail(
         .as_str()
         .expect("the view names its photograph")
         .to_string();
-    let size = viewer.wait_for(
-        json!({ "panel_name": "image_detail" }),
-        "Image Detail never drew the photograph",
-        |listing| {
-            let drawn = viewer.ok("get_image_detail_view", json!({}));
-            (drawn["image_detail_view"]["camera_image"] == image)
-                .then(|| listing["target"]["size_px"].clone())
-        },
-    );
-    let n = |i: usize| size[i].as_i64().expect("a whole number of pixels");
+    let at_px = DrawnPhotograph::wait_for(viewer, image).panel_px(pixel);
     let reply = viewer.click(json!({
-        "panel_name": "image_detail",
-        "at_px": [n(0) / 2, n(1) / 2],
-        "mouse_button": "right",
+        "panel_name": "image_detail", "at_px": at_px, "mouse_button": "right",
     }));
     let menu = reply["menus"]
         .as_array()
@@ -3761,22 +3762,69 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
     assert_eq!(stored["stated_distance"], 42.0, "{stored}");
 }
 
-/// Where `pixel` of the photograph Image Detail shows lands in the panel's
-/// screenshot, in the listing's pixels: the panel body is the bottom
-/// `panel_size_points` of the tab, under the toolbar, and shows
-/// `visible_rect_px` of the photograph.
-fn image_detail_px(view: &Value, size: &Value, pixel: [f64; 2]) -> [f64; 2] {
-    let view = &view["image_detail_view"];
-    let n = |v: &Value| v.as_f64().expect("a number");
-    let [w, h] = [n(&size[0]), n(&size[1])];
-    let px_per_point = w / n(&view["panel_size_points"][0]);
-    let body_top = h - n(&view["panel_size_points"][1]) * px_per_point;
-    let r = &view["visible_rect_px"];
-    let (x0, y0, x1, y1) = (n(&r[0]), n(&r[1]), n(&r[2]), n(&r[3]));
-    [
-        (pixel[0] - x0) / (x1 - x0) * w,
-        body_top + (pixel[1] - y0) / (y1 - y0) * (h - body_top),
-    ]
+/// Where Image Detail draws its photograph, in the panel's pixels, which are
+/// what `at_px` and `path_px` are in.
+///
+/// The picture is drawn in the panel's body, below a toolbar whose height
+/// depends on how many rows it wraps to, and inside the dock's margin. The body
+/// is itself a widget of the listing, so its place is read there and not worked
+/// out from the panel's size.
+#[derive(Debug)]
+struct DrawnPhotograph {
+    /// The body's top-left corner.
+    origin: [f64; 2],
+    /// The photograph pixel at that corner.
+    corner: [f64; 2],
+    /// Panel pixels per photograph pixel.
+    px_per_photograph_px: f64,
+    /// Panel pixels per egui point, the window's scale factor.
+    px_per_point: f64,
+}
+
+impl DrawnPhotograph {
+    /// Wait until Image Detail draws photograph `image`, and read where.
+    ///
+    /// The body is the unnamed widget that takes clicks and drags and has the
+    /// size the view document reports, to the pixel its edges are rounded to. A
+    /// listing and a view of two different layouts do not match, so they are
+    /// read again.
+    fn wait_for(viewer: &McpViewer, image: u64) -> DrawnPhotograph {
+        let n = |value: &Value| value.as_f64().expect("a number");
+        let layout = viewer.ok("get_window_layout", json!({}));
+        let px_per_point = n(&layout["window"]["scale_factor"]);
+        viewer.wait_for(
+            json!({ "panel_name": "image_detail" }),
+            &format!(
+                "Image Detail never drew photograph {image} in a widget of the size its view reports"
+            ),
+            |listing| {
+                let reply = viewer.ok("get_image_detail_view", json!({}));
+                let view = &reply["image_detail_view"];
+                if view["camera_image"] != image {
+                    return None;
+                }
+                let size = [0, 1].map(|k| n(&view["panel_size_points"][k]) * px_per_point);
+                let body = entries(listing).iter().find(|widget| {
+                    widget["sense"] == "click_and_drag"
+                        && widget["name"].is_null()
+                        && (0..2).all(|k| (n(&widget["rect_px"][2 + k]) - size[k]).abs() <= 1.0)
+                })?;
+                let visible = &view["visible_rect_px"];
+                Some(DrawnPhotograph {
+                    origin: [0, 1].map(|k| n(&body["rect_px"][k])),
+                    corner: [0, 1].map(|k| n(&visible[k])),
+                    px_per_photograph_px: size[0] / (n(&visible[2]) - n(&visible[0])),
+                    px_per_point,
+                })
+            },
+        )
+    }
+
+    /// Where `pixel` of the photograph is drawn, to within the half pixel the
+    /// listing rounds the body's edges by.
+    fn panel_px(&self, pixel: [f64; 2]) -> [f64; 2] {
+        [0, 1].map(|k| self.origin[k] + (pixel[k] - self.corner[k]) * self.px_per_photograph_px)
+    }
 }
 
 /// The focused edge item is adjusted in Image Detail: a drag of a vertex's mark
@@ -3819,28 +3867,19 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
             "zoom": 4.0,
         }),
     );
-    let size = viewer.wait_for(
+    viewer.wait_for(
         json!({ "panel_name": "image_detail" }),
-        "Image Detail never drew photograph 0 with the side controls",
-        |listing| {
-            find_widget(listing, "check_box", "Surface on right")?;
-            let drawn = viewer.ok("get_image_detail_view", json!({}));
-            (drawn["image_detail_view"]["camera_image"] == 0)
-                .then(|| listing["target"]["size_px"].clone())
-        },
+        "Image Detail never drew the side controls",
+        |listing| find_widget(listing, "check_box", "Surface on right").map(|_| ()),
     );
     let at = |pixel: [f64; 2]| {
-        let view = viewer.ok("get_image_detail_view", json!({}));
-        let scale = size[0].as_f64().expect("a width")
-            / view["image_detail_view"]["panel_size_points"][0]
-                .as_f64()
-                .expect("a width in points");
-        (image_detail_px(&view, &size, pixel), scale)
+        let drawn = DrawnPhotograph::wait_for(&viewer, 0);
+        (drawn.panel_px(pixel), drawn.px_per_point)
     };
     let drag = |from: [f64; 2], by: [f64; 2]| {
         let path: Vec<[f64; 2]> = (0..5)
             .map(|i| f64::from(i) / 4.0)
-            .map(|t| [0, 1].map(|k| (from[k] + t * by[k]).round()))
+            .map(|t| [0, 1].map(|k| from[k] + t * by[k]))
             .collect();
         viewer.ok(
             "drag",
@@ -3869,8 +3908,7 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     assert!(tangent[0] < -0.99 && tangent[1].abs() < 0.1, "{tangent:?}");
     assert_eq!(pair(&vertex()["pixel"]), moved);
 
-    let at_px = [mark[0].round(), mark[1].round()];
-    viewer.click(json!({ "panel_name": "image_detail", "at_px": at_px }));
+    viewer.click(json!({ "panel_name": "image_detail", "at_px": mark }));
     let scene = viewer.ok("get_scene", json!({}));
     assert_eq!(scene["selection"]["vertex"], 1, "{scene}");
     let toggle = viewer.wait_for(
@@ -3889,7 +3927,7 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     let (mark, _) = at(moved);
     let reply = viewer.click(json!({
         "panel_name": "image_detail",
-        "at_px": [mark[0].round(), mark[1].round()],
+        "at_px": mark,
         "mouse_button": "right",
     }));
     let menu = &reply["menus"][0];
@@ -3939,34 +3977,21 @@ fn an_endpoint_handle_is_dragged_in_image_detail() {
             "zoom": 4.0,
         }),
     );
-    let size = viewer.wait_for(
-        json!({ "panel_name": "image_detail" }),
-        "Image Detail never drew photograph 0",
-        |listing| {
-            let drawn = viewer.ok("get_image_detail_view", json!({}));
-            (drawn["image_detail_view"]["camera_image"] == 0)
-                .then(|| listing["target"]["size_px"].clone())
-        },
-    );
-    let view = viewer.ok("get_image_detail_view", json!({}));
-    let [x, y] = image_detail_px(&view, &size, a);
-    let path: Vec<[f64; 2]> = (0..5)
-        .map(|i| [(x + 10.0 * f64::from(i)).round(), y.round()])
-        .collect();
+    let drawn = DrawnPhotograph::wait_for(&viewer, 0);
+    let [x, y] = drawn.panel_px(a);
+    let path: Vec<[f64; 2]> = (0..5).map(|i| [x + 10.0 * f64::from(i), y]).collect();
     viewer.ok(
         "drag",
         json!({ "panel_name": "image_detail", "path_px": path }),
     );
 
-    let r = &view["image_detail_view"]["visible_rect_px"];
-    let photo_per_px =
-        (r[2].as_f64().unwrap() - r[0].as_f64().unwrap()) / size[0].as_f64().unwrap();
     let moved = pixel_of(&viewer.ok(
         "get_measurement",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     ));
     assert!(
-        (moved[0] - (a[0] + 40.0 * photo_per_px)).abs() < 2.0 && (moved[1] - a[1]).abs() < 2.0,
+        (moved[0] - (a[0] + 40.0 / drawn.px_per_photograph_px)).abs() < 2.0
+            && (moved[1] - a[1]).abs() < 2.0,
         "endpoint A from {a:?} to {moved:?}"
     );
     let history = viewer.ok(

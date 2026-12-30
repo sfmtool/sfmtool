@@ -15,6 +15,7 @@ use std::sync::atomic::AtomicUsize;
 
 use nalgebra::Vector3;
 use rayon::prelude::*;
+use sfmtool_params::{Params, PerCamera, PerImage, Values};
 use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
@@ -163,7 +164,7 @@ pub const COVERED_LEVEL_QUANTILE: f64 = 0.99;
 
 /// Why a calibration left a camera's response not calibrated
 /// ([`ColourCalibration::camera_response_reasons`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
 pub enum UncalibratedResponseReason {
     /// The camera has no used view, its covered level is not above
     /// [`RESPONSE_START_LEVEL`], or one half of the points holds no texel of
@@ -230,7 +231,7 @@ impl UncalibratedResponseReason {
 
 /// Why a calibration did not keep a camera's vignetting
 /// ([`ColourCalibration::camera_vignetting_reasons`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
 pub enum VignettingNotKeptReason {
     /// The camera has no used view, so there was nothing to fit a curve to.
     /// Also every camera of a calibration that calibrated no image.
@@ -269,31 +270,36 @@ impl VignettingNotKeptReason {
 }
 
 /// The settings of [`calibrate_colour_model`].
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Params)]
 pub struct ColourCalibrationOptions {
     /// The fewest views a point needs, among those whose photographs were
-    /// read, to be used: 3. At least 2, since a view is compared with the
-    /// point's other views. It is also the fewest of a point's views that
+    /// read, to be used. A view is compared with the point's other views, so
+    /// it is at least 2. It is also the fewest of a point's views that
     /// must see a texel for the texel to be read in any of them.
+    #[param(range = 2..)]
     pub min_observations: usize,
     /// The fewest texels of its own a view needs at a point, those it sees
-    /// that enough of the point's views see and none of them clips: 20. A
-    /// view with fewer is not used at that point. At least 1.
+    /// that enough of the point's views see and none of them clips. A
+    /// view with fewer is not used at that point.
+    #[param(range = 1..)]
     pub min_texels: usize,
     /// The share of a tile's texels, those with the smallest residuals, that
-    /// a view's gain is fitted on: 0.8. In `(0, 1]`.
+    /// a view's gain is fitted on. It has to be above 0.
+    #[param(range = 0.0..=1.0)]
     pub trim_share: f32,
-    /// The most rounds a fit runs: 20. At least 1. The slowest fit on the
-    /// eight checked-in reconstructions, a half fit of `seattle_backyard`'s
-    /// ground truth with a response, ends on its tolerance in 13.
+    /// The most rounds a fit runs.
+    // The slowest fit on the eight checked-in reconstructions, a half fit of
+    // `seattle_backyard`'s ground truth with a response, ends on its tolerance
+    // in 13.
+    #[param(range = 1..)]
     pub max_rounds: usize,
     /// A fit stops after the round that changes no exposure offset, channel
     /// offset, vignetting value (at the corner and at half the corner
     /// radius) or response value (at the covered level) by this many stops
-    /// or more: 0.003. Finite and not negative.
+    /// or more.
+    #[param(label = "Tolerance", range = 0.0.., unit = "stops")]
     pub tolerance_stops: f32,
-    /// The sampler each view's tile is rendered with: the sampler rule, per
-    /// view.
+    /// The sampler each view's tile is rendered with.
     pub sampler: SamplerChoice,
 }
 
@@ -317,37 +323,52 @@ impl ColourCalibrationOptions {
     /// before it reads anything; a caller that decodes photographs for one
     /// can check them before the decode.
     pub fn validate(&self) -> Result<(), ColourCalibrationError> {
-        let refuse = |why: String| Err(ColourCalibrationError::Options(why));
+        let refuse = |name, why| Err(ColourCalibrationError::Options { name, why });
         if self.min_observations < 2 {
-            return refuse(format!(
-                "min_observations is {}; it must be at least 2",
-                self.min_observations
-            ));
+            return refuse(
+                "min_observations",
+                format!(
+                    "min_observations is {}; it must be at least 2",
+                    self.min_observations
+                ),
+            );
         }
         if self.min_texels < 1 {
-            return refuse("min_texels is 0; it must be at least 1".to_owned());
+            return refuse(
+                "min_texels",
+                "min_texels is 0; it must be at least 1".to_owned(),
+            );
         }
         if !(self.trim_share > 0.0 && self.trim_share <= 1.0) {
-            return refuse(format!(
-                "trim_share is {}; it must be greater than 0 and at most 1",
-                self.trim_share
-            ));
+            return refuse(
+                "trim_share",
+                format!(
+                    "trim_share is {}; it must be greater than 0 and at most 1",
+                    self.trim_share
+                ),
+            );
         }
         if self.max_rounds < 1 {
-            return refuse("max_rounds is 0; it must be at least 1".to_owned());
+            return refuse(
+                "max_rounds",
+                "max_rounds is 0; it must be at least 1".to_owned(),
+            );
         }
         if !(self.tolerance_stops.is_finite() && self.tolerance_stops >= 0.0) {
-            return refuse(format!(
-                "tolerance_stops is {}; it must be a finite number, 0 or more",
-                self.tolerance_stops
-            ));
+            return refuse(
+                "tolerance_stops",
+                format!(
+                    "tolerance_stops is {}; it must be a finite number, 0 or more",
+                    self.tolerance_stops
+                ),
+            );
         }
         Ok(())
     }
 }
 
 /// Whether a calibration fitted anything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Values)]
 pub enum ColourCalibrationState {
     /// The data constrained no image's record: the model is the identity.
     NotCalibrated,
@@ -367,7 +388,12 @@ impl ColourCalibrationState {
 }
 
 /// A fitted colour model with what the fit measured.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Its [`Values`] are what the calibration measured. The model and the points'
+/// view-direction terms are not among them, since the reconstruction that the
+/// calibration returns holds both. A figure that is `NaN` here because nothing was
+/// there to measure is `null` among the values.
+#[derive(Debug, Clone, PartialEq, Values)]
 pub struct ColourCalibration {
     /// The model, recentred over each connected set. An image the
     /// calibration did not keep holds the identity record with
@@ -375,6 +401,7 @@ pub struct ColourCalibration {
     /// vignetting it did not keep holds zero coefficients, and a camera
     /// whose response it did not keep holds a zero coefficient with
     /// [`CameraResponse::calibrated`] `false`.
+    #[value(skip)]
     pub model: ColourModel,
     /// Whether any image was calibrated.
     pub state: ColourCalibrationState,
@@ -383,8 +410,10 @@ pub struct ColourCalibration {
     /// no used point observes has a set of its own. The sets are numbered
     /// from 0 in the order of their first image. The exposure of one set
     /// relative to another is unknown.
+    #[value(with = per_image)]
     pub image_connected_sets: Vec<u32>,
     /// Per image, how many of its observations were used.
+    #[value(with = per_image)]
     pub image_observation_counts: Vec<u32>,
     /// The points used: those with a patch and enough views that have
     /// enough texels of their own.
@@ -410,12 +439,15 @@ pub struct ColourCalibration {
     /// the highlights is more stops than under the sRGB decode, so this
     /// figure does not compare a model with a response against one without;
     /// [`Self::held_out_leftover_levels_rgb`] does.
+    #[value(with = measured_rgb, unit = "stops")]
     pub held_out_leftover_stops_rgb: [f32; 3],
     /// The part of the held-out leftover common to the three channels: the
     /// same statistic of each view's mean over the channels.
+    #[value(with = measured, unit = "stops")]
     pub held_out_leftover_common_stops: f32,
     /// The chromatic part: the same statistic of each channel's difference
     /// from that mean.
+    #[value(with = measured, unit = "stops")]
     pub held_out_leftover_chromatic_stops: f32,
     /// The held-out leftover per channel in stored levels, steps of the
     /// stored 8-bit value. For a held-out view and channel, the mean over
@@ -427,6 +459,7 @@ pub struct ColourCalibration {
     /// views; and the figure is the robust standard deviation of the
     /// residuals, over the same views and half fits as
     /// [`Self::held_out_leftover_stops_rgb`]. `NaN` when not calibrated.
+    #[value(with = measured_rgb, unit = "levels")]
     pub held_out_leftover_levels_rgb: [f32; 3],
     /// The spread of one view's own error common to the three channels, in
     /// stops: the robust standard deviation over the same views and half
@@ -437,9 +470,11 @@ pub struct ColourCalibration {
     /// root of the variance of a view less a median of that many others over
     /// the variance of one view. It holds the errors of the half fits' image
     /// records, as the leftover does. `NaN` when not calibrated.
+    #[value(with = measured, unit = "stops")]
     pub held_out_view_spread_common_stops: f32,
     /// The chromatic part of the same spread: that of each channel's
     /// difference from the mean of the three.
+    #[value(with = measured, unit = "stops")]
     pub held_out_view_spread_chromatic_stops: f32,
     /// The variance the errors of the half fits' image records add to the
     /// part of a held-out residual common to the three channels, over that
@@ -456,9 +491,11 @@ pub struct ColourCalibration {
     /// is [`Self::held_out_record_variance_ratio_chromatic`]. A view of a
     /// point with a term counts less, since the point's term takes part of
     /// it, and errs by less, about the term.
+    #[value(with = measured)]
     pub held_out_record_variance_ratio_common: f32,
     /// The same of the chromatic part, each channel's difference from the
     /// mean of the three, which the view-direction terms do not change.
+    #[value(with = measured)]
     pub held_out_record_variance_ratio_chromatic: f32,
     /// The figures the view-direction terms were fitted under, `None` where
     /// no point has one: fewer than twenty points that could have one have
@@ -467,6 +504,7 @@ pub struct ColourCalibration {
     /// than the level alone, or no image is calibrated. They are read from
     /// held-out gains, a point's views through the half fit that did not see
     /// the point.
+    #[value(with = view_direction_term_values)]
     pub view_direction_term: Option<ViewDirectionTermFigures>,
     /// Per point of the reconstruction, up to the last one with a used view,
     /// its view-direction coefficients in stops along its patch frame's unit
@@ -476,10 +514,12 @@ pub struct ColourCalibration {
     /// or held or ranged by a constraint. Empty where
     /// [`Self::view_direction_term`] is `None`. A point past the end has no
     /// term.
+    #[value(skip)]
     pub point_view_direction_terms: Vec<Option<[f32; 3]>>,
     /// The same statistic per channel with no model applied: what the
     /// held-out leftover is compared with. `NaN` with fewer than two
     /// usable points.
+    #[value(with = measured_rgb, unit = "stops")]
     pub uncorrected_spread_stops_rgb: [f32; 3],
     /// Per image, the standard errors of the image's record, in stops
     /// (`record_standard_errors`): of its exposure offset, `s_t / sqrt(w)`,
@@ -518,6 +558,7 @@ pub struct ColourCalibration {
     /// observed image; they are the half fits of
     /// [`Self::held_out_leftover_stops_rgb`] unless an image is not
     /// calibrated.
+    #[value(with = per_image_errors)]
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     /// Per camera, the value of its vignetting curve at its covered radius
     /// per channel, in stops, in the fit the keep rule judged it in: the fit
@@ -526,6 +567,7 @@ pub struct ColourCalibration {
     /// value of the model returned where
     /// [`Self::judged_fit_returned`] is `true`. `NaN` for a camera with
     /// [`VignettingNotKeptReason::NoData`].
+    #[value(with = per_camera_measured_rgb, unit = "stops")]
     pub camera_vignetting_log2_gains_at_covered_radii_rgb: Vec<[f32; 3]>,
     /// Per camera and channel, the standard error of that value, by the
     /// delete-a-group jackknife over groups of photographs that
@@ -534,6 +576,7 @@ pub struct ColourCalibration {
     /// groups that hold a view of the camera. `INFINITY` for a camera whose
     /// views are in fewer than four groups, and `NaN` for a camera with
     /// [`VignettingNotKeptReason::NoData`].
+    #[value(with = per_camera_measured_rgb, unit = "stops")]
     pub camera_vignetting_standard_errors_stops_rgb: Vec<[f32; 3]>,
     /// Per camera, `F` of its vignetting: with `v` the three channel values
     /// above and `S` their jackknife covariance over the same `G` refits,
@@ -541,15 +584,18 @@ pub struct ColourCalibration {
     /// the `F` distribution with 3 and `G − 3` degrees of freedom. `0` for a
     /// camera in fewer than four groups, and `NaN` where the standard errors
     /// are.
+    #[value(with = per_camera_measured)]
     pub camera_vignetting_f_values: Vec<f32>,
     /// Per camera, `p` of its vignetting: the probability that a variable
     /// with that `F` distribution is at least
     /// [`Self::camera_vignetting_f_values`]. A camera keeps its vignetting
     /// only where it is under [`VIGNETTING_MAX_P`]. `1` for a camera in
     /// fewer than four groups, and `NaN` where the standard errors are.
+    #[value(with = per_camera_measured)]
     pub camera_vignetting_p_values: Vec<f32>,
     /// Per camera, why its vignetting is not kept, and `None` for a camera
     /// that keeps it.
+    #[value(with = per_camera)]
     pub camera_vignetting_reasons: Vec<Option<VignettingNotKeptReason>>,
     /// Per camera, the standard error of its response's coefficient, by a
     /// delete-a-group jackknife over groups of photographs. The images are
@@ -576,6 +622,7 @@ pub struct ColourCalibration {
     /// conditions, and every camera of a calibration that calibrated no
     /// image. `INFINITY` for a camera whose views are in fewer than three
     /// groups.
+    #[value(with = per_camera_measured, unit = "stops")]
     pub camera_response_coefficient_standard_errors: Vec<f32>,
     /// Per camera, `z`: the coefficient of the fit of the candidate terms on
     /// every point, in absolute value, over its standard error
@@ -583,9 +630,11 @@ pub struct ColourCalibration {
     /// where that coefficient is `0`. A camera's response is calibrated only
     /// where it is at least [`RESPONSE_MIN_Z`]. `NaN` where the standard
     /// error is, and `0` where it is infinite.
+    #[value(with = per_camera_measured)]
     pub camera_response_z_values: Vec<f32>,
     /// Per camera, why its response is not calibrated, and `None` for a
     /// camera whose response is.
+    #[value(with = per_camera)]
     pub camera_response_reasons: Vec<Option<UncalibratedResponseReason>>,
     /// The passes of the keep rule that ran, each a fit of the candidate
     /// terms on every point with its refits: `1` where the first pass kept
@@ -616,6 +665,105 @@ pub struct ColourCalibration {
     pub options: ColourCalibrationOptions,
 }
 
+/// `entries`, one per image, as the value per image it is.
+#[expect(
+    clippy::ptr_arg,
+    reason = "`with` calls it with a reference to the field"
+)]
+fn per_image<T: Clone>(entries: &Vec<T>) -> PerImage<T> {
+    PerImage::of_every_element(entries.clone())
+}
+
+/// `entries`, one per camera, as the value per camera it is.
+#[expect(
+    clippy::ptr_arg,
+    reason = "`with` calls it with a reference to the field"
+)]
+fn per_camera<T: Clone>(entries: &Vec<T>) -> PerCamera<T> {
+    PerCamera::of_every_element(entries.clone())
+}
+
+/// `figure`, or `None` for the `NaN` of one that was not measured.
+fn measured(figure: &f32) -> Option<f32> {
+    (!figure.is_nan()).then_some(*figure)
+}
+
+/// [`measured`] of the three channels, which are measured together.
+fn measured_rgb(figures: &[f32; 3]) -> Option<[f32; 3]> {
+    (!figures.iter().any(|figure| figure.is_nan())).then_some(*figures)
+}
+
+/// [`measured`] of each image's standard errors, which one that is not calibrated
+/// does not have.
+#[expect(
+    clippy::ptr_arg,
+    reason = "`with` calls it with a reference to the field"
+)]
+fn per_image_errors(
+    entries: &Vec<ImageRecordStandardErrors>,
+) -> PerImage<Option<ImageRecordStandardErrors>> {
+    let measured = |errors: &ImageRecordStandardErrors| {
+        let stops = [errors.exposure_offset_stops, errors.channel_offset_stops];
+        (!stops.iter().any(|figure| figure.is_nan())).then_some(*errors)
+    };
+    PerImage::of_every_element(entries.iter().map(measured).collect())
+}
+
+/// [`measured`] of each camera's figure.
+#[expect(
+    clippy::ptr_arg,
+    reason = "`with` calls it with a reference to the field"
+)]
+fn per_camera_measured(entries: &Vec<f32>) -> PerCamera<Option<f32>> {
+    PerCamera::of_every_element(entries.iter().map(measured).collect())
+}
+
+/// [`measured_rgb`] of each camera's figures.
+#[expect(
+    clippy::ptr_arg,
+    reason = "`with` calls it with a reference to the field"
+)]
+fn per_camera_measured_rgb(entries: &Vec<[f32; 3]>) -> PerCamera<Option<[f32; 3]>> {
+    PerCamera::of_every_element(entries.iter().map(measured_rgb).collect())
+}
+
+/// [`ViewDirectionTermFigures`] as a value: that type is of the crate of the
+/// file format, which knows no [`Values`].
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
+struct ViewDirectionTermValues {
+    /// The standard deviation of a view's brightness about its point's level
+    /// and term, beyond the noise of its reading.
+    #[value(unit = "stops")]
+    leftover_stops: f32,
+    /// The same with no term.
+    #[value(unit = "stops")]
+    leftover_without_term_stops: f32,
+    /// The standard deviation of a coefficient between points, about zero.
+    #[value(unit = "stops")]
+    coefficient_spread_stops: f32,
+    /// The variance of a view's gain from its texels' noise, over their
+    /// squared spread divided by their count.
+    gain_noise_factor: f32,
+    /// The fewest views a point needed for its term to be fitted.
+    min_views: u32,
+    /// The points that have a term.
+    point_count: u64,
+}
+
+fn view_direction_term_values(
+    figures: &Option<ViewDirectionTermFigures>,
+) -> Option<ViewDirectionTermValues> {
+    let figures = figures.as_ref()?;
+    Some(ViewDirectionTermValues {
+        leftover_stops: figures.leftover_stops,
+        leftover_without_term_stops: figures.leftover_without_term_stops,
+        coefficient_spread_stops: figures.coefficient_spread_stops,
+        gain_noise_factor: figures.gain_noise_factor,
+        min_views: figures.min_views,
+        point_count: figures.point_count,
+    })
+}
+
 /// Why [`calibrate_colour_model`] or
 /// [`calibrate_uncalibrated_images`](super::calibrate_uncalibrated_images)
 /// fitted nothing. Too little data is not an error: the first gives a
@@ -628,14 +776,42 @@ pub enum ColourCalibrationError {
     Cancelled,
     /// A read of a photograph failed.
     Photograph(PhotographReadError),
-    /// An option is out of its range; the message names it.
-    Options(String),
+    /// The option `name` is out of its range; `why` names it with its value
+    /// and its range.
+    Options {
+        /// The option's name, that of its field in
+        /// [`ColourCalibrationOptions`].
+        name: &'static str,
+        /// What is wrong with it.
+        why: String,
+    },
     /// The reconstruction's observations are `.sift` feature indexes, so
     /// there is no stored keypoint to render a view at.
     NoInlineKeypoints,
     /// The reconstruction's patch frame columns do not agree with its
     /// points; the message says how.
     PatchFrames(String),
+    /// The reconstruction's points carry no patch frame, so there is no patch
+    /// to render. Only
+    /// [`calibrate_colour_model_preconditions`](super::calibrate_colour_model_preconditions)
+    /// refuses this: a calibration finds no usable point and calibrates no
+    /// image.
+    NoPatchFrames,
+    /// No image of the reconstruction carries a pose. Only
+    /// [`calibrate_colour_model_preconditions`](super::calibrate_colour_model_preconditions)
+    /// refuses this, as [`Self::NoPatchFrames`].
+    NoPosedImage,
+    /// A track names an image that the reconstruction does not have. Only
+    /// [`calibrate_colour_model_preconditions`](super::calibrate_colour_model_preconditions)
+    /// refuses this.
+    ImageOutOfRange {
+        /// The point whose track it is, by its index in the value asked about.
+        point: u32,
+        /// The image named.
+        image: u32,
+        /// How many images there are.
+        image_count: usize,
+    },
     /// `views` has `views` entries where the reconstruction has `images`
     /// images.
     ViewCount { views: usize, images: usize },
@@ -683,11 +859,24 @@ impl std::fmt::Display for ColourCalibrationError {
         match self {
             Self::Cancelled => f.write_str("the colour calibration was asked to stop"),
             Self::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
-            Self::Options(why) => write!(f, "invalid colour calibration options: {why}"),
+            Self::Options { why, .. } => write!(f, "invalid colour calibration options: {why}"),
             Self::NoInlineKeypoints => f.write_str(
-                "the reconstruction has no inline keypoints to render at: its observations \
-                 are .sift feature indexes (an embedded_patches reconstruction stores the \
-                 keypoints; `sfm xform --to-embedded-patches` makes one)",
+                "the reconstruction's observations are .sift feature indexes with no inline \
+                 keypoints to render at, so convert it to embedded patches first",
+            ),
+            Self::NoPatchFrames => f.write_str(
+                "the points carry no patch frame, so there is no patch to compare in the \
+                 images that see it",
+            ),
+            Self::NoPosedImage => f.write_str("no image of this reconstruction carries a pose"),
+            Self::ImageOutOfRange {
+                point,
+                image,
+                image_count,
+            } => write!(
+                f,
+                "point {point}'s track names image {image}, and the reconstruction has \
+                 {image_count} images"
             ),
             Self::PatchFrames(why) => {
                 write!(f, "the reconstruction's patch frames cannot be read: {why}")

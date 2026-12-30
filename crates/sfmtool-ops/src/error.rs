@@ -10,6 +10,7 @@ use sfmtool_core::bench::{
     EvaluateError, ExpandTrackViewsError, FillSurfaceGapsError, NormalError, RefineNormalsError,
     SiftIndexAbsent,
 };
+use sfmtool_core::reconstruction::colour_model::ColourCalibrationError;
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_core::workspace::cache::WorkspaceCacheError;
 use sfmtool_params::{ParamPath, ParamsError};
@@ -116,6 +117,9 @@ pub enum OpError {
     ExpandTrackViews(ExpandTrackViewsError),
     /// Fill Surface Gaps refused the reconstruction or its settings, or failed.
     FillSurfaceGaps(FillSurfaceGapsError),
+    /// Calibrate Colour Model refused the reconstruction or its settings, or
+    /// failed.
+    ColourCalibration(ColourCalibrationError),
     /// Prune Covered Observations refused the reconstruction or its
     /// settings.
     PruneCovered(PruneCoveredError),
@@ -169,6 +173,11 @@ impl OpError {
             }
             OpError::FillSurfaceGaps(FillSurfaceGapsError::BadOption { name, .. }) => {
                 ParamPath::root().key(name)
+            }
+            // The error's text says first that an option of the calibration is
+            // wrong, which the setting's own place says already.
+            OpError::ColourCalibration(ColourCalibrationError::Options { name, why }) => {
+                return Some((ParamPath::root().key(name), why.clone()));
             }
             _ => return None,
         };
@@ -290,6 +299,27 @@ impl OpError {
                 | FillSurfaceGapsError::Photograph(_)
                 | FillSurfaceGapsError::Cancelled => false,
             },
+            OpError::ColourCalibration(e) => match e {
+                ColourCalibrationError::Options { .. }
+                | ColourCalibrationError::NoInlineKeypoints
+                | ColourCalibrationError::PatchFrames(_)
+                | ColourCalibrationError::NoPatchFrames
+                | ColourCalibrationError::NoPosedImage
+                | ColourCalibrationError::ImageOutOfRange { .. } => true,
+                // What a caller of the kernel gave it beside the reconstruction,
+                // or a result that the reconstruction cannot store.
+                ColourCalibrationError::ViewCount { .. }
+                | ColourCalibrationError::LeftOutViewCount { .. }
+                | ColourCalibrationError::ModelSize { .. }
+                | ColourCalibrationError::ConnectedSetCount { .. }
+                | ColourCalibrationError::HeldOutLeftover { .. }
+                | ColourCalibrationError::HeldOutRecordVarianceRatio { .. }
+                | ColourCalibrationError::ViewDirectionTerms
+                | ColourCalibrationError::NoSettledCalibration
+                | ColourCalibrationError::Model(_)
+                | ColourCalibrationError::Photograph(_)
+                | ColourCalibrationError::Cancelled => false,
+            },
             OpError::PruneCovered(e) => match e {
                 PruneCoveredError::NoPatchFrames
                 | PruneCoveredError::NoKeypoints
@@ -410,6 +440,7 @@ impl fmt::Display for OpError {
             ),
             OpError::ExpandTrackViews(e) => e.fmt(f),
             OpError::FillSurfaceGaps(e) => e.fmt(f),
+            OpError::ColourCalibration(e) => e.fmt(f),
             OpError::PruneCovered(e) => e.fmt(f),
             OpError::HoldsPatchSurfaces
             | OpError::NoFramesForPatchSurfaces
@@ -491,6 +522,15 @@ impl From<FillSurfaceGapsError> for OpError {
     }
 }
 
+impl From<ColourCalibrationError> for OpError {
+    fn from(e: ColourCalibrationError) -> Self {
+        match e {
+            ColourCalibrationError::Cancelled => OpError::Cancelled,
+            e => OpError::ColourCalibration(e),
+        }
+    }
+}
+
 impl From<PruneCoveredError> for OpError {
     fn from(e: PruneCoveredError) -> Self {
         match e {
@@ -534,11 +574,15 @@ mod tests {
     /// of the input gives none.
     #[test]
     fn a_refused_setting_is_named_apart_from_the_reason() {
-        use crate::{DynOp, ExpandAllTrackViews, FillSurfaceGaps, PruneCoveredObservations};
+        use crate::{
+            CalibrateColourModel, DynOp, ExpandAllTrackViews, FillSurfaceGaps,
+            PruneCoveredObservations,
+        };
         use sfmtool_params::serde_json::json;
         let prune: &dyn DynOp = &PruneCoveredObservations;
         let expand: &dyn DynOp = &ExpandAllTrackViews;
         let fill: &dyn DynOp = &FillSurfaceGaps;
+        let calibrate: &dyn DynOp = &CalibrateColourModel;
         for (op, params, path, why) in [
             (prune, json!({ "ratio": 0.5 }), "ratio", "0.5 is outside"),
             (
@@ -558,6 +602,12 @@ mod tests {
                 json!({ "min_separation": 4 }),
                 "max_separation",
                 "max_separation is 3, and it must be min_separation or more",
+            ),
+            (
+                calibrate,
+                json!({ "trim_share": 0 }),
+                "trim_share",
+                "trim_share is 0; it must be greater than 0",
             ),
         ] {
             let error = op.check_params(&params).expect_err("refused");

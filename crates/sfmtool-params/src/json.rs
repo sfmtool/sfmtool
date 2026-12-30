@@ -6,7 +6,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::doc_text::plain_paragraph;
-use crate::per_point::as_list;
+use crate::per_element::as_list;
 use crate::schema::{
     Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceType, Range, Schema, Variant,
 };
@@ -116,7 +116,11 @@ impl FieldType {
             FieldType::Struct(schema) => json!({ "type": "struct", "fields": schema.to_json() }),
             FieldType::Optional(item) => json!({ "type": "optional", "item": item.to_json() }),
             FieldType::List(item) => json!({ "type": "list", "item": item.to_json() }),
-            FieldType::PerPoint(item) => json!({ "type": "per_point", "item": item.to_json() }),
+            FieldType::PerElement { element, item } => json!({
+                "type": "per_element",
+                "element": element.name(),
+                "item": item.to_json(),
+            }),
             FieldType::TaggedVariant { variants } => json!({
                 "type": "tagged_variant",
                 "variants": variants
@@ -264,7 +268,9 @@ fn type_schema(field_type: &FieldType, constraints: &Constraints, how: &str) -> 
                 Value::Object(type_schema(item, constraints, how)),
             );
         }
-        FieldType::PerPoint(item) => out = type_schema(&as_list(item), constraints, how),
+        FieldType::PerElement { element, item } => {
+            out = type_schema(&as_list(*element, item), constraints, how);
+        }
         FieldType::TaggedVariant { variants } => {
             out = variants_schema(variants, how);
         }

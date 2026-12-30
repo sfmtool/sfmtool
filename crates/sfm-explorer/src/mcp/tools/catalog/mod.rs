@@ -113,7 +113,8 @@ fn op_tool(op: &dyn sfmtool_ops::DynOp, examples: Vec<ToolExample>) -> ToolSpec 
          run that changes nothing makes a version that holds the same reconstruction and replies \
          changed: false, or, where edits were pending, one with them merged and changed: true. \
          values holds what the run measured, with only the count of entries of a \
-         value that has one per point, whose entries get_op_values gives. Runs on a worker \
+         value that has one per point, per image or per camera, whose entries get_op_values \
+         gives. Runs on a worker \
          thread, so one still going after 200 ms replies with running: true and an operation_id \
          instead of the version; cancel_background_tasks stops it.",
         meta.doc, meta.title,

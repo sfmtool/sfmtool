@@ -1716,9 +1716,8 @@ impl TabContext<'_> {
         if let Some(id) = response.convert_to_embedded_patches {
             let _ = self.state.start_convert_to_embedded_patches(id);
         }
-        // The colour model's two calibrations, landing as the conversion's does.
-        if let Some((id, kind)) = response.calibrate_colour_model {
-            let _ = self.state.start_calibrate_colour_model(id, kind);
+        if let Some(id) = response.calibrate_images_not_calibrated {
+            let _ = self.state.start_calibrate_images_not_calibrated(id);
         }
         if let Some(id) = response.clear_inconsistent_colour {
             let _ = self.state.start_clear_inconsistent_colour(id);

@@ -6,12 +6,13 @@
 //! and no range, the JSON a value writes, `null` for a missing measurement,
 //! a NaN kept as `"nan"`, a variant with one unnamed field, `with` and
 //! `skip`, and `Schema::check_values` on what the derive writes and on
-//! values that do not fit; and `PerPoint`, a value with one entry per point,
-//! whose entries go by the points' indexes.
+//! values that do not fit; and `PerElement`, a value with one entry per point,
+//! per image or per camera, whose entries go by the elements' indexes.
 
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{
-    FieldType, FloatWidth, Params, ParamsErrorKind, PerPoint, ValueField, Values,
+    ElementType, FieldType, FloatWidth, Params, ParamsErrorKind, PerCamera, PerImage, PerPoint,
+    ValueField, Values,
 };
 
 /// A vector of a type that implements no `ValueField`, as `nalgebra`'s
@@ -336,55 +337,84 @@ struct Moved {
     shift: Option<f64>,
 }
 
-/// A report with values per point beside one of the whole run.
+/// A report with values per point, per image and per camera beside one of the
+/// whole run.
 #[derive(Debug, Clone, PartialEq, Default, Values)]
-struct PerPointReport {
+struct PerElementReport {
     moved: PerPoint<Moved>,
     turn_deg: PerPoint<f64>,
+    exposure: PerImage<f64>,
+    fitted: PerCamera<bool>,
     count: usize,
 }
 
-fn per_point_report() -> PerPointReport {
+fn per_element_report() -> PerElementReport {
     let shift = |shift| Moved { shift };
-    PerPointReport {
-        moved: PerPoint::of_every_point(vec![shift(Some(1.5)), shift(None)]),
-        turn_deg: PerPoint::of_every_point(vec![f64::NAN, 3.0]),
+    PerElementReport {
+        moved: PerPoint::of_every_element(vec![shift(Some(1.5)), shift(None)]),
+        turn_deg: PerPoint::of_every_element(vec![f64::NAN, 3.0]),
+        exposure: PerImage::of_every_element(vec![0.5]),
+        fitted: PerCamera::of_every_element(vec![true]),
         count: 2,
     }
 }
 
 #[test]
-fn a_value_per_point_writes_each_entry_under_the_index_of_its_point() {
-    let report = per_point_report();
+fn a_value_per_element_writes_each_entry_under_the_index_of_its_element() {
+    let report = per_element_report();
     let value = report.to_value();
     assert_eq!(
         value,
         json!({
             "moved": [{ "index": 0, "shift": 1.5 }, { "index": 1, "shift": null }],
             "turn_deg": [{ "index": 0, "value": "nan" }, { "index": 1, "value": 3.0 }],
+            "exposure": [{ "index": 0, "value": 0.5 }],
+            "fitted": [{ "index": 0, "value": true }],
             "count": 2,
         })
     );
-    let schema = PerPointReport::schema();
+    let schema = PerElementReport::schema();
     schema.check_values(&value).unwrap();
-    // The schema tells the values per point from the rest.
-    let per_point: Vec<&str> = (schema.fields.iter())
-        .filter(|f| matches!(f.field_type, FieldType::PerPoint(_)))
-        .map(|f| f.name)
+    // The schema tells the values per element from the rest, and by what each
+    // is keyed.
+    let per_element: Vec<(&str, ElementType)> = (schema.fields.iter())
+        .filter_map(|f| match f.field_type {
+            FieldType::PerElement { element, .. } => Some((f.name, element)),
+            _ => None,
+        })
         .collect();
-    assert_eq!(per_point, ["moved", "turn_deg"]);
+    assert_eq!(
+        per_element,
+        [
+            ("moved", ElementType::Point),
+            ("turn_deg", ElementType::Point),
+            ("exposure", ElementType::Image),
+            ("fitted", ElementType::Camera),
+        ]
+    );
+    assert_eq!(
+        schema.field("fitted").unwrap().field_type.to_json(),
+        json!({ "type": "per_element", "element": "camera", "item": { "type": "bool" } })
+    );
     assert_eq!(
         schema.field("moved").unwrap().field_type,
-        FieldType::PerPoint(Box::new(Moved::field_type()))
+        FieldType::PerElement {
+            element: ElementType::Point,
+            item: Box::new(Moved::field_type()),
+        }
     );
     let entry = &schema.to_json_schema("")["properties"]["moved"]["items"]["properties"];
     assert_eq!(entry["index"]["type"], "integer");
     assert!(entry["shift"].is_object());
+    // The doc of an entry's index says what it is the index of.
+    let entry = &schema.to_json_schema("")["properties"]["exposure"]["items"]["properties"];
+    let doc = entry["index"]["description"].as_str().unwrap();
+    assert!(doc.starts_with("The index of the image"), "{doc}");
 }
 
 #[test]
-fn a_value_per_point_is_read_by_the_index_of_a_point() {
-    let turns = PerPoint::of_every_point(vec!["a", "b", "c"]);
+fn a_value_per_element_is_read_by_the_index_of_an_element() {
+    let turns = PerPoint::of_every_element(vec!["a", "b", "c"]);
     let entries: Vec<(u32, &str)> = turns.iter().map(|(i, name)| (i, *name)).collect();
     assert_eq!(entries, [(0, "a"), (1, "b"), (2, "c")]);
     assert_eq!(turns.len(), 3);
@@ -392,10 +422,10 @@ fn a_value_per_point_is_read_by_the_index_of_a_point() {
 }
 
 #[test]
-fn a_value_per_point_that_does_not_fit_is_refused_by_path() {
-    let schema = PerPointReport::schema();
+fn a_value_per_element_that_does_not_fit_is_refused_by_path() {
+    let schema = PerElementReport::schema();
     let refused = |moved: Value| {
-        let mut value = per_point_report().to_value();
+        let mut value = per_element_report().to_value();
         value["moved"] = moved;
         schema.check_values(&value).unwrap_err()
     };

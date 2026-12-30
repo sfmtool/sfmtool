@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{replaced_reconstruction, DynOp, DynRun, Replaced};
-use sfmtool_params::FieldType;
+use sfmtool_params::{ElementType, FieldType};
 
 /// `base` with point 0 deleted, point 1 moved, the deleted point's record added
 /// as a new point, and `infinity` replaced by its own record. Each changes the
@@ -83,9 +83,16 @@ pub fn assert_merged(
     let every: Vec<u32> = (0..next.point_count() as u32).collect();
     assert_eq!(reached, every, "{id}");
 
-    // The values name the points of the next version.
+    // The values name the elements of the next version.
     for field in &op.values_schema().fields {
-        if matches!(field.field_type, FieldType::PerPoint(_)) {
+        if let FieldType::PerElement { element, .. } = field.field_type {
+            let count = match element {
+                ElementType::Point => next.point_count(),
+                ElementType::Image => next.base.image_count(),
+                ElementType::Camera => next.base.image_set.cameras.len(),
+                other => panic!("{id}: {} is keyed by {other}", field.name),
+            };
+            let every: Vec<u32> = (0..count as u32).collect();
             let entries = run.values[field.name].as_array().expect("a list");
             let indexes: Vec<u32> = (entries.iter())
                 .map(|entry| entry["index"].as_u64().unwrap() as u32)

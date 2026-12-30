@@ -87,6 +87,7 @@ def test_an_unchanged_run_gives_the_inputs_value(edited):
     done = ops.run(PRUNE, edited, {"ratio": 1e9})
     assert done.changed is False
     assert done.outcome == "no effect, no observation is covered by a finer one"
+    assert done.label("bull") == f"Pruned covered observations in bull: {done.outcome}"
     assert done.reconstruction.point_count == edited.point_count
     assert done.map.forward(5) == 5
     # An object of its own, so an edit of it does not reach the input.

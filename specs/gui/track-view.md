@@ -1054,9 +1054,9 @@ hover text gives the first of these:
   the reference photograph's colours."*
 - **Where no image is calibrated**, as in a file with the identity model or
   after *Drop Colour Model*: *"No image of this reconstruction is calibrated
-  in its colour model, so every tile would be drawn as rendered. Calibrate
-  Colour Model, on the reconstruction's context menu in the Scene tree,
-  calibrates it."*
+  in its colour model, so every tile would be drawn as rendered. To
+  calibrate it, choose Calibrate Colour Model... in the reconstruction's
+  context menu in the Scene tree."*
 - **Where the track has no reference**, a bitmap that is the render of no row
   or no bitmap: *"The track's patch is not the render of one row: it has none
   yet, or it is a mean of the views an older file stores, or a bitmap for
