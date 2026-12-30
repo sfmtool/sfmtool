@@ -218,7 +218,9 @@ of the others.
     rounds each keeping the best-fitting 60% of them, and the result is refit
     once more on every pair within 3 px when at least six are. A bearing's
     residual in the fit is `f · (ray × R·d)`, whose length is `f · sin(angle)`,
-    so it has a derivative at zero angle.
+    so it has a derivative at zero angle. The damping's floor is the bundle
+    adjuster's ([bundle-adjustment.md](../../core/geometry/bundle-adjustment.md#the-solve)),
+    so the refit does not depend on the scene's unit.
   - The estimate is accepted when its inliers over all pairs are at least
     `accept_gate` of them. Each target runs on its own, seeded from its own
     index, so running targets in parallel changes no answer.
@@ -641,6 +643,10 @@ Core (`sfmtool-core`, headless):
   30 px off is an outlier; a bearing's residual is unchanged by moving the
   camera and grows by the focal length times the angle the camera turns
   across its ray.
+- Scene unit: the refit over the same pairs, restated in units that are powers
+  of two from `2⁻²⁰` to `2⁴⁰`, gives the same rotation to the bit and the
+  translation times the unit; a refit over bearings alone recovers the rotation
+  and leaves the translation as it was.
 
 Bindings (`tests/rust_bindings/`): the name-to-index lookup and its
 `ValueError`, the report dict and its per-image list, a refusal returning a

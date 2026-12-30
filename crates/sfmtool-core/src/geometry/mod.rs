@@ -10,6 +10,7 @@ pub mod baseline_direction;
 pub mod batch_resection;
 pub mod bundle_adjust;
 pub mod convention;
+pub(crate) mod damping;
 pub mod epipolar_estimation;
 pub mod estimate_intrinsics;
 pub mod focal_vote;

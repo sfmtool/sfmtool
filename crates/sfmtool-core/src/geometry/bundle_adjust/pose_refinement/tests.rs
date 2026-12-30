@@ -754,3 +754,39 @@ fn refusals() {
     // Nothing was written.
     assert_eq!(q, s.quats);
 }
+
+/// The scene restated in units of `1 / unit`: every length times `unit`, a
+/// power of two, so that restating it changes no rounding.
+#[test]
+fn a_refinement_gives_the_same_poses_in_every_scene_unit() {
+    let truth = scene(SEOUL_BULL);
+    let (q0, t0) = truth.perturbed(5, 1.0, 0.02);
+    let images = [0u32, 8, 16];
+    let refine_at = |unit: f64| {
+        let mut s = truth.clone();
+        for (x, &dir) in s.points.iter_mut().zip(&s.at_infinity) {
+            if !dir {
+                *x = x.map(|c| c * unit);
+            }
+        }
+        let mut quats = q0.clone();
+        let mut trans: Vec<Vector3<f64>> = t0.iter().map(|t| t * unit).collect();
+        let report = s.refine(&mut quats, &mut trans, &images, &Default::default());
+        let trans: Vec<Vector3<f64>> = trans.iter().map(|t| t / unit).collect();
+        let work: Vec<_> = report
+            .iter()
+            .map(|r| (r.end, r.iterations, r.evaluations, r.used, r.cost))
+            .collect();
+        (quats, trans, work)
+    };
+    let one = refine_at(1.0);
+    for (k, &i) in images.iter().enumerate() {
+        assert_eq!(one.2[k].0, ImagePoseRefinementEnd::Fitting, "image {i}");
+        assert_ne!(one.1[i as usize], t0[i as usize], "image {i} did not move");
+    }
+    // At the largest unit every translation entry of the normal equations is
+    // under `1e-12`.
+    for power in [1, 10, -10, -20, 40] {
+        assert_eq!(refine_at(2f64.powi(power)), one, "at a unit of 2^{power}");
+    }
+}

@@ -2014,6 +2014,46 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   `x_scale="jac"` parameter-scale invariance of the scipy original. Since
   `λ` enters each `V_p⁻¹`, every rung forms the reduced system and factors it
   again.
+- **The damping's floor.** The diagonal that `λ` scales is `diag(JᵀJ)` with
+  each entry held at or above a floor, so that a parameter the residuals barely
+  read still gets a pivot. The entry of a parameter that is a length is in px²
+  per squared scene unit, and the scene's unit is arbitrary, so its floor is
+  stated by the scene: `10⁻¹²` of the trace of the block of like parameters it
+  is in, the three coordinates of one position or the three translation slots
+  of one image (`length_floor` in
+  [damping.rs](../../../crates/sfmtool-core/src/geometry/damping.rs)). The
+  trace scales as the entries do, so a scene stated in another unit takes the
+  same steps. A fixed floor there acts at a distance that depends on the unit:
+  a position whose rays fit best at infinity runs away, its entries fall as
+  one over the square of its distance, and from where they reach the floor
+  the same solve goes differently in metres and in millimetres. The other entries
+  carry no scene length, namely those of a rotation, of a lens, of an image's
+  adjustment and of a direction's two tangent slots, and their floor is the
+  fixed `10⁻¹²`. An inverse depth's entry is in px² times a squared scene unit.
+  Its column is `J·(R·a + t) = J·R·(a − C)` for a camera at `C`, where the
+  direction's two are `J·R` times a unit vector, so its entry is about theirs
+  times the squared distance of the camera from the anchor `a`, and its floor
+  is `10⁻¹²` of the sum of the point's two direction entries times `L²`. `L` is
+  one length for the whole solve: the root mean square distance of the camera
+  centres from their mean (`centre_spread_sq`), over every image with an
+  observation in the solve, one whose translation is pinned included, at the
+  poses the solve starts from. A length of the point's own, the distance of its
+  cameras from its anchor, would not do: a point one image observes has its
+  anchor on that image's centre, its entry and its gradient are rounding alone,
+  and with nothing but its own size to damp it by, its step is of any length at
+  every `λ`, and every rung of the ladder is rejected. Where the centres differ
+  by no more than the rounding of a centre computed from its pose, as one
+  camera's does, `L` is zero: no depth can be read, and every `ρ` of the solve
+  keeps its value, its column dropped as at the bound `ρ = 0`. A block of
+  lengths that is all zeros has a zero gradient too; it takes `λ` as its pivot,
+  which gives a zero step. The pose refinements
+  ([image-pose-refinement.md](image-pose-refinement.md),
+  [`refine_absolute_pose`](absolute-pose.md#pose-refinement) and the refit of
+  [resect-image.md](../../gui/edits/resect-image.md)) damp their one pose by
+  the same rule (`damp_pose`) and solve it by Cholesky, which works through the
+  slots in their order. LU's row pivoting would order the rotation's rows and
+  the translation's by size, and so by the scene's unit, and the steps would
+  differ in their last bits.
 - **One triangle of the reduced system.** `S` is symmetric, so the Schur
   elimination (`eliminate_points`) writes only its lower triangle, the
   diagonal included, and leaves the strict upper triangle holding the damped
@@ -2039,8 +2079,9 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   meets a diagonal that is not positive, or a factor or a solution that is
   not finite, the solve mirrors the lower triangle into the upper and runs
   LU on the whole of `S`; `None` from LU, a singular `S`, rejects the rung.
-  The fallback is there because the damping bounds the diagonal from below
-  only by `λ·10⁻¹²`, so a system the damping leaves nearly singular can lose
+  The fallback is there because the damping adds to an entry no more than `λ`
+  times its size or its floor, and `λ` falls to `10⁻¹²`, so a system the
+  damping leaves nearly singular can lose
   definiteness to rounding, where LU with pivoting still gives a step for
   the ladder to judge. The Cholesky factorization takes half of LU's
   arithmetic, and its tiles run in parallel where nalgebra's LU is serial.
@@ -3179,6 +3220,17 @@ as re-admitting a point with no estimate, runs the passes.
   same representations, storage decision, focal and residuals as at `×1`, and
   poses and points (in camera 0's frame, which takes out the free rotation
   and translation of the world) that are the unscaled ones times the scale.
+- **Scene unit**: a scene with a position whose rays diverge, restated in units
+  that are powers of two from `2⁻⁴⁰` to `2⁴⁰`, gives bit-identical rotations,
+  residuals and cost, and every length times the unit, both with the point
+  carried as a position, which runs past `10⁷` units, and with the free points
+  in inverse depth.
+- **Unobserved depth**: points that one image each observes, in a scene whose
+  other pixels are exact, do not keep a solve from a perturbed start from
+  bringing its cost under a millionth of what it began at. With every camera on
+  one centre, up to the rounding of the poses, and with a single camera, the
+  solve lowers its cost, nothing it returns is non-finite, and each point
+  stored as a position is as far from the centre as it began.
 - **In-front floor**: at every one of those scales, a point a billionth of the
   median depth in front of a camera's centre and a point behind it are
   left out, and a point a thousandth of the median depth in front is kept.

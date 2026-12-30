@@ -439,7 +439,10 @@ jumps by the image width across the seam behind the camera; its residuals take
 `x` the shorter way round, and an observation of a point exactly above or below
 the camera, where the longitude has no derivative, contributes nothing to a
 step. Damping `λ` is
-adapted down on a cost improvement, up on a rejected step. The trimmed-L2
+adapted down on a cost improvement, up on a rejected step, and scales the
+diagonal of the normal equations under the bundle adjuster's
+[floor](bundle-adjustment.md#the-solve), so the refinement gives the same pose
+in every scene unit. The trimmed-L2
 choice is deliberate: a plain L2 fit over all correspondences is biased by gross
 outliers, whose large residuals dominate the sum, while a robust loss seeded
 from all-large residuals has near-zero gradient — trimmed L2 from a reasonable
@@ -551,7 +554,9 @@ for each `ResectPoseError`.
 - **Refinement**: from a pose perturbed off a known solution,
   `refine_absolute_pose` recovers the generating pose and reports a high
   `inlier_fraction`; the trim rounds reject planted outliers a plain L2 fit
-  would follow.
+  would follow; restated in units that are powers of two from `2⁻²⁰` to `2⁴⁰`,
+  the scene gives the same rotation and inlier fraction to the bit, and the
+  translation times the unit.
 
 - **Resect a pose**: on a synthetic set with a quarter of the
   pixels moved at least 60 px, `resect_pose` recovers

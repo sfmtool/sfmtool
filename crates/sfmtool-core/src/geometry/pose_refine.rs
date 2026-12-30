@@ -19,6 +19,7 @@
 use nalgebra::{Matrix6, UnitQuaternion, Vector3, Vector6};
 
 use crate::camera::PixelJacobian;
+use crate::geometry::damping::damp_pose;
 use crate::geometry::pose_residual::{in_front, observed_ray, residual_norm};
 use crate::numeric::quantile;
 use crate::CameraIntrinsics;
@@ -228,11 +229,8 @@ fn lm_fit(
 
         let mut improved = false;
         for _ in 0..12 {
-            let mut damped = jtj;
-            for d in 0..6 {
-                damped[(d, d)] += lambda * jtj[(d, d)].max(1e-12);
-            }
-            let Some(delta) = damped.lu().solve(&(-jtr)) else {
+            let damped = damp_pose(&jtj, lambda);
+            let Some(delta) = damped.cholesky().map(|ch| ch.solve(&(-jtr))) else {
                 lambda *= 4.0;
                 continue;
             };

@@ -652,6 +652,8 @@ Still-open findings of the 2026-11-13 report, with their status lines. A finding
 - Proposed fix: collapse `finite::refit` onto `pose_refine` first; then one `numeric::marquardt_step`; one crate-level `INVALID_RESIDUAL`.
 - Effort: medium. Risk: medium, because convergence must stay bit-identical.
 
+> _Status (2026-12-29): **Partially done** — `pose_refine`, `finite::refit`, `bundle_adjust/pose_refinement.rs` and the bundle solve take the damped diagonal from one module, `geometry/damping.rs`, branch `bundle-adjust-relative-damping`. Still open: `finite::refit` is a copy of `pose_refine`'s refit, and each solver has its own ladder._
+
 **Give the bundle-adjustment kernel an options struct and split `solve_lm`'s setup** (carried, last read 2026-10-08)
 - Location: `crates/sfmtool-core/src/geometry/bundle_adjust.rs`.
 - Problem: not re-measured: bundle-adjustment code is outside this run's scope, since another agent owns it. The 2026-11-13 text: `pub fn bundle_adjust` takes 26 arguments, fifteen of them caller-chosen settings passed positionally, and `solve_lm` has about 465 lines of setup before its loop.

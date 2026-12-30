@@ -38,6 +38,9 @@ use crate::camera::intrinsics::{
     ImageIntrinsicsList, IntrinsicAdjustment, RollingShutterScanlines, SplineRadial,
 };
 use crate::camera::CameraModel;
+use crate::geometry::damping::{
+    centre_spread_sq, damp_point, length_floor, PointSlots, UNITLESS_FLOOR,
+};
 use crate::geometry::pose_refine::{project_with_jac, refine_absolute_pose};
 use crate::geometry::rotation::least_rotation_between;
 use crate::numeric::median_in_place;
@@ -4292,6 +4295,16 @@ fn solve_lm<const CAM_COLS: usize>(
             }
         }
     }
+    // The scene length an inverse depth is damped by, of every image in the
+    // solve, one whose translation is pinned included, and fixed at the centres
+    // the solve starts from.
+    let spread_sq = if has_inverse {
+        let centres: Vec<Vector3<f64>> =
+            q.iter().zip(&t).map(|(q, t)| camera_centre(q, t)).collect();
+        centre_spread_sq(&centres)
+    } else {
+        0.0
+    };
     // Reduced camera system: every camera's lens block, then 6 per image, or 9
     // in a solve that releases a per-image parameter. A block's two scalar
     // slots and two principal-point slots are always present (pinned when
@@ -4568,11 +4581,14 @@ fn solve_lm<const CAM_COLS: usize>(
         // a negative `ρ` keeps it at zero this iteration: its `ρ` column is
         // dropped, so it is eliminated as a direction is, over its two tangent
         // slots, and the camera step is not solved as though it could move
-        // through infinity.
+        // through infinity. A solve whose camera centres coincide holds no
+        // baseline to read a depth from, only the rounding of the centres, and
+        // every `ρ` in it keeps its value the same way.
         let mut cp_bound = vec![false; if has_inverse { n_pt } else { 0 }];
         if has_inverse {
             for (c, bound) in cp_bound.iter_mut().enumerate() {
-                if !(is_inverse(c) && inv_depth[c] == 0.0 && g_p[c][2] >= 0.0) {
+                let at_bound = inv_depth[c] == 0.0 && g_p[c][2] >= 0.0;
+                if !(is_inverse(c) && (spread_sq == 0.0 || at_bound)) {
                     continue;
                 }
                 *bound = true;
@@ -4715,6 +4731,15 @@ fn solve_lm<const CAM_COLS: usize>(
                 }
             }
         }
+        // The least each camera slot's damping is scaled by: fixed for a slot
+        // that carries no scene length, and a fraction of the image's own
+        // translation block for a translation slot.
+        let mut camera_floors = vec![UNITLESS_FLOOR; d];
+        for c in 0..n_im {
+            let o = img_slot(c) + 3;
+            let diag = [0, 1, 2].map(|k| h_cc[(o + k, o + k)]);
+            camera_floors[o..o + 3].fill(length_floor(diag));
+        }
         // The factorizations the bounds add to this iteration.
         let mut bound_solves = 0usize;
 
@@ -4744,7 +4769,7 @@ fn solve_lm<const CAM_COLS: usize>(
             }
             let mut s = h_cc.clone();
             for dd in 0..d {
-                s[(dd, dd)] += lambda * h_cc[(dd, dd)].max(1e-12);
+                s[(dd, dd)] += lambda * h_cc[(dd, dd)].max(camera_floors[dd]);
             }
             let mut g_red = g_c.clone();
             for (slots, h, g) in &holds {
@@ -4779,13 +4804,14 @@ fn solve_lm<const CAM_COLS: usize>(
                     }
                     continue;
                 }
-                let mut vd = *v;
-                for dd in 0..3 {
-                    vd[(dd, dd)] += lambda * v[(dd, dd)].max(1e-12);
-                }
-                if cp_tangent[p] || (has_inverse && cp_bound[p]) {
-                    vd[(2, 2)] = 1.0;
-                }
+                let slots = if cp_tangent[p] || (has_inverse && cp_bound[p]) {
+                    PointSlots::Direction
+                } else if is_inverse(p) {
+                    PointSlots::InverseDepth { spread_sq }
+                } else {
+                    PointSlots::Position
+                };
+                let vd = damp_point(v, slots, lambda);
                 if has_inverse {
                     v_tangent.push(vd.fixed_view::<2, 2>(0, 0).into_owned());
                 }
@@ -5454,8 +5480,9 @@ struct ImageInfoInputs<'a> {
     cp_held: &'a [bool],
     v_pp: &'a [Matrix3<f64>],
     cp_tangent: &'a [bool],
-    /// Per compact point in inverse depth, whether its `ρ` is held at its
-    /// bound this iteration; empty where no point is in inverse depth.
+    /// Per compact point in inverse depth, whether its `ρ` is held this
+    /// iteration, at its bound or for want of a baseline; empty where no point
+    /// is in inverse depth.
     cp_bound: &'a [bool],
     obs_ci: &'a [usize],
     /// The first pose column of an observation's camera block.

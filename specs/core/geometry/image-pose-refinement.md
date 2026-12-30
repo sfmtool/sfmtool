@@ -175,7 +175,9 @@ moves. The releases and the spline trend of `BaCameras` are not read.
 local `SO(3) × ℝ³` step, `R ← exp([δθ]ₓ)·R`, `t ← t + δt`. The cost is the
 bundle adjuster's: each residual component's soft-L1 `s²·ρ(r²/s²)` with
 `ρ(z) = 2(√(1 + z) − 1)`, at a loss scale `s`, and the normal equations take
-the adjuster's second-order scaling of each component's row. The solve runs
+the adjuster's second-order scaling of each component's row, and its damping
+with [the floor that does not depend on the scene's unit](bundle-adjustment.md#the-solve).
+The solve runs
 first at each scale of `loss_scale_sigmas · σ` in turn, each from where the
 one before ended. A wide first scale lets every observation pull on a start
 that is far off with a bounded weight, and the narrower ones then fit the
@@ -326,6 +328,9 @@ holds the points of the four test-data ground truths and perturbs every pose by
   finished at its start, and each image is counted;
 - the result is the same, bit for bit, for one thread and four, for the
   images in either order, and for a subset of them;
+- the seoul bull restated in units that are powers of two from `2⁻²⁰` to `2⁴⁰`
+  gives the same rotations, reports and costs to the bit, and the translations
+  times the unit;
 - each `ImagePoseRefinementError` is returned for the input that breaks its
   rule, and nothing is written.
 

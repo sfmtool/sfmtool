@@ -445,3 +445,25 @@ fn a_panorama_s_pose_is_refined_across_its_seam() {
     assert!(angle < 0.05 && shift < 0.01, "{angle}° {shift}");
     assert_eq!(out.inlier_fraction, 1.0);
 }
+
+// ── The scene's unit ───────────────────────────────────────────────────────
+
+/// The units are powers of two, so that restating a length changes no
+/// rounding; at the largest, every translation entry of the normal equations
+/// is under `1e-12`.
+#[test]
+fn a_refinement_gives_the_same_pose_in_every_scene_unit() {
+    let (cam, r_true, t_true, points, uv) = make_scene();
+    let r0 = UnitQuaternion::from_scaled_axis(Vector3::new(0.08, -0.06, 0.04)) * r_true;
+    let t0 = t_true + Vector3::new(0.1, -0.08, 0.12);
+    let refine_at = |unit: f64| {
+        let points: Vec<[f64; 3]> = points.iter().map(|x| x.map(|c| c * unit)).collect();
+        let out = refine_absolute_pose(&cam, &uv, &points, &r0, &(t0 * unit), 5, 0.6, 3.0);
+        (out.rotation, out.translation / unit, out.inlier_fraction)
+    };
+    let one = refine_at(1.0);
+    assert!(one.0.angle_to(&r_true) < 1e-6 && (one.1 - t_true).norm() < 1e-6);
+    for power in [1, 10, -10, -20, 40] {
+        assert_eq!(refine_at(2f64.powi(power)), one, "at a unit of 2^{power}");
+    }
+}
