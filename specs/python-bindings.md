@@ -993,8 +993,8 @@ reader ignores a metadata key the format does not define, but raises
 `InvalidMetadata`, as `OSError`, for a file whose `image_to_gray` or readings
 break the format's rules
 ([sift-file-format.md § "Implementations"](formats/sift-file-format.md#implementations)). The `.kdf`
-bindings add three classes of their own: `MemoryError` for a budget that
-cannot hold what was asked for, `FileNotFoundError` for a missing SIFT source,
+bindings raise three classes for errors only they have: `MemoryError` for a
+budget that cannot hold what was asked for, `FileNotFoundError` for a missing SIFT source,
 and `InterruptedError` for a cancelled write
 ([lazy-kdforest-query.md](core/features/lazy-kdforest-query.md)). A check a
 binding makes on its arguments before it calls the format crate raises
