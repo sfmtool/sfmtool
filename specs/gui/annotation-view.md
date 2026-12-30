@@ -683,7 +683,8 @@ panel, then scrolls it sideways. Each block shows:
   term or why it was excluded, the chosen one marked. Where the endpoint is
   refused: "No position:" and the refusal's sentence, which names the remedy.
 
-The selected endpoint's block is drawn as Track View draws its selected row.
+The selected endpoint's block is drawn as Track View draws a row of its split
+selection.
 
 The **result block** gives the result (§ "The readings"):
 

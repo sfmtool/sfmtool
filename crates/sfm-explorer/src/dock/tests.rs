@@ -1747,6 +1747,47 @@ fn the_camera_intrinsics_tab_marks_the_selected_and_the_hovered_images() {
 
 // ── A raised panel's tab is in view in its tab bar ───────────────────────
 
+/// A click on a bin of the Colour Model tab's residuals, made while Track View
+/// is behind another tab, has the row of the view it gives on screen once
+/// Track View is in front again.
+#[test]
+fn a_view_picked_behind_track_view_is_on_screen_once_the_tab_is_shown() {
+    use crate::state::edits::tests::projected_embedded_demo_with_tracks;
+    let recon = projected_embedded_demo_with_tracks(4, |_| 8);
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(recon));
+    let id = state.selected_recon.expect("a selected reconstruction");
+    let mut frames = DockFrames::new();
+    frames.state = state;
+    frames.state.select_point(PointRef::new(id, 0));
+    frames.state.show_panel(Tab::TrackView);
+    // Whether the index of image 7, the first cell of its row, is whole on
+    // screen in Track View.
+    let shown = |frames: &mut DockFrames| {
+        let texts = frames.run(Vec::new());
+        let panel = frames.leaf(Tab::TrackView).viewport;
+        let on_screen = |t: &crate::test_support::PaintedText| {
+            t.text == "7" && panel.intersect(t.clip).contains_rect(t.rect)
+        };
+        texts.iter().any(on_screen)
+    };
+    assert!(!shown(&mut frames), "row 7 is below the panel");
+    assert_eq!(frames.track_view.body().rows().len(), 8);
+
+    crate::test_support::dock_behind_the_scene_tree(&mut frames.state, Tab::TrackView);
+    frames.run(Vec::new());
+    let response = ColourModelResponse {
+        select_view: Some((1, 7)),
+        ..Default::default()
+    };
+    with_tabs(&mut frames.state, &mut TrackView::new(), |tabs, ui| {
+        tabs.apply_colour_model_response(ui, id, response)
+    });
+    frames.run(Vec::new());
+    frames.state.show_panel(Tab::TrackView);
+    assert!(shown(&mut frames));
+}
+
 /// The whole dock, a few frames of it in a window of 1280 x 720, where the
 /// right-hand node is too narrow for its four tabs.
 struct DockFrames {

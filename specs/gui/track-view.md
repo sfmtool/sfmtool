@@ -58,6 +58,9 @@ rendered and in the reference photograph's colours (§ "Colour Correction",
 [`term_picture.rs`](../../crates/sfm-explorer/src/track_view/body/term_picture.rs)
 the line and the picture of the track's view-direction term (§ "The picture of
 the view-direction term"),
+[`selected_row.rs`](../../crates/sfm-explorer/src/track_view/body/selected_row.rs)
+the outline of the selected image's row and the scroll that brings it on screen
+(§ "The observation table"),
 `crop.rs` the values of a row's crop read off its track, `surface_plot.rs` the self-similarity surface plot,
 [`patch_surface.rs`](../../crates/sfm-explorer/src/track_view/body/patch_surface.rs)
 the pictures of the track's patch surface (§ "The patch surface"),
@@ -2164,6 +2167,34 @@ The scroll area drags on a touch screen only unless it is asked to drag always
 (`ScrollSource::ALL`), and the headings and the threshold row are outside it,
 so a drag of either is added to its offset by the panel.
 
+**The selected image's row is outlined**, in both modes, in the visuals'
+selection stroke colour, 2 points wide, over the part of the row that is on
+screen sideways. Where a cluster has several sightings in the image, each of
+their rows is. It is an outline because a fill marks the rows of the split
+selection in Edited mode, which the selected image's row need not be one of: a
+click on a row makes it both, and an image selected in another panel changes
+the split selection of no track.
+
+**A selection made in another panel scrolls to that row once**, on the first
+frame that draws the table with another image selected or another track on show.
+A click on a view elsewhere, such as one on a bin of the Colour Model panel's
+residuals ([colour-model-panel.md](colour-model-panel.md#gestures)), therefore
+has the view's row on screen whether it changes the image, the point or both,
+and selecting another point alone brings the row of the image still selected on
+screen. The row is put in the middle of the rows' part of the panel, or as near
+to it as the table's ends allow. A table with a row of the image already whole
+on screen does not move, and the sideways scroll is kept. A point viewed and then
+edited is the same track, and so is a bench item renamed or committed, so none
+of these scrolls (`selected_row::SeenSelection`).
+
+- A selection made while the panel is hidden scrolls when it is next drawn.
+- An image with no row in the track scrolls nothing, then or when the track
+  gains one.
+- The user's own scroll afterwards stands, and a coasting drag begun before the
+  selection ends at it.
+- A click on a row, or on a mark of the view-direction term's picture, never
+  scrolls the table.
+
 The image's index is the first column, at the table's left edge, under
 *Img*; the crop of the photograph around the patch's outline is the second,
 under *Crop*; the rendered tile is the third, under *Patch*; in Edited mode
@@ -3716,6 +3747,17 @@ texels, so their geometry is checked without reading pixels off the screen.
     the point and the line units egui reports, moving the rows, the headings
     and the threshold row together; a middle and a left drag over the rows and
     over the headings; and a drag begun on a switch moving nothing.
+  - The selected image's row (§ "The selected image's row is outlined"), in
+    [`tests/selected_row.rs`](../../crates/sfm-explorer/src/track_view/body/tests/selected_row.rs),
+    over tracks of eight rows in a panel that shows a few of them: the outline
+    and the scroll after a view is picked of the same point, of another and in
+    the same image, in both modes; a row cut off, which is scrolled to, and one
+    on screen, which is not; a scroll by hand that stands, over a put, a rename
+    and *Edit* cleared too; a selection made while the panel is hidden; an
+    image with no row, also once the track gains one; a click on a row cut off;
+    the sideways scroll kept; coasting ended; and two sightings in one image.
+    [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs) picks a view
+    in the Colour Model tab while Track View is behind another tab.
 - **Surface Tiling Mode**:
   [bench/surface_tiling/tests.rs](../../crates/sfm-explorer/src/bench/surface_tiling/tests.rs).
   These tests establish § "Surface Tiling Mode" over the real steps on the

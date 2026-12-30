@@ -6541,6 +6541,7 @@ mod colour_residual;
 mod masked_plane_cells;
 mod patch_surface;
 mod region_reads;
+mod selected_row;
 mod surface_tiles;
 mod view_direction;
 mod viewed;

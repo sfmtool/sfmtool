@@ -44,8 +44,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    bar_checks, verdicts_if_unpinned, BarChecks, EditableTrack, Observation, Provenance, Stage,
-    StageKind, Thresholds, Unmeasured, Verdict,
+    bar_checks, verdicts_if_unpinned, BarChecks, EditableTrack, ItemId, Observation, Provenance,
+    Stage, StageKind, Thresholds, Unmeasured, Verdict,
 };
 use sfmtool_core::camera::{PhotographReadError, TileKey, TiledPhotograph};
 use sfmtool_core::patch::self_similarity::{
@@ -74,6 +74,7 @@ mod masked_plane_cells;
 mod patch;
 mod patch_surface;
 mod reference;
+mod selected_row;
 mod surface_plot;
 mod table;
 mod term_picture;
@@ -115,6 +116,8 @@ struct Showing {
     /// Viewed mode: what the crop's hover caption reads a feature index
     /// through.
     origin: Option<u32>,
+    /// The bench item, in Edited mode.
+    item: Option<ItemId>,
 }
 
 /// The whole-track numbers the header prints beside the label: the error, the
@@ -539,6 +542,9 @@ pub(crate) struct TrackBody {
     /// threshold row follow its sideways part. Kept to add a drag of the
     /// headings to.
     scroll_offset: egui::Vec2,
+    /// The track the table last drew and the image selected then, by which a
+    /// selection made in another panel scrolls to its row once.
+    seen_selection: Option<selected_row::SeenSelection>,
     /// The order the table's rows are drawn in, set by a click on a heading.
     /// A tool setting for the reason [`TrackBody::lock`] is, kept for the
     /// session and across tracks.
@@ -656,6 +662,7 @@ impl TrackBody {
             lock: true,
             surface_tiling: false,
             scroll_offset: egui::Vec2::ZERO,
+            seen_selection: None,
             sort: table::TableSort::default(),
         }
     }
@@ -792,6 +799,9 @@ impl TrackBody {
         } else {
             self.draw_nothing();
         }
+        if let Some(image) = response.select_image {
+            self.see_clicked_image(image);
+        }
         response
     }
 
@@ -827,6 +837,7 @@ impl TrackBody {
                 mode: BodyMode::Edited,
                 label: label.to_string(),
                 origin,
+                item: node.history.current_bench().id(label),
             },
             track,
             state
@@ -907,6 +918,7 @@ impl TrackBody {
                 mode: BodyMode::Viewed,
                 label: viewed.label.clone(),
                 origin: Some(viewed.point),
+                item: None,
             },
             track,
             viewed.evaluation.clone(),

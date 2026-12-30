@@ -35,7 +35,8 @@ a point, a measurement with its endpoint or a stored annotation (one
 selection for the two, so selecting either deselects the other), a vertex of the
 focused edge item, and the bench observation Track View edits. Other panels follow it:
 the Image Browser and the Scene tree scroll it into view, the Track Table
-scrolls its row into view, and Image Detail reveals a pixel it names under G5. A click never moves the 3D view, never
+scrolls its row into view, Track View does so with the selected image's row,
+and Image Detail reveals a pixel it names under G5. A click never moves the 3D view, never
 raises a panel and never pushes a version. A click on the item already
 selected keeps it selected: a click never toggles. A click on empty space in the
 3D view, or on a place in Image Detail where nothing a click selects is drawn

@@ -1265,6 +1265,27 @@ impl TrackBody {
         // so their drags are added here.
         let mut left = ui.available_rect_before_wrap().left();
         let pan = band_drag(&header_band) + band_drag(&bars_band);
+        // Every row's Jacobian before the rows are put in order by *Zoom*,
+        // whose key is read from it. Each row asks for its own as it is drawn
+        // anyway, and it is geometry alone, so this reads nothing that would
+        // not be read.
+        if self.sort.column == SortColumn::Zoom {
+            for observation in 0..track.observations.len() {
+                self.ensure_jacobian(recon, track, observation);
+            }
+        }
+        let shown = self.row_order(recon, track, stage, mode);
+        let selected_image = state
+            .selected_image
+            .filter(|i| i.recon == id)
+            .map(ImageRef::index);
+        let kinetic = ui.spacing().scroll.kinetic;
+        if let Some(down) = self.scroll_to_selected_image(ui, track, &shown, selected_image) {
+            self.scroll_offset.y = down;
+            // No coasting on from an earlier drag, which would carry the row
+            // off screen again.
+            ui.spacing_mut().scroll.kinetic.decay_time = 0.0;
+        }
         let output = egui::ScrollArea::both()
             .id_salt("track_view_rows")
             .auto_shrink([false, false])
@@ -1276,16 +1297,6 @@ impl TrackBody {
                 // it reports after drawing, so that offset is a frame ahead of
                 // the rows, and the headings are placed from this edge.
                 left = ui.max_rect().left();
-                // Every row's Jacobian before the rows are put in order by
-                // *Zoom*, whose key is read from it. Each row asks for its
-                // own as it is drawn anyway, and it is geometry alone, so
-                // this reads nothing that would not be read.
-                if self.sort.column == SortColumn::Zoom {
-                    for observation in 0..track.observations.len() {
-                        self.ensure_jacobian(recon, track, observation);
-                    }
-                }
-                let shown = self.row_order(recon, track, stage, mode);
                 for &observation in &shown {
                     self.draw_row(
                         ui,
@@ -1305,6 +1316,7 @@ impl TrackBody {
                 }
             });
         self.scroll_offset = output.state.unclamped_offset();
+        ui.spacing_mut().scroll.kinetic = kinetic;
         let table = |band: egui::Rect| {
             egui::Rect::from_min_size(
                 egui::pos2(left, band.top()),
@@ -2320,6 +2332,11 @@ impl TrackBody {
                     ui.label(plot_caption(radius, tolerance));
                 });
             }
+        }
+
+        // Last, over the row's pictures.
+        if state.selected_image == Some(image) {
+            super::selected_row::paint_outline(ui, rect);
         }
 
         self.rows.push(RowSummary {

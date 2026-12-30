@@ -917,6 +917,15 @@ fn a_node_with_no_patch_frames_falls_back_to_the_named_radius() {
 /// a pixel across in one direction, which no photometric kernel can register
 /// and which would make a refusal here the fixture's rather than the code's.
 pub(crate) fn projected_embedded_demo(points: usize) -> SfmrReconstruction {
+    projected_embedded_demo_with_tracks(points, |p| p % 3 + 1)
+}
+
+/// [`projected_embedded_demo`] with point `p` seen by the first `length(p)`
+/// images.
+pub(crate) fn projected_embedded_demo_with_tracks(
+    points: usize,
+    length: impl Fn(usize) -> usize,
+) -> SfmrReconstruction {
     use ndarray::Array2;
     use sfmtool_core::patch::cloud::{mean_viewing_normal, OrientedPatch};
     use sfmtool_core::{ObservationSource, TrackObservation};
@@ -924,7 +933,7 @@ pub(crate) fn projected_embedded_demo(points: usize) -> SfmrReconstruction {
     let mut recon = embedded_demo(points);
     let tracks: Vec<TrackObservation> = (0..points)
         .flat_map(|p| {
-            (0..=(p % 3)).map(move |image| TrackObservation {
+            (0..length(p)).map(move |image| TrackObservation {
                 image_index: image as u32,
                 point_index: p as u32,
             })
@@ -947,7 +956,7 @@ pub(crate) fn projected_embedded_demo(points: usize) -> SfmrReconstruction {
     let mut v = Array2::<f32>::zeros((points, 3));
     for p in 0..points {
         let position = recon.point_set.points[p].position;
-        let centers: Vec<_> = (0..=(p % 3))
+        let centers: Vec<_> = (0..length(p))
             .map(|image| recon.image_set.images[image].camera_center())
             .collect();
         let normal = mean_viewing_normal(&position, &centers);
@@ -966,7 +975,7 @@ pub(crate) fn projected_embedded_demo(points: usize) -> SfmrReconstruction {
     recon.point_set.patch_v_halfvec_xyz = Some(v);
 
     let images = recon.image_count();
-    recon.point_set.observation_counts = (0..points).map(|p| (p % 3) as u32 + 1).collect();
+    recon.point_set.observation_counts = (0..points).map(|p| length(p) as u32).collect();
     recon.point_set.tracks = tracks;
     recon.point_set.keypoints_xy = Some(keypoints);
     recon.point_set.observations = ObservationSource::EmbeddedPatches {
