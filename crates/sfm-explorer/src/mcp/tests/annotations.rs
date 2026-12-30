@@ -1037,14 +1037,16 @@ fn a_selection_tool_selects_a_vertex_the_annotation_has() {
     state.set_measurement_auto_commit(false);
     state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     let remove = AnnotationStep::RemoveVertex { vertex: 0 };
-    state.step_bench_annotation(id, "edge #0", &remove).unwrap();
-    let error = refused_call(
-        &mut state,
-        &mut viewer,
-        "select_annotation",
-        json!({ "annotation_index": 0, "vertex": 2 }),
-    );
-    assert!(error.0.contains("edge #0 has 2 vertices"), "{error}");
+    for held in ["edge #0 has 2 vertices,", "edge #0 has 1 vertex,"] {
+        state.step_bench_annotation(id, "edge #0", &remove).unwrap();
+        let error = refused_call(
+            &mut state,
+            &mut viewer,
+            "select_annotation",
+            json!({ "annotation_index": 0, "vertex": 2 }),
+        );
+        assert!(error.0.contains(held), "{error}");
+    }
 }
 
 /// `select_annotation` unfocuses a focused measurement item, and an
