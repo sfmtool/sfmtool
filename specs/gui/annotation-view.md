@@ -68,12 +68,16 @@ reference, the readings and their text, and an item's live readings),
 panel and a measurement's body),
 [annotation_view/edge.rs](../../crates/sfm-explorer/src/annotation_view/edge.rs)
 (what it shows of an edge),
+[bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
+(putting an annotation on the bench, its label, the commit and the delete),
 [bench/annotation/distance.rs](../../crates/sfm-explorer/src/bench/annotation/distance.rs)
-(putting a measurement on the bench, the commit and the delete),
-[scene_graph/measurements.rs](../../crates/sfm-explorer/src/scene_graph/measurements.rs)
+(starting a measurement, its stated distance and its endpoints),
+[scene_graph/annotations.rs](../../crates/sfm-explorer/src/scene_graph/annotations.rs)
 (the Scene tree group),
-[mcp/annotations/distance.rs](../../crates/sfm-explorer/src/mcp/annotations/distance.rs) (the
-tools), and, for the drawing,
+[mcp/annotations.rs](../../crates/sfm-explorer/src/mcp/annotations.rs) (the
+tools for either kind) with
+[mcp/annotations/distance.rs](../../crates/sfm-explorer/src/mcp/annotations/distance.rs)
+(the tools for distances alone), and, for the drawing,
 [measurement_marks.rs](../../crates/sfm-explorer/src/measurement_marks.rs)
 (which measurements are drawn, the marks and lines on screen, their hit test,
 the press and the indicator, shared by both views),
@@ -83,17 +87,17 @@ the press and the indicator, shared by both views),
 (where Image Detail puts them, and the handle drag).
 
 ```rust
-// Core's, re-exported: `title()` is `Distance`, `name()` is `distance`.
-pub(crate) use sfmtool_core::bench::MeasurementKind;
-
-/// One measurement of one loaded reconstruction.
+/// One stored distance of one loaded reconstruction.
 pub(crate) struct DistanceRef {
     pub(crate) recon: ReconId,
-    pub(crate) kind: MeasurementKind,
-    pub(crate) index: u32, // row of that kind's section
+    pub(crate) index: u32, // the row within the distances
 }
 
 pub(crate) enum EndpointSide { A, B } // endpoint 0 and 1 of the format
+
+/// The kinds (annotations.rs): `name()` is `distance` or `edge`, as on the
+/// wire.
+pub(crate) enum AnnotationKind { Distance, Edge }
 
 /// A stored annotation of either kind (annotations.rs). `From` takes each
 /// kind's own reference, which the calls below accept as `impl Into`.
@@ -123,8 +127,9 @@ impl AppState {
     pub(crate) fn prune_selected_annotation(&mut self);
 
     // The bench (bench.md § "Measurement items").
-    pub(crate) fn put_measurement_on_bench(&mut self, measurement: DistanceRef)
-        -> Result<PutMeasurement, String>;
+    pub(crate) fn put_annotation_on_bench(&mut self,
+                                          annotation: impl Into<AnnotationRef>)
+        -> Result<PutAnnotation, String>;
     /// A new item with endpoint A at `pixel` of `image`, focused
     /// (§ "Creating a measurement"); its label, and what became of the commit
     /// Auto-Commit makes with it, come back.
@@ -141,30 +146,30 @@ impl AppState {
     /// The panel's Edit box (§ "The Edit box").
     pub(crate) fn set_annotation_editing(&mut self, id: ReconId, on: bool)
         -> Result<(), String>;
-    pub(crate) fn commit_bench_measurement(&mut self, id: ReconId, label: &str)
-        -> Result<MeasurementCommitted, String>;
+    pub(crate) fn commit_bench_annotation(&mut self, id: ReconId, label: &str)
+        -> Result<AnnotationCommitted, String>;
     /// The toolbar's Auto-Commit box, and the wire's
-    /// set_measurement_auto_commit (§ "Auto-Commit"): a tick's commit comes
+    /// set_annotation_auto_commit (§ "Auto-Commit"): a tick's commit comes
     /// back.
-    pub(crate) fn set_measurement_auto_commit(&mut self, on: bool)
-        -> Option<Result<FocusedCommitted, String>>;
+    pub(crate) fn set_annotation_auto_commit(&mut self, on: bool)
+        -> Option<Result<AnnotationCommitted, String>>;
     /// Whether the item holds what its row does not: what shows Commit while
     /// Auto-Commit is ticked.
-    pub(crate) fn measurement_uncommitted(&self, id: ReconId, label: &str) -> bool;
+    pub(crate) fn annotation_uncommitted(&self, id: ReconId, label: &str) -> bool;
     /// The header's fields (§ "The label and the stated distance").
-    pub(crate) fn set_bench_measurement_label(&mut self, id: ReconId, label: &str,
-                                              to: &str) -> Result<MeasurementStep, String>;
-    pub(crate) fn set_bench_measurement_distance(&mut self, id: ReconId, label: &str,
+    pub(crate) fn set_bench_annotation_label(&mut self, id: ReconId, label: &str,
+                                              to: &str) -> Result<AnnotationStepped, String>;
+    pub(crate) fn set_bench_stated_distance(&mut self, id: ReconId, label: &str,
                                                  text: &str)
         -> Result<StatedDistanceSet, String>;
     /// A row of the Switch image… popup (`EndpointMove::Switch`), and the
-    /// fields, the menus and the wire's set_bench_measurement_endpoint
+    /// fields, the menus and the wire's set_bench_distance_endpoint
     /// (`EndpointMove::Set`) (§ "Switching an endpoint's image", § "Setting an
     /// endpoint by hand").
-    pub(crate) fn set_bench_measurement_endpoint(&mut self, id: ReconId, label: &str,
+    pub(crate) fn set_bench_distance_endpoint(&mut self, id: ReconId, label: &str,
                                                  side: EndpointSide, image: u32,
                                                  pixel: [f64; 2], how: EndpointMove)
-        -> Result<MeasurementStep, String>;
+        -> Result<AnnotationStepped, String>;
     /// The fields and Image Detail's Set Endpoint … Here: the step with
     /// `EndpointMove::Set`, a refusal one failed row.
     pub(crate) fn set_endpoint(&mut self, set: &EndpointSet);
@@ -173,7 +178,7 @@ impl AppState {
     pub(crate) fn set_endpoint_at_point(&mut self, spot: PointSpot, side: EndpointSide);
     /// The focused measurement item as the two menus see it, or `None`.
     pub(crate) fn endpoint_target(&self) -> Option<EndpointTarget>;
-    pub(crate) fn delete_measurement(&mut self, measurement: DistanceRef)
+    pub(crate) fn delete_annotation(&mut self, annotation: impl Into<AnnotationRef>)
         -> Result<(), String>;
     /// Select vertex `vertex` of the focused annotation item, as
     /// `select_vertex` does for a stored row.
@@ -218,25 +223,27 @@ pub(crate) fn texel_under_ray(patch_frame: &OrientedPatch,
     -> Option<[f64; 2]>;
 
 // on AppState: Annotation View's Auto-Commit, ticked at launch
-pub(crate) measurement_auto_commit: bool,
+pub(crate) annotation_auto_commit: bool,
+
+// bench/annotation.rs
+/// The row a commit wrote, of either kind.
+pub(crate) struct AnnotationCommitted {
+    pub(crate) annotation: AnnotationRef,
+    pub(crate) replaced: bool, // a stored row, rather than one appended
+    pub(crate) changed: bool,  // whether a version was pushed
+}
+/// What became of the commit Auto-Commit makes with a step on an item of
+/// either kind (§ "Auto-Commit").
+pub(crate) enum AutoCommit {
+    NotAsked,                       // the box clear, or the step pushed no version
+    Committed(AnnotationCommitted), // the row the item was committed under
+    Refused(String),                // the step stands on the bench alone
+}
+/// What setting a label or an endpoint left; `StatedDistanceSet` carries the
+/// same `commit` beside the distance it set.
+pub(crate) struct AnnotationStepped { pub(crate) changed: bool, pub(crate) commit: AutoCommit }
 
 // bench/annotation/distance.rs
-/// What became of the commit Auto-Commit makes with a step (§ "Auto-Commit"),
-/// on a measurement item, or on an annotation item with an `AnnotationCommitted`
-/// for the row.
-pub(crate) enum AutoCommit<Row = MeasurementCommitted> {
-    NotAsked,         // the box clear, or the step pushed no version
-    Committed(Row),   // the row the item was committed under
-    Refused(String),  // the step stands on the bench alone
-}
-/// The row a tick of Auto-Commit wrote the focused item to.
-pub(crate) enum FocusedCommitted {
-    Measurement(MeasurementCommitted),
-    Annotation(AnnotationCommitted),
-}
-/// What a step on a measurement item left; `StatedDistanceSet` carries the
-/// same `commit` beside the distance it set.
-pub(crate) struct MeasurementStep { pub(crate) changed: bool, pub(crate) commit: AutoCommit }
 pub(crate) struct MeasurementStarted { pub(crate) label: String, pub(crate) commit: AutoCommit }
 /// What a gesture that sets an endpoint outright asks for.
 pub(crate) struct EndpointSet {
@@ -297,7 +304,7 @@ pub(crate) enum MeasurementGesture {
     SelectVertex(Option<EdgeRef>, VertexTarget, Click),
     LookThroughVertex(Option<EdgeRef>, VertexTarget),
     // A released drag of a mark or a tip of the focused edge item.
-    EditEdge { node: ReconId, item: String, step: AnnotationStep },
+    EditEdge { node: ReconId, item: String, step: EdgeStep },
 }
 /// A drawn vertex of an edge under the pointer, by its mark or, with `tip`,
 /// by the tip of its arrow.
@@ -358,8 +365,8 @@ their own subsection of the file, and a later kind would otherwise reuse the
 same indexes. A click on a Scene tree row or on a link in the panel's empty
 state goes through `AppState::click_annotation`, and a click on an endpoint
 block or a vertex row through `AppState::click_vertex`, the G1 path that tells
-a Ctrl-click from a click. Their click, and the `select_measurement` and
-`select_annotation` tools without and with their `vertex` argument, select
+a Ctrl-click from a click. Their click, and the
+`select_annotation` tool without and with its `vertex` argument, select
 through `AppState::select_annotation` and `AppState::select_vertex`, so the
 gestures and the wire cannot disagree:
 
@@ -368,7 +375,7 @@ gestures and the wire cannot disagree:
 state.click_annotation(DistanceRef::new(id, 2), Click::Select);
 // A click on endpoint A's block.
 state.click_vertex(DistanceRef::new(id, 2), EndpointSide::A.index(), Click::Select);
-// The select_measurement tool with vertex 0, which is endpoint A.
+// The select_annotation tool with vertex 0, which is endpoint A.
 state.select_vertex(DistanceRef::new(id, 2), 0);
 ```
 
@@ -381,7 +388,7 @@ whole viewer, of either kind, inside the selected reconstruction.
 only one kind is wanted. Selecting an annotation replaces the selected one and
 clears the selected vertex, by every gesture, step and tool that selects
 one: a click on a row, on a link in the panel's empty state or on its
-line in a view, `select_measurement` and `select_annotation`, a
+line in a view, the `select_annotation` tool, a
 put on the bench, a commit, which selects the row it wrote, and focusing an
 item. The Action Log takes the one `Selected …` row of the new selection and
 no `Deselected …` row for the one it replaced, as selecting a point while
@@ -481,29 +488,34 @@ endpoint not placed is reported first, as core's scale reports it
 and a refusal before a point at infinity because the refusal is the one a
 person can act on.
 
-## The Scene tree's Measurements group
+## The Scene tree's Annotations group
 
 A fixed group node under each reconstruction whose version on screen stores
-measurements, after the Points group and before the Bench groups
-([scene-graph.md](scene-graph.md) § "Tree rows"):
+annotations of either kind, after the Points group and before the Bench groups.
+[scene-graph.md](scene-graph.md) § "Tree rows" specifies the group, its edges'
+rows and the gestures on a row of either kind; this section adds what a
+distance's row says and does:
 
 ```
 ├── Reconstruction "dino"
 │   ├── Points (23,412)
-│   ├── Measurements (5)
+│   ├── Annotations (7)
 │   │   ├── Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
 │   │   ├── Distance #1  nose to tail  31.5 cm  → 31.71 cm  +0.7%
 │   │   ├── Distance #2  paw width  4.2 cm  ⚠ endpoint B: no patch holds the pixel
 │   │   ├── Distance #3  tail  8 cm  → 7.96 cm  −0.5%
-│   │   └── Distance #4  measurement 1  → 22.81 cm
+│   │   ├── Distance #4  measurement 1  → 22.81 cm
+│   │   ├── Edge #0  ridge  3 vertices in 2 images
+│   │   └── Edge #1  sill  2 vertices in 1 image
 │   ├── Bench Points (2)
 ```
 
-- The group's count is the number of measurements of every kind, and the group
+- The group's count is the number of annotations of both kinds, and the group
   is absent when there are none. It opens expanded.
-- The rows sit directly under the group. A subgroup per kind is for when a
-  second kind exists.
-- Each row names its kind and index, then its label (left out when it is
+- The rows sit directly under the group, the distances first and then the
+  edges, each in stored order. An index counts the rows of its own kind, as the
+  file does.
+- A distance's row names its kind and index, then its label (left out when it is
   empty, which only a value built by hand holds), its stated distance (left
   out where there is none), and the reading: with a unit, the reconstructed
   distance in the measurement's own unit to four significant digits and the
@@ -517,14 +529,14 @@ measurements, after the Points group and before the Bench groups
   not placed, the whole refusal sentence for an endpoint that has no
   position, and what `su` means where the file has no unit.
 
-The row gestures follow the interaction rules of
+The gestures on a distance's row follow the interaction rules of
 [interaction-rules.md](interaction-rules.md):
 
 - **Click** (G1): select the measurement and its reconstruction, and nothing
   more (§ "The selection").
-- **Double-click** (G2, a stored measurement): put it on the bench and focus
+- **Double-click** (G2, a stored annotation): put it on the bench and focus
   it, or focus its item where it is on the bench already, which selects it
-  (`AppState::put_measurement_on_bench`, § "The Edit box"); raise Annotation
+  (`AppState::put_annotation_on_bench`, § "The Edit box"); raise Annotation
   View beside the tree through `show_panel_beside` (G9); and frame the
   measurement in the 3D view: the view keeps its orientation and moves so that
   its finite endpoints are inside the middle half of the viewport, the orbit
@@ -532,8 +544,8 @@ The row gestures follow the interaction rules of
   measurement with one finite endpoint centres it at the orbit distance the
   view had, and one with none leaves the view where it is. The raise is a
   layout operation, so the double-click is kept for
-  `SceneGraphPanel::take_measurement_open` and applied by `app.rs` once the
-  dock is back in the state (`app::apply_measurement_open`). A put refused
+  `SceneGraphPanel::take_annotation_open` and applied by `app.rs` once the
+  dock is back in the state (`app::apply_annotation_open`). A put refused
   while a background task holds the node is one failed row, and nothing is
   raised or framed.
 - **Right-click** (G3): opens the row's menu: *Edit on
@@ -597,7 +609,7 @@ measurements does not put the edges out of reach.
   line with *this one has no reading*, and one that states no distance *this
   one states no distance*. The line is the same median that Scale to Median Measurement
   applies ([edits/scale-to-median-measurement.md](edits/scale-to-median-measurement.md)),
-  but it is computed here (`measurements::scale_comparison`) rather than by
+  but it is computed here (`annotations::distance::scale_comparison`) rather than by
   core's `distance_measurement_scale`, because the edited mode draws it for a
   bench item, which is in no stored measurements, at the stated distance the
   item holds as an `f64` before a commit stores it as a `float32`, and because
@@ -779,7 +791,7 @@ and rows, read from the item, under:
   Commit replaces it`, or `From no stored row: Commit adds it as a new row`
   where its origin resolves to none; and the edge's own label in a **Label**
   field. The field is a measurement's label field: Enter or a click elsewhere
-  makes the label step (`AppState::step_bench_annotation`), Escape puts back
+  makes the label step (`AppState::step_bench_edge`), Escape puts back
   what the item holds, a field left with the text it had makes no step, and an
   empty label is refused in one failed row. It is greyed while a background
   task holds the node and on a view-only bench. Text being typed belongs to the
@@ -823,14 +835,14 @@ kept to one line in the same way, a line break in it drawn as a space.
 
 Track View's **Edit** box, with the same meaning: it is ticked exactly when the
 focused item is an annotation, of either kind, on the selected node's bench
-(`AppState::focused_measurement_label`, `AppState::focused_edge_label`).
+(`AppState::focused_distance_label`, `AppState::focused_edge_label`).
 Track View and Annotation View each tick their box only for their own kinds of
 item, so with an annotation focused Track View's box is clear,
 and the reverse.
 
 - **Ticking it with an annotation selected** puts that one on
   the bench and focuses it (`AppState::set_annotation_editing`,
-  which calls `put_measurement_on_bench` or `put_annotation_on_bench`): one
+  which calls `put_annotation_on_bench`): one
   version, `Put distance #2 on the bench` or `Put edge #2 on the bench`, the
   item labelled by its kind and row. Where an item on the
   bench already came from that row (its origin, followed to the cursor), that
@@ -926,8 +938,8 @@ is committed in the same version (§ "Auto-Commit").
 
 | Step | Label in the Edit History |
 |---|---|
-| Set the measurement's label (`AppState::set_bench_measurement_label`) | `Set the label of distance #2 to "paw width"` |
-| Set the stated distance (`AppState::set_bench_measurement_distance`) | `Set the stated distance of distance #2 to 4.2 cm` |
+| Set the measurement's label (`AppState::set_bench_annotation_label`) | `Set the label of distance #2 to "paw width"` |
+| Set the stated distance (`AppState::set_bench_stated_distance`) | `Set the stated distance of distance #2 to 4.2 cm` |
 
 - **The label** follows the file's rule
   ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)). One
@@ -1008,7 +1020,7 @@ the popup; a click outside closes it with no step. The panel reports the row
 and the dock makes the step, so a refusal is a failed Action Log row in the
 step's words.
 
-**The step** (`AppState::set_bench_measurement_endpoint` with
+**The step** (`AppState::set_bench_distance_endpoint` with
 `EndpointMove::Switch`) is made by core's `set_measurement_endpoint`
 ([core/bench/editable-measurement.md](../core/bench/editable-measurement.md) §
 "Setting an endpoint"): one version through `History::push_bench`, which
@@ -1022,7 +1034,7 @@ texel the endpoint resolves to there are the row's, unless the row is marked.
 | Step | Label in the Edit History |
 |---|---|
 | Switch an endpoint's image (a popup row) | `Moved endpoint A of distance #2 from IMG_0004.jpg to IMG_0011.jpg` |
-| Set an endpoint's image and pixel (the block's fields, *Set Endpoint A Here* and *Set Endpoint B Here*, and the wire's `set_bench_measurement_endpoint`; § "Setting an endpoint by hand") | `Moved endpoint A of distance #2 to IMG_0004.jpg (412.3, 230.5)` |
+| Set an endpoint's image and pixel (the block's fields, *Set Endpoint A Here* and *Set Endpoint B Here*, and the wire's `set_bench_distance_endpoint`; § "Setting an endpoint by hand") | `Moved endpoint A of distance #2 to IMG_0004.jpg (412.3, 230.5)` |
 | The same, for an endpoint not placed | `Set endpoint B of distance #2 to IMG_0050.jpg (88.0, 301.5)` |
 
 An endpoint at that image and pixel already, as the file would store the
@@ -1038,7 +1050,7 @@ move endpoint A of distance #2: endpoint A's pixel (640, 3) is outside image
 The image and the pixel are the endpoint; everything else a block shows is
 derived from them. So both can be set directly, in three places, each the step
 of § "Switching an endpoint's image" with `EndpointMove::Set` on the focused
-item, which the wire's `set_bench_measurement_endpoint` also makes: one
+item, which the wire's `set_bench_distance_endpoint` also makes: one
 version, labelled by the pixel, with a refusal written as one failed `Bench`
 row in the step's words. None of them sets the 3D position, the point or the
 texel: they follow from the image and the pixel through the resolver every
@@ -1119,7 +1131,7 @@ screen, a pick only the display render made included.
 drawn patch (`Viewer3D::texel_under_pointer`): its pick ray, through the
 click's place with the camera of the frame the click landed on, taken back
 through the node's display transform as the bench handles' readings are, is met
-with the plane of the point's patch frame (`measurements::texel_under_ray`).
+with the plane of the point's patch frame (`annotations::distance::texel_under_ray`).
 The ray is kept from the click's frame because the point is known only once
 the pick at the click's pixel is read back, a frame or more later
 ([viewport-navigation.md](viewport-navigation.md) § "The point context
@@ -1133,10 +1145,10 @@ surface is measured, with every texel whose bitmap alpha is `0` left out),
 the ray is met with that surface drawn at the same scale instead, from above
 only, by core's `OrientedPatch::meet_surface`, the march the shader draws it
 with; a ray through a hole in it meets no texel. The menu records the texel with the point
-(`measurements::PointSpot`) on the frame it opens, as Image Detail records its
+(`annotations::distance::PointSpot`) on the frame it opens, as Image Detail records its
 `context_menu_pixel`, because the entries are chosen on later frames, after
 the pointer has moved. An entry then maps the texel into the reference
-image (`measurements::spot_pixel`): the pixel where the reference
+image (`annotations::distance::spot_pixel`): the pixel where the reference
 observation's square, the patch slid onto its keypoint and seen through that
 image's own intrinsics, holds the texel, on a measured point at its height
 on the surface, core's `texel_pixel`, the mapping
@@ -1146,7 +1158,7 @@ and wins the ranking.
 
 **The reference pixel** is what the entries take where there is no spot: the
 image of the reference observation and its keypoint
-(`measurements::reference_pixel`). The keypoint is where the reference
+(`annotations::distance::reference_pixel`). The keypoint is where the reference
 observation's square is centred, so the endpoint resolves to texel `(0, 0)` of
 the point's own patch, which is the point itself. The entries fall back to it
 where:
@@ -1203,7 +1215,7 @@ person sees whether a change brings it into line before committing it.
 ### The commit
 
 *Commit* writes the focused item into the reconstruction
-(`AppState::commit_bench_measurement`, [bench.md](bench.md) § "Measurement
+(`AppState::commit_bench_annotation`, [bench.md](bench.md) § "Measurement
 items"): the row its origin names at the cursor is replaced, or, where it names
 none, a row is appended. It is one ordinary edit, as a track's commit is
 ([edits/commit-track.md](edits/commit-track.md)): one version, one Action Log
@@ -1216,7 +1228,7 @@ already holds exactly what the item holds pushes no version and writes a
 no-effect row, and still selects the row.
 
 The button is greyed with the refusal as its hover text, asked of the item it
-would commit (`AppState::measurement_commit_refusal`), so the button and the
+would commit (`AppState::annotation_commit_refusal`), so the button and the
 step cannot disagree: a background task or a camera model proposal holding the
 node, a view-only bench, and core's refusals, a label the file does not store,
 a placed endpoint's image past the image set or its pixel outside its image
@@ -1233,7 +1245,7 @@ toolbar's **Auto-Commit** checkbox, ticked at launch, commits the item with
 each step on it. It is one setting for the viewer, for measurement items and
 annotation items alike, and what this section says of a measurement item holds
 for an annotation item but where it says otherwise. It is
-`AppState::measurement_auto_commit`, kept for the session only and saved
+`AppState::annotation_auto_commit`, kept for the session only and saved
 nowhere, as the other
 panels' checkboxes are (Image Detail's and the 3D view's *Show all
 measurements*, the Action Log's *Detailed timing*, Track View's *Lock*), and
@@ -1251,11 +1263,11 @@ appends the new row at once (§ "Creating a measurement"). On an annotation
 item they are the label field and the steps of
 [bench.md](bench.md#annotation-items) § "Annotation items", a new edge's start
 included. Each goes through
-the one call that pushes a version of its kind of item
-(`AppState::push_measurement_version`, `AppState::push_annotation_version`), so
-the gestures and the wire's tools (`set_bench_measurement_label`,
-`set_bench_measurement_distance`, `set_bench_measurement_endpoint`,
-`create_bench_measurement`, and for an edge its step tools and
+the one call that pushes an annotation item's version
+(`AppState::push_annotation_version`), so
+the gestures and the wire's tools (`set_bench_annotation_label`,
+`set_bench_stated_distance`, `set_bench_distance_endpoint`,
+`create_bench_distance`, and for an edge its step tools and
 `create_bench_edge`) cannot differ. *Rename*, *Discard*, putting a
 stored row on the bench and focusing an item change nothing the row holds,
 and are not followed by a commit. Nor is *Duplicate*: the copy has no origin,
@@ -1315,7 +1327,7 @@ refuses the commit (`AppState::edge_awaits_second_vertex`): every new edge
 passes through that state, so its line is in the ordinary text colour.
 
 **While Auto-Commit is ticked, *Commit* is shown only where the item holds
-what its row does not** (`AppState::measurement_uncommitted` and
+what its row does not** (`AppState::annotation_uncommitted` and
 `AppState::annotation_uncommitted`, which ask core's commit of the kind whether
 it would write): after a refused commit,
 after the stored row is deleted, after an undo back across a commit made with
@@ -1407,8 +1419,8 @@ a ruler's reading.
 
 ## Deleting a measurement
 
-*Delete* in a Measurements row's menu deletes the stored measurement
-(`AppState::delete_measurement`): a direct edit of the reconstruction, as
+*Delete* in a distance's row menu in the Scene tree deletes the stored measurement
+(`AppState::delete_annotation`): a direct edit of the reconstruction, as
 deleting a point is, and not a bench step. One version (`Deleted distance #2 in
 dino`), one `Edit` row, the node marked dirty. The rows after it move down by
 one; the selected measurement follows, and every measurement item's origin
@@ -1668,7 +1680,7 @@ measurements"):
 
 The vertex is drawn as a release would leave it while the button is held, with
 its lines, arrow and ticks, and the release makes one step on the item
-(`AppState::edit_annotation`), so a drag is one version, one Action Log row and
+(`AppState::edit_edge`), so a drag is one version, one Action Log row and
 one undo, committed with the item where Auto-Commit is ticked. Escape abandons
 the drag, and so does any frame that does not draw the photograph pressed on
 as the selected one, as for an endpoint's handle (G13), which
@@ -1748,7 +1760,7 @@ absent otherwise, a selected stored edge included. The code is
 All three are greyed, with the reason as hover text, while no vertex is selected
 (the checkboxes then unticked), while a background task holds the node and on a
 view-only bench. A click makes the step `set_bench_edge_vertex_sides` or
-`set_bench_edge_sides` makes, through `AppState::edit_annotation`: one version
+`set_bench_edge_sides` makes, through `AppState::edit_edge`: one version
 with the row `Set the sides of vertex 1 of edge #2 to left` or `Set the sides of
 edge #2 to left`.
 
@@ -1756,36 +1768,41 @@ edge #2 to left`.
 
 The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
 
-- `get_scene` gives each reconstruction a `measurement_counts` block, by kind,
+- `get_scene` gives each reconstruction an `annotation_counts` block, by kind,
   and its `selection` block carries `annotation`, the selected annotation of
   either kind (its reconstruction label, `annotation_kind`, `distance` or `edge`,
   and `annotation_index`), and `vertex`, the selected vertex's index, or null:
   for a distance 0 is endpoint A and 1 endpoint B.
-- `list_measurements` lists every measurement of a reconstruction with the
-  reading its Scene tree row shows and the result's numbers.
-- `get_measurement` gives one measurement whole: each endpoint's resolution
-  with every candidate, or its refusal, the result, and the median line.
-- `select_measurement` selects a measurement as a row click does, and, naming
-  a `vertex` (0 or 1), that endpoint as a click on its block does, including
-  the reveal. `select_annotation` does the same for an edge and a vertex of
-  it. Each replaces the selected annotation, of either kind.
-- `put_measurement_on_bench` is a row's double-click without the raise and the
+- `list_annotations` lists every annotation of a reconstruction, the distances
+  and then the edges, each with the text its Scene tree row shows and its
+  vertices, a distance's two being its endpoints, and a distance with the
+  result's numbers.
+- `get_annotation` gives one annotation whole: each vertex, for a distance with
+  its endpoint's resolution with every candidate, or its refusal, and beside
+  them the result and the median line.
+- `select_annotation` selects an annotation as a row click does, and, naming
+  a `vertex` (for a distance 0 or 1), that vertex as a click on its row or block
+  does, including the reveal. It replaces the selected annotation, of either
+  kind.
+- `put_annotation_on_bench` is a row's double-click without the raise and the
   framing, and where the item is on the bench already its reply's `report`
-  says so and names it; `set_bench_measurement_label` and
-  `set_bench_measurement_distance` are the header's two fields, and
-  `commit_bench_measurement` is *Commit*, each on the item named or the focused
-  one; `delete_measurement` is *Delete*.
-- `get_measurement_auto_commit` and `set_measurement_auto_commit` read and set
+  says so and names it; `set_bench_annotation_label` and
+  `set_bench_stated_distance` are the header's two fields, and
+  `commit_bench_annotation` is *Commit*, each on the item named or the focused
+  one; `delete_annotation` is *Delete*. Each of them but the stated distance's takes
+  either kind.
+- `get_annotation_auto_commit` and `set_annotation_auto_commit` read and set
   *Auto-Commit*, the set through the checkbox's own call, so a tick commits
   what the focused annotation item holds uncommitted.
-  `create_bench_measurement`, the three `set_bench_measurement_*` tools,
+  `create_bench_distance`, `set_bench_annotation_label`,
+  `set_bench_stated_distance`, `set_bench_distance_endpoint`,
   `create_bench_edge` and the edge item's eight step tools follow it, and each
   reply carries
   `auto_commit`, `committed` (the row the item was committed under, or null)
   and, where the commit was refused, `commit_refused` (§ "Auto-Commit").
-- `get_measurement_endpoint_views` gives the offers of an endpoint's *Switch
+- `get_distance_endpoint_views` gives the offers of an endpoint's *Switch
   image…* popup, refused in the button's words, and
-  `set_bench_measurement_endpoint` moves an endpoint to any pixel inside an
+  `set_bench_distance_endpoint` moves an endpoint to any pixel inside an
   image, not only an offered one, refusing a pixel outside it in the commit's
   sentence (§ "Switching an endpoint's image"); it is the step the block's
   fields and the two menus' *Set Endpoint … Here* make.
@@ -1793,14 +1810,14 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   3D view's entries' words (§ "The spot under the pointer"), so an agent places
   an endpoint from a point as that menu does for a right-click off the point's
   drawn patch, passing its `camera_image` and `pixel` to
-  `set_bench_measurement_endpoint`, or starts a measurement there, passing them
-  to `create_bench_measurement`. It has no pointer, so it gives no spot on the
+  `set_bench_distance_endpoint`, or starts a measurement there, passing them
+  to `create_bench_distance`. It has no pointer, so it gives no spot on the
   patch; a right-click through `click` in the 3D view does, as a person's
   does.
-- `create_bench_measurement` is *New Measurement from Here* without the raise:
+- `create_bench_distance` is *New Measurement from Here* without the raise:
   the item with endpoint A at a pixel of a camera image, put on the bench and
   focused, refused in the panel's words (§ "Creating a measurement").
-- `get_measurement` naming an `item` gives a measurement item on the bench
+- `get_annotation` naming an `item` gives a measurement item on the bench
   with its live readings and its `origin`, and `get_bench` lists measurement
   items beside tracks. `focus_bench_item`, `unfocus_bench_item`,
   `rename_bench_item` and `discard_bench_item` work on a measurement item as on
@@ -1979,10 +1996,10 @@ at-infinity case is covered by the Rust tests.
   *Building mipmap…*, ask for no photograph tile and queue each photograph
   once, and once *Build mipmaps* has made the mipmaps are cut with a few
   reads, after which the frames ask for nothing and repaint no more.
-- **The tools** (`mcp/tests/measurements.rs`): `get_scene`'s counts,
-  `list_measurements`' rows and results, `get_measurement`'s resolutions,
+- **The tools** (`mcp/tests/annotations/distance.rs`): `get_scene`'s counts,
+  `list_annotations`' rows and results, `get_annotation`'s resolutions,
   refusal and median line, an index past the rows refused with the count, and
-  `select_measurement` with and without an endpoint.
+  `select_annotation` with and without an endpoint.
 - **Undo and redo** (`bench/annotation/distance/tests.rs`, `annotations/distance/tests.rs`):
   the selection carried back onto its own measurement by an undo of a
   measurement delete and of an image delete, and down again by the redo; a
@@ -2047,15 +2064,15 @@ at-infinity case is covered by the Rust tests.
   read, an unknown unit and a value that is not positive refused in core's
   sentence; a label the file does not store refused in core's sentence; both
   refused while busy, on a view-only bench, and for a track.
-- **The bench tools** (`mcp/tests/measurements.rs`): `put_measurement_on_bench`
+- **The bench tools** (`mcp/tests/annotations/distance.rs`): `put_annotation_on_bench`
   once and twice, the second's `report` naming the item, `get_bench` listing
-  the item, a track tool refusing it; `set_bench_measurement_label` and its
-  no-effect answer; `set_bench_measurement_distance` with text, a JSON number
+  the item, a track tool refusing it; `set_bench_annotation_label` and its
+  no-effect answer; `set_bench_stated_distance` with text, a JSON number
   and a refused value;
-  `get_measurement` with an item; `delete_measurement` and
-  `commit_bench_measurement`'s no-effect and appending commits; a track tool
+  `get_annotation` with an item; `delete_annotation` and
+  `commit_bench_annotation`'s no-effect and appending commits; a track tool
   naming a measurement item saying what it is;
-  `get_measurement_endpoint_views`' offers and `set_bench_measurement_endpoint`
+  `get_distance_endpoint_views`' offers and `set_bench_distance_endpoint`
   moving the endpoint to one, onto the same point, with their refusals;
   `get_point_reference_pixel` by index and by id, the endpoint set there
   resolving to the point, and its two refusals.
@@ -2108,8 +2125,8 @@ at-infinity case is covered by the Rust tests.
   (`annotation_view/tests.rs`): the new item's unplaced block with its
   instructions, the empty header fields, the result's line and *Commit*'s
   refusal following B and the distance; and a pixel field wide enough for
-  `117.847664`. (`mcp/tests/measurements.rs`):
-  `create_bench_measurement` starting an item, focused with no panel raised,
+  `117.847664`. (`mcp/tests/annotations/distance.rs`):
+  `create_bench_distance` starting an item, focused with no panel raised,
   that the other tools finish and commit as a new row, and its refusal of a
   pixel outside the image.
 - **The reference pixel and the spot** (`annotations/distance/tests.rs`): the
@@ -2140,16 +2157,16 @@ at-infinity case is covered by the Rust tests.
   leaving it. (`annotation_view/tests.rs`): the toolbar with the box ticked
   and no *Commit* while the row holds the item, a click on the box asking to
   clear it, *Commit* back with it cleared, and a refused commit's greyed
-  *Commit* and line. (`mcp/tests/measurements.rs`):
-  `get_measurement_auto_commit` reading it ticked, the step tools'
-  `auto_commit` and `committed` ticked and cleared, `set_measurement_auto_commit`
-  committing what the item holds on a tick, `create_bench_measurement`'s
+  *Commit* and line. (`mcp/tests/annotations/distance.rs`):
+  `get_annotation_auto_commit` reading it ticked, the step tools'
+  `auto_commit` and `committed` ticked and cleared, `set_annotation_auto_commit`
+  committing what the item holds on a tick, `create_bench_distance`'s
   appended row, and `commit_refused` under an open proposal. The same for an
   annotation item is in `bench/annotation/tests.rs`,
-  `annotation_view/tests/edge.rs` and `mcp/tests/annotation_steps.rs`
+  `annotation_view/tests/edge.rs` and `mcp/tests/annotations/edge.rs`
   ([bench.md](bench.md) § "Testing").
 - **`ui_basic`**: the panel opens from the Panels menu; a double-click on a
-  Measurements row puts the measurement on the bench and raises Annotation
+  distance's row puts the measurement on the bench and raises Annotation
   View on the item, with *Auto-Commit* ticked, no *Commit*, and its image
   drop-down and pixel fields, and after its row is deleted *Commit* is offered
   and a click on it adds it back as a new row, on a measured copy of the seoul

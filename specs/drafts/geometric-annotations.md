@@ -52,7 +52,7 @@ edge committed only on request. The first of those pull requests, panel step
 P1, is built: a stored measurement and a stored edge share one
 selection, and the tool `select_annotation` selects an edge
 ([gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
-[gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)).
+[gui/mcp-server.md § "The six selection tools"](../gui/mcp-server.md#the-six-selection-tools)).
 The second, panel step P2, is built too: the panel is renamed
 ([gui/annotation-view.md](../gui/annotation-view.md)). The third, panel step
 P3, is built too: the panel shows a stored edge and an edge on the bench,
@@ -74,7 +74,10 @@ measurement is not spoken of as an annotation: a measurement is a type of
 annotation, and the selected endpoint of a distance and the selected vertex of an
 edge are one selected vertex of the selected annotation
 (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
-The viewer's state and the `selection` block are built that way (panel step P5).
+The viewer's state and the `selection` block are built that way (panel step P5),
+and so are the Scene tree's one *Annotations* group, the MCP tools and the names
+in the viewer's code (panel step P6). The text below on the steps before P6 has
+the tools under the names they had then.
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -286,7 +289,7 @@ The draft builds on these, each checked against the code:
   [gui/bench.md § "Measurement items"](../gui/bench.md#measurement-items)).
   The MCP tools for them are listed in
   [gui/annotation-view.md § "MCP"](../gui/annotation-view.md#mcp) and
-  specified in [gui/mcp-server.md](../gui/mcp-server.md#list_measurements--get_measurement).
+  specified in [gui/mcp-server.md](../gui/mcp-server.md#list_annotations--get_annotation).
 - **What happens to measurements when the reconstruction changes.**
   `SfmrReconstruction::subset_by_image_indices` keeps a stored row whose
   present endpoints all lie in images that are kept, gives them their new
@@ -1675,7 +1678,7 @@ tangent carried into that image (below).
 
   The code reads the reconstruction as it stands and knows nothing of an
   image about to be dropped. It is called by the popup, by the MCP tool
-  `get_measurement_endpoint_views` and by Python's
+  `get_distance_endpoint_views` and by Python's
   `SfmrReconstruction.measurement_endpoint_views`, and the step the popup
   then makes is `set_measurement_endpoint`, which sets the image and the
   pixel and nothing else. No command that drops an image calls it today: a
@@ -2784,7 +2787,7 @@ bench part (pull request 1981) committed an edge item only by
 setting. The third part of step 4, the tools for the other steps (pull
 request 1985), was built on the same choice. With the one setting those step
 tools follow it
-as the `set_bench_measurement_*` tools do. Proposed: each reply carries
+as the measurement item's step tools do. Proposed: each reply carries
 `auto_commit`, `committed` and, where the commit was refused,
 `commit_refused`. The box is ticked at launch, so a caller that wants to
 build an edge on the bench and commit it once clears the box first. The
@@ -2963,13 +2966,14 @@ of its own. It changes what these rows of
 - **The Scene tree's groups.** Measurements and Annotations stay two
   groups, and Bench Measurements and Bench Annotations two. The tree lists
   what the file holds, section by section, and its groups' names are the
-  sections'. Whether the decision of 2026-12-29 makes them one group is left to
-  a later step.
+  sections'. Panel step P6 has since made Measurements and Annotations one
+  group.
 - **The MCP tools' names and arguments**, the measurement tools and the
   annotation tools both, but for the panel's name in `panel_name`, the
   additions above (`select_annotation`, and the Auto-Commit fields in the
   replies of the edge's step tools), and the `vertex` argument of the two
-  selection tools (panel step P5).
+  selection tools (panel step P5). Panel step P6 has since made one tool of each
+  pair.
 - **The Python API.** `SfmrReconstruction.measurements` and `.annotations`,
   the counts, the `sfmtool.bench` functions and `sfmtool.fileio`'s keys are
   untouched: none of them knows of a panel or a selection.
@@ -2993,12 +2997,13 @@ where the text is about distances alone
 
 This replaces the earlier rule, that Annotation View is the panel's name and a
 measurement is not spoken of as an annotation. The viewer's selection and its
-spec text follow it, and so does the `selection` block of `get_scene` (panel step
-P5). Not yet changed: the MCP tools that come in a pair, one for each kind,
-the Scene tree's two groups, the names of the viewer's modules and files, the `.sfmr`
-format's two sections and the Python names. The format's `annotations/` section
+spec text follow it, and so do the `selection` block of `get_scene` (panel step
+P5), the MCP tools, the Scene tree's group and the names of the viewer's modules
+and files (panel step P6). Not yet changed: the `.sfmr`
+format's two sections, core's two families of types and the Python names. The
+format's `annotations/` section
 still holds the edges and not the distances, so the names that follow the
-section, `AnnotationsData` or `list_annotations` for instance, cover the edges
+section, `AnnotationsData` or `put_annotation` for instance, cover the edges
 alone. The word has another use that the MCP catalog has to keep apart, a tool's
 annotations (§ 1).
 
@@ -3021,8 +3026,9 @@ The options that were put to the maintainer as question 12, before that decision
 
 The answer then was "Annotation view is the panel. Maybe you find a better
 name.", which this draft took as option 1. The decision of 2026-12-29 is the wider
-sense of options 2 and 3. How far the renaming of option 3 goes, for the tools
-and the groups, is left to the steps that make it.
+sense of options 2 and 3. The renaming of option 3, for the tools
+and the group, is panel step P6; the bench's two groups, *Bench Measurements* and
+*Bench Annotations*, keep their names.
 
 The maintainer is open to a better name for the panel, and this draft
 proposes none. That is the one part of question 12 still open.
@@ -3841,7 +3847,7 @@ can carry the edges.
    [gui/mcp-server.md § "The edge item's step tools"](../gui/mcp-server.md#the-edge-items-step-tools);
    the code is
    [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs)
-   (`AppState::step_bench_annotation`) and
+   (now `AppState::step_bench_edge`, in `bench/annotation/edge.rs`) and
    [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
    This completes step 4. *Left to later steps:* a gesture for any of these
    steps and anything drawn (step 5), and a panel. As in the first two parts, each
@@ -4112,7 +4118,8 @@ can carry the edges.
 ### The panel steps
 
 The decision of § "[Annotation View and the one selection](#9-annotation-view-and-the-one-selection)"
-adds four pull requests. They are numbered P1 to P4, apart from steps 1 to
+adds four pull requests, P1 to P4, and the decision of 2026-12-29 two more, P5
+and P6. They are numbered apart from steps 1 to
 10, so that every reference to a numbered step in this draft and in
 [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) stays
 right. Each leaves the viewer working and its specs true. What each step
@@ -4170,7 +4177,7 @@ position in its row, and the framing of an edge on a double-click.
   [gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
   [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
   [gui/bench.md § "The focused item"](../gui/bench.md#the-focused-item),
-  [gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)
+  [gui/mcp-server.md § "The six selection tools"](../gui/mcp-server.md#the-six-selection-tools)
   and G1 of [gui/interaction-rules.md](../gui/interaction-rules.md); the
   code is [`state.rs`](../../crates/sfm-explorer/src/state.rs),
   `select_focused_item` in
@@ -4432,8 +4439,31 @@ position in its row, and the framing of an edge on a double-click.
     `vertex`, an index. `select_measurement` and `select_annotation` take `vertex` too.
   - *The panel's list of edges* is headed `The edges X stores:`.
   - *Not built in this step:* one tool in place of each pair, one group in the
-    Scene tree, the module and file names, and anything of the `.sfmr` format or the
-    Python names.
+    Scene tree and the module and file names, which P6 has built since, and
+    anything of the `.sfmr` format or the Python names.
+
+- **P6. One group, one set of tools.** Decided by the maintainer: one
+  *Annotations* group in the Scene tree, the paired MCP tools merged into one
+  each, and "Refuse the old wire name, no cruft from back compat", so an old
+  tool name or argument is refused as any unknown one is. *Built:*
+  [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
+  [gui/mcp-server.md](../gui/mcp-server.md#list_annotations--get_annotation) and
+  the viewer's `AppState` calls, one for both kinds in
+  [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs).
+  Each point below is this step's choice, the maintainer's to change:
+
+  - *One document shape.* A distance reports its endpoints under `vertices`, as
+    an edge its vertices, because the selection's `vertex` and the `vertex`
+    argument of `select_annotation` count both alike.
+  - *A name of its own.* The tool that sets the distance a person states is
+    `set_bench_stated_distance`, after core's `set_stated_distance`, since
+    `set_bench_distance_distance` reads badly.
+  - *What keeps its name.* `get_measurement_scale`,
+    `scale_reconstruction_to_median_measurement` and *Show all measurements*,
+    which are about every measurement whatever its kind, *New Measurement from
+    Here*, and the bench's two groups in the Scene tree.
+  - *Not built in this step:* anything of the `.sfmr` format, core or the Python
+    names.
 
 Step 5 then adds what it adds today, and three things to the panel: the
 crop of each vertex with its arrow and ticks, the raise of the panel by the

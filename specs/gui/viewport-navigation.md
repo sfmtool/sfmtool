@@ -131,7 +131,7 @@ right-click lands, the viewport keeps its pick ray, through the click's place
 with that frame's camera. When the pick names the point, the menu meets that
 ray, taken back through the node's display transform, with the plane of the
 point's patch frame, and records the texel `(s, t)` of the drawn surfel under
-the click with the point (`MenuTarget::Point`, a `measurements::PointSpot`),
+the click with the point (`MenuTarget::Point`, a `annotations::distance::PointSpot`),
 since the pointer may have moved by then and the entries are chosen on later
 frames still. An entry maps that texel
 into the image of the point's reference observation, the one its bitmap is
