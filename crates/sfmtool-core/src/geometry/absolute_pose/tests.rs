@@ -693,3 +693,44 @@ fn a_point_on_the_camera_centre_has_no_direction_in_any_scene_unit() {
         assert_eq!(direction, Some(-Vector3::z()), "at a unit of 2^{power}");
     }
 }
+
+// ── The scene's origin ─────────────────────────────────────────────────────
+
+/// An offset of 10⁶ units, whole so that adding it to a coordinate and taking
+/// it off again leaves the coordinate as the addition rounded it.
+const FAR_ORIGIN: [f64; 3] = [480_000.0, -600_000.0, 640_000.0];
+
+/// A hundred times the relative rounding of an `f64` at that distance, in
+/// units and, over scenes a few units across, in radians. A camera-frame place
+/// `R·X + t` there carries a few such roundings.
+const FAR_ROUNDING: f64 = 100.0 * 1e6 * f64::EPSILON;
+
+#[test]
+fn an_estimate_is_the_same_camera_far_from_the_scene_origin() {
+    let offset = Vector3::from(FAR_ORIGIN);
+    for seed in 0..4 {
+        let (_, bearings, points, _) = contaminated(120, 0.4, 0.002, 31 + seed);
+        let far: Vec<Point3<f64>> = points.iter().map(|p| p + offset).collect();
+        let near: Vec<Point3<f64>> = far.iter().map(|p| p - offset).collect();
+        let options = AbsolutePoseOptions {
+            seed,
+            ..Default::default()
+        };
+        let estimate = |points: &[Point3<f64>]| {
+            let est = estimate_absolute_pose(&bearings, points, &options)
+                .unwrap_or_else(|| panic!("seed {seed}: no pose"));
+            let centre = -(est.rotation.inverse() * est.translation);
+            (est, centre)
+        };
+        let (near, near_centre) = estimate(&near);
+        let (far, far_centre) = estimate(&far);
+        assert_eq!(far.inliers, near.inliers, "seed {seed}");
+        assert_eq!(far.iterations, near.iterations, "seed {seed}");
+        let turn = far.rotation.angle_to(&near.rotation);
+        let shift = (far_centre - offset - near_centre).norm();
+        assert!(
+            turn < FAR_ROUNDING && shift < FAR_ROUNDING,
+            "seed {seed}: {turn:e} rad and {shift:e} units apart"
+        );
+    }
+}

@@ -790,3 +790,59 @@ fn a_refinement_gives_the_same_poses_in_every_scene_unit() {
         assert_eq!(refine_at(2f64.powi(power)), one, "at a unit of 2^{power}");
     }
 }
+
+/// Moved 10⁶ units, every image comes back to the camera it is refined to in
+/// place, to `1e-5` rad and `1e-5` units: the loss leaves a noisy minimum flat,
+/// and a solve stops within that of it.
+#[test]
+fn a_refinement_gives_the_same_cameras_far_from_the_scene_origin() {
+    let s = scene(SEOUL_BULL);
+    let (q0, t0) = s.perturbed(5, 2.0, 0.02);
+    // Whole, so that taking it off again leaves a coordinate as adding it
+    // rounded it.
+    let offset = Vector3::new(480_000.0, -600_000.0, 640_000.0);
+    let refine_at = |offset: Vector3<f64>, from: &Scene| {
+        let mut moved = from.clone();
+        for (x, _) in moved
+            .points
+            .iter_mut()
+            .zip(&s.at_infinity)
+            .filter(|(_, &inf)| !inf)
+        {
+            *x = (Vector3::from(*x) + offset).into();
+        }
+        let mut quats = q0.clone();
+        let mut trans: Vec<Vector3<f64>> =
+            q0.iter().zip(&t0).map(|(q, t)| t - q * offset).collect();
+        let options = ImagePoseRefinementOptions::default();
+        let report = moved.refine(&mut quats, &mut trans, &s.all_images(), &options);
+        let centres: Vec<Vector3<f64>> = quats
+            .iter()
+            .zip(&trans)
+            .map(|(q, t)| -(q.inverse() * t) - offset)
+            .collect();
+        (moved, quats, centres, report)
+    };
+    let (moved, far_quats, far_centres, far) = refine_at(offset, s);
+    let mut near_scene = moved;
+    for (x, _) in near_scene
+        .points
+        .iter_mut()
+        .zip(&s.at_infinity)
+        .filter(|(_, &inf)| !inf)
+    {
+        *x = (Vector3::from(*x) - offset).into();
+    }
+    let (_, near_quats, near_centres, near) = refine_at(Vector3::zeros(), &near_scene);
+    for i in 0..q0.len() {
+        assert_eq!(near[i].end, ImagePoseRefinementEnd::Fitting, "image {i}");
+        assert_eq!(far[i].end, near[i].end, "image {i}");
+        assert_eq!(far[i].inliers_after, near[i].inliers_after, "image {i}");
+        let turn = far_quats[i].angle_to(&near_quats[i]);
+        let shift = (far_centres[i] - near_centres[i]).norm();
+        assert!(
+            turn < 1e-5 && shift < 1e-5,
+            "image {i}: {turn:e} rad and {shift:e} units apart"
+        );
+    }
+}

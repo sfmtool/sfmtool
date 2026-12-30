@@ -403,9 +403,9 @@ binding sets every field from its own keyword defaults.
 **Local optimization.** When enabled, each new best consensus triggers a
 refit: minimize `Σ sin²θ_i = Σ (1 − (b_i · d_i)²)` over the current
 inliers, the squared norm of the component of `d_i` perpendicular to `b_i`
-(close to `θ_i²` at small angles), by Gauss-Newton with a local `SO(3) × R³`
-parameterization (rotation updates composed from a rotation-vector
-increment), and rescore. The normal equations carry a small ridge, the
+(close to `θ_i²` at small angles), by Gauss-Newton over the
+[step of the pose](#the-step-of-a-pose) that pose refinement takes, and rescore.
+The normal equations carry a small ridge, the
 [floor](bundle-adjustment.md#the-solve) of the bundle adjuster's damping: a
 fixed number on the rotation's entries and a fraction of their own trace on the
 translation's, whose entries are per squared scene unit. The iterations stop,
@@ -414,7 +414,8 @@ translation step below `1e-12` of the distance to the nearest inlier. A point
 within `1e-15` of the translation's length of the camera centre has no
 direction, and is not an inlier. The estimator therefore gives the same
 consensus and rotation in every scene unit, to the bit between units a power of
-two apart.
+two apart, and the same camera wherever the scene's origin is, to the rounding
+of the coordinates.
 A refit replaces the pose when it does not shrink the consensus: when it
 has more inliers, or the same number and a lower value of the cost
 Gauss-Newton minimizes, evaluated over the inliers it was fitted to.
@@ -448,11 +449,11 @@ Refinement is **trimmed least-squares**, not a robust loss: from the initial
 pose, each of `trim_rounds` rounds computes every observation's residual norm,
 keeps those at or below the `keep_fraction`-quantile of the norms (the linear
 quantile of [`numeric`](../../STANDARDS.md#medians-and-quantiles-come-from-one-module)), and refits
-on that subset by Levenberg–Marquardt. Each LM step is taken over a local
-`SO(3) × ℝ³` perturbation of the pose (`R ← exp([δθ]ₓ)·R`, `t ← t + δt`), and
+on that subset by Levenberg–Marquardt. Each LM step is the
+[step of the pose](#the-step-of-a-pose) below, and
 the Jacobian is analytic: the projection block from
 [`ray_to_pixel_with_jacobian`](../camera/projection-jacobian.md) composed with the exact
-`−[R·X]ₓ` rotation and identity translation blocks. The models with an analytic
+rotation and translation blocks of that step. The models with an analytic
 projection Jacobian are the perspective family and the fisheye models
 `SIMPLE_FISHEYE`, `FISHEYE`, `SIMPLE_RADIAL_FISHEYE` and `SFMTOOL_FISHEYE`
 (`CameraModel::supports_pixel_jacobian`). The others, the multi-coefficient
@@ -486,6 +487,37 @@ and an observation whose pixel has no ray is not seen at any pose.
 Unlike the estimator, refinement does no sampling and has no notion of a
 minimal set: it assumes the supplied pose is already in the basin of
 attraction and improves it.
+
+### The step of a pose
+
+The estimator's refit, `refine_absolute_pose`, the refit of the finite path of
+`resect_images` and [`refine_image_poses`](image-pose-refinement.md) move a pose
+by one local `SO(3) × ℝ³` step, `step_pose` in
+[pose_refine.rs](../../../crates/sfmtool-core/src/geometry/pose_refine.rs):
+
+```
+R ← exp([δθ]ₓ)·R,   t ← exp([δθ]ₓ)·t + δt,   ∂x_cam/∂(δθ, δt) = [ −[x_cam]ₓ | I₃ ]
+```
+
+`δθ` turns the camera about its own centre `−Rᵀ·t`, which it leaves in place, and
+`δt` moves it. The derivative reads only the camera-frame point, so the normal
+equations depend on the camera and the points it sees and not on where the
+world origin is, and a refinement of a scene moved a long way gives the same
+camera, to the rounding of the coordinates.
+
+A step that holds `t` while it turns `R` turns the camera about the world
+origin, and its rotation block is `−[R·X]ₓ`. At a distance `D` from the origin a
+turn then moves the camera by `D` times its angle, which `δt` has to cancel, and
+the rotation's entries of the normal equations grow as `D²`, while what a turn
+about the camera's own centre changes in the residuals does not. Damping in
+proportion to those entries, or a ridge that holds back a translation `D` times
+the turn, then outweighs the residuals, and the refinement stops short of its
+optimum. The turn is about the camera centre rather than the mean of the points
+because the centre needs no choice of points: a point far behind the others, or
+a wrong match, would move the mean.
+
+An observation of a point at infinity reads the rotation alone, so a refit over
+such observations alone turns the camera and leaves its centre where it is.
 
 ## Bindings
 
@@ -567,6 +599,11 @@ for each `ResectPoseError`.
   estimator the same consensus, trial count and pose, and the refit of a
   consensus the same pose: the rotations to the bit, and the translations times
   the unit.
+- **Scene origin**: a contaminated set moved 10⁶ units gives the estimator the
+  same consensus and trial count, and the same camera within `2.2e-8` rad and
+  units, a hundred times the relative rounding of an `f64` at that distance.
+  `refine_absolute_pose` and the refit of the finite path of `resect_images`
+  recover the generating pose of an exact scene there within the same bound.
 - **Multiplicity**: configurations with more than one valid solution
   return all of them; the estimator disambiguates with a fourth point.
 - **Degeneracy**: collinear points, repeated bearings, and non-finite
@@ -588,7 +625,6 @@ for each `ResectPoseError`.
   would follow; restated in units that are powers of two from `2⁻²⁰` to `2⁴⁰`,
   the scene gives the same rotation and inlier fraction to the bit, and the
   translation times the unit.
-
 - **Resect a pose**: on a synthetic set with a quarter of the
   pixels moved at least 60 px, `resect_pose` recovers
   the generating pose, its consensus is exactly the unmoved rows and its
