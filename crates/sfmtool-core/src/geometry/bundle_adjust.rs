@@ -4296,7 +4296,8 @@ fn solve_lm<const CAM_COLS: usize>(
         }
     }
     // The scene length an inverse depth is damped by, of every image in the
-    // solve, held ones included, and fixed at the centres the solve starts from.
+    // solve, one whose translation is pinned included, and fixed at the centres
+    // the solve starts from.
     let spread_sq = if has_inverse {
         let centres: Vec<Vector3<f64>> =
             q.iter().zip(&t).map(|(q, t)| camera_centre(q, t)).collect();

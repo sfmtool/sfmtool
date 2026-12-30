@@ -3128,3 +3128,12 @@ two images stuck where the fixed floor left none. From centres multiplied by
 `1 + ε`, for eight `ε` between `−10⁻⁸` and `3·10⁻⁸`, the fixed floor leaves 2 to
 11 images stuck at 1.34 to 1.46 px, and the floors stated by the scene leave 2
 at 1.34 px every time.
+
+The no-cross Kerry Park start of seed 8 goes the other way. Its solve fails
+with either floor, at 7.37 px with the fixed floor and 7.75 px with the floors
+stated by the scene, the centres off by a median of 24% and at most 52%; the
+median over the seeds in the table does not show it. From centres multiplied by
+the same eight `1 + ε`, the fixed floor ends at 1.90 to 8.12 px, seven of the
+eight at 5.95 px or more, and the floors stated by the scene end at 7.45 to
+8.61 px, the centres off by a median of 24% every time. At `ε = 10⁻⁹`, run
+apart from those eight, they end at 1.55 and 7.46 px.

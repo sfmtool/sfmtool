@@ -2036,16 +2036,16 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   is `10⁻¹²` of the sum of the point's two direction entries times `L²`. `L` is
   one length for the whole solve: the root mean square distance of the camera
   centres from their mean (`centre_spread_sq`), over every image with an
-  observation in the solve, held ones included because they are baselines like
-  the rest, at the poses the solve starts from. A length of the point's own,
-  the distance of its cameras from its anchor, would not do: a point one image
-  observes has its anchor on that image's centre, its entry and its gradient
-  are rounding alone, and with nothing but its own size to damp it by, its step
-  is of any length at every `λ`, and every rung of the ladder is rejected.
-  Where the centres differ by no more than the rounding of a centre computed
-  from its pose, as one camera's does, `L` is zero: no depth can be read, and
-  every `ρ` of the solve keeps its value, its column dropped as at the bound
-  `ρ = 0`. A block of zeros has a zero gradient too; it takes `λ` as its pivot,
+  observation in the solve, one whose translation is pinned included, at the
+  poses the solve starts from. A length of the point's own, the distance of its
+  cameras from its anchor, would not do: a point one image observes has its
+  anchor on that image's centre, its entry and its gradient are rounding alone,
+  and with nothing but its own size to damp it by, its step is of any length at
+  every `λ`, and every rung of the ladder is rejected. Where the centres differ
+  by no more than the rounding of a centre computed from its pose, as one
+  camera's does, `L` is zero: no depth can be read, and every `ρ` of the solve
+  keeps its value, its column dropped as at the bound `ρ = 0`. A block of
+  lengths that is all zeros has a zero gradient too; it takes `λ` as its pivot,
   which gives a zero step. The pose refinements
   ([image-pose-refinement.md](image-pose-refinement.md),
   [`refine_absolute_pose`](absolute-pose.md#pose-refinement) and the refit of
