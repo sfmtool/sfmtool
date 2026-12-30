@@ -21,6 +21,7 @@ use sfmtool_core::bench::{
 
 use crate::action_log::{version_step_text, Kind};
 use crate::annotations::AnnotationRef;
+use crate::bench::measurement::{lower_first, AutoCommit};
 use crate::bench::ViewOnlyStep;
 use crate::document::AnnotationMap;
 use crate::scene::{ReconId, SceneNode};
@@ -115,7 +116,7 @@ pub(crate) enum AnnotationStep {
 
 /// What a step on an annotation item did ([`AppState::step_bench_annotation`]).
 #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AnnotationStepDone {
     /// Whether a version was pushed, rather than the item already holding
     /// what the step asked for.
@@ -126,11 +127,25 @@ pub(crate) struct AnnotationStepDone {
     /// For a vertex added with no tangent given, which neighbours its tangent
     /// was worked out from.
     pub(crate) tangent_from: Option<EdgeTangentSource>,
+    /// What became of the commit Auto-Commit makes with the step. `NotAsked`
+    /// for a step that pushed no version.
+    pub(crate) commit: AutoCommit<AnnotationCommitted>,
+}
+
+/// The new edge [`AppState::start_edge`] put on the bench.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EdgeStarted {
+    /// The new item's label on the bench.
+    pub(crate) label: String,
+    /// What became of the commit Auto-Commit makes with the start: refused
+    /// while the setting is ticked, since a stored edge has at least two
+    /// vertices.
+    pub(crate) commit: AutoCommit<AnnotationCommitted>,
 }
 
 /// The side flags as an Action Log row names them: `left`, `right` or `left
 /// and right`.
-#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 fn sides_text(sides: EdgeSides) -> &'static str {
     match (sides.left, sides.right) {
         (true, true) => "left and right",
@@ -143,7 +158,6 @@ fn sides_text(sides: EdgeSides) -> &'static str {
 /// Whether two annotation items would be stored as the same row: the same
 /// label and the same vertices, each pixel compared as the `float32` the file
 /// holds.
-#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 fn same_as_stored(a: &EditableAnnotation, b: &EditableAnnotation) -> bool {
     let (Some(a_edge), Some(b_edge)) = (a.as_edge(), b.as_edge()) else {
         return false;
@@ -315,16 +329,21 @@ impl AppState {
     /// of that image with the tangent `tangent` and the side flags `sides`,
     /// and focus it: the wire's `create_bench_edge`.
     ///
-    /// One version (`Put edge from IMG_0042@142,198 on the bench`), through
+    /// One version (`Put edge from IMG_0042@142,198 on the bench`), pushed as
+    /// every step on an item is ([`Self::push_annotation_version`]), through
     /// core's `start_edge`, which mints the item's label from the image stem
     /// and the rounded pixel with the collision suffix where another item
     /// holds it, and holds the tangent normalised. The item has no origin, so
-    /// its commit appends a row; a commit needs a second vertex first.
+    /// its commit appends a row. A stored edge has at least two vertices, so
+    /// with Auto-Commit ticked the commit is refused and the first vertex
+    /// stays on the bench alone; the step that adds the second appends the
+    /// row.
     /// Focusing it selects its node and clears the selected annotation, since
     /// it has no row. Refused while a background task holds the node and on a
     /// view-only bench, and, in core's sentence, for an image past the image
     /// set, a pixel outside its image, a tangent that is zero or not finite,
-    /// and a pair of flags with neither set. The item's label comes back.
+    /// and a pair of flags with neither set. The item's label and what became
+    /// of the commit come back.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn start_edge(
         &mut self,
@@ -332,7 +351,7 @@ impl AppState {
         pixel: [f64; 2],
         tangent: [f64; 2],
         sides: EdgeSides,
-    ) -> Result<String, String> {
+    ) -> Result<EdgeStarted, String> {
         let id = image.recon;
         if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::NewEdge) {
             return Err(why);
@@ -348,25 +367,168 @@ impl AppState {
             sides,
         )
         .map_err(|e| format!("Cannot start an edge there: {e}."))?;
-        self.push_bench_step(index, next, format!("Put {label} on the bench"));
+        let text = format!("Put {label} on the bench");
+        let commit = self.push_annotation_version(index, next, &label, text)?;
         self.focus_put_item(id, &label);
-        Ok(label)
+        Ok(EdgeStarted { label, commit })
+    }
+
+    /// Push `next_bench`, a step on the annotation item `label` at node
+    /// `index` labelled `text`, as the node's next version, as
+    /// [`Self::push_measurement_version`] does for a measurement item.
+    ///
+    /// With Auto-Commit clear, a bench step ([`Self::push_bench_step`]). With
+    /// it ticked, the item as the step leaves it is committed in the same
+    /// version: one version, labelled `<step> and committed edge #2 in dino`
+    /// (or `and added edge #4 in dino`), one `Edit` row, the node dirty, so
+    /// one undo takes back both. The item's origin is re-seated on the row
+    /// written, at the version the commit was computed from, which the step
+    /// left as it was. Where the commit is refused (a camera model proposal
+    /// open on the node, or one of core's refusals, such as that of an edge
+    /// of one vertex), the step is pushed alone and the sentence comes back;
+    /// where the row already holds the item, the step is pushed alone and the
+    /// row comes back.
+    fn push_annotation_version(
+        &mut self,
+        index: usize,
+        next_bench: bench::Bench,
+        label: &str,
+        text: String,
+    ) -> Result<AutoCommit<AnnotationCommitted>, String> {
+        if !self.measurement_auto_commit {
+            self.push_bench_step(index, next_bench, text);
+            return Ok(AutoCommit::NotAsked);
+        }
+        let id = self.scene[index].id;
+        let item = match next_bench.get(label) {
+            Some(BenchItem::Annotation(item)) => Arc::clone(item),
+            _ => return Err(format!("Nothing on the bench is called {label}.")),
+        };
+        let node = &self.scene[index];
+        let origin = self.resolved_annotation_origin(node, &item);
+        let commit = match self.proposal_refusal(id) {
+            Some(why) => Err(why),
+            None => bench::commit_annotation(node.edited(), &item, origin)
+                .map_err(|e| commit_refused(label, &e)),
+        };
+        let commit = match commit {
+            Ok(commit) => commit,
+            Err(why) => {
+                self.push_bench_step(index, next_bench, text);
+                return Ok(AutoCommit::Refused(why));
+            }
+        };
+        let done = AnnotationCommitted {
+            annotation: AnnotationRef {
+                recon: id,
+                kind: commit.kind,
+                index: commit.index,
+            },
+            replaced: commit.replaced,
+            changed: commit.wrote,
+        };
+        if !commit.wrote {
+            self.push_bench_step(index, next_bench, text);
+            return Ok(AutoCommit::Committed(done));
+        }
+        let text = format!("{text} and {}", lower_first(&commit.label(&node.label)));
+        self.push_annotation_commit(index, &next_bench, label, &item, commit, text)?;
+        Ok(AutoCommit::Committed(done))
+    }
+
+    /// Push `commit`, computed from the version node `index` stands at, as
+    /// one ordinary edit labelled `text`: the value it wrote and `bench` with
+    /// `item`, the annotation called `label` on it, re-seated on the row
+    /// written, in one version with one `Edit` row.
+    fn push_annotation_commit(
+        &mut self,
+        index: usize,
+        bench: &bench::Bench,
+        label: &str,
+        item: &EditableAnnotation,
+        commit: bench::AnnotationCommit,
+        text: String,
+    ) -> Result<(), String> {
+        let node = &mut self.scene[index];
+        let id = node.id;
+        let serial = node.history.current_version().serial;
+        let seated = item.with_origin(serial.as_u64(), commit.index);
+        let next_bench = bench
+            .replace(label, BenchItem::Annotation(Arc::new(seated)))
+            .map_err(|e| format!("Cannot install that commit: {e}"))?;
+        let pushed = node.history.push_pair(
+            Some(commit.value),
+            Arc::new(next_bench),
+            None,
+            crate::document::PointMap::Removed(Vec::new()),
+            text.clone(),
+            None,
+        );
+        let parent = version_before(node, pushed);
+        self.action_log
+            .record(Kind::Edit, version_step_text(&text, parent, pushed));
+        self.settle_focused_item(id);
+        Ok(())
+    }
+
+    /// Whether the annotation item `label` on `id`'s bench holds something
+    /// its row does not: its origin names no row at the cursor, the row
+    /// differs from it as the file would store it, or it could not be stored
+    /// at all. What shows Annotation View's *Commit* while Auto-Commit is
+    /// ticked, as [`Self::measurement_uncommitted`] does for a measurement
+    /// item.
+    pub(crate) fn annotation_uncommitted(&self, id: ReconId, label: &str) -> bool {
+        let Some(node) = self.node(id) else {
+            return false;
+        };
+        let Some(item) = node.history.current_bench().annotation(label) else {
+            return false;
+        };
+        let origin = self.resolved_annotation_origin(node, item);
+        bench::commit_annotation(node.edited(), item, origin).map_or(true, |commit| commit.wrote)
+    }
+
+    /// Whether the annotation item `label` on `id`'s bench is a new edge that
+    /// still has one vertex: no stored row is behind it, and what refuses its
+    /// commit is its number of vertices rather than a proposal, a task or a
+    /// view-only bench. That is the ordinary state of an edge being built, so
+    /// Annotation View does not draw its refusal in the error colour.
+    pub(crate) fn edge_awaits_second_vertex(&self, id: ReconId, label: &str) -> bool {
+        if self
+            .bench_edit_refusal(id, ViewOnlyStep::AnnotationCommit)
+            .or_else(|| self.proposal_refusal(id))
+            .is_some()
+        {
+            return false;
+        }
+        let Some(node) = self.node(id) else {
+            return false;
+        };
+        let Some(item) = node.history.current_bench().annotation(label) else {
+            return false;
+        };
+        self.resolved_annotation_origin(node, item).is_none()
+            && matches!(
+                bench::commit_annotation_preconditions(node.edited(), item, None),
+                Err(bench::AnnotationCommitRefusal::TooFewVertices { .. })
+            )
     }
 
     /// Make one editing step on the annotation item `label` on `id`'s bench:
-    /// the wire's `add_bench_edge_vertex`, `set_bench_edge_vertex`,
+    /// the label field in Annotation View, and the wire's
+    /// `add_bench_edge_vertex`, `set_bench_edge_vertex`,
     /// `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
     /// `set_bench_edge_sides`, `reverse_bench_edge`,
     /// `remove_bench_edge_vertex` and `set_bench_annotation_label`.
     ///
     /// The step is core's, from the item to the next with nothing else
-    /// changed, and is one bench version with one `Bench` row in the Action
-    /// Log (`Added vertex 2 of edge #1 at image_002.jpg (14.0, 20.0)`), so an
-    /// undo takes it back and a redo makes it again. It leaves the
-    /// reconstruction alone: an annotation item is written only by
-    /// [`Self::commit_bench_annotation`], whatever Annotation View's
-    /// Auto-Commit says. The item keeps its bench label, its origin and its
-    /// place, and stays focused where it was.
+    /// changed, and is one version (`Added vertex 2 of edge #1 at
+    /// image_002.jpg (14.0, 20.0)`), so an undo takes it back and a redo makes
+    /// it again. While Auto-Commit is clear it is a bench step, which leaves
+    /// the reconstruction alone; while it is ticked the item is committed with
+    /// the step in that version ([`Self::push_annotation_version`]), and the
+    /// row written is selected, as *Commit* selects it. The item keeps its
+    /// bench label and its place, and stays focused where it was.
     ///
     /// A vertex added with no tangent takes the one core's
     /// `offer_edge_vertex_tangent` offers for it in its place, and is refused
@@ -377,8 +539,8 @@ impl AppState {
     /// Refused while a background task holds the node, on a view-only bench,
     /// for a label that names no item or an item of another kind, and, in
     /// core's sentence, for what the step refuses. A camera model proposal
-    /// does not refuse it, since the step writes no reconstruction.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    /// refuses the commit and not the step, which then stands on the bench
+    /// alone.
     pub(crate) fn step_bench_annotation(
         &mut self,
         id: ReconId,
@@ -410,6 +572,7 @@ impl AppState {
             changed: true,
             vertex: None,
             tangent_from: None,
+            commit: AutoCommit::NotAsked,
         };
         // The item after the step, the step's row, and what the no-effect row
         // says where the step leaves the item as it is (empty for a step that
@@ -553,7 +716,10 @@ impl AppState {
         let next_bench = bench
             .replace(label, BenchItem::Annotation(Arc::new(next)))
             .map_err(|e| format!("Cannot install that step: {e}"))?;
-        self.push_bench_step(index, next_bench, text);
+        done.commit = self.push_annotation_version(index, next_bench, label, text)?;
+        if let Some(committed) = done.commit.committed() {
+            self.select_annotation(committed.annotation);
+        }
         Ok(done)
     }
 
@@ -627,48 +793,26 @@ impl AppState {
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         let origin = self.resolved_annotation_origin(node, &item);
-        let serial = node.history.current_version().serial;
         let node_label = node.label.clone();
         let commit = bench::commit_annotation(node.edited(), &item, origin)
             .map_err(|e| commit_refused(label, &e))?;
-        let written = AnnotationRef {
-            recon: id,
-            kind: commit.kind,
-            index: commit.index,
-        };
-        if !commit.wrote {
-            self.no_effect(commit.label(&node_label));
-            self.select_annotation(written);
-            return Ok(AnnotationCommitted {
-                annotation: written,
-                replaced: commit.replaced,
-                changed: false,
-            });
-        }
-        let seated = item.with_origin(serial.as_u64(), commit.index);
-        let next_bench = bench
-            .replace(label, BenchItem::Annotation(Arc::new(seated)))
-            .map_err(|e| format!("Cannot install that commit: {e}"))?;
-        let text = commit.label(&node_label);
-        let node = &mut self.scene[index];
-        let pushed = node.history.push_pair(
-            Some(commit.value),
-            Arc::new(next_bench),
-            None,
-            crate::document::PointMap::Removed(Vec::new()),
-            text.clone(),
-            None,
-        );
-        let parent = version_before(node, pushed);
-        self.action_log
-            .record(Kind::Edit, version_step_text(&text, parent, pushed));
-        self.settle_focused_item(id);
-        self.select_annotation(written);
-        Ok(AnnotationCommitted {
-            annotation: written,
+        let done = AnnotationCommitted {
+            annotation: AnnotationRef {
+                recon: id,
+                kind: commit.kind,
+                index: commit.index,
+            },
             replaced: commit.replaced,
-            changed: true,
-        })
+            changed: commit.wrote,
+        };
+        let text = commit.label(&node_label);
+        if commit.wrote {
+            self.push_annotation_commit(index, &bench, label, &item, commit, text)?;
+        } else {
+            self.no_effect(text);
+        }
+        self.select_annotation(done.annotation);
+        Ok(done)
     }
 
     /// Delete the stored annotation `annotation`: *Delete* in an Annotations

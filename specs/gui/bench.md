@@ -343,10 +343,11 @@ impl AppState {
                                                  side: EndpointSide, image: u32,
                                                  pixel: [f64; 2], how: EndpointMove)
         -> Result<MeasurementStep, String>;
-    /// Annotation View's Auto-Commit box: a tick commits what the focused
-    /// item holds uncommitted, and that commit comes back.
+    /// Annotation View's Auto-Commit box, for measurement and annotation items:
+    /// a tick commits what the focused item holds uncommitted, and that commit
+    /// comes back.
     pub(crate) fn set_measurement_auto_commit(&mut self, on: bool)
-        -> Option<Result<MeasurementCommitted, String>>;
+        -> Option<Result<FocusedCommitted, String>>;
     pub(crate) fn measurement_commit_refusal(&self, id: ReconId, label: &str)
         -> Option<String>;
     pub(crate) fn commit_bench_measurement(&mut self, id: ReconId, label: &str)
@@ -370,11 +371,20 @@ impl AppState {
     /// it already made.
     pub(crate) fn put_annotation_on_bench(&mut self, annotation: AnnotationRef)
         -> Result<PutAnnotation, String>;
-    /// Put a new edge item on the bench with one vertex and focus it; the
-    /// item's label.
+    /// Put a new edge item on the bench with one vertex and focus it; its
+    /// label, and what became of the commit Auto-Commit makes with it, come
+    /// back.
     pub(crate) fn start_edge(&mut self, image: ImageRef, pixel: [f64; 2],
                              tangent: [f64; 2], sides: EdgeSides)
-        -> Result<String, String>;
+        -> Result<EdgeStarted, String>;
+    /// One editing step on an item, committed with it while Annotation View's
+    /// Auto-Commit is ticked; says what became of that commit.
+    pub(crate) fn step_bench_annotation(&mut self, id: ReconId, label: &str,
+                                        step: &AnnotationStep)
+        -> Result<AnnotationStepDone, String>;
+    /// Whether the item holds what its row does not: what shows Commit while
+    /// Auto-Commit is ticked.
+    pub(crate) fn annotation_uncommitted(&self, id: ReconId, label: &str) -> bool;
     /// What greys Annotation View's Commit for an annotation item.
     pub(crate) fn annotation_commit_refusal(&self, id: ReconId, label: &str)
         -> Option<String>;
@@ -1823,8 +1833,9 @@ a measurement's do; the tool does not. No view moves, since none draws an edge.
 
 **Annotation View shows the focused annotation item**
 ([`annotation-view.md`](annotation-view.md) § "The edge"): its toolbar with
-*Commit*, *Discard* and *Rename*, where it came from, its own label, and a
-read-only row per vertex. Ticking the panel's *Edit* box with a stored edge
+*Auto-Commit*, *Commit*, *Discard* and *Rename*, where it came from, its own
+label in a field, and a read-only row per vertex. Ticking the panel's *Edit*
+box with a stored edge
 selected puts the edge on the bench, and clearing it unfocuses the item.
 
 **Following the origin.** The origin names a row at the version the item was
@@ -1843,7 +1854,9 @@ starts, the image stem and the rounded pixel after `edge from `, with the
 collision suffix ([`../core/bench/bench.md`](../core/bench/bench.md) §
 "Labels"). It has no origin, so focusing it clears the selected annotation, or
 the selected measurement where one was selected, and its commit appends a
-row. The wire's `create_bench_edge` makes it. It is
+row. An edge of one vertex cannot be committed, so with Auto-Commit ticked the
+start stands on the bench alone and the step that adds the second vertex
+appends the row. The wire's `create_bench_edge` makes it. It is
 refused while a background task holds the node, on a view-only bench, and in
 core's sentence for a pixel outside its image, a tangent that is zero or not
 finite, and both side flags clear.
@@ -1862,11 +1875,10 @@ no-effect row. It is refused while a background task or a camera model
 proposal holds the node, on a view-only bench, and with core's refusals (an
 edge with fewer than two vertices, a label the file does not store, a vertex's
 image past the image set or its pixel outside its image), each in one sentence
-(`annotation_commit_refusal`, which greys Annotation View's *Commit*). **An
-annotation item is committed only by this call**, which *Commit* in Annotation
-View and the wire's `commit_bench_annotation` make: Annotation View's
-Auto-Commit is that panel's setting for measurement items and does not apply
-to it.
+(`annotation_commit_refusal`, which greys Annotation View's *Commit*). *Commit*
+in Annotation View, the wire's `commit_bench_annotation` and a tick of
+Auto-Commit make this call; the editing steps below commit the item with
+themselves while Auto-Commit is ticked.
 
 **Deleting a stored annotation** (`AppState::delete_annotation`) is a direct
 edit of the reconstruction, not a bench step: one version (`Deleted edge #2 in
@@ -1879,8 +1891,8 @@ was the deleted row stays on the bench with none.
 **The editing steps** (`AppState::step_bench_annotation`) are core's steps on
 an editable edge
 ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
-each made as one bench version with one `Bench` row, as a measurement item's
-step is. The caller names the item and one `AnnotationStep`:
+each made as one version, as a measurement item's step is. The caller names the
+item and one `AnnotationStep`:
 
 | Step | Core's function | The version's label |
 |---|---|---|
@@ -1893,8 +1905,9 @@ step is. The caller names the item and one `AnnotationStep`:
 | `RemoveVertex` | `remove_edge_vertex` | `Removed vertex 1 of edge #1` |
 | `SetLabel` | `set_annotation_label` | `Set the label of edge #1 to "rim"` |
 
-The item keeps its bench label, its origin and its place on the bench, so it
-stays focused, and an undo takes the step back and a redo makes it again as
+The label field in Annotation View's header makes the `SetLabel` step. The item
+keeps its bench label and its place on the bench, so it stays focused, and an
+undo takes the step back and a redo makes it again as
 for any bench step. A step that leaves the item as the file would store it
 (the label it has, the flags it has, a pixel that is the same `float32`)
 pushes no version and writes the no-effect row (`Set the label of edge #1 to
@@ -1915,12 +1928,18 @@ tangent is taken once and does not follow the neighbours afterwards. A vertex
 moved to another image is not given an offered tangent: core's step refuses
 the move without one, and the refusal says to pass it.
 
-*No step commits.* A step leaves the reconstruction alone and the node clean,
-and the item is written only by the commit above, on request, whatever
-Annotation View's Auto-Commit says. Drawing an edge is many steps, and an
-edge of one vertex cannot be committed at all, so a commit with each step
-would be refused for the first step of every new edge and would push a
-version of the reconstruction for every vertex after it.
+*Auto-Commit.* While Annotation View's **Auto-Commit** is clear, a step is a
+bench version with one `Bench` row, which leaves the reconstruction alone and
+the node clean. While it is ticked, as it is at launch, the step, or the start
+of an edge, and the item's commit are one version with one `Edit` row,
+labelled with both (`Reversed edge #1 and committed edge #1 in dino`), and one
+undo takes back the item and the stored row together
+(`AppState::push_annotation_version`). The row written is selected and the
+origin re-seated on it, as after the commit above. A commit that is refused, for
+an edge of one vertex or while a camera model proposal is open, leaves the
+step on the bench alone and its sentence comes back; a step that brings the
+item back to what its row holds is pushed alone and names the row
+([`annotation-view.md`](annotation-view.md) § "Auto-Commit").
 
 The steps are refused while a background task holds the node and on a
 view-only bench (`ViewOnlyStep::AnnotationEdit`), for a label that names no
@@ -1930,9 +1949,9 @@ the vertices, an image past the image set, a pixel outside its image or not
 finite, a tangent that is zero or not finite, both flags clear, a move to
 another image with no tangent, the only vertex of an edge removed, and a
 label the file does not store. A camera model proposal does not refuse a step,
-since it writes no reconstruction. The wire's eight step tools make them
-([mcp-server.md](mcp-server.md) § "The edge item's step tools"); no viewer
-gesture does
+only its commit. The wire's eight step tools make them
+([mcp-server.md](mcp-server.md) § "The edge item's step tools"), and the panel's
+label field makes one; no other viewer gesture does
 ([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),
 step 5 of its step plan, holds the gestures).
 
@@ -2701,16 +2720,25 @@ focusing the item and raising Annotation View, never over the Scene tree; the
 panel's *Edit* box putting, focusing and unfocusing an edge, and going back to
 the last item of either kind; *Commit*'s greying in the commit's own sentences;
 every editing step refused on a
-view-only bench and while a task holds the node, and each taken as one
-version with the item still focused and the stored rows unchanged; a pixel or
-a tangent that is not finite refused by each step that takes one; and a step
-taken while a camera model proposal is open, which refuses the commit.
+view-only bench and while a task holds the node, and each taken with
+Auto-Commit cleared as one bench version with the item still focused and the
+stored rows unchanged; a pixel or a tangent that is not finite refused by each
+step that takes one; and, with Auto-Commit ticked, each step and its commit as
+one version with one `Edit` row, the item and the stored row undone and redone
+together, a new edge's row appended with its second vertex, a stored edge cut
+to one vertex keeping its row, a step following a row a delete moved and
+adding back one it took, a step left on the bench by an open camera model
+proposal and committed by the next, and a tick committing the focused edge and
+none of one vertex.
 `mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
 vertices in two images built from nothing, committed, read back, put on the
 bench again, reversed, with a vertex moved and one removed, and committed
-over its row; each step as one bench version under its label, its second call
-answering `changed: false`, the stored row unchanged with Auto-Commit ticked,
-and an undo and a redo of the last step with the item focused; the offered
+over its row; each step as one bench version under its label with Auto-Commit
+cleared, its second call answering `changed: false`, the stored row unchanged,
+and an undo and a redo of the last step with the item focused; with it ticked,
+`auto_commit`, `committed` and `commit_refused` in the replies of the start and
+of the eight tools, and the row `set_measurement_auto_commit` names for an edge;
+the offered
 tangent read from `get_annotation` and taken by a vertex added with none, at
 the end and between two vertices, and the add refused where none is offered;
 and the tools' refusals of an argument that is missing, mistyped or out of

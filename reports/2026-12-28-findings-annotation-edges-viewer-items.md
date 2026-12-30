@@ -12,6 +12,11 @@ its row map in the node's history, and the MCP tools
 **The Action Log's table of entries lists no row for a measurement commit or
 a measurement delete, and calls the track commit the bench's one edit**
 
+> _Status (2026-12-29): **Partially done** — the table has a row for a step on
+> a measurement or an annotation item committed with Auto-Commit, branch
+> `annotation-view-edge-auto-commit`. The rows for the measurement commit and
+> delete, and the wording of the track commit's row, are open._
+
 - **Location:** `specs/gui/action-log.md`, the table of entries, the `Edit`
   rows; `crates/sfm-explorer/src/bench/measurement.rs`,
   `AppState::commit_bench_measurement` and `AppState::delete_measurement`.

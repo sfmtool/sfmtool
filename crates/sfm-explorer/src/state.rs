@@ -746,10 +746,11 @@ pub(crate) struct AppState {
     /// launch. Image Detail has its own, in [`FeatureDisplaySettings`].
     pub(crate) show_all_measurements: bool,
 
-    /// Whether each step on a measurement item is committed with it, as one
-    /// version: Annotation View's **Auto-Commit** checkbox, and the wire's
-    /// `set_measurement_auto_commit`. On at launch, and kept for the session
-    /// only, as the other panels' checkboxes are. Changed through
+    /// Whether each step on a measurement item or an annotation item is
+    /// committed with it, as one version: Annotation View's **Auto-Commit**
+    /// checkbox, and the wire's `set_measurement_auto_commit`. On at launch,
+    /// and kept for the session only, as the other panels' checkboxes are.
+    /// Changed through
     /// [`AppState::set_measurement_auto_commit`], which writes its row and
     /// commits what a tick finds uncommitted.
     pub(crate) measurement_auto_commit: bool,

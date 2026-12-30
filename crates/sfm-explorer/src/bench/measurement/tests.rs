@@ -1811,6 +1811,7 @@ fn with_auto_commit_cleared_a_step_stays_on_the_bench() {
 #[test]
 fn ticking_auto_commit_commits_what_the_item_holds() {
     use crate::action_log::Kind;
+    use crate::bench::measurement::{FocusedCommitted, MeasurementCommitted};
     let (mut state, id) = measured_state(Some("m"));
     let rows = state.action_log.entries().count();
     assert_eq!(state.set_measurement_auto_commit(true), None);
@@ -1827,9 +1828,14 @@ fn ticking_auto_commit_commits_what_the_item_holds() {
     assert!(state.measurement_uncommitted(id, "distance #2"));
     let before = version_count(&state, id);
 
-    let done = state.set_measurement_auto_commit(true).unwrap().unwrap();
-    assert!(done.changed);
-    assert_eq!(done.measurement, MeasurementRef::distance(id, 2));
+    assert_eq!(
+        state.set_measurement_auto_commit(true),
+        Some(Ok(FocusedCommitted::Measurement(MeasurementCommitted {
+            measurement: MeasurementRef::distance(id, 2),
+            replaced: true,
+            changed: true,
+        })))
+    );
     assert_eq!(version_count(&state, id), before + 1);
     assert_eq!(
         version_label(&state, id),

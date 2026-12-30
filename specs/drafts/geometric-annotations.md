@@ -27,10 +27,11 @@ each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Beside those steps, the one selection of a
 stored measurement or annotation is built (panel step P1, below),
 SfM Explorer's Measurement View panel is renamed Annotation View (panel
-step P2), and that panel shows an edge, stored or on the bench (panel step
-P3). Nothing else here is built: SfM Explorer
+step P2), that panel shows an edge, stored or on the bench (panel step
+P3), and its Auto-Commit and its **Label** field cover an edge on the bench
+(panel step P4). Nothing else here is built: SfM Explorer
 has no gesture that adds, moves or removes a vertex of an edge on its bench
-or sets its tangent, flags or label; nothing draws an edge in a photograph
+or sets its tangent or flags; nothing draws an edge in a photograph
 or in the 3D view; and nothing reads a vertex as a 3D position.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
@@ -53,6 +54,10 @@ The second, panel step P2, is built too: the panel is renamed
 P3, is built too: the panel shows a stored edge and an edge on the bench,
 lists the edges with nothing selected, and is raised for one
 ([gui/annotation-view.md § "The edge"](../gui/annotation-view.md#the-edge)).
+The fourth, panel step P4, is built too: each step on an edge item is
+committed with it while the panel's Auto-Commit is ticked, and the panel sets
+the edge's label
+([gui/annotation-view.md § "Auto-Commit"](../gui/annotation-view.md#auto-commit)).
 The maintainer has since answered the four questions that section asked
 (§ "[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"):
 Annotation View is the panel's name and nothing else is renamed, with a
@@ -1533,7 +1538,7 @@ edge's default label is, given that a measurement's is `measurement N`.
   of this draft gave the length of the undo list as a reason for a commit
   only on request. That reason does not hold: a step on a bench item is one
   version whether or not it is committed with it. The bench part of step 4
-  was built with a commit only on request, which panel step P4 changes.
+  was built with a commit only on request, which panel step P4 has changed.
 - **The MCP tools** would mirror the measurement tools: list and read the
   stored annotations, put one on the bench, make each step, commit, delete.
   The tool that reads an edge gives each vertex's image and pixel, its
@@ -2403,9 +2408,10 @@ step 4 made. "[The panel steps](#the-panel-steps)"
 in the step plan gives the pull requests and names each of those choices.
 Of this section, the one selection is built (panel step P1,
 § "[The one selection](#the-one-selection)"), and so are the panel's rename
-(panel step P2, § "[The panel](#the-panel)") and the edge in the panel (panel
-step P3, in the same section). Auto-Commit for an edge and the fields that
-change one are not.
+(panel step P2, § "[The panel](#the-panel)"), the edge in the panel (panel
+step P3, in the same section), and Auto-Commit and the **Label** field for an
+edge (panel step P4, in the same section). The controls that change a vertex
+are not.
 
 ### The answers to questions 12 to 15
 
@@ -2465,7 +2471,8 @@ below, and the table between them, describe the code as it was then, and
 since renamed the panel, and the paragraphs below give it its present names.
 Panel step P3 has since built the edge in the panel, so "What it shows" and
 "What raises it" describe the panel before that step, and P3's entry says what
-it is now. The other paragraphs still hold.
+it is now. Panel step P4 has since made Auto-Commit cover an annotation item, so
+"Auto-Commit" describes the setting before that step. The other paragraphs still hold.
 
 **The panel.** It is the dock tab `Tab::AnnotationView`
 ([`dock.rs`](../../crates/sfm-explorer/src/dock.rs)), titled `Annotation
@@ -2567,8 +2574,9 @@ The first paragraph below and the cost that follows it are decided, and so
 is the one Auto-Commit setting for both kinds. Every other paragraph is a
 proposal. The rename is built (panel step P2), and so are the panel's states,
 the first body for an edge, the **Edit** box for an edge, the toolbar's
-*Commit*, *Discard* and *Rename*, and the raises (panel step P3); its entry
-under § "[The panel steps](#the-panel-steps)" says what it took for each point
+*Commit*, *Discard* and *Rename*, and the raises (panel step P3), and
+Auto-Commit and the **Label** field for an edge (panel step P4); their entries
+under § "[The panel steps](#the-panel-steps)" say what each took for each point
 left open here. Where a paragraph below says "today", it means the code before
 those steps.
 
@@ -2753,11 +2761,13 @@ vertex on and that a half-drawn edge is in the reconstruction, and so in a
 save made then, which is also true of a measurement started with endpoint B
 not placed.
 
-The parts of step 4 already built chose otherwise and change. The
-bench part (pull request 1981) commits an edge item only by
-`commit_bench_annotation`, and its `create_bench_edge` does not read the
+The parts of step 4 already built chose otherwise, and panel step P4 has
+changed them. The
+bench part (pull request 1981) committed an edge item only by
+`commit_bench_annotation`, and its `create_bench_edge` did not read the
 setting. The third part of step 4, the tools for the other steps (pull
-request 1985), is built on the same choice. With the one setting those step tools follow it
+request 1985), was built on the same choice. With the one setting those step
+tools follow it
 as the `set_bench_measurement_*` tools do. Proposed: each reply carries
 `auto_commit`, `committed` and, where the commit was refused,
 `commit_refused`. The box is ticked at launch, so a caller that wants to
@@ -3757,7 +3767,7 @@ can carry the edges.
      The third part, whose steps can be committed, is built on the same
      choice. The maintainer has since decided that the panel's one
      Auto-Commit covers an edge too (§ 9, question 14); panel step P4
-     changes both parts.
+     has changed both parts.
    - *The group of annotation items and its rows.* `Bench Annotations (N)`,
      the fourth bench group, after Bench Measurements. A row is the item's
      label, and its hover text gives the item's kind, its own label and how
@@ -3786,7 +3796,8 @@ can carry the edges.
      `counts` (`vertices`, `camera_images`), and `get_annotation` with
      `item` adds the vertices in the shape a stored edge's have, each
      `pixel` the item's `float64`. `create_bench_edge` answers the vertex as
-     the item holds it, the tangent normalised.
+     the item holds it, the tangent normalised. Panel step P4 has added
+     `auto_commit`, `committed` and `commit_refused` to its reply.
    - *Track View's recent items strip* lists every bench item, so an
      annotation item has a chip there, whose hover text says it is an edge
      annotation and how many vertices it has. A click on the chip focuses
@@ -3870,8 +3881,10 @@ can carry the edges.
      is on the bench"; and a new edge's first steps could not be committed
      with themselves, since an edge of one vertex is refused. The cost of
      this choice is that a caller who forgets the commit leaves the edge on
-     the bench, which a save does not write. This is the maintainer's to
-     change.
+     the bench, which a save does not write. The maintainer has since decided
+     that the one Auto-Commit covers an edge too (§ 9, question 14), and panel
+     step P4 has changed this choice: with the setting ticked a step is
+     committed with its item.
    - *What a step that changes nothing does.* As the measurement's steps:
      no version, a no-effect row in the Action Log, and `changed: false`.
      A pixel is compared as the `float32` the file would store.
@@ -3880,8 +3893,10 @@ can carry the edges.
      is, in the bench's sentence ending *then edit the annotation again*,
      and while a background task holds the node. A camera model proposal
      refuses the commit and not a step, as it refuses a measurement's
-     commit and not its steps: a step writes no reconstruction.
-   - *The Action Log.* One `Bench` row per step in the step's words:
+     commit and not its steps: a step writes no reconstruction. Since P4 a
+     step whose commit the proposal refuses stands on the bench alone.
+   - *The Action Log.* One `Bench` row per step in the step's words (since
+     P4, one `Edit` row where the step is committed with the item):
      `Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, 230.5)`, `Moved
      vertex 1 of edge #1 to …`, `Set the tangent of vertex 1 of edge #1 to
      (0.600, 0.800)`, `Set the sides of vertex 1 of edge #1 to left and
@@ -3889,7 +3904,8 @@ can carry the edges.
      `Removed vertex 1 of edge #1`, `Set the label of edge #1 to "rim"`.
    - *What the tools answer.* The edit reply with `item`,
      `annotation_label`, `vertex_count` and, for a step on one vertex, that
-     `vertex` as the item holds it.
+     `vertex` as the item holds it; since P4 also `auto_commit`, `committed`
+     and `commit_refused`.
 5. **Edges in Image Detail.** Drawing first: the marks, the segments
    between consecutive vertices in the image shown, the tangent arrows and
    the ticks of the flagged sides, *Show all edges* and the option for the
@@ -4031,7 +4047,8 @@ position in its row, and the framing of an edge on a double-click.
   `select_annotation` in
   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
   *Not built in this step:* any change to the panel, whose rename (P2) and
-  whose edge (P3) have been built since, and Auto-Commit for an edge (P4).
+  whose edge (P3) have been built since, and Auto-Commit for an edge, which P4
+  has built since.
   That there is one selection from the union is the maintainer's decision. Each point below is this step's choice, taken from § 9's proposal
   where it has one, and stays the maintainer's to change:
 
@@ -4125,7 +4142,8 @@ position in its row, and the framing of an edge on a double-click.
   and the refused old wire name are the maintainer's decisions. A layout file
   or an MCP call that names `measurement_view` is refused with the ordinary
   unknown-panel sentence, and `LAYOUT_VERSION` is unchanged. *Not built:*
-  anything of an edge in the panel (P3) and Auto-Commit for an edge (P4). Two
+  anything of an edge in the panel (P3) and Auto-Commit for an edge (P4), both
+  built since. Two
   points are this step's own:
 
   - *What keeps its name.* The items named for a measurement and not for the
@@ -4160,8 +4178,9 @@ position in its row, and the framing of an edge on a double-click.
   lists; the code is
   [`annotation_view/edge.rs`](../../crates/sfm-explorer/src/annotation_view/edge.rs),
   [`annotation_view.rs`](../../crates/sfm-explorer/src/annotation_view.rs) and
-  `app::apply_annotation_open`. *Not built:* Auto-Commit for an edge, the
-  **Label** field and the controls that change a vertex (P4); the crop of a
+  `app::apply_annotation_open`. *Not built in this step:* Auto-Commit
+  for an edge and the **Label** field, which P4 has built since; the controls
+  that change a vertex; the crop of a
   vertex, its mark in Image Detail and the entry that starts an edge (step
   5); a vertex's 3D position (step 8); and the edge in the 3D view (step 9).
   The panel says nothing of what it does not have. The states, the bodies, the
@@ -4190,10 +4209,11 @@ position in its row, and the framing of an edge on a double-click.
     does, and leaves the edge's own label. An open *Rename* field closes when
     another item is focused. This holds for a measurement item too, whose field
     came back before this step when the focus went to another measurement item
-    and returned. No Auto-Commit box is drawn, since the setting does not
-    govern an annotation item before P4.
+    and returned. No Auto-Commit box is drawn, since the setting did not
+    govern an annotation item before P4, which has added the box and hides
+    *Commit* while the row holds the item.
   - *The edge's own label.* In the header of both states, read-only. § 9
-    gives an item's label a field, which is P4's.
+    gives an item's label a field, which P4 has added.
   - *The empty state.* Its line covers both kinds, `No measurement or
     annotation selected`, and the measurements and the annotations are two
     lists with a heading each, in the Scene tree's order. A kind with nothing
@@ -4223,6 +4243,45 @@ position in its row, and the framing of an edge on a double-click.
   covers both kinds
   is decided (question 14); the case of an edge of one vertex and the
   fields of the replies are § 9's proposal.
+
+  *Built: Auto-Commit and the **Label** field for an edge.* Its text is
+  [gui/annotation-view.md § "Auto-Commit"](../gui/annotation-view.md#auto-commit)
+  and [§ "The edge"](../gui/annotation-view.md#the-edge) there,
+  [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) and
+  [gui/mcp-server.md § "The edge item's step tools"](../gui/mcp-server.md#the-edge-items-step-tools);
+  the code is
+  [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs),
+  [`bench/measurement.rs`](../../crates/sfm-explorer/src/bench/measurement.rs),
+  [`annotation_view/edge.rs`](../../crates/sfm-explorer/src/annotation_view/edge.rs)
+  and
+  [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
+  *Not built:* the controls that change a vertex, below. What the setting does
+  with an edge is as § 9 proposes. Each point below is this step's choice, and
+  stays the maintainer's to change:
+
+  - *The setting's name.* `AppState::measurement_auto_commit`,
+    `get_measurement_auto_commit` and `set_measurement_auto_commit` keep their
+    names, and so does the field `measurement_auto_commit` of the tools'
+    replies, as § 9 says. Their texts say that the setting covers both kinds. It
+    lives for the session and is saved nowhere, so no stored value is affected.
+  - *The controls on a vertex row.* None is added. § 9 leaves which of them are
+    fields in the panel and which are gestures in Image Detail open with step
+    5's gestures, and puts none on the row, so the image and pixel, the
+    tangent, the two flags, the removal and the reversal wait for step 5. Until
+    then a vertex is changed over MCP.
+  - *The line's colour.* The ordinary text colour for an edge that has no
+    stored row and one vertex, where that is what refuses the commit. The error
+    colour where a camera model proposal refuses it, and for a stored edge cut
+    to one vertex, whose row no longer holds what the item does.
+  - *The replies of a start.* `create_bench_edge` carries the three fields
+    though `committed` is null in every reply, so that a caller reads one shape
+    from every tool that steps an item.
+  - *What the tick's reply names.* `committed` of `set_measurement_auto_commit`
+    is `annotation_kind`, `annotation_index` and `replaced` where the focused
+    item is an annotation, the shape the commit tool gives.
+  - *The **Label** field.* A measurement's label field, with the text being
+    typed dropped when another item is focused, also one of the same label on
+    another node's bench.
 
 Step 5 then adds what it adds today, and three things to the panel: the
 crop of each vertex with its arrow and ticks, the raise of the panel by the

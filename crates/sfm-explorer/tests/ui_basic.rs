@@ -3286,7 +3286,13 @@ fn a_double_click_puts_an_edge_on_the_bench_and_its_menu_deletes_it() {
         json!({ "panel_name": "annotation_view" }),
         "Annotation View never drew the item",
         |listing| {
-            find_widget(listing, "button", "Commit")?;
+            // The stored row holds the item, so Auto-Commit hides Commit.
+            find_widget(listing, "check_box", "Auto-Commit")?;
+            find_widget(listing, "text_input", "annotation label")
+                .filter(|field| field["value"] == "sill")?;
+            if find_widget(listing, "button", "Commit").is_some() {
+                return None;
+            }
             entries(listing)
                 .iter()
                 .any(|widget| {

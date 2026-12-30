@@ -17,15 +17,16 @@ endpoint comes from
 The panel also shows a stored annotation, which states no quantity and says
 only where something is. The one kind is the **edge**, a polyline along an edge
 of the scene, each of its **vertices** a pixel in one image. The panel lists
-its vertices, and commits, renames or discards one that is on the bench
-(§ "The edge").
+its vertices, and sets the label of, commits, renames or discards one that is
+on the bench (§ "The edge").
 
 A measurement is edited on the bench, as a track is ([bench.md](bench.md)): a
 double-click on its row puts it on the bench as an item and focuses it, the
 panel's **Edit** box shows that item with its readings taken live from it, and
 *Commit* writes it back into the file in one step. While the toolbar's
-**Auto-Commit** is ticked, as it is at launch, each step is committed with it
-instead, in the same version (§ "Auto-Commit"). The edited mode's header
+**Auto-Commit** is ticked, as it is at launch, each step on a measurement or an
+edge is committed with it instead, in the same version (§ "Auto-Commit"). The
+edited mode's header
 sets the item's label and its stated distance, and each endpoint block sets
 its endpoint's image and pixel in fields or switches it to another photograph
 that shows the same place. Image Detail's context menu and the 3D view's point
@@ -137,7 +138,7 @@ impl AppState {
     /// set_measurement_auto_commit (§ "Auto-Commit"): a tick's commit comes
     /// back.
     pub(crate) fn set_measurement_auto_commit(&mut self, on: bool)
-        -> Option<Result<MeasurementCommitted, String>>;
+        -> Option<Result<FocusedCommitted, String>>;
     /// Whether the item holds what its row does not: what shows Commit while
     /// Auto-Commit is ticked.
     pub(crate) fn measurement_uncommitted(&self, id: ReconId, label: &str) -> bool;
@@ -212,11 +213,18 @@ pub(crate) fn texel_under_ray(patch_frame: &OrientedPatch,
 pub(crate) measurement_auto_commit: bool,
 
 // bench/measurement.rs
-/// What became of the commit Auto-Commit makes with a step (§ "Auto-Commit").
-pub(crate) enum AutoCommit {
-    NotAsked,                         // the box clear, or the step pushed no version
-    Committed(MeasurementCommitted),  // the row the item was committed under
-    Refused(String),                  // the step stands on the bench alone
+/// What became of the commit Auto-Commit makes with a step (§ "Auto-Commit"),
+/// on a measurement item, or on an annotation item with an `AnnotationCommitted`
+/// for the row.
+pub(crate) enum AutoCommit<Row = MeasurementCommitted> {
+    NotAsked,         // the box clear, or the step pushed no version
+    Committed(Row),   // the row the item was committed under
+    Refused(String),  // the step stands on the bench alone
+}
+/// The row a tick of Auto-Commit wrote the focused item to.
+pub(crate) enum FocusedCommitted {
+    Measurement(MeasurementCommitted),
+    Annotation(AnnotationCommitted),
 }
 /// What a step on a measurement item left; `StatedDistanceSet` carries the
 /// same `commit` beside the distance it set.
@@ -729,23 +737,34 @@ what the file stores.
 **An annotation item**, with the **Edit** box ticked, has the same count line
 and rows, read from the item, under:
 
-- **The toolbar**: *Commit*, which writes the item into the reconstruction
-  (`AppState::commit_bench_annotation`) and is greyed with the sentence the
-  commit would refuse with (`AppState::annotation_commit_refusal`), such as an
-  edge of one vertex; *Discard*, which takes the item off the bench; and
-  *Rename*, which opens a field in place for the item's label **on the bench**,
-  as a measurement item's does, and not for the edge's own label. *Discard* and
-  *Rename* are greyed only while a background task holds the node. An edge is
-  committed on request alone, so the toolbar has no Auto-Commit box, and
-  *Commit* is always shown. An open *Rename* field, an edge's or a
+- **The toolbar**, a measurement item's: **Auto-Commit**, the one setting for
+  both kinds; *Commit*, which writes the item into the reconstruction
+  (`AppState::commit_bench_annotation`), is greyed with the sentence the
+  commit would refuse with (`AppState::annotation_commit_refusal`), and is
+  shown while Auto-Commit is ticked only where the item holds what its row
+  does not (`AppState::annotation_uncommitted`); *Discard*, which takes the
+  item off the bench; and *Rename*, which opens a field in place for the
+  item's label **on the bench**, as a measurement item's does, and not for the
+  edge's own label. *Discard* and *Rename* are greyed only while a background
+  task holds the node. Under it, while Auto-Commit is ticked, the item holds
+  what its row does not and its commit is refused, is the line saying why
+  (§ "Auto-Commit", "An edge of one vertex"). An open *Rename* field, an edge's or a
   measurement's, belongs to the item it was opened on: it closes when that item
   is no longer the focused one, or is renamed elsewhere, as over MCP, and a step
   on the item or its commit leaves it open.
 - **The header**: the item's label on the bench and its node; `From Edge #2:
   Commit replaces it`, or `From no stored row: Commit adds it as a new row`
-  where its origin resolves to none; and the edge's own label.
+  where its origin resolves to none; and the edge's own label in a **Label**
+  field. The field is a measurement's label field: Enter or a click elsewhere
+  makes the label step (`AppState::step_bench_annotation`), Escape puts back
+  what the item holds, a field left with the text it had makes no step, and an
+  empty label is refused in one failed row. It is greyed while a background
+  task holds the node and on a view-only bench. Text being typed belongs to the
+  item it was typed for, and is dropped when another item is focused, also one
+  with the same label on another node's bench.
 
-The vertices are changed by the step tools over MCP
+The panel has no control that changes a vertex. The vertices are changed by the
+step tools over MCP
 ([mcp-server.md](mcp-server.md#the-edge-items-step-tools)), and a step made
 there is on the panel's next frame.
 
@@ -1181,8 +1200,11 @@ refuses does not either, since the pixel is what the file stores.
 A person who changes a measurement wants the file to hold the change, and a
 separate *Commit* after each step is a click that adds no information. So the
 toolbar's **Auto-Commit** checkbox, ticked at launch, commits the item with
-each step on it. It is one setting for the viewer,
-`AppState::measurement_auto_commit`, kept for the session only, as the other
+each step on it. It is one setting for the viewer, for measurement items and
+annotation items alike, and what this section says of a measurement item holds
+for an annotation item but where it says otherwise. It is
+`AppState::measurement_auto_commit`, kept for the session only and saved
+nowhere, as the other
 panels' checkboxes are (Image Detail's and the 3D view's *Show all
 measurements*, the Action Log's *Detailed timing*, Track View's *Lock*), and
 held on `AppState` rather than in the panel because the wire's steps follow
@@ -1195,18 +1217,24 @@ setting an endpoint's image and pixel (the block's drop-down and pixel fields,
 *Set Endpoint A Here* and *Set Endpoint B Here* in Image Detail's menu and the
 3D view's point menu, and a handle drag in Image Detail); *Switch image…*;
 and starting a measurement with *New Measurement from Here*, whose commit
-appends the new row at once (§ "Creating a measurement"). Each goes through
-the one call that pushes a measurement step's version, so the gestures and
-the wire's tools (`set_bench_measurement_label`,
+appends the new row at once (§ "Creating a measurement"). On an annotation
+item they are the label field and the steps of
+[bench.md](bench.md#annotation-items) § "Annotation items", a new edge's start
+included. Each goes through
+the one call that pushes a version of its kind of item
+(`AppState::push_measurement_version`, `AppState::push_annotation_version`), so
+the gestures and the wire's tools (`set_bench_measurement_label`,
 `set_bench_measurement_distance`, `set_bench_measurement_endpoint`,
-`create_bench_measurement`) cannot differ. *Rename*, *Discard*, putting a
-measurement on the bench and focusing an item change nothing the row holds,
+`create_bench_measurement`, and for an edge its step tools and
+`create_bench_edge`) cannot differ. *Rename*, *Discard*, putting a
+stored row on the bench and focusing an item change nothing the row holds,
 and are not followed by a commit. Nor is *Duplicate*: the copy has no origin,
-so its commit would store the same measurement twice. Track items have no
+so its commit would store the same measurement or edge twice. Track items have no
 Auto-Commit.
 
 **A step and its commit are one version.** The item as the step leaves it is
-committed by core's `commit_measurement`, as *Commit* commits it, and the
+committed by core's `commit_measurement` or `commit_annotation`, as *Commit*
+commits it, and the
 step's bench and the commit's value are pushed together through
 `History::push_pair`, the version *Commit* itself pushes. A person made one
 change, so one `Ctrl+Z` takes back both the step on the bench and the row,
@@ -1222,6 +1250,8 @@ the commit's:
 | Switch an endpoint's image | `Moved endpoint A of distance #2 from IMG_0004.jpg to IMG_0011.jpg and committed distance #2 in dino` |
 | Start a measurement | `Put distance from IMG_0042@142,198 on the bench and added distance #5 in dino` |
 | Any step on an item whose row was deleted | `Set the stated distance of distance #2 to 4.2 cm and added distance #4 in dino` |
+| Reverse an edge | `Reversed edge #2 and committed edge #2 in dino` |
+| Add a new edge's second vertex | `Added vertex 1 of edge from IMG_0042@142,198 at IMG_0042.jpg (171.0, 214.5) and added edge #3 in dino` |
 
 The item's origin is re-seated on the row written, at the version the commit
 was computed from, and the row is selected, as after *Commit*. A step that
@@ -1231,8 +1261,8 @@ since the commit would write nothing.
 
 **A refused commit leaves the step on the bench.** Busy and view-only nodes
 refuse the step itself, and core's refusals do not follow an allowed step on
-an item put on from a stored row or started in the viewer: the label step
-refuses a label the file does not store, the endpoint steps and the start
+a measurement item put on from a stored row or started in the viewer: the label
+step refuses a label the file does not store, the endpoint steps and the start
 refuse an image past the image set and a pixel outside the image, and a row
 read from a file holds neither, since the format refuses both. What is left is
 a camera model proposal open on the node, which refuses a commit but no bench
@@ -1242,9 +1272,22 @@ toolbar, `Not committed: Apply or cancel the camera model proposal first.` Once
 the proposal is applied or cancelled the line goes and *Commit* is enabled; a
 click on it, or the next step, commits the item.
 
+**An edge of one vertex** is the other refusal, since a stored edge has at
+least two. A new edge has one vertex until a step adds the second, and that
+step is the first one committed, which appends the row. A step that removes
+one of a stored edge's two vertices leaves the row with both. In each case the
+step stands on the bench alone, *Commit* is shown greyed with the commit's
+sentence, and the line says it: `Not committed: Cannot commit edge #2: a stored
+edge has at least 2 vertices, and this one has 1.` The next step that leaves
+the item with two or more vertices is committed. The line is drawn in the error
+colour, but for a new edge that has no row and whose number of vertices is what
+refuses the commit (`AppState::edge_awaits_second_vertex`): every new edge
+passes through that state, so its line is in the ordinary text colour.
+
 **While Auto-Commit is ticked, *Commit* is shown only where the item holds
-what its row does not** (`AppState::measurement_uncommitted`, which asks
-core's `commit_measurement` whether it would write): after a refused commit,
+what its row does not** (`AppState::measurement_uncommitted` and
+`AppState::annotation_uncommitted`, which ask core's commit of the kind whether
+it would write): after a refused commit,
 after the stored row is deleted, after an undo back across a commit made with
 the box clear, and after an image delete drops the row. Elsewhere it is
 hidden, since it would do nothing. *Discard* and *Rename* stay.
@@ -1537,8 +1580,10 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   one; `delete_measurement` is *Delete*.
 - `get_measurement_auto_commit` and `set_measurement_auto_commit` read and set
   *Auto-Commit*, the set through the checkbox's own call, so a tick commits
-  what the focused item holds uncommitted. `create_bench_measurement` and the
-  three `set_bench_measurement_*` tools follow it, and each reply carries
+  what the focused item, a measurement or an annotation, holds uncommitted.
+  `create_bench_measurement`, the three `set_bench_measurement_*` tools,
+  `create_bench_edge` and the edge item's eight step tools follow it, and each
+  reply carries
   `auto_commit`, `committed` (the row the item was committed under, or null)
   and, where the commit was refused, `commit_refused` (§ "Auto-Commit").
 - `get_measurement_endpoint_views` gives the offers of an endpoint's *Switch
@@ -1641,11 +1686,19 @@ at-infinity case is covered by the Rust tests.
   opened, which the panel keeps once; a right-click selects nothing.
 - **An edge in the panel** (`annotation_view/tests/edge.rs`): a stored edge's
   title, label, count line and vertex rows, with no toolbar; an item's
-  toolbar, origin line and own label, its rows following a step on the item
+  toolbar, origin line and own label in its field, its rows following a step on
+  the item
   while the stored edge's stay, and its label on the bench changed by a rename;
-  an item of one vertex with *Commit* greyed in the commit's own sentence, and
-  enabled by a second vertex; *Commit*, *Discard* and *Rename* naming the item,
-  and all three greyed while a task holds the node; a vertex row's click,
+  the Auto-Commit box ticked with no *Commit*, a click on it asking for each
+  change, its hover texts, and *Commit* shown with it cleared; an item of one
+  vertex with *Commit* greyed in the commit's own sentence and the line in the
+  text colour, both gone with a second vertex, and the line in the error colour
+  under an open camera model proposal and for a stored edge cut to one vertex;
+  the label field's Enter, loss of focus, Escape and unchanged text, its greying
+  by a task and on a view-only bench, its text kept while the line goes away and
+  dropped when another item is focused, and its width;
+  *Commit*, *Discard* and *Rename* naming the item, and *Discard* and *Rename*
+  greyed while a task holds the node; a vertex row's click,
   Ctrl-click, double-click, Ctrl double-click, right-click and hover; a vertex
   of an image past the image set taking none of them; an empty, blank, very
   long or two-line label taking one line; an edge of 600 vertices drawing only
@@ -1854,7 +1907,10 @@ at-infinity case is covered by the Rust tests.
   `get_measurement_auto_commit` reading it ticked, the step tools'
   `auto_commit` and `committed` ticked and cleared, `set_measurement_auto_commit`
   committing what the item holds on a tick, `create_bench_measurement`'s
-  appended row, and `commit_refused` under an open proposal.
+  appended row, and `commit_refused` under an open proposal. The same for an
+  annotation item is in `bench/annotation/tests.rs`,
+  `annotation_view/tests/edge.rs` and `mcp/tests/annotation_steps.rs`
+  ([bench.md](bench.md) § "Testing").
 - **`ui_basic`**: the panel opens from the Panels menu; a double-click on a
   Measurements row puts the measurement on the bench and raises Annotation
   View on the item, with *Auto-Commit* ticked, no *Commit*, and its image

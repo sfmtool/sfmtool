@@ -9,10 +9,14 @@
 use egui::{Rect, Sense};
 use sfmtool_core::{EdgeAnnotationRow, SfmrReconstruction};
 
-use super::{entry, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse};
+use super::{
+    draft_field, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse, DraftField,
+    HeaderColumns, ToolbarItem,
+};
 use crate::annotations::{self, AnnotationKind, AnnotationRef};
+use crate::bench::ViewOnlyStep;
 use crate::click::Click;
-use crate::scene::{ImageRef, ReconId, SceneNode};
+use crate::scene::{ImageRef, SceneNode};
 use crate::state::AppState;
 
 /// What the panel calls an edge in a hover text.
@@ -20,6 +24,9 @@ pub(super) const EDGE_NOUN: &str = "edge";
 
 /// The name of the field *Rename* opens for an annotation item.
 pub(crate) const ANNOTATION_RENAME_NAME: &str = "annotation item name";
+
+/// The name of an annotation item's label field.
+pub(crate) const ANNOTATION_LABEL_FIELD_NAME: &str = "annotation label";
 
 /// The height of a vertex row, in lines of body text: its index and image,
 /// its pixel and tangent, and its flagged sides.
@@ -79,7 +86,7 @@ fn one_line(text: &str) -> String {
     text.replace(char::is_control, " ")
 }
 
-/// An annotation's own label on one line, shortened to the panel's width with
+/// A stored annotation's own label on one line, shortened to the panel's width with
 /// the whole of it on hover, or that it has none.
 fn show_own_label(ui: &mut egui::Ui, label: &str) {
     if label.trim().is_empty() {
@@ -128,8 +135,8 @@ impl AnnotationView {
     }
 
     /// The focused annotation item `label` on `node`'s bench: the toolbar,
-    /// where it came from, its own label, and the same count line and vertex
-    /// rows as a stored edge's, read from the item.
+    /// where it came from, its own label in a field, and the same count line
+    /// and vertex rows as a stored edge's, read from the item.
     pub(super) fn show_annotation_item(
         &mut self,
         ui: &mut egui::Ui,
@@ -164,46 +171,70 @@ impl AnnotationView {
             .id_salt("annotation_view_edge_item")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.show_annotation_toolbar(ui, state, node.id, label, response);
+                let width = ui.available_width();
+                let toolbar = ToolbarItem {
+                    node: node.id,
+                    label,
+                    noun: EDGE_NOUN,
+                    rename_name: ANNOTATION_RENAME_NAME,
+                    commit_refusal: state.annotation_commit_refusal(node.id, label),
+                    uncommitted: state.measurement_auto_commit
+                        && state.annotation_uncommitted(node.id, label),
+                    refusal_expected: state.edge_awaits_second_vertex(node.id, label),
+                };
+                if self.show_toolbar(ui, state, toolbar, response) {
+                    response.commit_annotation = Some((node.id, label.to_string()));
+                }
                 ui.separator();
                 show_bench_origin(ui, node, label, from.map(AnnotationRef::title));
-                show_own_label(ui, &item.label);
+                self.show_label_field(ui, width, state, node, label, &item.label, response);
                 self.show_vertices(ui, node, &vertices, response);
             });
     }
 
-    /// The toolbar of an annotation item: *Commit*, greyed with the refusal
-    /// the step would give, and *Discard* and *Rename* as a measurement item
-    /// has them. *Commit* is always shown, since nothing else in the panel
-    /// writes the item into the reconstruction.
-    fn show_annotation_toolbar(
+    /// The label field of the annotation item `label`, holding its own label
+    /// `value`: typed in, committed and put back as a measurement item's is
+    /// ([`draft_field`]), and greyed with the refusal a step would give.
+    /// `panel_width` is the panel's width read before anything in it was
+    /// drawn.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the frame's inputs, read once by show_annotation_item"
+    )]
+    fn show_label_field(
         &mut self,
         ui: &mut egui::Ui,
+        panel_width: f32,
         state: &AppState,
-        id: ReconId,
+        node: &SceneNode,
         label: &str,
+        value: &str,
         response: &mut AnnotationViewResponse,
     ) {
-        let refusal = state.annotation_commit_refusal(id, label);
-        ui.horizontal_wrapped(|ui| {
-            self.toolbar.push(("Commit".to_string(), refusal.clone()));
-            if entry(
+        let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit);
+        let columns = HeaderColumns::new(ui, panel_width, &["Label"]);
+        ui.horizontal(|ui| {
+            columns.name_cell(ui, "Label");
+            let mut draft = self.annotation_label_draft.take().map(|(_, draft)| draft);
+            let (committed, rect) = draft_field(
                 ui,
-                "Commit",
-                refusal,
-                "Write this edge into the reconstruction",
-            ) {
-                response.commit_annotation = Some((id, label.to_string()));
-            }
-            self.show_discard_and_rename(
-                ui,
-                id,
-                label,
-                state.busy_refusal(id),
-                EDGE_NOUN,
-                ANNOTATION_RENAME_NAME,
-                response,
+                &mut draft,
+                DraftField {
+                    item: label,
+                    value,
+                    refusal: refusal.as_deref(),
+                    empty: "No label",
+                    hint: "The edge's own label, written into the file on commit. Enter or \
+                           clicking elsewhere sets it; Escape puts it back.",
+                    width: columns.field,
+                    name: ANNOTATION_LABEL_FIELD_NAME,
+                },
             );
+            self.annotation_label_draft = draft.map(|draft| (node.id, draft));
+            self.annotation_label_rect = Some(rect);
+            if let Some(to) = committed {
+                response.set_annotation_label = Some((node.id, label.to_string(), to));
+            }
         });
     }
 
