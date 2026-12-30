@@ -1023,6 +1023,18 @@ fn assert_undecodable(error: KdfError, what: &str) {
     }
 }
 
+/// Memory running out while a frame is decoded is not reported as a damaged
+/// frame.
+#[test]
+fn memory_running_out_in_a_decode_keeps_its_kind() {
+    let error = crate::read::frame_decode_error("a.zst", std::io::ErrorKind::OutOfMemory.into());
+    assert!(
+        matches!(&error, KdfError::Io(e) if e.kind() == std::io::ErrorKind::OutOfMemory
+            && e.to_string() == "zstd decode failed for a.zst: out of memory"),
+        "unexpected: {error:?}"
+    );
+}
+
 /// A frame that does not decode is a file the verifier cannot read, whether
 /// it is a single-frame `.zst` entry or one block of a `.frames` corpus: both
 /// are an `Io` error, which `verify_kdf` returns as an error rather than as a

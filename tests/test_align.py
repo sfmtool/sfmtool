@@ -655,6 +655,23 @@ class TestAlignCLI:
         assert isinstance(result.exception, TypeError), result.output
         assert str(result.exception) == "a fault in the code"
 
+    def test_memory_running_out_is_a_command_error(self, tmp_path, monkeypatch):
+        # What a save raises when the compressor cannot allocate.
+        message = "I/O error: zstd compression failed: out of memory"
+
+        def out_of_memory(**kwargs):
+            raise MemoryError(message)
+
+        monkeypatch.setattr("sfmtool._commands.align.align_command", out_of_memory)
+        path = str(BULL_V02)
+        result = CliRunner().invoke(
+            main, ["align", path, path, "-o", str(tmp_path / "aligned")]
+        )
+
+        assert isinstance(result.exception, SystemExit), result.exception
+        assert result.exit_code == 1
+        assert f"Error: {message}" in result.output
+
     def test_aligned_positions_close_to_reference(self, seoul_bull_sfmr_only, tmp_path):
         """After alignment, camera positions should be close to the reference."""
         ref = seoul_bull_sfmr_only

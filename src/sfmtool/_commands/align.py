@@ -87,7 +87,8 @@ def align(
 
     # Only the failures the inputs can cause become a one-line error: an input
     # that cannot be read or holds data the alignment refuses, or a version 1
-    # workspace. Anything else is a fault in the code and keeps its traceback.
+    # workspace, and memory running out, as a save raises it. Anything else is a
+    # fault in the code and keeps its traceback.
     try:
         align_command(
             reference_path=reference_path,
@@ -96,5 +97,5 @@ def align(
             method=method,
             confidence=confidence,
         )
-    except (ValueError, OSError, Version1WorkspaceError) as e:
+    except (ValueError, OSError, MemoryError, Version1WorkspaceError) as e:
         raise click.ClickException(str(e))

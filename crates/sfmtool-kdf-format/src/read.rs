@@ -82,10 +82,15 @@ fn decode_frame(frame: &[u8], limit: usize) -> Result<Vec<u8>, std::io::Error> {
 /// Both are a [`KdfError::Io`] error of kind `InvalidData`, so a verifier
 /// treats every undecodable frame alike: as a file it cannot read, as the
 /// other formats' verifiers treat an entry that does not decode, rather than
-/// as one whose decoded bytes break a rule of the format.
+/// as one whose decoded bytes break a rule of the format. Memory running out
+/// says nothing about the frame, and keeps its kind, `OutOfMemory`.
 pub(crate) fn frame_decode_error(what: &str, e: std::io::Error) -> KdfError {
+    let kind = match e.kind() {
+        std::io::ErrorKind::OutOfMemory => std::io::ErrorKind::OutOfMemory,
+        _ => std::io::ErrorKind::InvalidData,
+    };
     KdfError::Io(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
+        kind,
         format!("zstd decode failed for {what}: {e}"),
     ))
 }

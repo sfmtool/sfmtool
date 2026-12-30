@@ -970,6 +970,7 @@ who is at fault:
 | Error | On a read or verify | On a write |
 |-------|---------------------|------------|
 | A filesystem call failed (`Io`, `IoPath`) | `OSError`, as the subclass for its kind: `FileNotFoundError` for a missing file, `PermissionError`, `FileExistsError`, `NotADirectoryError`, … | the same |
+| Memory ran out (`Io`, `IoPath` of kind `OutOfMemory`), as when an entry is compressed or decompressed | `MemoryError`, which is not an `OSError` | the same |
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata` and its `OtherExtraction`, for a file that is not the one a reconstruction was built from, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give, or passes an option out of range (`.kdf`'s `InvalidQuery`, `InvalidOptions` and `ScalarType`) | `ValueError` | `ValueError` |

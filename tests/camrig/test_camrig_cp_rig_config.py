@@ -437,6 +437,21 @@ def test_an_output_that_cannot_be_written_is_a_command_error(tmp_path: Path):
     assert "could not write" in result.output
 
 
+def test_memory_running_out_in_the_write_is_a_command_error(
+    tmp_path: Path, monkeypatch
+):
+    """The writer raises `MemoryError` when the compressor cannot allocate."""
+
+    def out_of_memory(**kwargs):
+        raise MemoryError("I/O error: zstd compression failed: out of memory")
+
+    monkeypatch.setattr("sfmtool._sfmtool.fileio.write_camrig", out_of_memory)
+    result = _cp(str(_KERRY_PARK_CAMRIG), str(tmp_path / "rig.camrig"))
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "zstd compression failed: out of memory" in result.output
+
+
 def test_a_focal_length_that_is_not_positive_is_a_command_error(tmp_path: Path):
     _images(tmp_path, "a/f_1.jpg")
     source = _rig_config(
