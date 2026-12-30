@@ -239,6 +239,29 @@ fn degenerate_inputs_return_empty() {
     assert!(p3p_solve(&b, &inf_x).is_empty(), "non-finite point");
 }
 
+#[test]
+fn a_translation_too_long_for_f64_gives_no_pose() {
+    // A right triangle with legs of `unit`, seen from ten times as far away.
+    let b = [
+        Vector3::new(0.0, 0.0, -10.0),
+        Vector3::new(1.0, 0.0, -10.0),
+        Vector3::new(0.0, 1.0, -10.0),
+    ];
+    let solve_at = |unit: f64| {
+        let x = [
+            Point3::origin(),
+            Point3::new(unit, 0.0, 0.0),
+            Point3::new(0.0, unit, 0.0),
+        ];
+        p3p_solve(&b, &x)
+    };
+    let longest = |poses: &[Pose]| poses.iter().map(|(_, t)| t.amax()).fold(0.0, f64::max);
+    let representable = solve_at(1e300);
+    assert!(!representable.is_empty());
+    assert!(longest(&representable).is_finite());
+    assert_eq!(solve_at(1e308), []);
+}
+
 /// A contaminated correspondence set: the scene, per-correspondence bearings
 /// and points, and a per-correspondence inlier mask.
 type ContaminatedSet = (Scene, Vec<Vector3<f64>>, Vec<Point3<f64>>, Vec<bool>);

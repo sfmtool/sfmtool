@@ -200,6 +200,8 @@ pub fn p3p_solve(bearings: &[Vector3<f64>; 3], points: &[Point3<f64>; 3]) -> Vec
     for (_, translation) in &mut out {
         *translation *= unit;
     }
+    // The product can pass the largest `f64` where the points are near it.
+    out.retain(|(_, translation)| translation.iter().all(|v| v.is_finite()));
     out
 }
 

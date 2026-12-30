@@ -371,7 +371,8 @@ does not remove it.
 
 Degenerate inputs return an empty result rather than poses: collinear
 `X_i` (alignment is rank-deficient), two points closer than `1e-9` of the
-triple's unit, coincident or antipodal bearings, and non-finite values.
+triple's unit, coincident or antipodal bearings, and non-finite values. A
+solution whose translation is too long for an `f64` is left out.
 Collinearity is read off the **second** singular
 value of the Kabsch cross-covariance rather than the third, because three
 points are always coplanar: the third singular value is ~0 for every
