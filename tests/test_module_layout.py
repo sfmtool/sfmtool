@@ -54,6 +54,12 @@ ALLOWED_COUNTS = {
     # it at call time, on the extension submodule, for the same reason.
     "tests/test_estimate_intrinsics.py": 1,
     "tests/test_estimate_intrinsics_per_sequence.py": 1,
+    # Replaces `write_camrig` where `sfm camrig cp` imports it at call time,
+    # for the same reason.
+    "tests/camrig/test_camrig_cp_rig_config.py": 1,
+    # Replaces `pick_images` where `sfm pick-images` imports it at call time,
+    # for the same reason.
+    "tests/test_pick_images_command.py": 1,
 }
 
 

@@ -66,8 +66,8 @@ class AlignmentResult:
 # The failures an alignment of one input is expected to have: a ``ValueError``
 # when the alignment refuses the data (too few shared points, RANSAC left too
 # few inliers), and an ``OSError`` when a file it reads cannot be read (a
-# missing or damaged ``.sift`` file). Any other exception is a fault in the
-# code, and is left to raise.
+# missing or damaged ``.sift`` file). Any other exception is left to raise: a
+# ``MemoryError``, which ends the command, or a fault in the code.
 _ALIGNMENT_ERRORS = (ValueError, OSError)
 
 

@@ -603,6 +603,17 @@ variant to the variant of the same name. The Python bindings rely on that
 sharing to raise one exception class per variant
 ([python-bindings.md](../python-bindings.md#format-errors)).
 
+**`InvalidFormat` is about the data, never about the machine.** Any bytes can be
+compressed, so an error `zstd_compress` gets from zstd is an `Io` error of the kind
+the zstd crate gives, `OutOfMemory` when memory runs out, with the message
+`zstd compression failed: ` and zstd's reason. An error from decompressing an entry
+is an `InvalidFormat` error naming it, `zstd decompression failed for <entry>: ` and
+the reason, because the stored bytes are damaged, except when its kind is
+`OutOfMemory`: the file may be good, so that one is an `Io` error of that kind with
+the same message. The one-call decompression reports no error of its own: when it
+fails, for lack of memory or for any other reason, the stream path decodes the entry
+again and gives the error if it fails too.
+
 **Example — write two hashed columns, then read one back:**
 
 ```rust
@@ -776,7 +787,11 @@ as its inverse together with the strings it rejects (wrong length, uppercase, a
 leading `+`, non-hex characters), `parse_hash_bytes`'s byte order, and the three
 failure modes a corrupt file produces — a missing entry is a `Zip` error, a
 non-zstd payload an `InvalidFormat` error naming the entry, and a well-formed
-entry whose payload is not JSON a `Json` error. One test pins that
+entry whose payload is not JSON a `Json` error. No input makes zstd run out of
+memory in a test, so the functions that turn zstd's error into this crate's are
+given one: a failed compression is an `Io` error of the same kind, and a failed
+decompression is one only for `OutOfMemory`, while a frame cut short and one with a
+damaged block header are `InvalidFormat`. One test pins that
 `zstd_compress` really honours its level, on a payload chosen so the level can
 show: a repetitive buffer bottoms out at the same size at every level and
 incompressible noise comes back byte-identical, so it uses pseudo-random data

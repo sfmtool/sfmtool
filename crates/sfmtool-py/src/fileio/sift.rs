@@ -203,8 +203,8 @@ fn sift_data_from_dict(py: Python<'_>, data: &Bound<'_, PyDict>) -> PyResult<Sif
 /// `Exx` or `Eyy`), or an array whose shape disagrees with
 /// `feature_count` (or, for the thumbnail, the `THUMBNAIL_SIZE` square);
 /// `TypeError` for an array of the wrong dtype; `KeyError` for a missing top-
-/// level key; `OSError` when the write itself fails; and `InterruptedError`
-/// when `progress` is cancelled.
+/// level key; `OSError` when the write itself fails, or `MemoryError` when
+/// memory ran out; and `InterruptedError` when `progress` is cancelled.
 ///
 /// `progress`, a `sfmtool.progress.Progress`, receives the count of the
 /// archive's seven `entry`s written and stops the write between two of them
