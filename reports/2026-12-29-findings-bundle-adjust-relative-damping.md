@@ -13,11 +13,15 @@ number. They are outside that change.
 - Proposed fix: divide the points by a length of the triple (for example its longest side) before the solve and multiply the translations by it after, so that every constant compares a dimensionless number. Test that a triple restated in units that are powers of two gives the same rotations to the bit.
 - Effort: low. Risk: medium, because the poses the RANSAC draws change in their last bits, and with them some consensus sets.
 
+> _Status (2026-12-29): **Done** — `p3p_solve` divides the points by a power of two of the triple's own size and multiplies the translations by it after, so every constant compares a number without a length; a triple restated in units that are powers of two gives the same rotations to the bit. The fixed bound also dropped poses of triples that are small in the unit they are stated in: of 2000 exact triples drawn from a box 0.02 units wide, seen from a few units away, the generating pose was among the solutions of 13 before and of 1984 after. Branch `absolute-pose-scene-unit`._
+
 **`refine_pose` has a fixed ridge and a fixed step stop on the translation**
 - Location: `crates/sfmtool-core/src/geometry/absolute_pose.rs:606` and `:614`.
 - Problem: the Gauss-Newton refit of `estimate_absolute_pose` adds `1e-12` to every diagonal entry of its normal equations. Its residual is an angle's sine, so a translation entry is about one over the squared distance of the points: with the points about a million units away the ridge is as large as the entry, and the translation hardly moves in the ten iterations. It also stops when the translation step is under a fixed `1e-12` of a unit. At the distances of the test data the ridge changes only the path to the optimum, not the optimum, so the effect there is in the last bits.
 - Proposed fix: take the ridge of the translation entries as a fraction of their trace, as `geometry::damping::length_floor` states it, and compare the translation step with the norm of the translation or with the points' distance. Do it with the finding above, since the estimator's result depends on the unit until both are fixed.
 - Effort: low. Risk: low.
+
+> _Status (2026-12-29): **Done** — the ridge is the floor of `geometry::damping`, the step stop compares the translation step with the distance to the nearest point, the normal equations are solved by Cholesky factorization, and the test for a point on the camera centre is relative to the translation. `estimate_absolute_pose` gives the same consensus, trial count and rotation, to the bit, in units a power of two apart. Branch `absolute-pose-scene-unit`._
 
 **The reduced system's LU fallback pivots by the scene's unit**
 - Location: `crates/sfmtool-core/src/geometry/bundle_adjust/reduced_system.rs`, `solve_reduced`.
