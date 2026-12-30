@@ -1,8 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests for the distances of `ImageSet::annotations`: round-tripping, hashing, transforms, subsetting and overlay
-//! materialization.
+//! Tests for the distances of `ImageSet::annotations`: round-tripping, hashing,
+//! transforms, subsetting and overlay materialization.
 
 use ndarray::{array, Array1, Array2, Array3};
 
@@ -90,7 +90,7 @@ fn from_sfmr_data_validates_measurements() {
     });
     assert!(SfmrReconstruction::from_sfmr_data(data).is_err());
 
-    // Empty measurements section (must be None instead).
+    // Empty distance kind (must be None instead).
     let mut data = base.to_sfmr_data();
     data.annotations.distance = Some(DistanceAnnotationsData {
         distances: Array1::zeros(0),

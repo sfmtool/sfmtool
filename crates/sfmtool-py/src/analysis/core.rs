@@ -506,10 +506,11 @@ pub fn merge_distance_annotations_py(
 ///
 /// Returns:
 ///     Dict with keys: edge, the ``"edge"`` kind of the ``annotations`` dict
-///     ``clone_with_changes`` takes, or None when no edge is kept; repeated, the number of edges left out as
-///     already held; dropped_vertices, the number of vertices dropped for an
-///     image that image_mapping does not name; and dropped_edges, the number
-///     of edges dropped because fewer than two of their vertices were left.
+///     ``clone_with_changes`` takes, or None when no edge is kept; repeated,
+///     the number of edges left out as already held; dropped_vertices, the
+///     number of vertices dropped for an image that image_mapping does not
+///     name; and dropped_edges, the number of edges dropped because fewer than
+///     two of their vertices were left.
 ///
 /// Raises:
 ///     ValueError: image_mapping names a reconstruction or an image that does

@@ -104,8 +104,8 @@ impl PerImageAdjustments {
 /// `cameras` and `per_image_adjustments`, which `SfmrImage::camera_index`
 /// indexes into, `rig_frame_data`, which groups images into rig frames,
 /// `annotations`, whose distances join pairs of pixels of `images` and whose
-/// edges are drawn through pixels of them, and the colour model, which holds one record per image and one
-/// vignetting curve per camera.
+/// edges are drawn through pixels of them, and the colour model, which holds
+/// one record per image and one vignetting curve per camera.
 #[derive(Clone)]
 pub struct ImageSet {
     /// Camera intrinsic parameters, indexed by `SfmrImage::camera_index`.

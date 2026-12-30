@@ -747,9 +747,10 @@ fn test_content_hash_populated() {
     // `metadata.json`, hashed; the fixture has no annotation, so nothing else
     // of it changed, which the end of this test checks against the hash
     // frozen before. Before that it was frozen at format version 21 as it
-    // changed in place, which no release wrote: the `colour_model/` section holds the two view-direction
-    // entries and their legend; the fixture has no term. Before that it was
-    // frozen at format version 21 as it changed in place: the `clipped` text of the colour model's `model` object names
+    // changed in place, which no release wrote: the `colour_model/` section
+    // holds the two view-direction entries and their legend; the fixture has no
+    // term. Before that it was frozen at format version 21 as it changed in
+    // place: the `clipped` text of the colour model's `model` object names
     // 255 alone. Before that it was frozen at format version 21 as it changed
     // in place: the standard error of each image's colour record became two
     // entries, of the exposure offset and of the channel offsets, in place
@@ -4078,6 +4079,14 @@ fn entry_names_are_pinned() {
             assert_eq!(name, format!("{prefix}{file}"));
         }
     }
+    assert_eq!(
+        e::colour_model_point_view_direction_coefficients(37),
+        "colour_model/point_view_direction_coefficients.37.3.float16.zst"
+    );
+    assert_eq!(
+        e::colour_model_point_view_direction_status(37),
+        "colour_model/point_view_direction_status.37.uint8.zst"
+    );
 }
 
 /// The archive a real write produces, pinned entry by entry.

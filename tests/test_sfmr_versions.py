@@ -247,7 +247,7 @@ _APPLY_V19 = (
 )
 
 
-# The keys of a calibration, `None` where not measured, that version 22 added
+# The keys of a calibration, `None` where not measured, that version 21 added
 # beside `colour_test`.
 _NOT_MEASURED_BEFORE_21 = (
     "held_out_view_spread_common_stops",

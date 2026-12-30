@@ -33,3 +33,20 @@ Findings made while moving the `.sfmr` file's distances from
   changes the public names of `sfmtool.bench`.
 - **Effort:** Medium.
 - **Risk:** Medium: both items' commits, bindings and viewer calls change.
+
+**`write_sfmr` and `SfmrReconstruction.from_data` ignore a key of the dict they do not know**
+
+- **Location:**
+  [`crates/sfmtool-py/src/fileio/sfmr.rs`](../crates/sfmtool-py/src/fileio/sfmr.rs)
+  (`parse_sfmr_data_from_dict`, which both call).
+- **Problem:** The function reads the keys it knows and does not look at the
+  others, so a misspelled or renamed optional key is lost with no error. A
+  script written before version 22 that passes its distances as
+  `data["measurements"]` writes a valid file with no distances. The keywords of
+  `clone_with_changes` and the kinds and columns within `annotations` are
+  checked: an unknown one of those is refused.
+- **Proposed fix:** Raise `ValueError` naming each key of the dict, and of its
+  `metadata`, that neither `read_sfmr` returns nor the function reads. First list
+  the keys that callers in `src/`, `scripts/` and `tests/` add to the dict.
+- **Effort:** Small.
+- **Risk:** Low: a caller that carries keys of its own in the dict is refused.
