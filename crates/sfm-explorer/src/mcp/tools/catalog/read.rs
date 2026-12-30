@@ -574,7 +574,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           median_absolute_deviation, min, max, max_abs_deviation_percent, and \
                           disagrees, past disagreement_percent); factors, one per usable \
                           measurement with its stated distance in its own unit and in the unit, \
-                          its scene_distance, factor and signed deviation_percent; and excluded, \
+                          its scene_distance, factor, signed deviation_percent and \
+                          past_border_patch_widths (how far endpoints A and B were extrapolated \
+                          past their patches' borders, as fractions of the patches' widths, 0 \
+                          for one a patch holds); and excluded, \
                           each measurement that gives no factor with its reason. Where the \
                           measurements give no scale the factor and statistics are null and \
                           refusal says why. apply_refusal is why the scale would be refused \
@@ -607,8 +610,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           camera_image_count, the number of different images its vertices are in, \
                           and vertices, each with vertex (its index), camera_image, \
                           camera_image_name and pixel. A distance's vertices are its two endpoints, \
-                          0 and 1, each also with endpoint (a or b) and resolved, whether it has a \
-                          position; one not placed is null, and vertex_count is 2 all the same. A \
+                          0 and 1, each also with endpoint (a or b), resolved, whether it has a \
+                          position, and past_border_patch_widths, how far it was extrapolated past \
+                          its patch's border as a fraction of the patch's width (0 where the patch \
+                          holds the pixel, null without a position); one not placed is null, and vertex_count is 2 all the same. A \
                           distance also has stated_distance, its unit and result, whose state is \
                           with_unit (reconstructed_distance and error in the distance's own unit, \
                           error_percent, implied_scale = stated over reconstructed) where the file \
@@ -636,10 +641,14 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "One annotation whole, as Annotation View shows it: list_annotations' \
                           fields, with more in each of its vertices. A distance's endpoint has, in \
                           place of resolved, resolution (chosen, an index into candidates; each \
-                          candidate's point and point_id, observation, patch_coords (s, t), position or, at infinity, \
-                          direction, depth, standing alone, ranked or excluded, exclusion, and a \
-                          ranked candidate's cost factors) or refusal (the sentence naming the \
-                          remedy, and its short form), the other null, and position_unit; and beside \
+                          candidate's point and point_id, observation, patch_coords (s, t), \
+                          past_border_patch_widths (over 0 where no patch holds the pixel and the \
+                          nearest one's plane is continued to it), position or, at infinity, \
+                          direction, depth, standing alone, ranked, nearest or excluded, exclusion, \
+                          and a ranked candidate's cost factors) or refusal (the sentence naming the \
+                          remedy, its short form, and nearest, the point, observation and \
+                          past_border_patch_widths of the patch that ends nearest a pixel none \
+                          reaches), the other null, and position_unit; and beside \
                           its vertices a distance has median, the header's line comparing its \
                           implied scale with the median of every distance that states a length and \
                           has a reading (null with fewer than two). An edge's vertex has tangent \
@@ -687,7 +696,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "The other images that show the place one endpoint of a distance \
                           item names, as Annotation View's Switch image… popup lists them: \
                           for each observation in the endpoint's image whose square holds its \
-                          pixel (chosen or not), every other observation of that point, at \
+                          pixel, or reaches it extrapolated where none does (chosen or not), every other observation of that point, at \
                           the pixel where that observation's square holds the same texel. \
                           views lists each with point and point_id, observation, camera_image \
                           and camera_image_name, pixel, patch_coords (s, t), localization (the \
@@ -696,7 +705,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           viewing_angle_deg, resolves_to and resolves_to_point_id (the point \
                           the endpoint would resolve to at that pixel, null where it would \
                           have no position) and resolves_elsewhere (true where that is not \
-                          the view's own point, because another square holds the pixel there). \
+                          the view's own point, because another square holds the pixel there or \
+                          ends nearer it). \
                           The chosen point's views come first. A view is left out where its \
                           texel lands outside its image or its square faces away from its \
                           camera, and, on a measured surface, where the observation does not \

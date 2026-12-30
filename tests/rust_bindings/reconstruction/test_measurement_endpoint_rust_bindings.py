@@ -66,6 +66,61 @@ def test_a_refusal_raises_its_sentence(recon):
         recon.resolve_measurement_endpoint(0, (-1.0, 10.0))
 
 
+def test_a_pixel_past_a_square_resolves_on_its_plane_within_the_limit(recon):
+    """The first pixel of a row past the squares of an image is extrapolated on
+    the patch's plane; its own distance is in reach as a limit, and a smaller
+    one, 0 included, refuses it."""
+    for x in range(270):
+        try:
+            res = recon.resolve_measurement_endpoint(0, (x + 0.5, 240.5))
+        except ValueError:
+            continue
+        found = res["candidates"][res["chosen"]]
+        if found["past_border_patch_widths"] > 0:
+            break
+    past = found["past_border_patch_widths"]
+    s, t = found["patch_coords"]
+    assert 0 < past <= 0.125
+    assert past == pytest.approx((max(abs(s), abs(t)) - 1) / 2, abs=1e-12)
+    assert found["standing"] == "nearest"
+    point = found["point"]
+    patches = recon.patches
+    patch = patches[list(patches.point_indexes).index(point)]
+    u, v = (
+        half * np.asarray(axis)
+        for half, axis in zip(patch.half_extent, (patch.u_axis, patch.v_axis))
+    )
+    np.testing.assert_allclose(
+        found["position"], recon.positions_xyzw[point, :3] + s * u + t * v, atol=1e-5
+    )
+
+    xy = (x + 0.5, 240.5)
+    at = recon.resolve_measurement_endpoint(0, xy, max_past_border_patch_widths=past)
+    assert at["candidates"][at["chosen"]] == found
+    assert all(
+        v["patch_coords"] == found["patch_coords"]
+        for v in recon.measurement_endpoint_views(0, xy)
+        if v["point"] == point
+    )
+    for limit in (0.99 * past, 0.0):
+        with pytest.raises(ValueError, match="holds pixel .* patch widths short of it"):
+            recon.resolve_measurement_endpoint(
+                0, xy, max_past_border_patch_widths=limit
+            )
+
+
+@pytest.mark.parametrize("limit", [-0.1, float("inf"), float("nan")])
+def test_a_limit_that_is_none_is_refused(recon, limit):
+    calls = (
+        lambda **o: recon.resolve_measurement_endpoint(0, (10.0, 10.0), **o),
+        lambda **o: recon.measurement_endpoint_views(0, (10.0, 10.0), **o),
+        recon.resolve_distance_measurements,
+    )
+    for call in calls:
+        with pytest.raises(ValueError, match="finite number that is not negative"):
+            call(max_past_border_patch_widths=limit)
+
+
 # The demo scene's cube edge where the faces -a and -b meet, 1 m long: its
 # base and top corners, and the images the demo's measurement places them in.
 _CUBE_EDGE = ((-0.1, -0.7, 0.0), (-0.1, -0.7, 1.0))

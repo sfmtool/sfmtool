@@ -24,8 +24,8 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::MeasurementKind;
 use sfmtool_core::reconstruction::measurement_endpoint::{
-    resolve_distance_measurements, texel_pixel, EndpointRefusal, EndpointResolution,
-    MeasurementEndpointOptions, ResolvedDistanceMeasurement,
+    resolve_distance_measurements, texel_pixel, EndpointCandidate, EndpointRefusal,
+    EndpointResolution, MeasurementEndpointOptions, ResolvedDistanceMeasurement,
 };
 use sfmtool_core::{AnnotationsData, EditedReconstruction, LengthUnit, SfmrReconstruction};
 
@@ -337,7 +337,7 @@ pub(crate) fn unstated_text(reconstructed: f64, unit: Option<LengthUnit>, digits
 }
 
 /// The few words that stand for `refusal` where a row has no room for its
-/// sentence: `no patch holds the pixel`.
+/// sentence: `no patch reaches the pixel`.
 pub(crate) fn refusal_short(refusal: &EndpointRefusal) -> &'static str {
     match refusal {
         EndpointRefusal::NotPlaced => "not placed",
@@ -346,9 +346,23 @@ pub(crate) fn refusal_short(refusal: &EndpointRefusal) -> &'static str {
         EndpointRefusal::PixelOutsideImage { .. } => "the pixel is outside the image",
         EndpointRefusal::NoPatchFrames => "no patch frames",
         EndpointRefusal::NoObservations { .. } => "no point is seen in the image",
-        EndpointRefusal::NoCoveringSquare { .. } => "no patch holds the pixel",
-        EndpointRefusal::AllExcluded { .. } => "every patch that holds it faces away",
+        EndpointRefusal::NoSquareInReach { .. } => "no patch reaches the pixel",
+        EndpointRefusal::AllExcluded { .. } => "every patch at the pixel faces away",
+        EndpointRefusal::InvalidPastBorderLimit { .. } => "the settings are not valid",
     }
+}
+
+/// How far `candidate` was extrapolated, `0.052 patch widths past the patch's
+/// border`, or `None` where its square holds the pixel.
+pub(crate) fn extrapolated_text(candidate: &EndpointCandidate) -> Option<String> {
+    candidate
+        .is_extrapolated()
+        .then(|| past_border_text(candidate.past_border_patch_widths))
+}
+
+/// `0.052 patch widths past the patch's border`.
+pub(crate) fn past_border_text(patch_widths: f64) -> String {
+    format!("{patch_widths:.3} patch widths past the patch's border")
 }
 
 /// U+2212 MINUS SIGN, the sign a negative reading is printed with.
@@ -396,7 +410,7 @@ pub(crate) fn signed(value: f64, decimals: usize) -> String {
 /// The reading a Scene tree row prints after the stated distance:
 /// `→ 11.94 cm  −0.5%` with a unit, `→ 0.317 su` without one, the
 /// reconstructed distance alone (`→ 11.94 cm`) for a measurement that states
-/// none, `→ ∞` for an endpoint at infinity, `⚠ endpoint B: no patch holds the
+/// none, `→ ∞` for an endpoint at infinity, `⚠ endpoint B: no patch reaches the
 /// pixel` for a refused endpoint and `endpoint B: not placed` for one not
 /// placed.
 pub(crate) fn reading_text(

@@ -71,6 +71,12 @@ def _print_scale(scale: dict) -> None:
             f"scene {f['scene_distance']:.4g} su, factor {f['factor']:.4g}, "
             f"deviation {f['deviation_percent']:+.2f}%"
         )
+        for side, past in zip("AB", f["past_border_patch_widths"]):
+            if past > 0:
+                click.echo(
+                    f"      endpoint {side} extrapolated {past:.3f} patch widths "
+                    "past its patch's border"
+                )
     if excluded:
         click.echo("  Left out:")
         for e in excluded:

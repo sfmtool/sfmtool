@@ -7,7 +7,7 @@
 //! ```text
 //! ▾ Annotations (5)
 //!     Distance #0  ear to ear      12 cm  → 11.94 cm  −0.5%
-//!     Distance #1  paw width      4.2 cm  ⚠ endpoint B: no patch holds the pixel
+//!     Distance #1  paw width      4.2 cm  ⚠ endpoint B: no patch reaches the pixel
 //!     Distance #2                   8 cm  → 0.317 su
 //!     Edge #0  ridge  3 vertices in 2 images
 //!     Edge #1  sill  2 vertices in 1 image
@@ -160,8 +160,9 @@ fn show_row(
 /// What every row's hover text ends with.
 const ROW_GESTURES: &str = "Click to select, double-click to edit on the bench in Annotation View";
 
-/// A distance row's hover text: the endpoints' images and pixels, then the refusal's
-/// whole sentence where an endpoint has none, then the gestures.
+/// A distance row's hover text: the endpoints' images and pixels, each with
+/// how far it was extrapolated where it was, or the refusal's whole sentence
+/// where it has no position, then the gestures.
 fn distance_hover(
     recon: &sfmtool_core::SfmrReconstruction,
     row: &distance::DistanceRow,
@@ -180,8 +181,13 @@ fn distance_hover(
             side.letter(),
             distance::image_name(recon, endpoint.image)
         ));
-        if let Err(refusal) = distance::endpoint(resolved, side) {
-            lines.push(format!("  No position: {refusal}"));
+        match distance::endpoint(resolved, side) {
+            Ok(resolution) => {
+                if let Some(past) = distance::extrapolated_text(resolution.chosen()) {
+                    lines.push(format!("  Extrapolated {past}"));
+                }
+            }
+            Err(refusal) => lines.push(format!("  No position: {refusal}")),
         }
     }
     if unit.is_none() {

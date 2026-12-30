@@ -179,9 +179,10 @@ fn a_ray_through_a_hole_or_an_unseen_texel_misses() {
     assert!(resolve(&edited(recon.clone()), 0, corner).is_ok());
     assert_eq!(
         resolve(&edited(measured), 0, corner),
-        Err(EndpointRefusal::NoCoveringSquare {
+        Err(EndpointRefusal::NoSquareInReach {
             image: 0,
-            pixel: corner
+            pixel: corner,
+            nearest: None,
         })
     );
 
@@ -192,10 +193,46 @@ fn a_ray_through_a_hole_or_an_unseen_texel_misses() {
     let pixel = pixel_of_surface_texel(&hidden, 0, 0, s, t);
     assert!(matches!(
         resolve(&edited(hidden.clone()), 0, pixel),
-        Err(EndpointRefusal::NoCoveringSquare { .. })
+        Err(EndpointRefusal::NoSquareInReach { .. })
     ));
     let seen = with_surface(recon, &[Some(ramp())], &[]);
     assert!(resolve(&edited(seen), 0, pixel).is_ok());
+}
+
+/// A measured point is not extended: past its border, and in its hole, the
+/// pixel is refused where the same patch without a surface answers, and is
+/// answered by a flat neighbour in reach.
+#[test]
+fn a_measured_surface_is_not_extended() {
+    let recon = scene(&[pt(0.0, 0.0, 0.0, 0.2)]);
+    let past = pixel_of_texel(&recon, 0, 0, -1.05, 0.93);
+    let hole = pixel_of_texel(&recon, 0, 0, -0.95, 0.93);
+    let nothing = |found| {
+        matches!(
+            found,
+            Err(EndpointRefusal::NoSquareInReach { nearest: None, .. })
+        )
+    };
+    let measured = edited(with_surface(recon.clone(), &[Some(ramp())], &[]));
+    assert!(resolve(&edited(recon), 0, past)
+        .unwrap()
+        .chosen()
+        .is_extrapolated());
+    assert!(nothing(resolve(&measured, 0, past)));
+    assert!(nothing(resolve(&measured, 0, hole)));
+    // Far from the patch, where the resolver does not read the surface, neither.
+    let far = pixel_of_texel(&scene(&[pt(0.0, 0.0, 0.0, 0.2)]), 0, 0, 6.0, 0.0);
+    assert!(nothing(resolve_within(&measured, 0, far, 10.0)));
+
+    // Its border is 0.03 left of the measured one's.
+    let beside = scene(&[pt(0.0, 0.0, 0.0, 0.2), pt(-0.43, 0.1, 0.0, 0.2)]);
+    let beside = edited(with_surface(beside, &[Some(ramp()), None], &[]));
+    for pixel in [past, hole] {
+        let found = resolve(&beside, 0, pixel).unwrap();
+        assert_eq!(found.candidates.len(), 1);
+        assert_eq!(found.chosen().point, 1);
+        assert_eq!(found.chosen().standing, CandidateStanding::Nearest);
+    }
 }
 
 /// The views of an endpoint on a measured point land where the other

@@ -5443,12 +5443,22 @@ fn the_annotations_group_lists_the_distances_of_a_node_with_no_edge() {
     let texts = painted_at_width(&mut panel, &ctx, &mut state, 1200.0);
     assert!(texts.iter().any(|t| t == "Annotations (5)"), "{texts:?}");
     assert!(
-        texts
-            .iter()
-            .any(|t| t
-                == "Distance #2  bare pixel  1 m  \u{26a0} endpoint B: no patch holds the pixel"),
+        texts.iter().any(|t| t
+            == "Distance #2  bare pixel  1 m  \u{26a0} endpoint B: no patch reaches the pixel"),
         "{texts:?}"
     );
+}
+
+/// A row's hover text says that an endpoint was extrapolated and how far.
+#[test]
+fn a_measurement_rows_hover_says_how_far_an_endpoint_was_extrapolated() {
+    let (mut state, id) = crate::annotations::distance::fixture::extrapolated_state(Some("m"));
+    let (mut panel, ctx) = settled(&mut state);
+    let row = panel.hit_rect(row_id(id, "annotation_distance_2")).unwrap();
+    let texts = hover_texts_at(&mut panel, &ctx, &mut state, row.center());
+    let said = "  Extrapolated 0.050 patch widths past the patch's border";
+    let lines = texts.iter().flat_map(|t| t.lines());
+    assert_eq!(lines.filter(|line| *line == said).count(), 1, "{texts:?}");
 }
 
 /// A click on a row selects that measurement and asks for nothing else; a

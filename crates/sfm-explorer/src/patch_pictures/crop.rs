@@ -69,6 +69,9 @@ pub(crate) struct Outline {
     /// each measured along the axis as it lands, through the lens. `None` for
     /// an axis part of which does not project.
     pub(crate) axes_px: [Option<f64>; 2],
+    /// A photograph pixel the crop is widened to hold where it is outside the
+    /// outline, or `None`.
+    pub(crate) reaches: Option<[f64; 2]>,
     /// Where the observation sits, in photograph pixels: its keypoint, or for
     /// a bench row [`crate::bench::observation_site`].
     pub(crate) keypoint: [f64; 2],
@@ -157,6 +160,7 @@ pub(crate) fn patch_outline(
     Outline {
         samples,
         axes_px: [axis(|a| (a, 0.0)), axis(|a| (0.0, a))],
+        reaches: None,
         keypoint,
         projection: camera
             .project_homogeneous(pose, target.coords, patch_frame.w)
@@ -174,6 +178,7 @@ pub(crate) fn cluster_outline(keypoint: [f64; 2], shape: [[f64; 2]; 2], radius: 
     Outline {
         samples: corners.into_iter().map(Some).collect(),
         axes_px: [Some(axis(0)), Some(axis(1))],
+        reaches: None,
         keypoint,
         projection: None,
         projection_of: None,
@@ -183,7 +188,8 @@ pub(crate) fn cluster_outline(keypoint: [f64; 2], shape: [[f64; 2]; 2], radius: 
 /// The square of whole pixels a crop covers, or `None` when no sample of
 /// `outline` landed.
 ///
-/// The box the outline lies in, widened by [`CROP_MARGIN_PX`] and rounded out
+/// The box the outline lies in, widened to hold [`Outline::reaches`], then
+/// by [`CROP_MARGIN_PX`] and rounded out
 /// to whole pixels, then widened on its shorter side, evenly on either side,
 /// until it is square. The photograph is not stretched: the extra pixels are
 /// more of the photograph around the outline, which stays in the middle, and
@@ -197,7 +203,9 @@ pub(crate) fn region(outline: &Outline) -> Option<Region> {
     })
 }
 
-/// The whole pixels `outline` lies in, widened by [`CROP_MARGIN_PX`].
+/// The whole pixels `outline` lies in, widened to hold [`Outline::reaches`]
+/// with a sixteenth of the box beyond it, room for the mark drawn there, and by
+/// [`CROP_MARGIN_PX`].
 fn tight_region(outline: &Outline) -> Option<Region> {
     let mut landed = outline.samples.iter().flatten();
     let first = landed.next()?;
@@ -205,6 +213,16 @@ fn tight_region(outline: &Outline) -> Option<Region> {
     for p in landed {
         lo = [lo[0].min(p[0]), lo[1].min(p[1])];
         hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    if let Some(at) = outline.reaches {
+        for a in 0..2 {
+            let beyond = (hi[a] - lo[a]) / 16.0;
+            if at[a] < lo[a] {
+                lo[a] = at[a] - beyond;
+            } else if at[a] > hi[a] {
+                hi[a] = at[a] + beyond;
+            }
+        }
     }
     let min = [
         (lo[0] - CROP_MARGIN_PX).floor(),

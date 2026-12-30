@@ -110,7 +110,7 @@ fn a_refused_endpoint_and_one_at_infinity_name_their_side() {
     );
     assert!(matches!(
         readings.distance[2].endpoints[1],
-        Err(EndpointRefusal::NoCoveringSquare { .. })
+        Err(EndpointRefusal::NoSquareInReach { .. })
     ));
     assert_eq!(
         distance_result(&rows[3], &readings.distance[3], Some("m")),
@@ -174,7 +174,7 @@ fn the_rows_read_as_the_scene_tree_draws_them() {
     );
     assert_eq!(
         text(2, Some("m")),
-        "Distance #2  bare pixel  1 m  \u{26a0} endpoint B: no patch holds the pixel"
+        "Distance #2  bare pixel  1 m  \u{26a0} endpoint B: no patch reaches the pixel"
     );
     assert_eq!(
         text(3, Some("m")),

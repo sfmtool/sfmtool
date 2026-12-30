@@ -140,11 +140,53 @@ fn get_annotation_gives_the_resolutions_and_the_median_line() {
     );
     let b = &refused["vertices"][1];
     assert_eq!(b["resolution"], Value::Null);
-    assert_eq!(b["refusal"]["short"], "no patch holds the pixel");
+    assert_eq!(b["refusal"]["short"], "no patch reaches the pixel");
     assert!(b["refusal"]["sentence"]
         .as_str()
         .unwrap()
         .contains("Create Track Here"));
+}
+
+/// An extrapolated endpoint says how far past its patch it is in the listing,
+/// in its candidate and in the scale; a refused one names the nearest patch.
+#[test]
+fn an_extrapolated_endpoint_says_how_far_on_the_wire() {
+    use crate::annotations::distance::fixture::{extrapolated_state, PAST_BORDER};
+    let is_past = |value: &Value| (value.as_f64().unwrap() - PAST_BORDER).abs() < 1e-5;
+    let (mut state, _) = extrapolated_state(Some("m"));
+    let mut viewer = Viewer3D::new();
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    let ends = &listed["annotations"][2]["vertices"];
+    assert_eq!(ends[0]["past_border_patch_widths"], 0.0);
+    assert!(is_past(&ends[1]["past_border_patch_widths"]), "{ends}");
+    let one = call(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 2 }),
+    );
+    let candidate = &one["vertices"][1]["resolution"]["candidates"][0];
+    assert_eq!(candidate["standing"], "nearest");
+    assert!(is_past(&candidate["past_border_patch_widths"]));
+    let scale = call(&mut state, &mut viewer, "get_measurement_scale", json!({}));
+    let factor = &scale["factors"][2];
+    assert_eq!(factor["annotation_index"], 2);
+    assert_eq!(factor["past_border_patch_widths"][0], 0.0);
+    assert!(is_past(&factor["past_border_patch_widths"][1]), "{factor}");
+
+    let (mut state, _, mut viewer) = measured();
+    let refused = call(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 2 }),
+    );
+    let nearest = &refused["vertices"][1]["refusal"]["nearest"];
+    assert!(nearest["past_border_patch_widths"].as_f64().unwrap() > 0.125);
+    assert!(nearest["point"].is_u64() && nearest["observation"] == 0);
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    let end = &listed["annotations"][2]["vertices"][1];
+    assert_eq!(end["past_border_patch_widths"], Value::Null);
 }
 
 /// An index past the rows is refused with the count.
