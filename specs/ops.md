@@ -426,8 +426,10 @@ pub struct SiftIndexViewSourceOptions {
   the read and the kernel, half each for a normal step, one part to four for Drop Patch
   Surfaces, and one part to nine for Refine
   All Normals and Expand All Track Views, whose kernels go over every point, and for
-  Fill Surface Gaps, whose kernel measures a track per site, and the two calibrations of
-  the colour model, whose kernels render every observation they read. For Expand
+  Fill Surface Gaps, whose kernel measures a track per site, Calibrate Colour Model,
+  whose kernel fits the model again for each of its held-out and jackknife fits, and
+  Calibrate Images Not Calibrated, whose kernel renders views of every point that an image
+  not calibrated shares with enough calibrated ones. For Expand
   All Track Views, that is what the request for the index leaves: a quarter of the range where it
   built something, and all of it where it did not. The op writes the phases
   `decode images`, whose note says
@@ -1011,7 +1013,8 @@ The fifth, `--calibrate-colour-model`
 ([calibrate-colour-model-command.md](cli/reconstruction/xform/calibrate-colour-model-command.md)),
 calls `SfmrReconstruction.calibrate_colour_model`, or `calibrate_uncalibrated_images`
 with `images=uncalibrated`. Those are two ops, and `images` chooses between them, where an
-option that `OpTransform` runs names one.
+option that `OpTransform` runs names one. On a model whose every image is calibrated the
+second gives back the model that is held, where its op refuses.
 
 All five are to run through `OpTransform`
 ([drafts/operations.md § "Settled choices"](drafts/operations.md#settled-choices)).

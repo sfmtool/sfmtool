@@ -753,7 +753,7 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
 }
 
 /// What a task of each registered op is, from the op's declaration, written out:
-/// for the eleven ops that had an [`Operation`] constant, what the constant said. A
+/// for the twelve ops that had an [`Operation`] constant, what the constant said. A
 /// new op fails here until its row is added, here and in the spec's table.
 #[test]
 fn a_task_of_an_op_is_what_its_constant_said() {

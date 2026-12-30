@@ -26,13 +26,13 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::reconstruction::colour_model::{
     CameraResponse, CameraVignetting, ColourCalibrationError, ColourCalibrationRecord, ColourModel,
-    ImageColourRecord, ImageRecordStandardErrors, ReadingSampler, StoredColourCalibrationOptions,
+    ImageColourRecord, ImageRecordStandardErrors, StoredColourCalibrationOptions,
     StoredColourModel,
 };
 use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
 };
-use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap};
+use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap, ReadingSampler};
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{

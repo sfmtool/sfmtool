@@ -85,7 +85,7 @@ pub use operations::{
 /// What the last joint calibration of a stored colour model measured, and
 /// the settings it ran with, as a `.sfmr` file records them.
 pub use sfmtool_sfmr_format::{
-    ColourCalibrationRecord, ColourTestNullSource, ReadingSampler, StoredColourCalibrationOptions,
+    ColourCalibrationRecord, ColourTestNullSource, StoredColourCalibrationOptions,
     StoredColourTest, StoredColourTestOptions, ViewDirectionTermFigures,
 };
 pub(crate) use stored::reading_sampler;
