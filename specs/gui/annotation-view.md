@@ -1408,7 +1408,7 @@ distance from IMG_0042@142,198 to IMG_0050.jpg (88.0, 301.5)`). The stated
 distance and the label are typed into the header's fields. Each is a bench
 step, so a mistake is undone like any other. With Auto-Commit ticked, each is
 committed into the new row as it is made. With the box clear, a half-made
-measurement waits on the bench, in the Scene tree's Bench Measurements group,
+measurement waits on the bench, in the Scene tree's Bench Annotations group,
 until it is finished or discarded, and *Commit* is not greyed for what is
 missing: it appends the measurement as a new row (`Added distance #5 in
 dino`) with endpoint B and the stated distance absent where they are not given

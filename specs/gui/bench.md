@@ -29,7 +29,7 @@ item as its bench layer), [`annotation-view.md`](annotation-view.md) (the
 panel that edits a focused measurement and shows a focused annotation), [`edits/commit-track.md`](edits/commit-track.md) (the step that writes
 a track into the reconstruction), [`document-model.md`](document-model.md) (the version the
 bench is a half of), [`edit-history.md`](edit-history.md) (the cursor that walks
-it), [`scene-graph.md`](scene-graph.md) (the tree the two Bench groups are
+it), [`scene-graph.md`](scene-graph.md) (the tree the Bench groups are
 children of), [`background-tasks.md`](background-tasks.md) (where a fit and a
 stage change run),
 [`action-log.md`](action-log.md) (the row each step writes),
@@ -2050,11 +2050,11 @@ step 5 of its step plan, holds the gestures that add one).
 
 ## The Bench groups in the Scene tree
 
-Each node gains up to four **Bench** children beside its Camera Intrinsics,
-Camera Images, Points, Measurements and Annotations groups ([`scene-graph.md`](scene-graph.md)):
+Each node gains up to three **Bench** children beside its Camera Intrinsics,
+Camera Images, Points and Annotations groups ([`scene-graph.md`](scene-graph.md)):
 `Bench Points (2)` for the track-stage items, `Bench Clusters (1)` for the
-cluster-stage ones, `Bench Measurements (1)` for the measurement items and
-`Bench Annotations (1)` for the annotation items. The
+cluster-stage ones, and `Bench Annotations (2)` for the annotation items, the
+distances and the edges together. The
 tree says which of the two track stages an item is at because the two are
 different things -- a track stands at a position and a cluster is a set of
 image patches with no geometry behind them -- and an item taken up or down moves
@@ -2102,7 +2102,7 @@ is drawn under, so every group's rows reach one list.
 
 ## The wire
 
-An agent gets the same bench a human does, through fifty-one MCP tools
+An agent gets the same bench a human does, through forty-eight MCP tools
 ([mcp-server.md](mcp-server.md) § "The bench family"), in
 [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs) and, for a
 measurement item,
@@ -2248,7 +2248,7 @@ they answer. `get_bench` is the bench as JSON: each item's label, kind, stage,
 origin and counts, each with `focused`, and `focused_item`: the focused item's
 label when it is on this node's bench, and `null` otherwise, which a bench
 holding items can be. It is **one flat list** in the
-bench's own order, with the stage on each item, rather than the tree's two
+bench's own order, with the stage on each item, rather than the tree's
 groups: a reader that wants them apart has the field to do it with, and a
 grouping on the wire would be the panel's layout rather than the bench's own
 state. An annotation item's entry has its `annotation_kind`, `origin`, `label`
@@ -2908,5 +2908,5 @@ measurement layer empty with *Show all measurements* off.
   ([`viewer-3d-bench-layer.md`](viewer-3d-bench-layer.md)).
 - **Wire tools for the searches.** The three tools that would drive a descriptor
   search, a view sweep and a pull-in wait on the core steps behind them, and are
-  proposed in the same draft. The fifty-one tools for the steps that exist
+  proposed in the same draft. The forty-eight tools for the steps that exist
   are § "The wire".

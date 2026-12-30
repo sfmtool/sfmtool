@@ -306,7 +306,7 @@ pub(crate) struct SceneGraphResponse {
     /// [`SceneGraphPanel::take_colour_model_open`], which `app.rs` drains once
     /// the dock is back in the state; the dock applies nothing of it.
     pub(crate) open_colour_model: Option<ReconId>,
-    /// `Clear the Bench` chosen on either bench group's header row.
+    /// `Clear the Bench` chosen on any bench group's header row.
     pub(crate) clear_bench: Option<ReconId>,
     /// An entry of the image menu chosen on an image row: the image and the
     /// entry. The dock carries it out after the frame, through the same path
@@ -1168,27 +1168,26 @@ fn show_node_header(
     });
 }
 
-/// The entry on either bench group's header that takes every item off the
+/// The entry on any bench group's header that takes every item off the
 /// bench ([`crate::state::AppState::clear_bench`]).
 pub(crate) const CLEAR_THE_BENCH_LABEL: &str = "Clear the Bench";
 
-/// The bench, as four groups: `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`,
-/// `[▸] Bench Measurements (1)` and `[▸] Bench Annotations (1)`.
+/// The bench, as three groups: `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`
+/// and `[▸] Bench Annotations (2)`.
 ///
 /// Tracks are split by stage because the stages are two different things -- a
 /// track-stage item stands at a position and a cluster-stage one is a set of
 /// image patches with no geometry behind them (`specs/gui/bench.md`) -- and one
 /// mixed list said which only in a row's hover text. An item that is taken up
-/// or down moves between the two. Measurements and annotations are two more
-/// kinds of item, and each has a group of its own.
+/// or down moves between the two. The annotations of either kind, distances and
+/// edges, share the third.
 ///
 /// A group with nothing in it is not drawn, which is what the one bench group
-/// did when the bench was empty. The four are one bench all the same: the
+/// did when the bench was empty. The three are one bench all the same: the
 /// focused item is drawn selected in whichever group holds it.
 fn show_bench_groups(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     show_bench_stage_group(ui, node, out, BenchGroup::Points);
     show_bench_stage_group(ui, node, out, BenchGroup::Clusters);
-    show_bench_stage_group(ui, node, out, BenchGroup::Measurements);
     show_bench_stage_group(ui, node, out, BenchGroup::Annotations);
 }
 
@@ -1199,9 +1198,7 @@ enum BenchGroup {
     Points,
     /// Cluster-stage tracks.
     Clusters,
-    /// Measurements.
-    Measurements,
-    /// Annotations.
+    /// Annotations of either kind.
     Annotations,
 }
 
@@ -1211,7 +1208,6 @@ impl BenchGroup {
         match self {
             BenchGroup::Points => "Bench Points",
             BenchGroup::Clusters => "Bench Clusters",
-            BenchGroup::Measurements => "Bench Measurements",
             BenchGroup::Annotations => "Bench Annotations",
         }
     }
@@ -1221,7 +1217,6 @@ impl BenchGroup {
         match self {
             BenchGroup::Points => "bench_points",
             BenchGroup::Clusters => "bench_clusters",
-            BenchGroup::Measurements => "bench_measurements",
             BenchGroup::Annotations => "bench_annotations",
         }
     }
@@ -1233,8 +1228,7 @@ impl BenchGroup {
             (BenchGroup::Clusters, BenchItem::Track(track)) => {
                 track.stage_kind() == StageKind::Cluster
             }
-            (BenchGroup::Measurements, BenchItem::Measurement(_)) => true,
-            (BenchGroup::Annotations, BenchItem::Annotation(_)) => true,
+            (BenchGroup::Annotations, BenchItem::Measurement(_) | BenchItem::Annotation(_)) => true,
             _ => false,
         }
     }

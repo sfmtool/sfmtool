@@ -298,8 +298,7 @@ fn commit_refused(label: &str, refusal: &str) -> String {
 /// annotation item to go back to: the ways in.
 pub(crate) fn nothing_to_edit() -> String {
     "Nothing to edit: select an annotation, double-click a row in the \
-     Scene tree's Annotations group, or double-click an item in its Bench Measurements or \
-     Bench Annotations group."
+     Scene tree's Annotations group, or double-click an item in its Bench Annotations group."
         .to_string()
 }
 

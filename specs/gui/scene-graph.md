@@ -71,10 +71,9 @@ Scene (root, implicit)
 │   │   └── pt3d_a1b2c3_88231  5 in   ← one row per item, the focused one marked
 │   ├── Bench Clusters (1)         ← its cluster-stage items, likewise
 │   │   └── IMG_0004@120,90  3 in
-│   ├── Bench Measurements (1)     ← its measurement items, likewise
+│   ├── Bench Annotations (2)      ← its annotation items, of either kind, likewise
+│   │   ├── edge #0                ← in the bench's own order
 │   │   └── distance #0
-│   ├── Bench Annotations (1)      ← its annotation items, likewise
-│   │   └── edge #0
 │   └── Index Files  1 of 2 current  ← the files that a bench search reads
 │       ├── SIFT Index  1.2M descriptors  ← there or absent
 │       └── Cluster Patches  3,412 clusters  ← likewise
@@ -1015,12 +1014,12 @@ click does ([mcp-server.md](mcp-server.md#the-six-selection-tools)),
 and its *Delete*
 ([mcp-server.md](mcp-server.md#put_annotation_on_bench--create_bench_edge--commit_bench_annotation--delete_annotation)).
 
-**Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`,
-`[▸] Bench Measurements (1)` and `[▸] Bench Annotations (1)` — no eye: one
+**Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`
+and `[▸] Bench Annotations (2)` — no eye: one
 per **stage** of the node's bench's
 tracks ([bench.md](bench.md)), the track-stage items, which stand at a
 position, and the cluster-stage ones, which are image patches with no geometry
-behind them, one for its measurement items and one for its annotation items. The split is the tree saying
+behind them, and one for its annotation items, distances and edges together. The split is the tree saying
 which an item is, rather than leaving it to a row's hover text, and a track
 taken up or down moves between its two groups. A group with nothing in it is
 not drawn, which is what the single bench group did with an empty bench, so a
@@ -1897,8 +1896,9 @@ bundle from `retain_nodes` on the next frame.
   fill; a right-click selects nothing and opens the row's menu, whose *Edit
   on Bench* and *Delete* report the edge, *Delete* greyed while a task holds
   the node; a Ctrl-click reports
-  the Ctrl-click; and an annotation item is listed under Bench Annotations
-  with its hover text. `annotations/edge/tests.rs` covers the rows' text, that
+  the Ctrl-click; an annotation item is listed under Bench Annotations
+  with its hover text; and items of both kinds are listed in that one group in
+  the bench's own order, each row reporting its position on the whole bench. `annotations/edge/tests.rs` covers the rows' text, that
   selecting an edge leaves the image and the point selected and logs one row,
   the Ctrl-click, that selecting another reconstruction or an image, a camera
   or a point of one clears the selected edge, the selection following its

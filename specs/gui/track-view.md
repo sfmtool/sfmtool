@@ -349,7 +349,7 @@ select a point, double-click a track in the Scene tree's Bench Points and Bench
 Clusters groups, or right-click a pixel in Image Detail and choose "Start
 cluster on the bench here"."*, the last quoted from that entry's own constant
 (`track_view::nothing_to_edit`). It names the groups that hold tracks and not
-Bench Measurements or Bench Annotations, since their items are shown in
+Bench Annotations, whose items are shown in
 Annotation View
 ([annotation-view.md](annotation-view.md)).
 
@@ -3826,7 +3826,7 @@ texels, so their geometry is checked without reading pixels off the screen.
   one or the other in one layout; clearing and ticking Edit flips between them,
   and no flip is a version. A second Track View is not possible, since a panel is a
   singleton.
-- **Listing the bench in the panel.** The Scene tree's two Bench groups are the
+- **Listing the bench in the panel.** The Scene tree's Bench groups are the
   list, per node, with the stage each item is at; the recent items strip holds
   only the last few items focused.
 - **Acting on the track from a number beyond its verdicts.** The bars set the

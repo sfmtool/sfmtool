@@ -2966,8 +2966,8 @@ of its own. It changes what these rows of
 - **The Scene tree's groups.** Measurements and Annotations stay two
   groups, and Bench Measurements and Bench Annotations two. The tree lists
   what the file holds, section by section, and its groups' names are the
-  sections'. Panel step P6 has since made Measurements and Annotations one
-  group.
+  sections'. Panel step P6 has since made each pair one group,
+  *Annotations* and *Bench Annotations*.
 - **The MCP tools' names and arguments**, the measurement tools and the
   annotation tools both, but for the panel's name in `panel_name`, the
   additions above (`select_annotation`, and the Auto-Commit fields in the
@@ -3027,8 +3027,7 @@ The options that were put to the maintainer as question 12, before that decision
 The answer then was "Annotation view is the panel. Maybe you find a better
 name.", which this draft took as option 1. The decision of 2026-12-29 is the wider
 sense of options 2 and 3. The renaming of option 3, for the tools
-and the group, is panel step P6; the bench's two groups, *Bench Measurements* and
-*Bench Annotations*, keep their names.
+and the groups, is panel step P6.
 
 The maintainer is open to a better name for the panel, and this draft
 proposes none. That is the one part of question 12 still open.
@@ -3800,7 +3799,8 @@ can carry the edges.
      Auto-Commit covers an edge too (§ 9, question 14); panel step P4
      has changed both parts.
    - *The group of annotation items and its rows.* `Bench Annotations (N)`,
-     the fourth bench group, after Bench Measurements. A row is the item's
+     the fourth bench group, after Bench Measurements, which panel step P6
+     has since merged into it. A row is the item's
      label, and its hover text gives the item's kind, its own label and how
      many vertices it has in how many images.
    - *The selection and the focused item.* As a focused measurement item
@@ -4460,8 +4460,11 @@ position in its row, and the framing of an edge on a double-click.
     `set_bench_distance_distance` reads badly.
   - *What keeps its name.* `get_measurement_scale`,
     `scale_reconstruction_to_median_measurement` and *Show all measurements*,
-    which are about every measurement whatever its kind, *New Measurement from
-    Here*, and the bench's two groups in the Scene tree.
+    which are about every measurement whatever its kind, and *New Measurement
+    from Here*.
+  - *The bench's group.* One *Bench Annotations* group holds the distance items
+    and the edge items, in the bench's own order, which is the order `get_bench`
+    lists them in, and not the distances first as the stored group has them.
   - *Not built in this step:* anything of the `.sfmr` format, core or the Python
     names.
 

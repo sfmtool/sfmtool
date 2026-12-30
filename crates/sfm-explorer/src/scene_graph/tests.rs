@@ -6162,7 +6162,7 @@ fn a_ctrl_double_click_on_an_annotation_row_opens_nothing() {
     assert_eq!(second.open_annotation, None);
 }
 
-/// An annotation item is listed under Bench Annotations, the fourth bench
+/// An annotation item is listed under Bench Annotations, the third bench
 /// group, by its item label; its hover text gives its kind, its own label
 /// and its vertex count, and a click on its row reports the item.
 #[test]
@@ -6195,6 +6195,60 @@ fn an_annotation_item_is_listed_under_bench_annotations() {
     run_frame(&mut panel, &ctx, &mut state, vec![egui::Event::PointerGone]);
     let response = click(&mut panel, &ctx, &mut state, row);
     assert_eq!(response.click_bench_item, Some((id, 0)));
+}
+
+/// The items of both kinds of annotation share one Bench Annotations group,
+/// which counts both and lists them in the bench's own order, here an edge, a
+/// distance and an edge with a track between them; each row reports its item by
+/// its position on the whole bench, and a collapsed group hides both kinds.
+#[test]
+fn one_bench_annotations_group_lists_both_kinds_in_the_benchs_order() {
+    use crate::annotations::{DistanceRef, EdgeRef};
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
+    let put = |state: &mut AppState, annotation: crate::annotations::AnnotationRef| {
+        state
+            .put_annotation_on_bench(annotation)
+            .expect("the put runs");
+    };
+    put(&mut state, EdgeRef::new(id, 2).into());
+    put(&mut state, DistanceRef::new(id, 1).into());
+    let track = crate::bench::tests::put_on_bench(&mut state, id);
+    put(&mut state, EdgeRef::new(id, 0).into());
+    let (mut panel, ctx) = settled(&mut state);
+    assert_eq!(
+        bench_titles(&mut panel, &ctx, &mut state),
+        ["Bench Points (1)", "Bench Annotations (3)"]
+    );
+
+    let labels = ["edge #2", "distance #1", "edge #0"];
+    let row = |label: &str| row_id(id, &format!("bench_item_{label}"));
+    let top = |key: egui::Id| panel.hit_rect(key).expect("the row was drawn").min.y;
+    let tops = [
+        top(row(&track)),
+        top(row_id(id, "bench_annotations_header")),
+        top(row(labels[0])),
+        top(row(labels[1])),
+        top(row(labels[2])),
+    ];
+    assert!(tops.is_sorted_by(|a, b| a < b), "{tops:?}");
+
+    for (label, position) in labels.into_iter().zip([0, 1, 3]) {
+        let response = click(&mut panel, &ctx, &mut state, row(label));
+        assert_eq!(response.click_bench_item, Some((id, position)), "{label}");
+    }
+
+    let mut group =
+        egui::collapsing_header::CollapsingState::load(&ctx, row_id(id, "bench_annotations"))
+            .expect("the group keeps its expansion");
+    group.set_open(false);
+    group.store(&ctx);
+    // The first frame starts the closing and the last ones draw it closed.
+    for _ in 0..30 {
+        run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    }
+    for label in labels {
+        assert!(panel.hit_rect(row(label)).is_none(), "{label} is drawn");
+    }
 }
 
 /// A Ctrl-click on an Annotations row reports it with the Ctrl-click, which

@@ -17,9 +17,8 @@
 //! edges, each kind in stored order. A distance's reading is the node's cached
 //! one ([`crate::annotations::distance::readings`]), read in the file's own
 //! coordinates; an edge states no quantity, so its row prints what the file
-//! stores. An annotation item on the bench is a row of the Bench Measurements
-//! or the Bench Annotations group, which `scene_graph` draws with the other
-//! Bench groups.
+//! stores. An annotation item on the bench is a row of the Bench
+//! Annotations group, which `scene_graph` draws with the other Bench groups.
 
 use eframe::egui;
 
