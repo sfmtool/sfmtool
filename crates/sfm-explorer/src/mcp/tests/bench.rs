@@ -2884,11 +2884,17 @@ fn fit_bench_track_normal_runs_the_masked_plane() {
 /// its Grown Plane stage, on a node with patch surfaces and on one without. A
 /// call that reads the cells with another setting does not continue from the
 /// state.
+///
+/// On the demo scene, whose photographs show the surface the point lies on: on
+/// [`benchable`]'s, which are one pattern in every image, the views agree on no
+/// surface around the point, and none is measured.
 #[test]
 fn a_masked_plane_call_ignores_no_setting_it_is_given() {
     const CONTINUES: &str = "Grown Plane skipped for the per-cell state given";
     const FROM_SURFACE: &str = "Grown Plane skipped for the measured patch surface";
-    let recon = crate::state::edits::tests::projected_embedded_demo(12);
+    let point = crate::bench::tests::scene_ground_point();
+    let (state, id, _, _) = crate::bench::tests::scene_bench_with_turned_normal(point, 15.0);
+    let recon = state.node(id).expect("loaded").recon().clone();
     for surfaces in [true, false] {
         let recon = if surfaces {
             recon
@@ -2897,15 +2903,20 @@ fn a_masked_plane_call_ignores_no_setting_it_is_given() {
         } else {
             recon.clone()
         };
-        let (mut state, mut viewer) = benchable_with(recon);
-        on_the_bench(&mut state, &mut viewer);
+        let (mut state, id) = crate::test_support::demo_scene_state_of(recon);
+        state
+            .put_point_on_bench(PointRef::new(id, point), None)
+            .expect("a live point");
+        let mut viewer = Viewer3D::new();
+        viewer.panel_size = [1280, 720];
+        state.window = Some(FakeWindow::default().info());
         let mut step = |params: serde_json::Value| {
             worked(
                 &mut state,
                 &mut viewer,
                 "fit_bench_track_normal",
                 json!({
-                    "reconstruction_label": "run_a",
+                    "reconstruction_label": "demo",
                     "normal": { "op": "masked_plane_normal", "params": params },
                 }),
             )["report"]
