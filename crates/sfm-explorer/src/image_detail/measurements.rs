@@ -287,10 +287,12 @@ impl ImageDetail {
 
     /// Whether the panel paints no text beside the pointer: while a press on a
     /// mark or an arrow's tip is held, where it would cover the photograph
-    /// about the place a handle is dragged to, and while the panel's context
-    /// menu is open, which it would stick out behind.
+    /// about the place a handle is dragged to, until the press is abandoned,
+    /// and while the panel's context menu is open, which it would stick out
+    /// behind.
     pub(super) fn hides_hover_text(&self, interact: &egui::Response) -> bool {
-        let on_a_mark = self.measurement_press.as_ref().is_some_and(|press| {
+        let held = self.measurement_press.as_ref();
+        let on_a_mark = held.filter(|press| !press.cancelled).is_some_and(|press| {
             matches!(
                 press.target,
                 Target::Mark(..)
@@ -340,7 +342,10 @@ impl ImageDetail {
             self.measurements.layer(),
             ui.visuals().warn_fg_color,
         );
-        if self.hides_hover_text(interact) {
+        // An abandoned press still holds `measurement_hover` at what it was
+        // made on, which the pointer has left.
+        let abandoned = self.measurement_press.as_ref().is_some_and(|p| p.cancelled);
+        if abandoned || self.hides_hover_text(interact) {
             return;
         }
         let Some(pos) = interact.hover_pos() else {

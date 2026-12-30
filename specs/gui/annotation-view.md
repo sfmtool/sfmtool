@@ -1563,7 +1563,9 @@ While a press on a mark or an arrow's tip is held, a measurement's or an edge's,
 Image Detail paints no text beside the pointer, neither the mark's hover text
 nor the panel's hover tooltip, so that nothing covers the photograph where the
 handle is dragged to; and it paints none while its context menu is open
-(`ImageDetail::hides_hover_text`).
+(`ImageDetail::hides_hover_text`). When the press is abandoned, by Escape or
+under G13, the tooltip comes back at once, with the button still down, and the
+hover text of a mark or a line comes back when the button is up.
 The item's marks are not handles where a step on it would be refused, on a
 view-only bench or while a background task holds the node
 (`AppState::bench_edit_refusal`), and a drag there asks for nothing. The
@@ -1927,8 +1929,9 @@ at-infinity case is covered by the Rust tests.
   and without a selected one; a view-only bench; a vertex or an image that
   changed during the drag; the selected vertex's larger mark and its tick's
   length; no text beside the pointer while a mark or a tip is held or the menu
-  is open; and *Remove Vertex* in the menu, where it is and is not, its click,
-  and its refusal.
+  is open, and the tooltip back once Escape or another photograph abandons the
+  press; and *Remove Vertex* in the menu, where it is and is not, its click, and
+  its refusal.
 - **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
   there, their greying and its reasons, and the step each click asks for.
   `dock/tests.rs` covers the three kept on one row at several panel widths, and

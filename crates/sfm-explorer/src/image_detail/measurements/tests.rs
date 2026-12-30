@@ -51,7 +51,7 @@ pub(in crate::image_detail) fn frame(
 }
 
 /// [`frame`] with image `index` the selected one, its photograph `photograph`.
-fn frame_of(
+pub(in crate::image_detail) fn frame_of(
     detail: &mut ImageDetail,
     ctx: &egui::Context,
     state: &AppState,

@@ -8,7 +8,7 @@
 
 use super::super::super::measurements::tests::{
     assert_a_gap_abandons_a_press, assert_a_new_image_abandons_a_press, circle_centres,
-    drags_carried_on, press, Frame,
+    drags_carried_on, frame_of, press, Frame,
 };
 use super::*;
 use crate::image_detail::{BenchMenu, ImageDetail};
@@ -516,6 +516,67 @@ fn no_hover_text_covers_the_photograph_while_a_handle_is_held() {
             released.iter().any(|t| t.starts_with("Point3D #")),
             "{released:?}"
         );
+    }
+}
+
+/// Whether `texts` holds a feature's tooltip and no edge's hover text.
+fn only_the_tooltip(texts: &[String]) -> bool {
+    texts.iter().any(|t| t.starts_with("Point3D #")) && !texts.iter().any(|t| t.contains("edge #0"))
+}
+
+/// Escape brings the panel's tooltip back in its own frame, with the button
+/// still down, and the hover text of the mark or tip pressed is not painted
+/// where the pointer has gone.
+#[test]
+fn the_tooltip_is_back_once_escape_abandons_a_press() {
+    let (state, _) = state_with_the_sill();
+    let photograph = pyramid();
+    let at = placement(&state, &ImageDetail::new());
+    let mark = at.to_panel([100.0, 100.0]);
+    let feature = at.to_panel(on_feature().map(f64::from));
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let moved = egui::Event::PointerMoved;
+    for from in [mark, mark + egui::vec2(26.0, 0.0)] {
+        let (mut detail, ctx) = settled(&state, &photograph);
+        for event in [moved(from), press(from, true), moved(feature)] {
+            frame(&mut detail, &ctx, &state, &photograph, vec![event]);
+        }
+        for events in [vec![escape.clone()], Vec::new(), vec![moved(feature)]] {
+            let texts = frame(&mut detail, &ctx, &state, &photograph, events).texts;
+            assert!(only_the_tooltip(&texts), "{texts:?}");
+            assert!(detail.measurement_press.is_some(), "test setup");
+        }
+    }
+}
+
+/// So does another photograph drawn while the button is down (G13), over a
+/// feature of that photograph.
+#[test]
+fn the_tooltip_is_back_once_another_photograph_is_drawn() {
+    let (state, _) = state_with_the_sill();
+    let photograph = pyramid();
+    let at = placement(&state, &ImageDetail::new());
+    let mark = at.to_panel([100.0, 100.0]);
+    // Measurement 1's endpoint B is on a feature of image 1.
+    let measured = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let distance = measured.image_set.measurements.distance.as_ref().unwrap();
+    let feature = [0, 1].map(|c| f64::from(distance.endpoints_xy[[1, 1, c]]));
+    let feature = at.to_panel(feature);
+    let moved = egui::Event::PointerMoved;
+    let (mut detail, ctx) = settled(&state, &photograph);
+    for event in [moved(mark), press(mark, true), moved(feature)] {
+        frame(&mut detail, &ctx, &state, &photograph, vec![event]);
+    }
+    for _ in 0..2 {
+        let drawn = frame_of(&mut detail, &ctx, &state, 1, &photograph, Vec::new());
+        assert!(only_the_tooltip(&drawn.texts), "{:?}", drawn.texts);
+        assert!(detail.measurement_press.is_some(), "test setup");
     }
 }
 
