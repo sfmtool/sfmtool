@@ -1,11 +1,12 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The measurement tools on the fixture in `crate::annotations::distance::fixture`:
-//! `get_scene`'s counts, `list_measurements`, `get_measurement` and
-//! `select_measurement`.
+//! The annotation tools on distances, on the fixture in
+//! `crate::annotations::distance::fixture`: the reads, the selection and the
+//! bench; the tools of a distance alone; and the scale the stored distances
+//! give.
 
-use super::*;
+use super::super::*;
 use crate::annotations::distance::{DistanceRef, EndpointSide};
 
 fn measured() -> (AppState, crate::scene::ReconId, Viewer3D) {
@@ -13,29 +14,29 @@ fn measured() -> (AppState, crate::scene::ReconId, Viewer3D) {
     (state, id, Viewer3D::new())
 }
 
-/// `get_scene` counts the measurements of each kind on every reconstruction.
+/// `get_scene` counts the stored distances.
 #[test]
-fn get_scene_counts_each_kind_of_measurement() {
+fn get_scene_counts_the_distances() {
     let (mut state, _, mut viewer) = measured();
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(
-        scene["scene"][0]["measurement_counts"],
-        json!({ "distance": 5 })
+        scene["scene"][0]["annotation_counts"],
+        json!({ "distance": 5, "edge": 0 })
     );
 }
 
-/// `list_measurements` gives each measurement the row the Scene tree draws
+/// `list_annotations` gives each distance the row the Scene tree draws
 /// and the result's numbers.
 #[test]
-fn list_measurements_gives_each_row_and_reading() {
+fn list_annotations_gives_each_row_and_reading() {
     let (mut state, _, mut viewer) = measured();
-    let listed = call(&mut state, &mut viewer, "list_measurements", json!({}));
-    let rows = listed["measurements"].as_array().expect("an array");
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    let rows = listed["annotations"].as_array().expect("an array");
     assert_eq!(rows.len(), 5);
     assert_eq!(listed["world_space_unit"], "m");
     let first = &rows[0];
-    assert_eq!(first["measurement_kind"], "distance");
-    assert_eq!(first["measurement_index"], 0);
+    assert_eq!(first["annotation_kind"], "distance");
+    assert_eq!(first["annotation_index"], 0);
     assert_eq!(first["label"], "ear to ear");
     assert_eq!(first["unit"], "cm");
     assert_eq!(
@@ -49,7 +50,7 @@ fn list_measurements_gives_each_row_and_reading() {
         rows[2]["result"],
         json!({ "state": "refused", "endpoint": "b" })
     );
-    assert_eq!(rows[2]["endpoints"][1]["resolved"], false);
+    assert_eq!(rows[2]["vertices"][1]["resolved"], false);
     assert_eq!(
         rows[3]["result"],
         json!({ "state": "at_infinity", "endpoint": "b" })
@@ -59,7 +60,7 @@ fn list_measurements_gives_each_row_and_reading() {
 /// A stored measurement with no stated distance lists a null
 /// `stated_distance` and the reconstructed distance alone, and one with an
 /// endpoint not placed lists that endpoint as null and its result as
-/// `not_placed`, in `list_measurements` and in `get_measurement`.
+/// `not_placed`, in `list_annotations` and in `get_annotation`.
 #[test]
 fn a_ruler_and_an_unplaced_endpoint_read_as_null_and_their_states() {
     let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
@@ -74,8 +75,8 @@ fn a_ruler_and_an_unplaced_endpoint_read_as_null_and_their_states() {
         recon,
     ));
     let mut viewer = Viewer3D::new();
-    let listed = call(&mut state, &mut viewer, "list_measurements", json!({}));
-    let rows = listed["measurements"].as_array().expect("an array");
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    let rows = listed["annotations"].as_array().expect("an array");
     assert_eq!(rows[0]["stated_distance"], Value::Null);
     assert_eq!(rows[0]["unit"], "cm");
     assert_eq!(rows[0]["result"]["state"], "no_stated_distance");
@@ -92,33 +93,33 @@ fn a_ruler_and_an_unplaced_endpoint_read_as_null_and_their_states() {
         rows[1]["result"],
         json!({ "state": "not_placed", "endpoint": "b" })
     );
-    assert_eq!(rows[1]["endpoints"][1], Value::Null);
-    assert_eq!(rows[1]["endpoints"][0]["endpoint"], "a");
+    assert_eq!(rows[1]["vertices"][1], Value::Null);
+    assert_eq!(rows[1]["vertices"][0]["endpoint"], "a");
     let one = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
-        json!({ "measurement_index": 1 }),
+        "get_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 1 }),
     );
-    assert_eq!(one["endpoints"][1], Value::Null, "{one}");
-    assert_eq!(one["endpoints"][0]["endpoint"], "a");
+    assert_eq!(one["vertices"][1], Value::Null, "{one}");
+    assert_eq!(one["vertices"][0]["endpoint"], "a");
     // Of the five, only measurement 4 states a distance and has a reading, so
     // there is no median line.
     assert_eq!(one["median"], Value::Null);
 }
 
-/// `get_measurement` gives each endpoint's resolution with its candidates, a
+/// `get_annotation` gives each endpoint's resolution with its candidates, a
 /// refusal's sentence, and the median line.
 #[test]
-fn get_measurement_gives_the_resolutions_and_the_median_line() {
+fn get_annotation_gives_the_resolutions_and_the_median_line() {
     let (mut state, _, mut viewer) = measured();
     let one = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
-        json!({ "measurement_index": 0 }),
+        "get_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 0 }),
     );
-    let a = &one["endpoints"][0];
+    let a = &one["vertices"][0];
     assert_eq!(a["endpoint"], "a");
     assert_eq!(a["resolution"]["chosen"], 0);
     let candidate = &a["resolution"]["candidates"][0];
@@ -134,10 +135,10 @@ fn get_measurement_gives_the_resolutions_and_the_median_line() {
     let refused = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
-        json!({ "measurement_kind": "distance", "measurement_index": 2 }),
+        "get_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 2 }),
     );
-    let b = &refused["endpoints"][1];
+    let b = &refused["vertices"][1];
     assert_eq!(b["resolution"], Value::Null);
     assert_eq!(b["refusal"]["short"], "no patch holds the pixel");
     assert!(b["refusal"]["sentence"]
@@ -148,39 +149,39 @@ fn get_measurement_gives_the_resolutions_and_the_median_line() {
 
 /// An index past the rows is refused with the count.
 #[test]
-fn a_measurement_past_the_rows_is_refused_with_the_count() {
+fn a_distance_past_the_rows_is_refused_with_the_count() {
     let (mut state, _, mut viewer) = measured();
-    for tool in ["get_measurement", "select_measurement"] {
+    for tool in ["get_annotation", "select_annotation"] {
         let error = refused_call(
             &mut state,
             &mut viewer,
             tool,
-            json!({ "measurement_index": 5 }),
+            json!({ "annotation_kind": "distance", "annotation_index": 5 }),
         );
         assert!(
-            error.0.contains("stores 5 distance measurements"),
+            error.0.contains("stores 5 distance annotations"),
             "{tool}: {error}"
         );
     }
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "select_measurement",
-        json!({ "measurement_index": 0, "vertex": 2 }),
+        "select_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 0, "vertex": 2 }),
     );
     assert!(error.0.contains("there is no vertex 2"), "{error}");
 }
 
-/// `select_measurement` selects as a row click does, and with an endpoint as
+/// `select_annotation` selects as a row click does, and with an endpoint as
 /// a block click does; the selection block reports both.
 #[test]
-fn select_measurement_selects_the_measurement_and_its_endpoint() {
+fn select_annotation_selects_the_distance_and_its_endpoint() {
     let (mut state, id, mut viewer) = measured();
     let reply = call(
         &mut state,
         &mut viewer,
-        "select_measurement",
-        json!({ "measurement_index": 4 }),
+        "select_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 4 }),
     );
     assert_eq!(
         reply["selection"]["annotation"],
@@ -196,8 +197,8 @@ fn select_measurement_selects_the_measurement_and_its_endpoint() {
     let reply = call(
         &mut state,
         &mut viewer,
-        "select_measurement",
-        json!({ "measurement_index": 4, "vertex": 0 }),
+        "select_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 4, "vertex": 0 }),
     );
     assert_eq!(reply["selection"]["vertex"], 0);
     assert_eq!(reply["selection"]["camera_image"]["index"], 1);
@@ -210,24 +211,24 @@ fn select_measurement_selects_the_measurement_and_its_endpoint() {
 
 // ── The bench ────────────────────────────────────────────────────────────
 
-/// `put_measurement_on_bench` puts the measurement on and focuses it, a second
+/// `put_annotation_on_bench` puts the distance on and focuses it, a second
 /// call focuses the same item with no version, and `get_bench` lists it.
 #[test]
-fn put_measurement_on_bench_puts_on_once_and_get_bench_lists_it() {
+fn put_annotation_on_bench_puts_a_distance_on_once_and_get_bench_lists_it() {
     let (mut state, _, mut viewer) = measured();
     let put = call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 3 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 3 }),
     );
     assert_eq!(put["item"], "distance #3");
     assert_eq!(put["changed"], true);
     let again = call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 3 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 3 }),
     );
     assert_eq!(again["item"], "distance #3");
     assert_eq!(again["changed"], false);
@@ -247,9 +248,13 @@ fn put_measurement_on_bench_puts_on_once_and_get_bench_lists_it() {
     assert_eq!(bench["focused_item"], "distance #3");
     let items = bench["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["kind"], "measurement");
-    assert_eq!(items[0]["origin"], json!({ "measurement_index": 3 }));
-    assert_eq!(items[0]["counts"]["endpoints"], 2);
+    assert_eq!(items[0]["kind"], "annotation");
+    assert_eq!(items[0]["annotation_kind"], "distance");
+    assert_eq!(items[0]["origin"], json!({ "annotation_index": 3 }));
+    assert_eq!(
+        items[0]["counts"],
+        json!({ "vertices": 2, "camera_images": 1, "placed_endpoints": 2 })
+    );
     // A track tool on it says what it is.
     let error = refused_call(
         &mut state,
@@ -263,29 +268,29 @@ fn put_measurement_on_bench_puts_on_once_and_get_bench_lists_it() {
     );
 }
 
-/// `get_measurement` naming an item reads it live, with its origin.
+/// `get_annotation` naming an item reads it live, with its origin.
 #[test]
-fn get_measurement_reads_an_item_live() {
+fn get_annotation_reads_a_distance_item_live() {
     let (mut state, _, mut viewer) = measured();
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 0 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 0 }),
     );
     let item = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": "measured", "item": "distance #0" }),
     );
     assert_eq!(item["item"], "distance #0");
     assert_eq!(item["focused"], true);
-    assert_eq!(item["origin"], json!({ "measurement_index": 0 }));
+    assert_eq!(item["origin"], json!({ "annotation_index": 0 }));
     assert_eq!(item["label"], "ear to ear");
     assert_eq!(item["result"]["state"], "with_unit");
     assert_eq!(
-        item["endpoints"][0]["resolution"]["candidates"][0]["point"],
+        item["vertices"][0]["resolution"]["candidates"][0]["point"],
         0
     );
     assert_eq!(
@@ -295,56 +300,56 @@ fn get_measurement_reads_an_item_live() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": "measured" }),
     );
-    assert!(error.0.contains("measurement_index"), "{error}");
+    assert!(error.0.contains("annotation_index"), "{error}");
 }
 
-/// `delete_measurement` drops one row as an edit, and
-/// `commit_bench_measurement` puts an item whose row was deleted back as a
+/// `delete_annotation` drops one row as an edit, and
+/// `commit_bench_annotation` puts an item whose row was deleted back as a
 /// new row; an unchanged commit answers changed: false.
 #[test]
-fn delete_and_commit_a_measurement_over_the_wire() {
+fn delete_and_commit_a_distance_over_the_wire() {
     let (mut state, id, mut viewer) = measured();
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 4 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 4 }),
     );
     let unchanged = call(
         &mut state,
         &mut viewer,
-        "commit_bench_measurement",
+        "commit_bench_annotation",
         json!({ "reconstruction_label": "measured" }),
     );
     assert_eq!(unchanged["changed"], false);
-    assert_eq!(unchanged["measurement"]["measurement_index"], 4);
+    assert_eq!(unchanged["annotation"]["annotation_index"], 4);
     let deleted = call(
         &mut state,
         &mut viewer,
-        "delete_measurement",
-        json!({ "reconstruction_label": "measured", "measurement_index": 4 }),
+        "delete_annotation",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 4 }),
     );
     assert_eq!(deleted["changed"], true);
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(
-        scene["scene"][0]["measurement_counts"],
-        json!({ "distance": 4 })
+        scene["scene"][0]["annotation_counts"],
+        json!({ "distance": 4, "edge": 0 })
     );
     let committed = call(
         &mut state,
         &mut viewer,
-        "commit_bench_measurement",
+        "commit_bench_annotation",
         json!({ "reconstruction_label": "measured", "item": "distance #4" }),
     );
     assert_eq!(committed["changed"], true);
     assert_eq!(
-        committed["measurement"],
+        committed["annotation"],
         json!({
-            "measurement_kind": "distance",
-            "measurement_index": 4,
+            "annotation_kind": "distance",
+            "annotation_index": 4,
             "replaced": false,
         })
     );
@@ -352,25 +357,22 @@ fn delete_and_commit_a_measurement_over_the_wire() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "delete_measurement",
-        json!({ "reconstruction_label": "measured", "measurement_index": 7 }),
+        "delete_annotation",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 7 }),
     );
-    assert!(
-        error.0.contains("stores 5 distance measurements"),
-        "{error}"
-    );
+    assert!(error.0.contains("stores 5 distance annotations"), "{error}");
 }
 
-/// A track tool that names a measurement item by label says it is a
-/// measurement, rather than that nothing on the bench has that name.
+/// A track tool that names a distance item by label says it is a
+/// distance, rather than that nothing on the bench has that name.
 #[test]
-fn a_track_tool_naming_a_measurement_says_what_it_is() {
+fn a_track_tool_naming_a_distance_says_what_it_is() {
     let (mut state, _, mut viewer) = measured();
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 1 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 1 }),
     );
     let error = refused_call(
         &mut state,
@@ -386,29 +388,30 @@ fn a_track_tool_naming_a_measurement_says_what_it_is() {
     assert!(!error.0.contains("Nothing on the bench"), "{error}");
 }
 
-/// `set_bench_measurement_label` sets the focused item's label as one bench
+/// `set_bench_annotation_label` sets the focused item's label as one bench
 /// version, says so in its reply, and answers changed: false for the label
 /// it holds.
 #[test]
-fn set_bench_measurement_label_sets_the_focused_item_s_label() {
+fn set_bench_annotation_label_sets_the_focused_item_s_label() {
     let (mut state, id, mut viewer) = measured();
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.annotation_auto_commit = false;
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 2 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 2 }),
     );
     let set = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_label",
+        "set_bench_annotation_label",
         json!({ "reconstruction_label": "measured", "label": "paw width" }),
     );
     assert_eq!(set["changed"], true);
     assert_eq!(set["item"], "distance #2");
-    assert_eq!(set["measurement_label"], "paw width");
+    assert_eq!(set["annotation_label"], "paw width");
+    assert_eq!(set["vertex_count"], 2);
     assert_eq!(
         set["label"],
         "Set the label of distance #2 to \"paw width\""
@@ -421,7 +424,7 @@ fn set_bench_measurement_label_sets_the_focused_item_s_label() {
     let again = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_label",
+        "set_bench_annotation_label",
         json!({ "reconstruction_label": "measured", "item": "distance #2",
                 "label": "paw width" }),
     );
@@ -435,24 +438,24 @@ fn set_bench_measurement_label_sets_the_focused_item_s_label() {
     );
 }
 
-/// `set_bench_measurement_distance` reads text and a JSON number, a bare
+/// `set_bench_stated_distance` reads text and a JSON number, a bare
 /// number in the file's unit, and refuses a distance that is not positive in
 /// core's sentence.
 #[test]
-fn set_bench_measurement_distance_reads_text_and_numbers() {
+fn set_bench_stated_distance_reads_text_and_numbers() {
     let (mut state, id, mut viewer) = measured();
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.annotation_auto_commit = false;
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 2 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 2 }),
     );
     let set = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({ "reconstruction_label": "measured", "distance": "12in" }),
     );
     assert_eq!(set["changed"], true);
@@ -466,7 +469,7 @@ fn set_bench_measurement_distance_reads_text_and_numbers() {
     let bare = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({ "reconstruction_label": "measured", "distance": 0.5 }),
     );
     assert_eq!(bare["stated_distance"], 0.5);
@@ -483,7 +486,7 @@ fn set_bench_measurement_distance_reads_text_and_numbers() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({ "reconstruction_label": "measured", "distance": "-3cm" }),
     );
     assert!(
@@ -495,14 +498,14 @@ fn set_bench_measurement_distance_reads_text_and_numbers() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({ "reconstruction_label": "measured", "distance": true }),
     );
     assert!(error.0.contains("a string or a number"), "{error}");
 }
 
-/// `get_measurement_endpoint_views` lists the popup's offers for an
-/// endpoint of the focused item, and `set_bench_measurement_endpoint` moved
+/// `get_distance_endpoint_views` lists the popup's offers for an
+/// endpoint of the focused item, and `set_bench_distance_endpoint` moved
 /// to one of them is the switch: one bench version, the endpoint on the
 /// same point there.
 #[test]
@@ -513,13 +516,13 @@ fn an_endpoint_switched_over_the_wire_lands_on_the_same_point() {
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 1 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 1 }),
     );
     let offered = call(
         &mut state,
         &mut viewer,
-        "get_measurement_endpoint_views",
+        "get_distance_endpoint_views",
         json!({ "reconstruction_label": "measured", "endpoint": "a" }),
     );
     assert_eq!(offered["item"], "distance #1");
@@ -539,7 +542,7 @@ fn an_endpoint_switched_over_the_wire_lands_on_the_same_point() {
     let set = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_endpoint",
+        "set_bench_distance_endpoint",
         json!({
             "reconstruction_label": "measured",
             "endpoint": "a",
@@ -560,10 +563,10 @@ fn an_endpoint_switched_over_the_wire_lands_on_the_same_point() {
     let item = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": "measured", "item": "distance #1" }),
     );
-    let a = &item["endpoints"][0];
+    let a = &item["vertices"][0];
     assert_eq!(a["camera_image"], 1);
     let resolution = &a["resolution"];
     let chosen = resolution["chosen"].as_u64().unwrap() as usize;
@@ -587,13 +590,13 @@ fn the_endpoint_tools_refuse_in_the_panel_s_words() {
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 2 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 2 }),
     );
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "get_measurement_endpoint_views",
+        "get_distance_endpoint_views",
         json!({ "reconstruction_label": "measured", "endpoint": "b" }),
     );
     assert!(
@@ -605,7 +608,7 @@ fn the_endpoint_tools_refuse_in_the_panel_s_words() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_endpoint",
+        "set_bench_distance_endpoint",
         json!({
             "reconstruction_label": "measured",
             "endpoint": "b",
@@ -621,14 +624,14 @@ fn the_endpoint_tools_refuse_in_the_panel_s_words() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "get_measurement_endpoint_views",
+        "get_distance_endpoint_views",
         json!({ "reconstruction_label": "measured", "endpoint": "c" }),
     );
     assert!(error.0.contains("expected a or b"), "{error}");
 }
 
 /// `get_point_reference_pixel` gives a point's reference pixel, named by
-/// index or by id, which `set_bench_measurement_endpoint` then places an
+/// index or by id, which `set_bench_distance_endpoint` then places an
 /// endpoint at as the 3D view's menu does for a right-click off the point's
 /// drawn patch; a point with no reference pixel is refused in the menu
 /// entry's sentence.
@@ -675,13 +678,13 @@ fn get_point_reference_pixel_gives_the_pixel_the_point_menu_takes() {
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 0 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 0 }),
     );
     let set = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_endpoint",
+        "set_bench_distance_endpoint",
         json!({
             "reconstruction_label": "measured",
             "endpoint": "b",
@@ -693,10 +696,10 @@ fn get_point_reference_pixel_gives_the_pixel_the_point_menu_takes() {
     let item = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": "measured", "item": "distance #0" }),
     );
-    let resolution = &item["endpoints"][1]["resolution"];
+    let resolution = &item["vertices"][1]["resolution"];
     let chosen = resolution["chosen"].as_u64().unwrap() as usize;
     assert_eq!(resolution["candidates"][chosen]["point"], 0);
 
@@ -711,12 +714,12 @@ fn get_point_reference_pixel_gives_the_pixel_the_point_menu_takes() {
     }
 }
 
-/// `create_bench_measurement` puts a one-endpoint item on the bench and
+/// `create_bench_distance` puts a one-endpoint item on the bench and
 /// focuses it, as *New Measurement from Here* does, without raising a panel;
 /// the item is then finished and committed with the other tools, appending a
 /// row. A pixel outside the image is refused in the commit's words.
 #[test]
-fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
+fn create_bench_distance_starts_an_item_the_other_tools_finish() {
     let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.annotation_auto_commit = false;
@@ -725,7 +728,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     let made = call(
         &mut state,
         &mut viewer,
-        "create_bench_measurement",
+        "create_bench_distance",
         json!({
             "reconstruction_label": "measured",
             "camera_image": 1,
@@ -743,7 +746,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     let item = call(
         &mut state,
         &mut viewer,
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": "measured", "item": label }),
     );
     assert_eq!(item["origin"], Value::Null, "{item}");
@@ -752,7 +755,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     assert_eq!(item["label"], "measurement 1");
     assert_eq!(item["stated_distance"], Value::Null);
     assert_eq!(item["unit"], "m");
-    assert_eq!(item["endpoints"][1], Value::Null);
+    assert_eq!(item["vertices"][1], Value::Null);
     assert_eq!(
         item["result"],
         json!({ "state": "not_placed", "endpoint": "b" })
@@ -777,7 +780,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
         let refused = refused_call(
             &mut state,
             &mut viewer,
-            "set_bench_measurement_label",
+            "set_bench_annotation_label",
             json!({ "reconstruction_label": "measured", "label": label }),
         );
         assert!(refused.0.ends_with(why), "{}", refused.0);
@@ -786,7 +789,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_endpoint",
+        "set_bench_distance_endpoint",
         json!({
             "reconstruction_label": "measured",
             "endpoint": "b",
@@ -797,7 +800,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({ "reconstruction_label": "measured", "distance": "42 cm" }),
     );
     let stored = state
@@ -809,7 +812,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     let committed = call(
         &mut state,
         &mut viewer,
-        "commit_bench_measurement",
+        "commit_bench_annotation",
         json!({ "reconstruction_label": "measured" }),
     );
     assert_eq!(committed["changed"], true, "{committed}");
@@ -826,7 +829,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     let refused = refused_call(
         &mut state,
         &mut viewer,
-        "create_bench_measurement",
+        "create_bench_distance",
         json!({
             "reconstruction_label": "measured",
             "camera_image": 0,
@@ -870,7 +873,7 @@ fn get_measurement_scale_gives_the_factor_the_statistics_and_the_exclusions() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|f| f["measurement_index"].as_u64().unwrap())
+        .map(|f| f["annotation_index"].as_u64().unwrap())
         .collect();
     assert_eq!(indexes, [0, 1, 4]);
     let bad = &scale["factors"][2];
@@ -884,7 +887,7 @@ fn get_measurement_scale_gives_the_factor_the_statistics_and_the_exclusions() {
     );
     let excluded = scale["excluded"].as_array().unwrap();
     assert_eq!(excluded.len(), 2);
-    assert_eq!(excluded[1]["measurement_index"], 3);
+    assert_eq!(excluded[1]["annotation_index"], 3);
     assert_eq!(
         excluded[1]["reason"],
         "Endpoint B lies on a point at infinity, so no distance can be measured to it."
@@ -1014,9 +1017,9 @@ fn scaling_to_the_median_measurement_leaves_the_camera_and_the_transform_alone()
 }
 
 /// The step tools follow Annotation View's Auto-Commit, which
-/// `get_measurement_auto_commit` reads ticked at launch: ticked, a step and
+/// `get_annotation_auto_commit` reads ticked at launch: ticked, a step and
 /// its commit are one version and the reply names the row; cleared through
-/// `set_measurement_auto_commit`, the step stays on the bench and the reply
+/// `set_annotation_auto_commit`, the step stays on the bench and the reply
 /// names none; ticked again, what the item holds is committed at once and the
 /// reply names that row.
 #[test]
@@ -1025,28 +1028,28 @@ fn the_step_tools_follow_auto_commit() {
     let read = call(
         &mut state,
         &mut viewer,
-        "get_measurement_auto_commit",
+        "get_annotation_auto_commit",
         json!({}),
     );
     assert_eq!(
         read,
-        json!({ "measurement_auto_commit": { "enabled": true } })
+        json!({ "annotation_auto_commit": { "enabled": true } })
     );
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 2 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 2 }),
     );
     let row = json!({
-        "measurement_kind": "distance",
-        "measurement_index": 2,
+        "annotation_kind": "distance",
+        "annotation_index": 2,
         "replaced": true,
     });
     let set = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_label",
+        "set_bench_annotation_label",
         json!({ "reconstruction_label": "measured", "label": "paw width" }),
     );
     assert_eq!(set["auto_commit"], true, "{set}");
@@ -1067,17 +1070,17 @@ fn the_step_tools_follow_auto_commit() {
     let cleared = call(
         &mut state,
         &mut viewer,
-        "set_measurement_auto_commit",
+        "set_annotation_auto_commit",
         json!({ "enabled": false }),
     );
     assert_eq!(
         cleared,
-        json!({ "measurement_auto_commit": { "enabled": false }, "committed": null })
+        json!({ "annotation_auto_commit": { "enabled": false }, "committed": null })
     );
     let set = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({ "reconstruction_label": "measured", "distance": "42 cm" }),
     );
     assert_eq!(set["auto_commit"], false, "{set}");
@@ -1090,10 +1093,10 @@ fn the_step_tools_follow_auto_commit() {
     let ticked = call(
         &mut state,
         &mut viewer,
-        "set_measurement_auto_commit",
+        "set_annotation_auto_commit",
         json!({ "enabled": true }),
     );
-    assert_eq!(ticked["measurement_auto_commit"]["enabled"], true);
+    assert_eq!(ticked["annotation_auto_commit"]["enabled"], true);
     assert_eq!(ticked["committed"], row, "{ticked}");
     let stored = crate::annotations::distance::distance_rows(
         state.node(id).unwrap().edited().measurements(),
@@ -1103,7 +1106,7 @@ fn the_step_tools_follow_auto_commit() {
     let moved = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_endpoint",
+        "set_bench_distance_endpoint",
         json!({
             "reconstruction_label": "measured",
             "endpoint": "b",
@@ -1114,16 +1117,16 @@ fn the_step_tools_follow_auto_commit() {
     assert_eq!(moved["committed"], row, "{moved}");
 }
 
-/// `create_bench_measurement` follows Auto-Commit too: ticked, the new item
+/// `create_bench_distance` follows Auto-Commit too: ticked, the new item
 /// is appended as a row in the same version, which the reply names; with the
 /// commit refused, the reply says why and the item stays on the bench alone.
 #[test]
-fn create_bench_measurement_appends_its_row_or_says_why_not() {
+fn create_bench_distance_appends_its_row_or_says_why_not() {
     let (mut state, id, mut viewer) = measured();
     let made = call(
         &mut state,
         &mut viewer,
-        "create_bench_measurement",
+        "create_bench_distance",
         json!({
             "reconstruction_label": "measured",
             "camera_image": 1,
@@ -1133,7 +1136,7 @@ fn create_bench_measurement_appends_its_row_or_says_why_not() {
     assert_eq!(made["auto_commit"], true, "{made}");
     assert_eq!(
         made["committed"],
-        json!({ "measurement_kind": "distance", "measurement_index": 5, "replaced": false }),
+        json!({ "annotation_kind": "distance", "annotation_index": 5, "replaced": false }),
         "{made}"
     );
     assert_eq!(
@@ -1148,7 +1151,7 @@ fn create_bench_measurement_appends_its_row_or_says_why_not() {
     let refused = call(
         &mut state,
         &mut viewer,
-        "set_bench_measurement_distance",
+        "set_bench_stated_distance",
         json!({
             "reconstruction_label": "measured",
             "item": "distance from image_001@142,198",

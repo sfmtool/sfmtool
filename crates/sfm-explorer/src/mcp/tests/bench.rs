@@ -5091,7 +5091,7 @@ fn a_sift_files_bench_is_view_only_until_converted_and_rebenched() {
             }),
         ),
         (
-            "create_bench_measurement",
+            "create_bench_distance",
             json!({ "reconstruction_label": "run_a", "camera_image": 3, "pixel": [81.0, 221.0] }),
         ),
     ];
@@ -5102,7 +5102,7 @@ fn a_sift_files_bench_is_view_only_until_converted_and_rebenched() {
         // at a pixel, which put nothing on the bench, is made again.
         let then = match tool {
             "create_bench_cluster" => "then start the cluster again.",
-            "create_bench_measurement" => "then start the measurement again.",
+            "create_bench_distance" => "then start the measurement again.",
             _ => "then put the point on the bench again.",
         };
         assert!(

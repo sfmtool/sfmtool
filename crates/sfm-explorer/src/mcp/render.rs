@@ -114,10 +114,8 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // The unit the *view* is in is the view block's, since the display
         // transform can draw this node at another scale.
         "world_space_unit": recon.metadata.world_space_unit,
-        // How many measurements of each kind the version on screen stores,
-        // which list_measurements lists.
-        "measurement_counts": super::annotations::distance::counts(node.edited()),
-        // The same for the stored annotations, which list_annotations lists.
+        // How many annotations of each kind the version on screen stores,
+        // which list_annotations lists.
         "annotation_counts": super::annotations::counts(node.edited()),
         "transformed": node.has_transform(),
         // The display transform in force, always present and reading as the

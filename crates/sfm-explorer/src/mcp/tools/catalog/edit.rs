@@ -199,38 +199,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "delete_measurement",
-            description: "Delete one stored measurement from the reconstruction, as Delete in \
-                          its Scene tree row's menu does: a direct edit, one version labelled \
-                          like \"Deleted distance #2 in dino\", undoable. Each row after it \
-                          takes the index one lower, and the selected measurement and every \
-                          measurement item's origin follow; an item whose origin was the \
-                          deleted row stays on the bench, and committing it adds the \
-                          measurement back as a new row. Allowed on a sift_files \
-                          reconstruction; refused while a background task or a camera model \
-                          proposal holds the node.",
-            kind: Write,
-            category: ToolCategory::Measurements,
-            schema: object(
-                &[("measurement_kind", measurement_kind_schema())],
-                &[
-                    ("reconstruction_label", edited_label_schema()),
-                    ("measurement_index", measurement_index_schema()),
-                ],
-            ),
-            examples: vec![
-                example(
-                    "Delete stored distance measurement 0",
-                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
-                ),
-            ],
-        },
-        ToolSpec {
             name: "delete_annotation",
-            description: "Delete one stored annotation from the reconstruction, as Delete in \
+            description: "Delete one stored annotation, of either kind, from the reconstruction, as Delete in \
                           its Scene tree row's menu does: a direct edit, one version labelled \
-                          like \"Deleted edge #2 in dino\", undoable. Each row after it takes \
-                          the index one lower, and the selected annotation and every \
+                          like \"Deleted edge #2 in dino\", undoable. Each row of its \
+                          kind after it takes the index one lower, and the selected annotation and every \
                           annotation item's origin follow; an item whose origin was the \
                           deleted row stays on the bench, and committing it adds the \
                           annotation back as a new row. Allowed on a sift_files \
@@ -239,16 +212,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
-                &[("annotation_kind", annotation_kind_schema())],
+                &[],
                 &[
                     ("reconstruction_label", edited_label_schema()),
+                    ("annotation_kind", annotation_kind_schema()),
                     ("annotation_index", annotation_index_schema()),
                 ],
             ),
             examples: vec![
                 example(
                     "Delete stored edge 0",
-                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                    json!({ "reconstruction_label": DINO, "annotation_kind": "edge", "annotation_index": 0 }),
                 ),
             ],
         },

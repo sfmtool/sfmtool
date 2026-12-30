@@ -65,45 +65,27 @@ pub(super) fn get_bench(state: &mut AppState, label: &str) -> JsonReply {
         .entries()
         .iter()
         .map(|entry| {
-            let measurement = match &entry.item {
-                sfmtool_core::bench::BenchItem::Track(track) => {
-                    let (kept, out) = track.verdict_counts();
-                    return json!({
-                        "item": entry.label,
-                        "kind": "track",
-                        "focused": focused == Some(entry.label.as_str()),
-                        "stage": track.stage_kind().to_string(),
-                        "origin": origin(track),
-                        "evaluation": evaluation(state, id, &entry.label),
-                        "counts": {
-                            "observations": track.observations.len(),
-                            "in": kept,
-                            "out": out,
-                        },
-                    });
-                }
-                sfmtool_core::bench::BenchItem::Measurement(measurement) => measurement,
-                // An annotation item: its kind, the row its origin names at
-                // the cursor, its label and its vertex count. get_annotation
-                // with item reads it whole.
-                sfmtool_core::bench::BenchItem::Annotation(annotation) => {
-                    return super::annotations::bench_entry(state, id, &entry.label, annotation);
+            let track = match &entry.item {
+                sfmtool_core::bench::BenchItem::Track(track) => track,
+                other => {
+                    let node = state.node(id).expect("its bench was just read");
+                    let item = AnnotationItem::of(other).expect("not a track");
+                    return super::annotations::bench_entry(state, node, &entry.label, item);
                 }
             };
-            // A measurement item: its kind, the row its origin names at the
-            // cursor (null where its commit would append one), and how many
-            // endpoints are placed. get_measurement with item reads it whole.
-            let row = state
-                .node(id)
-                .and_then(|node| AnnotationItem::Distance(measurement).origin_in(node));
+            let (kept, out) = track.verdict_counts();
             json!({
                 "item": entry.label,
-                "kind": "measurement",
+                "kind": "track",
                 "focused": focused == Some(entry.label.as_str()),
-                "measurement_kind": measurement.kind().name(),
-                "origin": row.map(|row| json!({ "measurement_index": row.index() })),
-                "label": measurement.label,
-                "counts": { "endpoints": measurement.placed_endpoints() },
+                "stage": track.stage_kind().to_string(),
+                "origin": origin(track),
+                "evaluation": evaluation(state, id, &entry.label),
+                "counts": {
+                    "observations": track.observations.len(),
+                    "in": kept,
+                    "out": out,
+                },
             })
         })
         .collect();
@@ -166,12 +148,8 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
     let track = match bench.get(&item) {
         Some(sfmtool_core::bench::BenchItem::Track(track)) => track,
         Some(other) => {
-            let read = match other {
-                sfmtool_core::bench::BenchItem::Measurement(_) => "get_measurement",
-                _ => "get_annotation",
-            };
             return Err(ToolError::new(format!(
-                "{} Read it with {read} and item.",
+                "{} Read it with get_annotation and item.",
                 another_kind_of_item(&item, other, "a track")
             )));
         }

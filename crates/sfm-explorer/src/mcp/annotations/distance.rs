@@ -1,70 +1,177 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The measurement tools: `list_measurements` and `get_measurement`, which
-//! read what the Scene tree's Measurements rows and Annotation View show;
-//! `select_measurement`, which selects a measurement, or one of its
-//! endpoints, as a click on its row or its block does; and the ones that
-//! edit, `put_measurement_on_bench`, `create_bench_measurement`,
-//! `set_bench_measurement_label`,
-//! `set_bench_measurement_distance`, `set_bench_measurement_endpoint`,
-//! `commit_bench_measurement` and `delete_measurement`, each one `AppState`
-//! call the panel's gesture makes; `get_measurement_endpoint_views`, the
-//! offers of the panel's *Switch image…* popup; and
+//! The tools of a distance alone, `create_bench_distance`,
+//! `set_bench_distance_endpoint` and `set_bench_stated_distance`, each one
+//! `AppState` call the panel's gesture makes; `get_distance_endpoint_views`,
+//! the offers of the panel's *Switch image…* popup;
 //! `get_point_reference_pixel`, the pixel the 3D view's point menu sets an
-//! endpoint to where its right-click was not on the point's drawn patch.
+//! endpoint to where its right-click was not on the point's drawn patch;
+//! `get_measurement_scale`; and what a distance adds to the document every
+//! annotation has ([`super::document`]).
 //!
-//! A stored measurement's reading is the node's cached one
-//! ([`crate::annotations::distance::readings`]), so the wire, the tree and the panel
-//! report the same numbers; an item's is its live reading
-//! ([`crate::annotations::distance::item_reading`]), as Annotation View's edited mode
-//! reads it.
+//! A stored distance's reading is the node's cached one
+//! ([`crate::annotations::distance::readings`]), so the wire, the tree and the
+//! panel report the same numbers; an item's is its live reading
+//! ([`crate::annotations::distance::item_reading`]), as Annotation View's
+//! edited mode reads it.
 
-use serde_json::{json, Value};
-use sfmtool_core::bench::MeasurementKind;
+use serde_json::{json, Map, Value};
+use sfmtool_core::bench::{BenchItem, EditableMeasurement};
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition, EndpointRefusal,
-    EndpointResolution, MeasurementEndpointOptions, ResolvedDistanceMeasurement,
+    EndpointResolution, MeasurementEndpointOptions,
 };
 
-use super::super::{edit, resolve_reconstruction, JsonReply, ToolError};
-use crate::annotations::distance::{self, DistanceRef, DistanceResult, DistanceRow, EndpointSide};
-use crate::bench::annotation::{AnnotationCommitted, AnnotationItem, AutoCommit};
+use super::super::{
+    resolve_camera_image, resolve_point_in, resolve_reconstruction, CameraImageSel, JsonReply,
+    ToolError,
+};
+use super::{
+    edited_with, insert_auto_commit, item_target, named_item, object, vertex_place, Detail, Fields,
+    StoredFields,
+};
+use crate::annotations::distance::{
+    self, DistanceResult, DistanceRow, EndpointSide, MeasurementReadings, ScaleComparison,
+};
+use crate::annotations::{AnnotationKind, DistanceRef};
+use crate::bench::annotation::distance::EndpointMove;
+use crate::bench::annotation::AnnotationItem;
 use crate::bench::another_kind_of_item;
-use crate::scene::{ReconId, SceneNode};
+use crate::scene::SceneNode;
 use crate::state::AppState;
 
-/// `list_measurements`: every measurement of every kind of one
-/// reconstruction, each with the reading its Scene tree row shows.
-pub(in crate::mcp) fn list_measurements(
-    state: &AppState,
-    reconstruction_label: Option<&str>,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, reconstruction_label)?;
-    let node = state.node(id).expect("just resolved");
-    let recon = node.recon();
-    let unit = recon.metadata.world_space_unit.as_deref();
-    let readings = distance::readings(node);
+/// One placed endpoint, read: its image, its pixel, and what it resolves to.
+struct EndpointRead<'a> {
+    image: u32,
+    pixel: [f64; 2],
+    resolution: &'a Result<EndpointResolution, EndpointRefusal>,
+}
+
+/// Every stored distance of `node`, as `list_annotations` lists it.
+pub(super) fn listed(node: &SceneNode) -> Vec<StoredFields> {
     let rows = distance::distance_rows(node.edited().measurements());
-    let listed: Vec<Value> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(index, row)| {
-            let resolved = readings.distance.get(index)?;
-            Some(summary(
-                node,
-                DistanceRef::new(id, index),
-                row,
-                resolved,
-                unit,
-            ))
+    let readings = distance::readings(node);
+    (0..rows.len())
+        .map(|index| row_fields(node, &rows, &readings, index, Detail::Listed))
+        .collect()
+}
+
+/// The stored distance at row `index` of `node`, as `get_annotation` gives it.
+pub(super) fn stored(node: &SceneNode, index: usize) -> StoredFields {
+    let rows = distance::distance_rows(node.edited().measurements());
+    row_fields(node, &rows, &distance::readings(node), index, Detail::Whole)
+}
+
+/// One stored distance: its row's text, its stated distance and result, its
+/// endpoints, and, where it is asked for whole, the header's comparison line.
+fn row_fields(
+    node: &SceneNode,
+    rows: &[DistanceRow],
+    readings: &MeasurementReadings,
+    index: usize,
+    detail: Detail,
+) -> StoredFields {
+    let unit = node.recon().metadata.world_space_unit.as_deref();
+    let row = &rows[index];
+    let resolved = &readings.distance[index];
+    let endpoints = EndpointSide::BOTH.map(|side| {
+        let endpoint = row.endpoint(side)?;
+        Some(EndpointRead {
+            image: endpoint.image,
+            pixel: endpoint.pixel,
+            resolution: distance::endpoint(resolved, side),
         })
-        .collect();
-    Ok(json!({
-        "reconstruction_label": node.label,
-        "world_space_unit": unit,
-        "measurement_counts": counts(node.edited()),
-        "measurements": listed,
+    });
+    let result = distance::distance_result(row, resolved, unit);
+    let mut fields = fields(node, row, result, endpoints, detail);
+    if detail == Detail::Whole {
+        let line = distance::scale_comparison(rows, &readings.distance, index);
+        fields.own.insert("median".into(), median(line, row));
+    }
+    StoredFields {
+        row_text: distance::row_text(DistanceRef::new(node.id, index), row, resolved, unit),
+        fields,
+    }
+}
+
+/// The distance item `item` of `node`'s bench, as `get_annotation` gives it:
+/// the fields of a stored one, read live. The comparison line leaves out the
+/// row the item's origin names.
+pub(super) fn item(node: &SceneNode, item: &EditableMeasurement) -> Fields {
+    let unit = node.recon().metadata.world_space_unit.as_deref();
+    let reading = distance::item_reading(node.edited(), item);
+    let placed = item.as_distance().map_or([None, None], |d| d.endpoints);
+    let endpoints = EndpointSide::BOTH.map(|side| {
+        let endpoint = placed[side.index()]?;
+        Some(EndpointRead {
+            image: endpoint.image,
+            pixel: endpoint.pixel,
+            resolution: reading.endpoints[side.index()].as_ref()?,
+        })
+    });
+    let row = distance::item_row(item);
+    let result = distance::distance_result(&row, &reading.resolved, unit);
+    let mut fields = fields(node, &row, result, endpoints, Detail::Whole);
+    let line = distance::item_scale_comparison(
+        &distance::distance_rows(node.edited().measurements()),
+        &distance::readings(node).distance,
+        AnnotationItem::Distance(item)
+            .origin_in(node)
+            .map(|origin| origin.index() as u32),
+        &row,
+        &reading.resolved,
+    );
+    fields.own.insert("median".into(), median(line, &row));
+    fields
+}
+
+/// What a stored distance and an item share. The endpoints are the vertices, 0
+/// and 1, each `null` where it is not placed; one that is placed has its
+/// `endpoint` letter, and `resolved` in a listing or its resolution whole
+/// ([`insert_resolution`]).
+fn fields(
+    node: &SceneNode,
+    row: &DistanceRow,
+    outcome: DistanceResult,
+    endpoints: [Option<EndpointRead<'_>>; 2],
+    detail: Detail,
+) -> Fields {
+    let vertices = EndpointSide::BOTH.map(|side| {
+        let Some(read) = &endpoints[side.index()] else {
+            return Value::Null;
+        };
+        let mut out = vertex_place(node, side.index(), read.image, json!(read.pixel));
+        out.insert("endpoint".into(), json!(side.wire_name()));
+        match detail {
+            Detail::Listed => {
+                out.insert("resolved".into(), json!(read.resolution.is_ok()));
+            }
+            Detail::Whole => insert_resolution(&mut out, node, read.resolution),
+        }
+        Value::Object(out)
+    });
+    Fields {
+        label: row.label.clone(),
+        images: endpoints.iter().flatten().map(|read| read.image).collect(),
+        vertices: vertices.to_vec(),
+        own: object(json!({
+            "stated_distance": row.stated,
+            "unit": row.unit.name(),
+            "result": result(outcome),
+        })),
+    }
+}
+
+/// The header's comparison line, `null` with fewer than two readings.
+fn median(line: Option<ScaleComparison>, row: &DistanceRow) -> Value {
+    json!(line.map(|line| {
+        json!({
+            "count": line.count,
+            "median_unit_per_scene_unit": line.median_unit_per_scene_unit,
+            "deviation_percent": line.deviation_percent,
+            "text": distance::scale_comparison_text(&line, row.unit),
+        })
     }))
 }
 
@@ -93,8 +200,8 @@ pub(in crate::mcp) fn get_measurement_scale(
             list.iter()
                 .map(|e| {
                     json!({
-                        "measurement_kind": MeasurementKind::Distance.name(),
-                        "measurement_index": e.index,
+                        "annotation_kind": AnnotationKind::Distance.name(),
+                        "annotation_index": e.index,
                         "label": label(e.index),
                         "reason": prompt::sentence(&e.reason),
                     })
@@ -143,8 +250,8 @@ pub(in crate::mcp) fn get_measurement_scale(
                 "factors": scale.factors.iter().map(|f| {
                     let row = view.rows.get(f.index);
                     json!({
-                        "measurement_kind": MeasurementKind::Distance.name(),
-                        "measurement_index": f.index,
+                        "annotation_kind": AnnotationKind::Distance.name(),
+                        "annotation_index": f.index,
                         "label": label(f.index),
                         "stated_distance": row.map(|r| r.stated),
                         "stated_unit": row.map(|r| r.unit.name()),
@@ -181,368 +288,53 @@ pub(in crate::mcp) fn get_measurement_scale(
     Ok(reply)
 }
 
-/// `get_measurement`: one measurement whole. For a distance, both endpoints'
-/// images, pixels and resolutions with every candidate, the result block and
-/// the header's comparison line.
-///
-/// Naming an `item` instead gives a measurement item on the bench with its
-/// live readings, as Annotation View's edited mode shows it
-/// ([`item_detail`]).
-pub(in crate::mcp) fn get_measurement(
-    state: &AppState,
-    reconstruction_label: Option<&str>,
-    kind: MeasurementKind,
-    index: Option<usize>,
-    item: Option<&str>,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, reconstruction_label)?;
-    let index = match (index, item) {
-        (_, Some(item)) => return item_detail(state, id, item),
-        (Some(index), None) => index,
-        (None, None) => {
-            return Err(ToolError::new(
-                "Name a stored measurement with measurement_index, or an item on the bench \
-                 with item.",
-            ))
-        }
-    };
-    let measurement = resolve_measurement(state, id, kind, index)?;
-    let node = state.node(id).expect("just resolved");
-    let recon = node.recon();
-    let unit = recon.metadata.world_space_unit.as_deref();
-    let readings = distance::readings(node);
-    let rows = distance::distance_rows(node.edited().measurements());
-    let row = &rows[index];
-    let resolved = &readings.distance[index];
-    let mut out = summary(node, measurement, row, resolved, unit);
-    let object = out.as_object_mut().expect("a summary is an object");
-    // An endpoint not placed is `null`, as an item's is.
-    let endpoints: Vec<Value> = EndpointSide::BOTH
-        .into_iter()
-        .map(|side| match row.endpoint(side) {
-            Some(e) => endpoint_detail(
-                node,
-                side,
-                e.image,
-                e.pixel,
-                distance::endpoint(resolved, side),
-                unit,
-            ),
-            None => Value::Null,
-        })
-        .collect();
-    object.insert("endpoints".into(), Value::Array(endpoints));
-    // The header's comparison line, null with fewer than two readings.
-    let median = distance::scale_comparison(&rows, &readings.distance, index).map(|line| {
-        json!({
-            "count": line.count,
-            "median_unit_per_scene_unit": line.median_unit_per_scene_unit,
-            "deviation_percent": line.deviation_percent,
-            "text": distance::scale_comparison_text(&line, row.unit),
-        })
-    });
-    object.insert("median".into(), median.unwrap_or(Value::Null));
-    Ok(out)
-}
-
-/// `select_measurement`: select a measurement as a click on its Scene tree row
-/// does, or, naming a vertex, that endpoint as a click on its block in
-/// Annotation View does, including the reveal of its pixel in Image Detail.
-pub(in crate::mcp) fn select_measurement(
-    state: &mut AppState,
-    reconstruction_label: Option<&str>,
-    kind: MeasurementKind,
-    index: usize,
-    vertex: Option<usize>,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, reconstruction_label)?;
-    let measurement = resolve_measurement(state, id, kind, index)?;
-    super::select(state, measurement.into(), vertex)
-}
-
-/// `get_measurement` naming an item: the measurement item called `item` on
-/// node `id`'s bench, with its live readings.
-///
-/// The fields of a stored measurement's reply where the item has them, plus
-/// `item`, `focused`, and `origin`, the row its origin names at the cursor
-/// (`null` for an item with no row to replace, whose commit appends one). An
-/// endpoint not placed is `null` in `endpoints`, and with one the result is
-/// `null`; the median line compares the item with every stored measurement
-/// but its origin.
-fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
-    let node = state.node(id).expect("resolved by the caller");
-    let bench = node.history.current_bench();
-    let measurement = match bench.get(item) {
-        Some(sfmtool_core::bench::BenchItem::Measurement(m)) => m,
-        Some(other) => {
-            return Err(ToolError::new(another_kind_of_item(
-                &item,
-                other,
-                "a distance",
-            )))
-        }
-        None => {
-            return Err(ToolError::new(format!(
-                "Nothing on {}'s bench is called {item}.",
-                node.label
-            )))
-        }
-    };
-    let unit = node.recon().metadata.world_space_unit.as_deref();
-    let reading = distance::item_reading(node.edited(), measurement);
-    let origin = AnnotationItem::Distance(measurement)
-        .origin_in(node)
-        .map(|row| row.index() as u32);
-    let endpoints = measurement
-        .as_distance()
-        .map_or([None, None], |d| d.endpoints);
-    let endpoint_values: Vec<Value> = EndpointSide::BOTH
-        .into_iter()
-        .map(|side| {
-            match (
-                endpoints[side.index()],
-                reading.endpoints[side.index()].as_ref(),
-            ) {
-                (Some(endpoint), Some(resolution)) => {
-                    endpoint_detail(node, side, endpoint.image, endpoint.pixel, resolution, unit)
-                }
-                _ => Value::Null,
-            }
-        })
-        .collect();
-    let row = distance::item_row(measurement);
-    let result_value = result(distance::distance_result(&row, &reading.resolved, unit));
-    let median = {
-        let rows = distance::distance_rows(node.edited().measurements());
-        let stored = distance::readings(node);
-        distance::item_scale_comparison(&rows, &stored.distance, origin, &row, &reading.resolved)
-            .map(|line| {
-                json!({
-                    "count": line.count,
-                    "median_unit_per_scene_unit": line.median_unit_per_scene_unit,
-                    "deviation_percent": line.deviation_percent,
-                    "text": distance::scale_comparison_text(&line, row.unit),
-                })
-            })
-    };
-    Ok(json!({
-        "reconstruction_label": node.label,
-        "item": item,
-        "focused": state.focused_item_label(id) == Some(item),
-        "measurement_kind": measurement.kind().name(),
-        "origin": origin.map(|index| json!({ "measurement_index": index })),
-        "label": measurement.label,
-        "stated_distance": row.stated,
-        "unit": row.unit.name(),
-        "result": result_value,
-        "endpoints": endpoint_values,
-        "median": median,
-    }))
-}
-
-/// `put_measurement_on_bench`: the Measurements row's double-click without
-/// the raise and the framing ([`AppState::put_annotation_on_bench`]).
-pub(in crate::mcp) fn put_measurement_on_bench(
-    state: &mut AppState,
-    reconstruction_label: &str,
-    kind: MeasurementKind,
-    index: usize,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
-    let measurement = resolve_measurement(state, id, kind, index)?;
-    let mut put = None;
-    let mut reply = edit::edited(state, id, |state| {
-        state
-            .put_annotation_on_bench(measurement)
-            .map(|done| put = Some(done))
-    })?;
-    let put = put.expect("a put that succeeded named its item");
-    let object = reply.as_object_mut().expect("an edit reply is an object");
-    if !put.made {
-        // The focus pushes no version, so without this the only sentence in
-        // the reply would be the `label` of the version the node stands at,
-        // which an earlier step wrote; `create_bench_track` answers the same.
-        object.insert(
-            "report".into(),
-            json!(format!(
-                "Put {} on the bench: no effect, it is on the bench already as {}, now the \
-                 focused item",
-                measurement.lower_title(),
-                put.label
-            )),
-        );
-    }
-    object.insert("item".into(), json!(put.label));
-    Ok(reply)
-}
-
-/// `create_bench_measurement`: *New Measurement from Here* without the raise
+/// `create_bench_distance`: *New Measurement from Here* without the raise
 /// ([`AppState::start_measurement`]): a measurement item on the node's bench
 /// with endpoint A at `pixel` of the camera image named, focused, and with
 /// Auto-Commit ticked appended as a new row in the same version. The reply
 /// names the item, carries the endpoint's image and pixel, and says what
 /// became of the commit ([`insert_auto_commit`]).
-pub(in crate::mcp) fn create_bench_measurement(
+pub(in crate::mcp) fn create_bench_distance(
     state: &mut AppState,
     reconstruction_label: &str,
-    selector: &super::super::CameraImageSel,
+    selector: &CameraImageSel,
     pixel: [f64; 2],
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(reconstruction_label))?;
-    let image = super::super::resolve_camera_image(state, id, selector)?;
-    let mut started = None;
-    let mut reply = edit::edited(state, id, |state| {
-        state
-            .start_measurement(image, pixel)
-            .map(|made| started = Some(made))
-    })?;
-    let started = started.expect("a start that succeeded named its item");
-    let on = state.annotation_auto_commit;
-    let object = reply.as_object_mut().expect("an edit reply is an object");
-    object.insert("item".into(), json!(started.label));
-    object.insert("camera_image".into(), json!(image.index()));
-    object.insert("pixel".into(), json!(pixel));
-    insert_auto_commit(object, on, &started.commit, committed_row);
-    Ok(reply)
+    let image = resolve_camera_image(state, id, selector)?;
+    let (mut reply, started) =
+        edited_with(state, id, |state| state.start_measurement(image, pixel))?;
+    reply.insert("item".into(), json!(started.label));
+    reply.insert("camera_image".into(), json!(image.index()));
+    reply.insert("pixel".into(), json!(pixel));
+    insert_auto_commit(&mut reply, state, &started.commit);
+    Ok(Value::Object(reply))
 }
 
-/// `commit_bench_measurement`: Annotation View's *Commit*
-/// ([`AppState::commit_bench_annotation`]) on the item named, or on the
-/// focused item when none is.
-pub(in crate::mcp) fn commit_bench_measurement(
-    state: &mut AppState,
-    reconstruction_label: &str,
-    named: Option<&str>,
-) -> JsonReply {
-    let (id, item) = measurement_target(state, reconstruction_label, named)?;
-    let mut committed = None;
-    let mut reply = edit::edited(state, id, |state| {
-        state
-            .commit_bench_annotation(id, &item)
-            .map(|done| committed = Some(done))
-    })?;
-    let committed = committed.expect("a commit that succeeded named its row");
-    let object = reply.as_object_mut().expect("an edit reply is an object");
-    object.insert("item".into(), json!(item));
-    object.insert("measurement".into(), committed_row(&committed));
-    Ok(reply)
-}
-
-/// The row a commit wrote, or that already held the item: its kind, its
-/// index, and whether it was replaced rather than appended.
-fn committed_row(committed: &AnnotationCommitted) -> Value {
-    json!({
-        "measurement_kind": committed.annotation.kind().name(),
-        "measurement_index": committed.annotation.index(),
-        "replaced": committed.replaced,
-    })
-}
-
-/// What the reply of a step tool, on an item of either kind, says of the
-/// commit Auto-Commit makes with the step: `auto_commit`, whether the setting
-/// is ticked; `committed`, the row the item was committed under, as `row`
-/// writes it, in the shape the kind's commit tool names it, or `null` where it
-/// was not; and `commit_refused`, the sentence, where the
-/// commit was refused and the step stands on the bench alone.
-pub(in crate::mcp) fn insert_auto_commit(
-    object: &mut serde_json::Map<String, Value>,
-    on: bool,
-    commit: &AutoCommit,
-    row: impl Fn(&AnnotationCommitted) -> Value,
-) {
-    let (committed, refused) = match commit {
-        AutoCommit::NotAsked => (Value::Null, None),
-        AutoCommit::Committed(done) => (row(done), None),
-        AutoCommit::Refused(why) => (Value::Null, Some(why)),
-    };
-    object.insert("auto_commit".into(), json!(on));
-    object.insert("committed".into(), committed);
-    if let Some(why) = refused {
-        object.insert("commit_refused".into(), json!(why));
-    }
-}
-
-/// The node a measurement item tool names, and the item: the one named, or
-/// the focused item where none is.
-fn measurement_target(
-    state: &AppState,
-    reconstruction_label: &str,
-    named: Option<&str>,
-) -> Result<(ReconId, String), ToolError> {
-    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
-    let item = match named {
-        Some(item) => item.to_string(),
-        None => state
-            .focused_item_label(id)
-            .map(str::to_string)
-            .ok_or_else(|| {
-                ToolError::new(format!(
-                    "No item on {reconstruction_label}'s bench is focused. Name one with item, \
-                     focus one with focus_bench_item, or put one on with \
-                     put_measurement_on_bench."
-                ))
-            })?,
-    };
-    Ok((id, item))
-}
-
-/// `set_bench_measurement_label`: the label field of Annotation View's
-/// edited mode ([`AppState::set_bench_annotation_label`]), on the item
-/// named or the focused one. The reply names the item, carries the
-/// measurement's label as it stands after the call, and says what became of
-/// the commit ([`insert_auto_commit`]).
-pub(in crate::mcp) fn set_bench_measurement_label(
-    state: &mut AppState,
-    reconstruction_label: &str,
-    named: Option<&str>,
-    label: &str,
-) -> JsonReply {
-    let (id, item) = measurement_target(state, reconstruction_label, named)?;
-    let mut step = None;
-    let mut reply = edit::edited(state, id, |state| {
-        state
-            .set_bench_annotation_label(id, &item, label)
-            .map(|done| step = Some(done))
-    })?;
-    let step = step.expect("a step that succeeded said what it did");
-    let on = state.annotation_auto_commit;
-    let object = reply.as_object_mut().expect("an edit reply is an object");
-    object.insert("item".into(), json!(item));
-    object.insert("measurement_label".into(), json!(label));
-    insert_auto_commit(object, on, &step.commit, committed_row);
-    Ok(reply)
-}
-
-/// `set_bench_measurement_distance`: the stated distance field of Annotation
+/// `set_bench_stated_distance`: the stated distance field of Annotation
 /// View's edited mode ([`AppState::set_bench_stated_distance`]), on the
 /// item named or the focused one. The reply names the item, carries the
 /// stated distance and its unit as they stand after the call, and says what
 /// became of the commit ([`insert_auto_commit`]).
-pub(in crate::mcp) fn set_bench_measurement_distance(
+pub(in crate::mcp) fn set_bench_stated_distance(
     state: &mut AppState,
     reconstruction_label: &str,
     named: Option<&str>,
     distance: &str,
 ) -> JsonReply {
-    let (id, item) = measurement_target(state, reconstruction_label, named)?;
-    let mut set = None;
-    let mut reply = edit::edited(state, id, |state| {
-        state
-            .set_bench_stated_distance(id, &item, distance)
-            .map(|done| set = Some(done))
+    let (id, item) = item_target(state, reconstruction_label, named)?;
+    let (mut reply, set) = edited_with(state, id, |state| {
+        state.set_bench_stated_distance(id, &item, distance)
     })?;
-    let set = set.expect("a step that succeeded said what it set");
     let (stated, unit) = set.distance;
-    let on = state.annotation_auto_commit;
-    let object = reply.as_object_mut().expect("an edit reply is an object");
-    object.insert("item".into(), json!(item));
-    object.insert("stated_distance".into(), json!(stated));
-    object.insert("unit".into(), json!(unit.name()));
-    insert_auto_commit(object, on, &set.commit, committed_row);
-    Ok(reply)
+    reply.insert("item".into(), json!(item));
+    reply.insert("stated_distance".into(), json!(stated));
+    reply.insert("unit".into(), json!(unit.name()));
+    insert_auto_commit(&mut reply, state, &set.commit);
+    Ok(Value::Object(reply))
 }
 
-/// `get_measurement_endpoint_views`: the offers of Annotation View's *Switch
+/// `get_distance_endpoint_views`: the offers of Annotation View's *Switch
 /// image…* popup for endpoint `side` of the item named, or of the focused one
 /// (core's `endpoint_views`), in the popup's order: the chosen candidate's
 /// point first.
@@ -550,27 +342,21 @@ pub(in crate::mcp) fn set_bench_measurement_distance(
 /// Refused, in the popup button's words, where the endpoint is not placed or
 /// the resolver refuses it. Not refused on a view-only bench or while a task
 /// holds the node, since it changes nothing.
-pub(in crate::mcp) fn get_measurement_endpoint_views(
+pub(in crate::mcp) fn get_distance_endpoint_views(
     state: &AppState,
     reconstruction_label: &str,
     named: Option<&str>,
     side: EndpointSide,
 ) -> JsonReply {
-    let (id, item) = measurement_target(state, reconstruction_label, named)?;
+    let (id, item) = item_target(state, reconstruction_label, named)?;
     let node = state.node(id).expect("just resolved");
-    let measurement = match node.history.current_bench().get(&item) {
-        Some(sfmtool_core::bench::BenchItem::Measurement(m)) => m,
-        Some(other) => {
+    let measurement = match named_item(node, &item)? {
+        BenchItem::Measurement(measurement) => measurement,
+        other => {
             return Err(ToolError::new(another_kind_of_item(
                 &item,
                 other,
                 "a distance",
-            )))
-        }
-        None => {
-            return Err(ToolError::new(format!(
-                "Nothing on {}'s bench is called {item}.",
-                node.label
             )))
         }
     };
@@ -647,7 +433,7 @@ pub(in crate::mcp) fn get_point_reference_pixel(
     point: &crate::goto_point::PointQuery,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(reconstruction_label))?;
-    let point = super::super::resolve_point_in(state, id, point)?;
+    let point = resolve_point_in(state, id, point)?;
     let node = state.node(id).expect("just resolved");
     let reference =
         distance::reference_pixel(node.edited(), point.point).map_err(ToolError::new)?;
@@ -662,167 +448,31 @@ pub(in crate::mcp) fn get_point_reference_pixel(
     }))
 }
 
-/// `set_bench_measurement_endpoint`: move endpoint `side` of the item named,
+/// `set_bench_distance_endpoint`: move endpoint `side` of the item named,
 /// or of the focused one, to `pixel` of the camera image named
 /// ([`AppState::set_bench_distance_endpoint`]). Any pixel inside the image
 /// is taken, not only one the popup offers. The reply names the item,
 /// carries the endpoint's image and pixel as they stand after the call, and
 /// says what became of the commit ([`insert_auto_commit`]).
-pub(in crate::mcp) fn set_bench_measurement_endpoint(
+pub(in crate::mcp) fn set_bench_distance_endpoint(
     state: &mut AppState,
     reconstruction_label: &str,
     named: Option<&str>,
     side: EndpointSide,
-    selector: &super::super::CameraImageSel,
+    selector: &CameraImageSel,
     pixel: [f64; 2],
 ) -> JsonReply {
-    let (id, item) = measurement_target(state, reconstruction_label, named)?;
-    let image = super::super::resolve_camera_image(state, id, selector)?.index() as u32;
-    let mut step = None;
-    let mut reply = edit::edited(state, id, |state| {
-        state
-            .set_bench_distance_endpoint(
-                id,
-                &item,
-                side,
-                image,
-                pixel,
-                crate::bench::annotation::distance::EndpointMove::Set,
-            )
-            .map(|done| step = Some(done))
+    let (id, item) = item_target(state, reconstruction_label, named)?;
+    let image = resolve_camera_image(state, id, selector)?.index() as u32;
+    let (mut reply, step) = edited_with(state, id, |state| {
+        state.set_bench_distance_endpoint(id, &item, side, image, pixel, EndpointMove::Set)
     })?;
-    let step = step.expect("a step that succeeded said what it did");
-    let on = state.annotation_auto_commit;
-    let object = reply.as_object_mut().expect("an edit reply is an object");
-    insert_auto_commit(object, on, &step.commit, committed_row);
-    object.insert("item".into(), json!(item));
-    object.insert("endpoint".into(), json!(side.wire_name()));
-    object.insert("camera_image".into(), json!(image));
-    object.insert("pixel".into(), json!(pixel));
-    Ok(reply)
-}
-
-/// `get_measurement_auto_commit`: whether Annotation View's Auto-Commit is
-/// ticked, no arguments.
-pub(in crate::mcp) fn get_measurement_auto_commit(state: &AppState) -> JsonReply {
-    Ok(auto_commit(state))
-}
-
-/// `set_measurement_auto_commit`: tick or clear Annotation View's
-/// Auto-Commit, through the call the checkbox makes
-/// ([`AppState::set_annotation_auto_commit`]), so it writes the checkbox's
-/// row and a tick commits what the focused item holds uncommitted. The reply
-/// is the document, with `committed` naming the row that commit wrote, a
-/// measurement's or an annotation's, or `null`; a refusal of that commit is
-/// the tool's error, the setting still changed.
-pub(in crate::mcp) fn set_measurement_auto_commit(
-    state: &mut AppState,
-    enabled: bool,
-) -> JsonReply {
-    let committed = match state.set_annotation_auto_commit(enabled) {
-        Some(Ok(done)) => match done.annotation {
-            crate::annotations::AnnotationRef::Distance(_) => committed_row(&done),
-            crate::annotations::AnnotationRef::Edge(_) => super::committed_row(&done),
-        },
-        Some(Err(why)) => return Err(ToolError::new(why)),
-        None => Value::Null,
-    };
-    let mut reply = auto_commit(state);
-    reply
-        .as_object_mut()
-        .expect("the document is an object")
-        .insert("committed".into(), committed);
-    Ok(reply)
-}
-
-/// The document both Auto-Commit tools answer with, read back off the state.
-fn auto_commit(state: &AppState) -> Value {
-    json!({
-        "measurement_auto_commit": {
-            "enabled": state.annotation_auto_commit,
-        }
-    })
-}
-
-/// `delete_measurement`: *Delete* in a Measurements row's menu
-/// ([`AppState::delete_annotation`]).
-pub(in crate::mcp) fn delete_measurement(
-    state: &mut AppState,
-    reconstruction_label: &str,
-    kind: MeasurementKind,
-    index: usize,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
-    let measurement = resolve_measurement(state, id, kind, index)?;
-    edit::edited(state, id, |state| state.delete_annotation(measurement))
-}
-
-/// The measurement `kind` `index` names in node `id`, or a refusal that says
-/// how many there are.
-fn resolve_measurement(
-    state: &AppState,
-    id: ReconId,
-    kind: MeasurementKind,
-    index: usize,
-) -> Result<DistanceRef, ToolError> {
-    let node = state.node(id).expect("resolved by the caller");
-    let count = kind.count(node.edited().measurements());
-    if index >= count {
-        return Err(ToolError::new(format!(
-            "{} stores {count} {} measurement{}, so there is no measurement_index {index}",
-            node.label,
-            kind.name(),
-            if count == 1 { "" } else { "s" }
-        )));
-    }
-    Ok(match kind {
-        MeasurementKind::Distance => DistanceRef::new(id, index),
-    })
-}
-
-/// A reconstruction's `measurement_counts` block: how many measurements of
-/// each kind it stores.
-pub(in crate::mcp) fn counts(edited: &sfmtool_core::EditedReconstruction) -> Value {
-    json!({ "distance": edited.measurements().distance_measurement_count() })
-}
-
-/// One measurement as `list_measurements` lists it: its kind and index, its
-/// label, its stated distance, the Scene tree row's text, the result and each
-/// endpoint's image and pixel with whether it resolved.
-fn summary(
-    node: &SceneNode,
-    measurement: DistanceRef,
-    row: &DistanceRow,
-    resolved: &ResolvedDistanceMeasurement,
-    unit: Option<&str>,
-) -> Value {
-    let recon = node.recon();
-    // An endpoint not placed is `null`.
-    let endpoints: Vec<Value> = EndpointSide::BOTH
-        .into_iter()
-        .map(|side| {
-            let Some(e) = row.endpoint(side) else {
-                return Value::Null;
-            };
-            json!({
-                "endpoint": side.wire_name(),
-                "camera_image": e.image,
-                "camera_image_name": recon.image_set.images.get(e.image as usize).map(|i| i.name.clone()),
-                "pixel": e.pixel,
-                "resolved": distance::endpoint(resolved, side).is_ok(),
-            })
-        })
-        .collect();
-    json!({
-        "measurement_kind": measurement.kind().name(),
-        "measurement_index": measurement.index(),
-        "label": row.label,
-        "stated_distance": row.stated,
-        "unit": row.unit.name(),
-        "row_text": distance::row_text(measurement, row, resolved, unit),
-        "result": result(distance::distance_result(row, resolved, unit)),
-        "endpoints": endpoints,
-    })
+    reply.insert("item".into(), json!(item));
+    reply.insert("endpoint".into(), json!(side.wire_name()));
+    reply.insert("camera_image".into(), json!(image));
+    reply.insert("pixel".into(), json!(pixel));
+    insert_auto_commit(&mut reply, state, &step.commit);
+    Ok(Value::Object(reply))
 }
 
 /// The result block as the wire reports it.
@@ -871,30 +521,23 @@ fn result(result: DistanceResult) -> Value {
     }
 }
 
-/// One endpoint as `get_measurement` reports it: its image and pixel, and its
-/// resolution with every candidate, or the refusal's sentence.
-fn endpoint_detail(
+/// Insert what an endpoint resolves to: its `resolution` with every candidate
+/// or its `refusal`, the other `null`, and the unit its positions are in.
+fn insert_resolution(
+    vertex: &mut Map<String, Value>,
     node: &SceneNode,
-    side: EndpointSide,
-    image: u32,
-    pixel: [f64; 2],
     resolution: &Result<EndpointResolution, EndpointRefusal>,
-    unit: Option<&str>,
-) -> Value {
-    let recon = node.recon();
+) {
     let (resolution, refusal) = match resolution {
         Ok(resolution) => (Some(resolution_json(node, resolution)), None),
         Err(refusal) => (None, Some(refusal_json(refusal))),
     };
-    json!({
-        "endpoint": side.wire_name(),
-        "camera_image": image,
-        "camera_image_name": recon.image_set.images.get(image as usize).map(|i| i.name.clone()),
-        "pixel": pixel,
-        "position_unit": unit,
-        "resolution": resolution,
-        "refusal": refusal,
-    })
+    vertex.insert(
+        "position_unit".into(),
+        json!(node.recon().metadata.world_space_unit),
+    );
+    vertex.insert("resolution".into(), json!(resolution));
+    vertex.insert("refusal".into(), json!(refusal));
 }
 
 /// A resolution: the chosen candidate's index and every candidate.

@@ -561,35 +561,6 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "list_measurements",
-            description: "Every measurement one reconstruction stores, each with the reading \
-                          its Scene tree row shows: measurement_kind and measurement_index (the \
-                          handle get_measurement and select_measurement take), label, \
-                          stated_distance and its unit, row_text (the row as drawn), result, \
-                          and each endpoint's camera image, pixel and whether it resolved. The \
-                          result's state is with_unit (reconstructed_distance and error in the \
-                          measurement's own unit, error_percent, implied_scale = stated over \
-                          reconstructed) where the file declares a world_space_unit, \
-                          scene_units (scene_distance and unit_per_scene_unit, the length of \
-                          one scene unit in the measurement's unit) where it declares none, \
-                          at_infinity, refused or not_placed (with the endpoint), or \
-                          no_stated_distance (reconstructed_distance in the file's \
-                          world_space_unit, named by unit, null for scene units) for a \
-                          measurement that states none, whose stated_distance is null; an \
-                          endpoint not placed is null. Readings are in the \
-                          file's own coordinates: a display transform never scales them. \
-                          measurement_counts gives the count of each kind.",
-            kind: Read,
-            category: ToolCategory::Measurements,
-            schema: object(&[("reconstruction_label", reconstruction_label_schema())], &[]),
-            examples: vec![
-                example(
-                    "List the measurements the reconstruction stores",
-                    json!({ "reconstruction_label": DINO }),
-                ),
-            ],
-        },
-        ToolSpec {
             name: "get_measurement_scale",
             description: "The scale one reconstruction's stored distance measurements give it \
                           in a physical unit, as the Scale to Median Measurement dialog shows \
@@ -610,7 +581,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           now, null when it would run. Readings are in the file's own \
                           coordinates: a display transform never scales them.",
             kind: Read,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
@@ -626,90 +597,69 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "get_measurement",
-            description: "One measurement whole, as Annotation View shows it: \
-                          list_measurements' fields, then each endpoint with its camera image, \
-                          pixel and resolution (chosen, an index into candidates; each \
-                          candidate's point and point_id, observation, patch_coords (s, t), \
-                          position or, at infinity, direction, depth, standing alone, ranked \
-                          or excluded, exclusion, and a ranked candidate's cost factors), or \
-                          its refusal (the sentence naming the remedy, and its short form), \
-                          and median, the header's line comparing this measurement's implied \
-                          scale with the median of every measurement of its kind that states \
-                          a distance and has a reading (null with fewer than two). Name item \
-                          instead of \
-                          measurement_index for a measurement item on the bench, read live \
-                          from the item as Annotation View's edited mode reads it: the same \
-                          fields, plus item, focused and origin (the row its commit would \
-                          replace, null where it would append one); an endpoint not placed is \
-                          null, and the result's state is then not_placed; median leaves out \
-                          the item's origin.",
-            kind: Read,
-            category: ToolCategory::Measurements,
-            schema: object(
-                &[
-                    ("reconstruction_label", reconstruction_label_schema()),
-                    ("measurement_kind", measurement_kind_schema()),
-                    ("measurement_index", measurement_index_schema()),
-                    ("item", bench_item_schema()),
-                ],
-                &[],
-            ),
-            examples: vec![
-                example(
-                    "Read stored distance measurement 0, as Annotation View shows it",
-                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
-                ),
-                example(
-                    "Read the measurement item `distance #0` on the bench, with its changes not yet committed",
-                    json!({ "reconstruction_label": DINO, "item": "distance #0" }),
-                ),
-            ],
-        },
-        ToolSpec {
             name: "list_annotations",
-            description: "Every geometric annotation one reconstruction stores, a place a \
-                          person marked in the photographs that states no quantity, each as \
-                          its Scene tree row shows it: annotation_kind and annotation_index \
-                          (the handle get_annotation takes), label, row_text (the row as \
-                          drawn), vertex_count and camera_image_count, the number of \
-                          different images its vertices are in. The one kind is edge, a \
-                          polyline along an edge of the scene. annotation_counts gives the \
-                          count of each kind. These are the reconstruction's stored \
+            description: "Every annotation one reconstruction stores, the distances first and then \
+                          the edges, each kind in stored order, as its Scene tree row shows it. A \
+                          distance is a measurement, a stated length between two endpoints; an edge \
+                          is a polyline along an edge of the scene and states no quantity. Of either \
+                          kind: annotation_kind and annotation_index (the handle get_annotation and \
+                          select_annotation take), label, row_text (the row as drawn), vertex_count, \
+                          camera_image_count, the number of different images its vertices are in, \
+                          and vertices, each with vertex (its index), camera_image, \
+                          camera_image_name and pixel. A distance's vertices are its two endpoints, \
+                          0 and 1, each also with endpoint (a or b) and resolved, whether it has a \
+                          position; one not placed is null, and vertex_count is 2 all the same. A \
+                          distance also has stated_distance, its unit and result, whose state is \
+                          with_unit (reconstructed_distance and error in the distance's own unit, \
+                          error_percent, implied_scale = stated over reconstructed) where the file \
+                          declares a world_space_unit, scene_units (scene_distance and \
+                          unit_per_scene_unit, the length of one scene unit in the distance's unit) \
+                          where it declares none, at_infinity, refused or not_placed (with the \
+                          endpoint), or no_stated_distance (reconstructed_distance in the file's \
+                          world_space_unit, named by unit, null for scene units) for a distance that \
+                          states none, whose stated_distance is null. Readings are in the file's own \
+                          coordinates: a display transform never scales them. annotation_counts \
+                          gives the count of each kind. These are the reconstruction's stored \
                           annotations, not the annotations of a tool in tools/list.",
             kind: Read,
             category: ToolCategory::Annotations,
             schema: object(&[("reconstruction_label", reconstruction_label_schema())], &[]),
             examples: vec![
                 example(
-                    "List the edges the reconstruction stores",
+                    "List the distances and edges the reconstruction stores",
                     json!({ "reconstruction_label": DINO }),
                 ),
             ],
         },
         ToolSpec {
             name: "get_annotation",
-            description: "One stored annotation whole, as the file stores it: \
-                          list_annotations' fields, then for an edge its vertices in order, \
-                          each with vertex (its index in the edge), camera_image and \
-                          camera_image_name, pixel (x, y in that image, top-left origin), \
-                          tangent (tx, ty, the edge's unit direction at the vertex in that \
-                          image's pixel axes, pointing the way the vertex index increases), \
-                          and surface_left and surface_right, whether there is a surface to \
-                          the left and to the right of the edge there, left and right being \
-                          a driver's when driving along the tangent on the image. It gives \
-                          no 3D position. Name item instead of annotation_index for an \
-                          annotation item on the bench, read as the item holds it: item, \
-                          kind, focused, annotation_kind, origin (the row its commit would \
-                          replace, null where it would append one), label, counts (vertices \
-                          and camera_images) and the same vertices, each pixel as the item's \
-                          own float64. A vertex of an item also carries offered_tangent, the \
-                          tangent the viewer works out for it from its neighbours in its own \
-                          image: tangent and from (next_vertex, previous_vertex or bisector) \
-                          with reason null, or tangent and from null and reason the sentence \
-                          that says why none is offered (no neighbour in its image at another \
-                          pixel, or the edge doubles back there). It is an offer, not what the \
-                          vertex holds; set_bench_edge_vertex_tangent takes it.",
+            description: "One annotation whole, as Annotation View shows it: list_annotations' \
+                          fields, with more in each of its vertices. A distance's endpoint has \
+                          resolution (chosen, an index into candidates; each candidate's point and \
+                          point_id, observation, patch_coords (s, t), position or, at infinity, \
+                          direction, depth, standing alone, ranked or excluded, exclusion, and a \
+                          ranked candidate's cost factors) or refusal (the sentence naming the \
+                          remedy, and its short form), the other null, and position_unit; and beside \
+                          its vertices a distance has median, the header's line comparing its \
+                          implied scale with the median of every distance that states a length and \
+                          has a reading (null with fewer than two). An edge's vertex has tangent \
+                          (tx, ty, the edge's unit direction at the vertex in that image's pixel \
+                          axes, pointing the way the vertex index increases), and surface_left and \
+                          surface_right, whether there is a surface to the left and to the right of \
+                          the edge there, left and right being a driver's when driving along the \
+                          tangent on the image; an edge has no 3D position. Name a stored annotation \
+                          with annotation_kind and annotation_index together, or with item an \
+                          annotation item on the bench, read live as the item stands there: the same \
+                          fields, with item, kind (annotation), focused and origin (the row its \
+                          commit would replace, null where it would append one) in place of \
+                          annotation_index and row_text. A distance item's median leaves out its \
+                          origin. An edge item's vertex also carries offered_tangent, the tangent \
+                          the viewer works out for it from its neighbours in its own image: tangent \
+                          and from (next_vertex, previous_vertex or bisector) with reason null, or \
+                          tangent and from null and reason the sentence that says why none is \
+                          offered (no neighbour in its image at another pixel, or the edge doubles \
+                          back there). It is an offer, not what the vertex holds; \
+                          set_bench_edge_vertex_tangent takes it.",
             kind: Read,
             category: ToolCategory::Annotations,
             schema: object(
@@ -724,17 +674,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             examples: vec![
                 example(
                     "Read stored edge 0 with its vertices",
-                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                    json!({ "reconstruction_label": DINO, "annotation_kind": "edge", "annotation_index": 0 }),
                 ),
                 example(
-                    "Read the annotation item `edge #0` on the bench",
-                    json!({ "reconstruction_label": DINO, "item": "edge #0" }),
+                    "Read the item `distance #0` on the bench, with its changes not yet committed",
+                    json!({ "reconstruction_label": DINO, "item": "distance #0" }),
                 ),
             ],
         },
         ToolSpec {
-            name: "get_measurement_endpoint_views",
-            description: "The other images that show the place one endpoint of a measurement \
+            name: "get_distance_endpoint_views",
+            description: "The other images that show the place one endpoint of a distance \
                           item names, as Annotation View's Switch image… popup lists them: \
                           for each observation in the endpoint's image whose square holds its \
                           pixel (chosen or not), every other observation of that point, at \
@@ -754,9 +704,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           button's words, where the endpoint is not placed or has no position. \
                           Naming no item reads the focused one. \
                           Pass a view's camera_image and pixel to \
-                          set_bench_measurement_endpoint to make the switch.",
+                          set_bench_distance_endpoint to make the switch.",
             kind: Read,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[
@@ -787,7 +737,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           point's track), camera_image, camera_image_name and pixel. Refused, \
                           in the menu entries' words, for a point with no patch frame, with no \
                           reference observation, or at infinity. Pass camera_image and pixel to \
-                          set_bench_measurement_endpoint to place an endpoint there.",
+                          set_bench_distance_endpoint to place an endpoint there.",
             kind: Read,
             category: ToolCategory::CameraImagesIntrinsicsAndPoints,
             schema: object(
@@ -1195,17 +1145,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_bench",
-            description: "The bench beside one reconstruction: every item on it by label, with \
-                          its kind (track, measurement or annotation), for a track the stage \
-                          it is at, the point it came from where it came from one and its \
-                          observation and verdict counts, for a measurement its \
-                          measurement_kind, origin, label and placed endpoint count, for an \
-                          annotation its annotation_kind, origin (the stored row its commit \
-                          would replace, or null), label and its counts of vertices and of \
-                          the camera_images they are in, and focused_item: the \
-                          focused item's label when it is on this bench, else null. The bench is a place beside the reconstruction rather \
-                          than part of it — nothing on it is saved, and a commit is how it \
-                          reaches the file.",
+            description: "The bench beside one reconstruction: every item on it by label, with its \
+                          kind (track or annotation), for a track the stage it is at, the point it \
+                          came from where it came from one and its observation and verdict counts, \
+                          for an annotation its annotation_kind (distance or edge), origin (the \
+                          stored row its commit would replace, or null), label and its counts of \
+                          vertices and of the camera_images they are in, with placed_endpoints, how \
+                          many of its two endpoints are placed, for a distance, and focused_item: \
+                          the focused item's label when it is on this bench, else null. The bench is \
+                          a place beside the reconstruction rather than part of it — nothing on it \
+                          is saved, and a commit is how it reaches the file.",
             kind: Read,
             category: ToolCategory::Bench,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),

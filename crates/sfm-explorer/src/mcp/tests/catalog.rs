@@ -119,10 +119,6 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         ),
         ("select_point", json!({ "point": 0 })),
         (
-            "list_measurements",
-            json!({ "reconstruction_label": "alpha" }),
-        ),
-        (
             "list_annotations",
             json!({ "reconstruction_label": "alpha" }),
         ),
@@ -135,19 +131,11 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha", "unit": "mm" }),
         ),
         (
-            "get_measurement",
-            json!({ "measurement_kind": "distance", "measurement_index": 0 }),
-        ),
-        (
-            "select_measurement",
-            json!({ "measurement_index": 0, "vertex": 1 }),
-        ),
-        (
             "select_annotation",
             json!({ "annotation_kind": "edge", "annotation_index": 0, "vertex": 1 }),
         ),
         (
-            "get_measurement_endpoint_views",
+            "get_distance_endpoint_views",
             json!({ "reconstruction_label": "alpha", "endpoint": "a" }),
         ),
         (
@@ -223,16 +211,12 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha", "points": [0, 1] }),
         ),
         (
-            "delete_measurement",
-            json!({ "reconstruction_label": "alpha", "measurement_index": 0 }),
-        ),
-        (
             "delete_annotation",
-            json!({ "reconstruction_label": "alpha", "annotation_index": 0 }),
+            json!({ "reconstruction_label": "alpha", "annotation_kind": "edge", "annotation_index": 0 }),
         ),
         (
             "put_annotation_on_bench",
-            json!({ "reconstruction_label": "alpha", "annotation_index": 0 }),
+            json!({ "reconstruction_label": "alpha", "annotation_kind": "edge", "annotation_index": 0 }),
         ),
         (
             "create_bench_edge",
@@ -300,33 +284,21 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha", "label": "rim" }),
         ),
         (
-            "put_measurement_on_bench",
-            json!({ "reconstruction_label": "alpha", "measurement_index": 0 }),
-        ),
-        (
-            "create_bench_measurement",
+            "create_bench_distance",
             json!({
                 "reconstruction_label": "alpha",
                 "camera_image": 0,
                 "pixel": [12.5, 40.0],
             }),
         ),
-        ("get_measurement_auto_commit", json!({})),
-        ("set_measurement_auto_commit", json!({ "enabled": false })),
+        ("get_annotation_auto_commit", json!({})),
+        ("set_annotation_auto_commit", json!({ "enabled": false })),
         (
-            "commit_bench_measurement",
-            json!({ "reconstruction_label": "alpha" }),
-        ),
-        (
-            "set_bench_measurement_label",
-            json!({ "reconstruction_label": "alpha", "label": "paw width" }),
-        ),
-        (
-            "set_bench_measurement_distance",
+            "set_bench_stated_distance",
             json!({ "reconstruction_label": "alpha", "distance": "4.2 cm" }),
         ),
         (
-            "set_bench_measurement_endpoint",
+            "set_bench_distance_endpoint",
             json!({
                 "reconstruction_label": "alpha",
                 "endpoint": "b",
@@ -1187,23 +1159,60 @@ fn schema_driven_unknown_argument_errors_remain_compatible() {
     );
 }
 
-/// Both tools that set a stored label state the format's rule: the schema has
+/// The names a tool had when a distance and an edge each had their own are
+/// refused as names of no tool, and so is a stored annotation named by the
+/// old arguments: no alias, and no kind to fall back on.
+#[test]
+fn the_measurement_tools_of_before_are_no_tools() {
+    for name in [
+        "list_measurements",
+        "get_measurement",
+        "get_measurement_endpoint_views",
+        "get_measurement_auto_commit",
+        "set_measurement_auto_commit",
+        "select_measurement",
+        "delete_measurement",
+        "put_measurement_on_bench",
+        "create_bench_measurement",
+        "commit_bench_measurement",
+        "set_bench_measurement_label",
+        "set_bench_measurement_distance",
+        "set_bench_measurement_endpoint",
+    ] {
+        assert_eq!(
+            tools::parse(name, None).expect_err("no such tool").0,
+            format!(
+                "There is no tool named \"{name}\". Call tools/list for what this viewer offers."
+            )
+        );
+    }
+    let old = json!({ "measurement_kind": "distance", "measurement_index": 0 });
+    let error = tools::parse("get_annotation", old.as_object()).expect_err("no such argument");
+    assert!(
+        error.0.starts_with(
+            "get_annotation has no argument \"measurement_index\", \"measurement_kind\""
+        ) || error.0.starts_with(
+            "get_annotation has no argument \"measurement_kind\", \"measurement_index\""
+        ),
+        "{error}"
+    );
+}
+
+/// The tool that sets a stored label states the format's rule: the schema has
 /// its longest length, and the description, which spells the number out, the
 /// same one.
 #[test]
-fn the_label_tools_state_the_format_s_limit() {
+fn the_label_tool_states_the_format_s_limit() {
     let limit = sfmtool_core::STORED_LABEL_MAX_CHARACTERS;
-    for tool in ["set_bench_annotation_label", "set_bench_measurement_label"] {
-        let spec = tools::catalog()
-            .iter()
-            .find(|spec| spec.name == tool)
-            .expect("a tool in the catalog");
-        let label = &spec.schema["properties"]["label"];
-        assert_eq!(label["maxLength"], json!(limit), "{tool}");
-        assert_eq!(label["minLength"], json!(1), "{tool}");
-        let stated = format!("more than {limit} characters");
-        assert!(spec.description.contains(&stated), "{tool}");
-    }
+    let spec = tools::catalog()
+        .iter()
+        .find(|spec| spec.name == "set_bench_annotation_label")
+        .expect("a tool in the catalog");
+    let label = &spec.schema["properties"]["label"];
+    assert_eq!(label["maxLength"], json!(limit));
+    assert_eq!(label["minLength"], json!(1));
+    let stated = format!("more than {limit} characters");
+    assert!(spec.description.contains(&stated));
 }
 
 /// A whole number below its schema's `"minimum"` is refused at the parse, and
@@ -1758,13 +1767,11 @@ fn only_the_reads_are_annotated_read_only() {
             "get_point",
             "find_points",
             "get_point_reference_pixel",
-            "list_measurements",
             "get_measurement_scale",
-            "get_measurement",
-            "get_measurement_endpoint_views",
-            "get_measurement_auto_commit",
             "list_annotations",
             "get_annotation",
+            "get_distance_endpoint_views",
+            "get_annotation_auto_commit",
             "get_op_values",
             "get_fill_surface_gaps_report",
             "get_choice_settings",
@@ -1782,16 +1789,16 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Thirty-four JSON reads, the one read that hands back a picture,
-    // one hundred and six writes, six input tools, the two that write a file, the one
+    // Thirty-two JSON reads, the one read that hands back a picture,
+    // one hundred and one writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 151, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 144, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        106
+        101
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

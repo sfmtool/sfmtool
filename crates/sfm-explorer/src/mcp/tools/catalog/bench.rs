@@ -266,7 +266,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reconstruction does not refuse it. It selects the item's \
                           reconstruction and its origin point, or clears the point selection \
                           when the item has none; an annotation item, a \
-                          measurement or an edge, instead selects its origin, the stored \
+                          distance or an edge, instead selects its origin, the stored \
                           annotation it came from, or \
                           clears that selection when it has none, and leaves the point \
                           selection alone. The reply \
@@ -1165,34 +1165,37 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "put_annotation_on_bench",
-            description: "Put a stored annotation on the bench and focus it, as a double-click \
-                          on its Scene tree Annotations row does, without raising \
-                          Annotation View: one version labelled like \
-                          \"Put edge #2 on the bench\", the item labelled by its kind and row \
-                          (edge #2, with a suffix where another item holds that) and listed \
-                          under Bench Annotations. The annotation is selected first. Where an \
-                          item on the bench already came from that row, that item is focused \
-                          and no version is pushed (changed: false). Allowed on a sift_files \
-                          reconstruction, whose bench is view-only. The reply names the item; \
-                          get_annotation with item reads it, commit_bench_annotation writes it \
-                          back and discard_bench_item takes it off the bench. The step tools \
-                          edit it: add_bench_edge_vertex, set_bench_edge_vertex, \
+            description: "Put a stored annotation, a distance or an edge, on the bench and focus it, \
+                          as a double-click on its row in the Scene tree does, without raising \
+                          Annotation View or moving a view to frame a distance: one version labelled \
+                          like \"Put edge #2 on the bench\", the item labelled by its kind and row \
+                          (edge #2, distance #0, with a suffix where another item holds that) and \
+                          listed on the bench. The annotation is selected first. Where an item on \
+                          the bench already came from that row, that item is focused and no version \
+                          is pushed (changed: false). Allowed on a sift_files reconstruction, whose \
+                          bench is view-only: the item can be viewed and every step that edits it is \
+                          refused. The reply names the item; get_annotation with item reads it, \
+                          commit_bench_annotation writes it back and discard_bench_item takes it off \
+                          the bench. set_bench_annotation_label edits either kind; \
+                          set_bench_stated_distance and set_bench_distance_endpoint edit a distance; \
+                          add_bench_edge_vertex, set_bench_edge_vertex, \
                           set_bench_edge_vertex_tangent, set_bench_edge_vertex_sides, \
-                          set_bench_edge_sides, reverse_bench_edge, remove_bench_edge_vertex \
-                          and set_bench_annotation_label.",
+                          set_bench_edge_sides, reverse_bench_edge and remove_bench_edge_vertex edit \
+                          an edge.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
-                &[("annotation_kind", annotation_kind_schema())],
+                &[],
                 &[
                     ("reconstruction_label", edited_label_schema()),
+                    ("annotation_kind", annotation_kind_schema()),
                     ("annotation_index", annotation_index_schema()),
                 ],
             ),
             examples: vec![
                 example(
                     "Put stored edge 0 on the bench, as the item `edge #0`",
-                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                    json!({ "reconstruction_label": DINO, "annotation_kind": "edge", "annotation_index": 0 }),
                 ),
             ],
         },
@@ -1213,7 +1216,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           image; both are required and at least one is true. The item has no \
                           stored row behind it, so its commit appends one, and a stored edge \
                           has at least two vertices: add_bench_edge_vertex adds the second, \
-                          and with Auto-Commit ticked (get_measurement_auto_commit; on by \
+                          and with Auto-Commit ticked (get_annotation_auto_commit; on by \
                           default) that step writes the edge, or else \
                           commit_bench_annotation does. Refused, in the step's words, \
                           for a pixel outside [0, width) x [0, height) of the image, a \
@@ -1259,27 +1262,26 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "commit_bench_annotation",
-            description: "Write an annotation item into the reconstruction as one version: \
-                          the row its origin names at the cursor is replaced, labelled like \
-                          \"Committed edge #2 in dino\", and where it names none (the item is \
-                          new, or its row was deleted) a row is appended, labelled like \
-                          \"Added edge #4 in dino\". Only the annotations change: no point \
-                          index moves. Refused, in the step's words, for an edge with fewer \
-                          than two vertices, a label the file does not store (the rule is \
-                          set_bench_annotation_label's), a \
-                          vertex's image past the image set or its pixel outside its image, \
-                          on a sift_files reconstruction (view-only bench) and while a \
-                          background task or a camera model proposal holds the node. The item \
-                          stays on the bench, seated on the row written, which becomes the \
-                          selected annotation; the reply names it as annotation, with \
-                          annotation_kind, annotation_index and replaced. A commit onto a row \
-                          that already holds exactly what the item holds pushes no version \
-                          and answers changed: false. Naming no item commits the focused one. \
-                          Annotation View's Commit does the same for the item it shows. \
-                          With Auto-Commit ticked each step tool of an edge commits the item \
-                          already, so this is for an item that holds what its row does not: \
-                          one edited with Auto-Commit clear, or whose step's commit was \
-                          refused, or whose row was deleted or undone.",
+            description: "Write an annotation item, a distance or an edge, into the reconstruction \
+                          as one version, as Annotation View's Commit does: the row its origin names \
+                          at the cursor is replaced, labelled like \"Committed edge #2 in dino\", \
+                          and where it names none (the item is new, or its row was deleted) a row is \
+                          appended, labelled like \"Added edge #4 in dino\". Only the rows of its \
+                          kind change: no point index moves. A distance's endpoint not placed and a \
+                          length not stated are written as absent. Refused, in the step's words, for \
+                          an edge with fewer than two vertices, a label the file does not store (the \
+                          rule is set_bench_annotation_label's), a placed vertex's image past the \
+                          image set or its pixel outside its image, on a sift_files reconstruction \
+                          (view-only bench) and while a background task or a camera model proposal \
+                          holds the node. The item stays on the bench, seated on the row written, \
+                          which becomes the selected annotation; the reply names it as annotation, \
+                          with annotation_kind, annotation_index and replaced. A commit onto a row \
+                          that already holds exactly what the item holds pushes no version and \
+                          answers changed: false. Naming no item commits the focused one. With \
+                          Auto-Commit ticked (get_annotation_auto_commit) each step commits the item \
+                          already, so this is for an item that holds what its row does not: one \
+                          edited with Auto-Commit clear, or whose step's commit was refused, or \
+                          whose row was deleted or undone.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1297,7 +1299,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "add_bench_edge_vertex",
             description: "Add a vertex to an edge item on the bench: one version labelled \
                           like \"Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, 230.5)\". \
-                          With Auto-Commit ticked (get_measurement_auto_commit; on by \
+                          With Auto-Commit ticked (get_annotation_auto_commit; on by \
                           default) the item is also committed in the same version, as \
                           commit_bench_annotation does, the label gaining \" and committed \
                           edge #1 in dino\" (or \" and added edge #4 in dino\", as the second \
@@ -1606,20 +1608,26 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_bench_annotation_label",
-            description: "Set an annotation item's own label, the one the file stores and \
-                          the Scene tree's Annotations row shows, as one version labelled \
-                          like \"Set the label of edge #1 to \"rim\"\". With Auto-Commit \
-                          ticked the item is committed with the step, and the reply says \
-                          so, as add_bench_edge_vertex does. It is not the item's bench \
-                          label, which rename_bench_item changes. Labels need not be \
-                          unique, and the text is kept as given. The label the item has \
-                          already pushes no version (changed: false). Refused for a label \
-                          that is empty or only white space, has more than 512 characters, or \
-                          holds a control character (a newline, a tab, a NUL) or a line \
-                          break, on a sift_files reconstruction \
-                          and while a background task holds the node. The reply names the \
-                          item and carries annotation_label and vertex_count. Naming no \
-                          item acts on the focused one.",
+            description: "Set an annotation item's own label, of either kind, the one the file \
+                          stores and its row in the Scene tree shows, as Annotation View's label \
+                          field does: one version labelled like \"Set the label of edge #1 to \
+                          \"rim\"\". With Auto-Commit ticked (get_annotation_auto_commit; on by \
+                          default) the item is also committed in the same version, as \
+                          commit_bench_annotation does, the label gaining \" and committed edge #1 \
+                          in dino\" (or \" and added edge #4 in dino\"), so one undo takes back \
+                          both; with it cleared the reconstruction is left alone until the item is \
+                          committed. The reply carries auto_commit, committed (the row, with \
+                          annotation_kind, annotation_index and replaced, or null) and, where the \
+                          commit was refused, commit_refused with the sentence, the step then \
+                          standing on the bench alone. It is not the item's bench label, which \
+                          rename_bench_item changes. Labels need not be unique, and the text is kept \
+                          as given. The label the item has already pushes no version (changed: \
+                          false). Refused for a label that is empty or only white space, has more \
+                          than 512 characters, or holds a control character (a newline, a tab, a \
+                          NUL) or a line break, on a sift_files reconstruction (view-only bench) and \
+                          while a background task holds the node. The reply names the item and \
+                          carries annotation_label and vertex_count. Naming no item acts on the \
+                          focused one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1640,47 +1648,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "put_measurement_on_bench",
-            description: "Put a stored measurement on the bench and focus it, as a double-click \
-                          on its Scene tree Measurements row does, without raising Annotation \
-                          View or framing the measurement: one version labelled like \"Put \
-                          distance #2 on the bench\", the item labelled by its kind and row \
-                          (distance #2, with a suffix where another item holds that). The \
-                          measurement is selected first. Where an item on the bench already came \
-                          from that row, that item is focused and no version is pushed \
-                          (changed: false). Allowed on a sift_files reconstruction, whose bench \
-                          is view-only: the item can be viewed and every step that edits it is \
-                          refused. The reply names the item.",
-            kind: Write,
-            category: ToolCategory::Measurements,
-            schema: object(
-                &[("measurement_kind", measurement_kind_schema())],
-                &[
-                    ("reconstruction_label", edited_label_schema()),
-                    ("measurement_index", measurement_index_schema()),
-                ],
-            ),
-            examples: vec![
-                example(
-                    "Put distance measurement 0 on the bench, as the item `distance #0`",
-                    json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
-                ),
-            ],
-        },
-        ToolSpec {
-            name: "create_bench_measurement",
-            description: "Start a new distance measurement on the bench and focus it, as New \
+            name: "create_bench_distance",
+            description: "Start a new distance on the bench and focus it, as New \
                           Measurement from Here in Image Detail's context menu does, without \
                           raising Annotation View: one version labelled like \"Put distance \
                           from IMG_0042@142,198 on the bench\", the item holding endpoint A at \
                           the pixel of the camera image named and nothing else, and labelled \
                           distance from <image stem>@<rounded pixel> (with a suffix where \
                           another item holds that); its own label is measurement N, the first \
-                          N from 1 that no stored distance measurement and no measurement item \
+                          N from 1 that no stored distance and no distance item \
                           holds. It has no stored row behind it, so its commit appends one, \
                           with endpoint B and the stated distance absent until \
-                          set_bench_measurement_endpoint and set_bench_measurement_distance \
-                          give them. With Auto-Commit ticked (get_measurement_auto_commit; on \
+                          set_bench_distance_endpoint and set_bench_stated_distance \
+                          give them. With Auto-Commit ticked (get_annotation_auto_commit; on \
                           by default) that row is appended in the same version, labelled like \
                           \"Put distance from IMG_0042@142,198 on the bench and added distance \
                           #5 in dino\", and each later step commits the item again. To \
@@ -1691,11 +1671,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the image, on a sift_files reconstruction (view-only bench) and while \
                           a background task holds the node. The reply names the item, carries \
                           camera_image and pixel, and carries auto_commit, committed (the row \
-                          appended, with measurement_kind, measurement_index and replaced, or \
+                          appended, with annotation_kind, annotation_index and replaced, or \
                           null) and, where the commit was refused, commit_refused with the \
                           sentence.",
             kind: Write,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(
                 &[],
                 &[
@@ -1716,38 +1696,36 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "get_measurement_auto_commit",
-            description: "Whether Annotation View's Auto-Commit checkbox is ticked: whether \
-                          each set_bench_measurement_* step and create_bench_measurement \
-                          commit the measurement item, and each step tool of an edge the \
-                          annotation item, into the reconstruction in the same version as \
-                          the step. One setting for both kinds. On by default, and it \
-                          lives only as long as the session.",
+            name: "get_annotation_auto_commit",
+            description: "Whether Annotation View's Auto-Commit checkbox is ticked: whether each \
+                          step on an annotation item, a distance or an edge, also commits it into \
+                          the reconstruction in the same version as the step, a new item's first \
+                          step included. One setting for both kinds. On by default, and it lives \
+                          only as long as the session.",
             kind: ToolKind::Read,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(&[], &[]),
             examples: vec![
                 example("Read whether Annotation View's Auto-Commit is ticked", json!({})),
             ],
         },
         ToolSpec {
-            name: "set_measurement_auto_commit",
-            description: "Tick or clear Annotation View's Auto-Commit checkbox, which writes \
-                          the same Action Log entry the checkbox does (\"Auto-Commit on\", \
-                          \"Auto-Commit off\"). Ticked, each set_bench_measurement_* step and \
-                          create_bench_measurement also commit the item in the same version, \
-                          and so does each step tool of an edge (add_bench_edge_vertex, \
-                          set_bench_edge_vertex and the others) where the edge has two or \
-                          more vertices; cleared, they leave the reconstruction alone until \
-                          commit_bench_measurement or commit_bench_annotation. Ticking it \
-                          commits the focused annotation item, a measurement or an edge, at once \
-                          where it holds what its row does not and its commit is \
-                          not refused, as the checkbox does. The reply is the document \
-                          get_measurement_auto_commit returns, with committed naming the row \
-                          that commit wrote, as measurement_kind and measurement_index or as \
-                          annotation_kind and annotation_index, with replaced, or null.",
+            name: "set_annotation_auto_commit",
+            description: "Tick or clear Annotation View's Auto-Commit checkbox, which writes the \
+                          same Action Log entry the checkbox does (\"Auto-Commit on\", \"Auto-Commit \
+                          off\"). Ticked, each step on an annotation item, a distance or an edge, \
+                          also commits the item in the same version (create_bench_distance, \
+                          set_bench_stated_distance, set_bench_distance_endpoint, \
+                          set_bench_annotation_label and each step tool of an edge, where the edge \
+                          has two or more vertices); cleared, the steps leave the reconstruction \
+                          alone until commit_bench_annotation. Ticking it commits the focused \
+                          annotation item at once where it holds what its row does not and its \
+                          commit is not refused, as the checkbox does. The reply is the document \
+                          get_annotation_auto_commit returns, with committed naming the row that \
+                          commit wrote, by annotation_kind and annotation_index with replaced, or \
+                          null.",
             kind: Write,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(
                 &[],
                 &[(
@@ -1757,97 +1735,22 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "Clear Auto-Commit, so the steps on measurements and edges leave the reconstruction alone until a commit",
+                    "Clear Auto-Commit, so the steps on distances and edges leave the reconstruction alone until a commit",
                     json!({ "enabled": false }),
                 ),
             ],
         },
         ToolSpec {
-            name: "commit_bench_measurement",
-            description: "Write a measurement item into the reconstruction as one version, as \
-                          Annotation View's Commit does: the row its origin names at the \
-                          cursor is replaced, and where it names none (the item's row was \
-                          deleted) a row is appended. Only the measurements change: no point \
-                          index moves. An endpoint not placed and no stated distance are \
-                          written as absent. Refused, in the panel's words, for a label the \
-                          file does not store (the rule is set_bench_measurement_label's), \
-                          a placed endpoint's image past the \
-                          image set or its pixel outside its image, on a sift_files \
-                          reconstruction (view-only bench) and while a background task holds \
-                          the node. The item stays on \
-                          the bench, seated on the row written, which becomes the selected \
-                          measurement; the reply names it with replaced. A commit onto a row \
-                          that already holds exactly what the item holds pushes no version \
-                          and answers changed: false. Naming no item commits the focused one. \
-                          With Auto-Commit ticked each set_bench_measurement_* step and \
-                          create_bench_measurement commit the item already, so this is for an \
-                          item that holds what its row does not: one whose step's commit was \
-                          refused, or whose row was deleted or undone.",
-            kind: Write,
-            category: ToolCategory::Measurements,
-            schema: object(
-                &[("item", bench_item_schema())],
-                &[("reconstruction_label", edited_label_schema())],
-            ),
-            examples: vec![
-                example(
-                    "Write the item `distance #0` into the reconstruction",
-                    json!({ "reconstruction_label": DINO, "item": "distance #0" }),
-                ),
-            ],
-        },
-        ToolSpec {
-            name: "set_bench_measurement_label",
-            description: "Set a measurement item's own label, the text the file stores for \
-                          the measurement, as Annotation View's label field does: one bench \
-                          version labelled like \"Set the label of distance #2 to \\\"paw \
-                          width\\\"\". With Auto-Commit ticked (get_measurement_auto_commit; on by default) the item is \
-                          also committed in the same version, as commit_bench_measurement \
-                          does, the label gaining \" and committed distance #2 in dino\" (or \
-                          \" and added distance #4 in dino\"), so one undo takes back both; \
-                          with it cleared the reconstruction is left alone until the item is \
-                          committed. The reply carries auto_commit, committed (the row the \
-                          item was committed under, with measurement_kind, measurement_index \
-                          and replaced, or null) and, where the commit was refused and the \
-                          step stands on the bench alone, commit_refused with the sentence. The label is kept as given, and refused where it is \
-                          empty or only white space, has more than 512 characters, or holds a \
-                          control character (a newline, a tab, a NUL) or a line break; it \
-                          is not the item's \
-                          name on the bench, which rename_bench_item sets. A label the \
-                          item holds already pushes no version (changed: false). Refused on a \
-                          sift_files reconstruction (view-only bench) and while a background \
-                          task holds the node. Naming no item sets the focused one's. The reply \
-                          names the item and carries measurement_label.",
-            kind: Write,
-            category: ToolCategory::Measurements,
-            schema: object(
-                &[("item", bench_item_schema())],
-                &[
-                    ("reconstruction_label", edited_label_schema()),
-                    (
-                        "label",
-                        stored_label_schema("The measurement's label"),
-                    ),
-                ],
-            ),
-            examples: vec![
-                example(
-                    "Label the item `distance #0` \"toy length\"",
-                    json!({ "reconstruction_label": DINO, "item": "distance #0", "label": "toy length" }),
-                ),
-            ],
-        },
-        ToolSpec {
-            name: "set_bench_measurement_distance",
-            description: "Set a measurement item's stated distance, as Annotation View's \
+            name: "set_bench_stated_distance",
+            description: "Set a distance item's stated distance, as Annotation View's \
                           stated distance field does: one bench version labelled like \"Set the \
-                          stated distance of distance #2 to 4.2 cm\". With Auto-Commit ticked (get_measurement_auto_commit; on by default) the item is \
-                          also committed in the same version, as commit_bench_measurement \
+                          stated distance of distance #2 to 4.2 cm\". With Auto-Commit ticked (get_annotation_auto_commit; on by default) the item is \
+                          also committed in the same version, as commit_bench_annotation \
                           does, the label gaining \" and committed distance #2 in dino\" (or \
                           \" and added distance #4 in dino\"), so one undo takes back both; \
                           with it cleared the reconstruction is left alone until the item is \
                           committed. The reply carries auto_commit, committed (the row the \
-                          item was committed under, with measurement_kind, measurement_index \
+                          item was committed under, with annotation_kind, annotation_index \
                           and replaced, or null) and, where the commit was refused and the \
                           step stands on the bench alone, commit_refused with the sentence. The distance is a \
                           number with an optional unit suffix, read as the field reads one \
@@ -1861,7 +1764,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           pushes no version (changed: false). Naming no item sets the focused \
                           one's. The reply names the item and carries stated_distance and unit.",
             kind: Write,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[
@@ -1887,20 +1790,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "set_bench_measurement_endpoint",
-            description: "Move one endpoint of a measurement item to a pixel of a camera \
+            name: "set_bench_distance_endpoint",
+            description: "Move one endpoint of a distance item to a pixel of a camera \
                           image: one bench version labelled like \"Moved endpoint A of \
                           distance #2 to IMG_0004.jpg (412.3, 230.5)\" (\"Set endpoint B of \
-                          ...\" for an endpoint not placed). With Auto-Commit ticked (get_measurement_auto_commit; on by default) the item is \
-                          also committed in the same version, as commit_bench_measurement \
+                          ...\" for an endpoint not placed). With Auto-Commit ticked (get_annotation_auto_commit; on by default) the item is \
+                          also committed in the same version, as commit_bench_annotation \
                           does, the label gaining \" and committed distance #2 in dino\" (or \
                           \" and added distance #4 in dino\"), so one undo takes back both; \
                           with it cleared the reconstruction is left alone until the item is \
                           committed. The reply carries auto_commit, committed (the row the \
-                          item was committed under, with measurement_kind, measurement_index \
+                          item was committed under, with annotation_kind, annotation_index \
                           and replaced, or null) and, where the commit was refused and the \
                           step stands on the bench alone, commit_refused with the sentence. Any pixel inside the image is \
-                          taken, not only one get_measurement_endpoint_views offers; the \
+                          taken, not only one get_distance_endpoint_views offers; the \
                           endpoint's point, texel and position follow from the image and \
                           pixel, so none of them is set. Refused, in the commit's words, for \
                           a pixel outside [0, width) x [0, height) of the image, on a \
@@ -1910,7 +1813,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           one's. The reply names the item and carries endpoint, camera_image \
                           and pixel.",
             kind: Write,
-            category: ToolCategory::Measurements,
+            category: ToolCategory::Annotations,
             schema: object(
                 &[("item", bench_item_schema())],
                 &[

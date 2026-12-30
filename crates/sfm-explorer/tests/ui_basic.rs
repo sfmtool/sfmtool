@@ -2932,7 +2932,7 @@ fn wait_for_measurements(viewer: &McpViewer, count: u64) -> String {
     loop {
         let scene = viewer.call("get_scene", json!({}));
         let entry = &scene["structuredContent"]["scene"][0];
-        if entry["measurement_counts"]["distance"].as_u64() == Some(count) {
+        if entry["annotation_counts"]["distance"].as_u64() == Some(count) {
             return entry["label"].as_str().expect("a label").to_string();
         }
         assert!(
@@ -3033,7 +3033,7 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     );
     let bench = viewer.ok("get_bench", json!({ "reconstruction_label": label }));
     assert_eq!(bench["focused_item"], "distance #0", "{bench}");
-    assert_eq!(bench["items"][0]["kind"], "measurement", "{bench}");
+    assert_eq!(bench["items"][0]["kind"], "annotation", "{bench}");
     viewer.wait_for(
         json!({ "panel_name": "annotation_view" }),
         "Annotation View never drew the item",
@@ -3052,8 +3052,8 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     // Delete the stored row; the item stays on the bench with no row to
     // replace, so Commit adds it back after the one row left.
     viewer.ok(
-        "delete_measurement",
-        json!({ "reconstruction_label": label, "measurement_index": 0 }),
+        "delete_annotation",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 0 }),
     );
     wait_for_measurements(&viewer, 1);
     let commit = viewer.wait_for(
@@ -3077,10 +3077,10 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
         "{scene}"
     );
     let item = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     );
-    assert_eq!(item["origin"], json!({ "measurement_index": 1 }), "{item}");
+    assert_eq!(item["origin"], json!({ "annotation_index": 1 }), "{item}");
 }
 
 /// A copy of the seoul_bull ground truth storing two edges, in a temporary
@@ -3184,13 +3184,13 @@ fn the_scene_tree_lists_the_stored_edges_and_a_click_selects_one() {
     let listed = viewer.ok("list_annotations", json!({ "reconstruction_label": label }));
     assert_eq!(
         listed["annotation_counts"],
-        json!({ "edge": 2 }),
+        json!({ "distance": 0, "edge": 2 }),
         "{listed}"
     );
     assert_eq!(listed["annotations"][0]["label"], "ridge", "{listed}");
     let one = viewer.ok(
         "get_annotation",
-        json!({ "reconstruction_label": label, "annotation_index": 0 }),
+        json!({ "reconstruction_label": label, "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert_eq!(
         one["vertices"][2],
@@ -3379,15 +3379,15 @@ fn an_endpoint_switched_through_the_popup_is_committed() {
     let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
     let label = wait_for_measurements(&viewer, 2);
     viewer.ok(
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": label, "measurement_index": 0 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 0 }),
     );
     viewer.ok("show_panel", json!({ "panel_name": "annotation_view" }));
     let before = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     );
-    let from = before["endpoints"][0]["camera_image_name"]
+    let from = before["vertices"][0]["camera_image_name"]
         .as_str()
         .expect("endpoint A's image")
         .to_string();
@@ -3416,10 +3416,10 @@ fn an_endpoint_switched_through_the_popup_is_committed() {
     viewer.click(json!({ "widget": row["widget"] }));
 
     let item = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     );
-    let moved = &item["endpoints"][0];
+    let moved = &item["vertices"][0];
     assert_eq!(moved["camera_image_name"], image_name, "{item}");
     assert_ne!(moved["camera_image"], 0, "{item}");
     let history = viewer.ok(
@@ -3435,16 +3435,16 @@ fn an_endpoint_switched_through_the_popup_is_committed() {
     );
 
     let stored = viewer.ok(
-        "get_measurement",
-        json!({ "reconstruction_label": label, "measurement_index": 0 }),
+        "get_annotation",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 0 }),
     );
     assert_eq!(
-        stored["endpoints"][0]["camera_image"], moved["camera_image"],
+        stored["vertices"][0]["camera_image"], moved["camera_image"],
         "{stored}"
     );
     // The file holds the pixel as a float32.
     for c in 0..2 {
-        let held = stored["endpoints"][0]["pixel"][c].as_f64().unwrap();
+        let held = stored["vertices"][0]["pixel"][c].as_f64().unwrap();
         let set = moved["pixel"][c].as_f64().unwrap();
         assert!((held - set).abs() < 1e-3, "{stored} against {moved}");
     }
@@ -3461,8 +3461,8 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
     let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
     let label = wait_for_measurements(&viewer, 2);
     viewer.ok(
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": label, "measurement_index": 0 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 0 }),
     );
     // Image Detail in a column too narrow for its toolbar's one row, so the
     // photograph is small and well below the panel's top, and the pixel
@@ -3517,10 +3517,10 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
     viewer.click(json!({ "widget": entry["widget"] }));
 
     let item = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     );
-    let b = &item["endpoints"][1];
+    let b = &item["vertices"][1];
     assert_eq!(b["camera_image"], 3, "{item}");
     for (c, want) in asked.iter().enumerate() {
         let got = b["pixel"][c].as_f64().expect("a pixel");
@@ -3540,11 +3540,11 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
         "{history}"
     );
     let stored = viewer.ok(
-        "get_measurement",
-        json!({ "reconstruction_label": label, "measurement_index": 0 }),
+        "get_annotation",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 0 }),
     );
     assert_eq!(
-        stored["endpoints"][1]["camera_image"], 3,
+        stored["vertices"][1]["camera_image"], 3,
         "the stored row did not move: {stored}"
     );
 }
@@ -3714,11 +3714,11 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
     let b_at = [100.0, 300.0];
     let b_image = choose_in_image_detail(&viewer, &label, 5, b_at, "Set Endpoint B Here");
     let got = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": item }),
     );
     for (side, image, at) in [(0, 3, a_at), (1, 5, b_at)] {
-        let endpoint = &got["endpoints"][side];
+        let endpoint = &got["vertices"][side];
         assert_eq!(endpoint["camera_image"], image, "{got}");
         for (c, want) in at.iter().enumerate() {
             let pixel = endpoint["pixel"][c].as_f64().expect("a pixel");
@@ -3748,17 +3748,17 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
     );
     viewer.ok("press_key", json!({ "key": "Enter" }));
     let got = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": item }),
     );
     assert_eq!(got["stated_distance"], 42.0, "{got}");
 
     let stored = viewer.ok(
-        "get_measurement",
-        json!({ "reconstruction_label": label, "measurement_index": 2 }),
+        "get_annotation",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 2 }),
     );
-    assert_eq!(stored["endpoints"][0]["camera_image"], 3, "{stored}");
-    assert_eq!(stored["endpoints"][1]["camera_image"], 5, "{stored}");
+    assert_eq!(stored["vertices"][0]["camera_image"], 3, "{stored}");
+    assert_eq!(stored["vertices"][1]["camera_image"], 5, "{stored}");
     assert_eq!(stored["stated_distance"], 42.0, "{stored}");
 }
 
@@ -3847,7 +3847,7 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     };
     viewer.ok(
         "put_annotation_on_bench",
-        json!({ "reconstruction_label": label, "annotation_index": 0 }),
+        json!({ "reconstruction_label": label, "annotation_kind": "edge", "annotation_index": 0 }),
     );
     let vertex = || {
         let item = viewer.ok(
@@ -3956,15 +3956,15 @@ fn an_endpoint_handle_is_dragged_in_image_detail() {
     let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
     let label = wait_for_measurements(&viewer, 2);
     viewer.ok(
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": label, "measurement_index": 0 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": label, "annotation_kind": "distance", "annotation_index": 0 }),
     );
     let item = viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     );
     let pixel_of = |item: &Value| -> [f64; 2] {
-        let p = &item["endpoints"][0]["pixel"];
+        let p = &item["vertices"][0]["pixel"];
         [p[0].as_f64().expect("x"), p[1].as_f64().expect("y")]
     };
     let a = pixel_of(&item);
@@ -3986,7 +3986,7 @@ fn an_endpoint_handle_is_dragged_in_image_detail() {
     );
 
     let moved = pixel_of(&viewer.ok(
-        "get_measurement",
+        "get_annotation",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
     ));
     assert!(
