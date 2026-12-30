@@ -389,9 +389,11 @@ fn a_centre_the_views_disagree_over_is_an_island_in_the_surface_around_it() {
 }
 
 /// A surface the four views agree on only to one side of the point: the patch
-/// is unmeasured, with that as the reason, and turned to the masked fit's
-/// answer rather than to the normal of the cells at the centre, on the bench
-/// and in a run alike.
+/// is unmeasured, with that as the reason, and faces the masked fit's answer,
+/// on the bench and in a run alike. The slope of the cells at the centre is
+/// within its noise here, so they give no normal of their own to turn to; the
+/// Python test `test_a_surface_beside_the_centre_is_not_measured_and_one_around_it_is`
+/// covers a point where they do.
 #[test]
 fn a_surface_to_one_side_of_the_centre_leaves_the_patch_unmeasured() {
     let n = truth();
