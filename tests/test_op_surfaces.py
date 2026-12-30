@@ -65,6 +65,10 @@ OWN_TRANSFORMS = {
         "--calibrate-colour-model",
         CalibrateColourModelTransform,
     ),
+    "calibrate_uncalibrated_images": (
+        "--calibrate-colour-model=images=uncalibrated",
+        CalibrateColourModelTransform,
+    ),
 }
 OWN_TRANSFORM = (
     "its option prints other lines, and where the op refuses or goes on without a "
@@ -75,8 +79,9 @@ NOT_IN_XFORM = {
     "masked_plane_normal": ONE_TRACK,
     "resect_image": "it takes one image, and no `sfm xform` option edits one image",
     **{op_id: OWN_TRANSFORM for op_id in OWN_TRANSFORMS},
-    "calibrate_colour_model": (
-        "its option also takes images=uncalibrated, a calibration that is no op"
+    **dict.fromkeys(
+        ("calibrate_colour_model", "calibrate_uncalibrated_images"),
+        "one option runs either, by its images key, and an option names one op",
     ),
 }
 

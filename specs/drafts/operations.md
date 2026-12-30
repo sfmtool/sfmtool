@@ -35,8 +35,8 @@ the general shape of what a run returns on each output port, `Replaced<T>` and
 op's own declaration, with one description of a task made from it or from a
 `background::Operation` constant not converted yet; and
 Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
-with no settings, and Fill Surface Gaps and
-Calibrate Colour Model, which have some, from `sfmtool.ops.run`, the
+with no settings, and Fill Surface Gaps,
+Calibrate Colour Model and Calibrate Images Not Calibrated, which have some, from `sfmtool.ops.run`, the
 viewer and MCP by the same code; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
@@ -1139,7 +1139,7 @@ read: a calibrated image whose photograph was not read, or a reconstruction
 the test cannot be read on (`can_clear_inconsistent_colour` refuses it).
 Its schema marks it optional. Today the test is in the
 output's model only, so no value describes the reading the run made.
-Calibrate Images Not Calibrated (`UncalibratedImageCalibration` in
+Calibrate Images Not Calibrated, an op too (`UncalibratedImageCalibration` in
 [`colour_model/calibrate_images.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate_images.rs))
 gains the same value, null also where it calibrated no image and so read no
 test.
@@ -1626,17 +1626,17 @@ carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
 report beside the value (`BundleAdjusted`, `Retriangulated`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
 output objects, each handled by its port role, the index map, and its values
-with the narrative built from them ([Values](#values)), so the nine
+with the narrative built from them ([Values](#values)), so the eight
 `*_job` methods left of the whole-reconstruction edits, and the job builders of the other
 tasks, are removed.
 
 ### Every constant as an op
 
-There have been 36 `Operation` constants, listed in `Operation::ALL`. Eleven are gone, since
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Twelve are gone, since
 their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
 Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
-to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model, Fill Surface Gaps and Calibrate
-Colour Model. The other 25 are left. The table lists all 36:
+to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model, Fill Surface Gaps, Calibrate
+Colour Model and Calibrate Images Not Calibrated. The other 24 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -2096,8 +2096,8 @@ gives the reasons:
   the maintainer: it does, for every op, so that applying an op and undoing it is
   predictable. The version shares the reconstruction of the one before it, or has its
   pending edits merged, and its label says that nothing changed: it is the run's
-  sentence, or, for Calibrate Colour Model, whose sentence is too long for a label, the
-  short label and a clause; a cancelled, failed or refused run makes none
+  sentence, or, for the two calibrations of the colour model, whose sentences are too long
+  for a label, the short label and a clause; a cancelled, failed or refused run makes none
   ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
   through `start_op`, push no version where they change nothing until step 7 makes
   them ops.
@@ -2326,9 +2326,13 @@ One op at a time, each step leaving every surface working:
    figures do not say that a run changed nothing, so an op can write the text of such a
    run itself (`Op::unchanged_text`, [ops.md](../ops.md)). Its `sfm xform` option still
    has a transform of its own, which is to go too
-   ([Settled choices](#settled-choices)). What `OpTransform` lacks for it is an op to
-   run for the option's `images=uncalibrated`, which is Calibrate Images Not
-   Calibrated, still a constant.
+   ([Settled choices](#settled-choices)). What `OpTransform` lacks for it is a choice
+   between two ops: the option's `images=uncalibrated` runs Calibrate Images Not
+   Calibrated.
+
+   The sixth is Calibrate Images Not Calibrated, which shares its run and its error
+   type with the fifth, and asks the checks of that before its own. Its edit refused a reconstruction whose every
+   image is calibrated, and so does the op.
 
    Clear Inconsistent Colour stays a constant, since its report needs what the op layer
    does not have. It has values per image (`images`), which are a `PerElement`, and
@@ -2339,7 +2343,7 @@ One op at a time, each step leaving every surface working:
    Until it is an op, a run of it that changes nothing pushes no version and leaves the pending edits
    of its node pending.
 
-   Left of this step: the other 25 constants, converted one at a time, each with
+   Left of this step: the other 24 constants, converted one at a time, each with
    its job builder and the `Finished` variant that only it uses; the declaration of a
    kind for an op with values alone; a run whose output is kept as a preview; and
    internal ops. The adapter and `background::Operation` are removed with the last

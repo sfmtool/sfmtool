@@ -3879,7 +3879,7 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
 fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool; 3] {
     let names = [
         "calibrate_colour_model",
-        "calibrate_images_not_calibrated",
+        "calibrate_uncalibrated_images",
         "drop_colour_model",
     ];
     names.map(|name| {
@@ -3891,11 +3891,8 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
         );
         let response = click(&mut panel, &ctx, state, row_id(id, name));
         match name {
-            "calibrate_colour_model" => opens(&response) == Some((id, name)),
-            "calibrate_images_not_calibrated" => {
-                response.calibrate_images_not_calibrated == Some(id)
-            }
-            _ => runs(&response) == Some((id, name)),
+            "drop_colour_model" => runs(&response) == Some((id, name)),
+            _ => opens(&response) == Some((id, name)),
         }
     })
 }
@@ -3906,11 +3903,14 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
 /// calibrated one the calibration of the images not calibrated is dead with
 /// every image calibrated, and the drop is live, its hover text saying how
 /// many images are calibrated and how many cameras have a calibrated
-/// response; and on a node with no patch frames, which
+/// response; on one with an image not calibrated that calibration is live and opens
+/// its settings dialog; and on a node with no patch frames, which
 /// holds the identity model, all three are dead.
 #[test]
 fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_model() {
-    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state, colour_state_of};
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state, colour_state_of, with_images_not_calibrated,
+    };
     let (mut state, id) = colour_state();
     let (mut panel, ctx) = settled(&mut state);
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
@@ -3922,7 +3922,7 @@ fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_mode
     let rects = [
         rect("drop_patch_surfaces"),
         rect("calibrate_colour_model"),
-        rect("calibrate_images_not_calibrated"),
+        rect("calibrate_uncalibrated_images"),
         rect("drop_colour_model"),
     ];
     for pair in rects.windows(2) {
@@ -3950,6 +3950,10 @@ fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_mode
         ) && t.contains(" stops; cameras with a calibrated response: ")),
         "{texts:?}"
     );
+
+    let one_left = with_images_not_calibrated(calibrated_demo(), &[2]);
+    let (mut state, id) = colour_state_of(one_left);
+    assert_eq!(colour_model_clicks(&mut state, id), [true, true, true]);
 
     let mut state = resectable_scene();
     let id = state.scene[0].id;
@@ -4135,7 +4139,7 @@ fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
     open_context_menu(&mut panel, &ctx, &mut state, row);
     for (name, drawn) in [
         ("calibrate_colour_model", true),
-        ("calibrate_images_not_calibrated", true),
+        ("calibrate_uncalibrated_images", true),
         ("drop_colour_model", true),
         ("clear_inconsistent_colour", false),
         ("close_node", false),

@@ -277,7 +277,7 @@ impl AppState {
     /// on a worker, at the step's default settings.
     ///
     /// Returns as soon as the worker is running, and the outcome's entry is
-    /// written when it lands, as for Calibrate Images Not Calibrated. An `Err` is a
+    /// written when it lands, as for Refit All Points. An `Err` is a
     /// refusal to begin, logged here.
     pub(crate) fn start_clear_inconsistent_colour(
         &mut self,
@@ -300,7 +300,7 @@ impl AppState {
     ///
     /// What crosses to the worker is a clone of the value at the cursor and
     /// the [`ViewSources`](super::ViewSources) of every image some point
-    /// observes, as for Calibrate Images Not Calibrated. The worker reads the
+    /// observes, as for Refit All Points. The worker reads the
     /// photographs (`decode images`; one that cannot be read fails the run),
     /// folds the overlay in where it is not empty (`materialise`), and runs
     /// the core step, whose phases nest under the operation's. A run that

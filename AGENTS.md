@@ -230,12 +230,12 @@ empty-handed". Name the thing and say what it does.
     and op families; so far the two bench normal steps, Refine All
     Normals, Expand All Track Views, Prune Covered Observations, Resect
     Image, Convert to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model, Fill Surface
-    Gaps and Calibrate Colour Model. Above
+    Gaps, Calibrate Colour Model and Calibrate Images Not Calibrated. Above
     core. All but the normal steps run from Python through code that names no
     op, `sfmtool.ops.run`, which gives the op the workspace's cache, and the
     first three of those from `sfm xform` through
-    `OpTransform` (the last five have `sfm xform` options with transforms of
-    their own). In the viewer and MCP the nine run through
+    `OpTransform` (the last six have `sfm xform` options with transforms of
+    their own). In the viewer and MCP the ten run through
     `start_op`, which names no op either, and the normal steps through code of
     their own. Each op that `sfmtool.ops.run` runs is also a function of
     `sfmtool.ops` named by its id, made from the registry when the extension

@@ -268,7 +268,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model`, `fill_surface_gaps` or `calibrate_colour_model` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model`, `fill_surface_gaps`, `calibrate_colour_model` or `calibrate_uncalibrated_images` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -285,7 +285,7 @@ spelling").
 | `convert_to_patch_surfaces` | write | Give every point of one reconstruction an unmeasured patch surface, on a worker thread |
 | `drop_patch_surfaces` | write | Discard one reconstruction's patch surfaces, measured ones included, rendering those points again on the flat square, on a worker thread |
 | `calibrate_colour_model` | write | Calibrate one reconstruction's colour model jointly from its photographs, with the settings of the op Calibrate Colour Model, as one version, on a worker thread |
-| `calibrate_uncalibrated_images` | write | Calibrate the images of one reconstruction's colour model that are not calibrated, against its calibrated records, as one version, on a worker thread |
+| `calibrate_uncalibrated_images` | write | Calibrate the images of one reconstruction's colour model that are not calibrated, against its calibrated records, with the settings of the op Calibrate Images Not Calibrated, as one version, on a worker thread |
 | `drop_colour_model` | write | Reset one reconstruction's colour model to the identity model, as one version, on a worker thread |
 | `clear_inconsistent_colour` | write | Judge every view of one reconstruction by colour through its colour model and retire the views that differ over too much of their patch, as one version, on a worker thread |
 
@@ -5017,13 +5017,14 @@ human's. Neither is special-cased anywhere.
 **`changed` is whether the call moved the history**, except for a run of
 `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`,
 `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`,
-`drop_colour_model`, `fill_surface_gaps` or `calibrate_colour_model`. It is read off the cursor
+`drop_colour_model`, `fill_surface_gaps`, `calibrate_colour_model` or
+`calibrate_uncalibrated_images`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those nine tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those ten tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -6197,7 +6198,7 @@ entry in the Scene tree carries.
 
 The three edits that replace a node's colour model
 ([../core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)),
-the Scene tree's `Calibrate Colour Model...`, `Calibrate Images Not Calibrated`
+the Scene tree's `Calibrate Colour Model...`, `Calibrate Images Not Calibrated...`
 and `Drop Colour Model`
 ([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md),
 [edits/drop-colour-model.md](edits/drop-colour-model.md)).
@@ -6206,6 +6207,7 @@ and `Drop Colour Model`
 // calibrate_colour_model        { "reconstruction_label": "seoul_bull" }
 // calibrate_colour_model        { "reconstruction_label": "seoul_bull", "trim_share": 0.75 }
 // calibrate_uncalibrated_images { "reconstruction_label": "seoul_bull" }
+// calibrate_uncalibrated_images { "reconstruction_label": "seoul_bull", "min_texels": 40 }
 // drop_colour_model             { "reconstruction_label": "seoul_bull" }
 ```
 
@@ -6216,11 +6218,11 @@ the joint calibration, which also fits the points' view-direction terms, and
 not calibrated against its calibrated records; each reads the photograph of
 every image some point observes, and
 one that cannot be read fails the run.
-`calibrate_colour_model` is the op of its name ([../ops.md](../ops.md#the-ops)) and takes
-the op's settings, those of the entry's dialog
-([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md#the-settings-dialog));
-a setting out of its range is refused by its name. `calibrate_uncalibrated_images` runs at
-the calibration's default settings. `drop_colour_model` runs
+All three are the ops of their names ([../ops.md](../ops.md#the-ops)), and the two
+calibrations take
+their op's settings, those of the entry's dialog
+([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md#the-settings-dialogs));
+a setting out of its range is refused by its name. `drop_colour_model` runs
 `drop_colour_model`, which leaves the identity model and reads no file. No
 point moves: every point keeps its index unless a point edit was pending,
 whose deleted slots close up first (§ "The editing family").
@@ -6253,20 +6255,20 @@ The other two report *"Calibrated 1 image of seoul_bull that was not calibrated:
 against the held-out leftover 0.090 common and 0.048 chromatic stops, 16 images calibrated
 already"*, with the images left not calibrated and their reasons where there are any, and
 *"Dropped the colour model of seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera
-had a vignetting curve and 0 had a calibrated response"*. `drop_colour_model` is an op
-too, so its reply also has those counts as the run's `values`. A joint calibration that
+had a vignetting curve and 0 had a calibrated response"*. The `values` of the first are
+core's report `UncalibratedImageCalibration` without the model, with the count of what it
+holds per image, and those of the drop its counts. A joint calibration that
 finds the model the node holds makes a version that holds the same reconstruction and
 replies `"changed": false`, as every op's tool does (§ "The editing family"), its label
 and its report both saying *"; the colour model is unchanged"*. A calibration of the
-images not calibrated that calibrates none pushes no version and replies
-`"changed": false`. `get_scene`'s `colour_model` and `get_camera_image`'s
+images not calibrated that calibrates none does the same. `get_scene`'s `colour_model` and `get_camera_image`'s
 `colour_calibrated` read what each left.
 
 Each is refused at once, in the sentence its greyed entry in the Scene tree
-carries: the two calibrations for the reasons `refit_all_points` refuses for,
-in its order (no inline keypoint, no patch frame, no posed image), the first in the op's words;
+carries, in core's words: the two calibrations on observations with no inline keypoint,
+points with no patch frame and no posed image;
 `calibrate_uncalibrated_images` also on a colour model with no calibrated
-image, in the core's sentence, and on one whose every image is calibrated;
+image and on one whose every image is calibrated;
 `drop_colour_model` on a node that holds the identity model.
 
 ### `clear_inconsistent_colour`

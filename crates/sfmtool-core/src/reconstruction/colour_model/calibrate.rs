@@ -670,7 +670,7 @@ pub struct ColourCalibration {
     clippy::ptr_arg,
     reason = "`with` calls it with a reference to the field"
 )]
-fn per_image<T: Clone>(entries: &Vec<T>) -> PerImage<T> {
+pub(super) fn per_image<T: Clone>(entries: &Vec<T>) -> PerImage<T> {
     PerImage::of_every_element(entries.clone())
 }
 
@@ -693,13 +693,13 @@ fn measured_rgb(figures: &[f32; 3]) -> Option<[f32; 3]> {
     (!figures.iter().any(|figure| figure.is_nan())).then_some(*figures)
 }
 
-/// [`measured`] of each image's standard errors, which one that is not calibrated
-/// does not have.
+/// [`measured`] of each image's standard errors, which are `NaN` for an image whose
+/// record the calibration did not measure.
 #[expect(
     clippy::ptr_arg,
     reason = "`with` calls it with a reference to the field"
 )]
-fn per_image_errors(
+pub(super) fn per_image_errors(
     entries: &Vec<ImageRecordStandardErrors>,
 ) -> PerImage<Option<ImageRecordStandardErrors>> {
     let measured = |errors: &ImageRecordStandardErrors| {
@@ -792,18 +792,17 @@ pub enum ColourCalibrationError {
     /// points; the message says how.
     PatchFrames(String),
     /// The reconstruction's points carry no patch frame, so there is no patch
-    /// to render. Only
+    /// to render. Only the preconditions refuse this,
     /// [`calibrate_colour_model_preconditions`](super::calibrate_colour_model_preconditions)
-    /// refuses this: a calibration finds no usable point and calibrates no
-    /// image.
+    /// and
+    /// [`calibrate_uncalibrated_images_preconditions`](super::calibrate_uncalibrated_images_preconditions):
+    /// a calibration finds no usable point and calibrates no image.
     NoPatchFrames,
-    /// No image of the reconstruction carries a pose. Only
-    /// [`calibrate_colour_model_preconditions`](super::calibrate_colour_model_preconditions)
-    /// refuses this, as [`Self::NoPatchFrames`].
+    /// No image of the reconstruction carries a pose. Only the preconditions
+    /// refuse this, as [`Self::NoPatchFrames`].
     NoPosedImage,
-    /// A track names an image that the reconstruction does not have. Only
-    /// [`calibrate_colour_model_preconditions`](super::calibrate_colour_model_preconditions)
-    /// refuses this.
+    /// A track names an image that the reconstruction does not have. Only the
+    /// preconditions refuse this, as [`Self::NoPatchFrames`].
     ImageOutOfRange {
         /// The point whose track it is, by its index in the value asked about.
         point: u32,
@@ -849,6 +848,15 @@ pub enum ColourCalibrationError {
     /// no joint calibration to settle new records against: no settled record
     /// to compare with and no held-out leftover to judge them by.
     NoSettledCalibration,
+    /// Every image of the reconstruction is calibrated, so there is none left to
+    /// calibrate. Only
+    /// [`calibrate_uncalibrated_images_preconditions`](super::calibrate_uncalibrated_images_preconditions)
+    /// refuses this: a calibration of the images that are not calibrated gives
+    /// the model it was given.
+    EveryImageCalibrated {
+        /// How many images there are, at least one.
+        image_count: usize,
+    },
     /// The calibration's result could not be stored in the reconstruction;
     /// the error says which rule of the stored colour model it broke.
     Model(super::ColourModelError),
@@ -930,6 +938,13 @@ impl std::fmt::Display for ColourCalibrationError {
                 "the colour model has no calibrated image, so there is no joint calibration \
                  to calibrate the other images against; calibrate the colour model jointly \
                  first",
+            ),
+            Self::EveryImageCalibrated { image_count: 1 } => {
+                f.write_str("the reconstruction's one image is calibrated already")
+            }
+            Self::EveryImageCalibrated { image_count } => write!(
+                f,
+                "every one of the reconstruction's {image_count} images is calibrated already"
             ),
             Self::Model(e) => write!(f, "the colour model cannot be stored: {e}"),
         }
@@ -1352,7 +1367,15 @@ fn render_point(
             continue;
         };
         rendered.push(render_view(
-            patch, p, j, view, recon, keypoints, pool, options, progress,
+            patch,
+            p,
+            j,
+            view,
+            recon,
+            keypoints,
+            pool,
+            options.sampler,
+            progress,
         )?);
     }
     let (having, clipped) = seen_and_clipped(&rendered);
@@ -1467,7 +1490,7 @@ pub(super) fn render_view(
     recon: &SfmrReconstruction,
     keypoints: &ndarray::Array2<f32>,
     pool: &RegionPool,
-    options: &ColourCalibrationOptions,
+    sampler: SamplerChoice,
     progress: &Progress<'_>,
 ) -> Result<RenderedView, PhotographReadError> {
     let set = &recon.point_set;
@@ -1481,7 +1504,7 @@ pub(super) fn render_view(
         &mut ViewRegions::new(view.source, pool),
         keypoint,
         resolution,
-        options.sampler,
+        sampler,
         progress,
     )?;
     let positions = view_tile_sample_positions(

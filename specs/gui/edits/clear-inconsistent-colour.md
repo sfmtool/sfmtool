@@ -103,7 +103,7 @@ It is started by `AppState::start_clear_inconsistent_colour` with the job
 [`inconsistent_colour.rs`](../../../crates/sfm-explorer/src/state/edits/inconsistent_colour.rs).
 On the GUI thread the job asks the gate, clones the value at the cursor, and
 builds a `ViewSources` naming every image some live point observes, as
-Calibrate Images Not Calibrated does. Nothing is read there. On the worker it:
+Refit All Points does. Nothing is read there. On the worker it:
 
 1. **decodes the photographs** through `ViewSources::decode`, in a `decode
    images` phase. A photograph that cannot be read **fails the run** with

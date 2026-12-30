@@ -235,12 +235,6 @@ pub(crate) struct SceneGraphResponse {
     /// one, so `AppState::start_convert_to_embedded_patches` sends it to a
     /// worker after the frame.
     pub(crate) convert_to_embedded_patches: Option<ReconId>,
-    /// `Calibrate Images Not Calibrated` chosen from a reconstruction's context
-    /// menu: calibrate the images of the node's colour model that are not
-    /// calibrated, as the node's next version. It reads every photograph the
-    /// points observe, so `AppState::start_calibrate_images_not_calibrated`
-    /// sends it to a worker after the frame.
-    pub(crate) calibrate_images_not_calibrated: Option<ReconId>,
     /// `Clear Inconsistent Colour` chosen from a reconstruction's context
     /// menu: judge every view of the node by colour and retire those that
     /// differ over too much of their patch, as its next version. It reads

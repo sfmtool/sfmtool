@@ -1054,7 +1054,7 @@ Whether the sampler applies the record itself, rather than
 [open question 13](#open-questions).
 
 The viewer's edits are built: *Calibrate Colour Model...*, *Calibrate Images
-Not Calibrated* and *Drop Colour Model* on the reconstruction row's context
+Not Calibrated...* and *Drop Colour Model* on the reconstruction row's context
 menu, with MCP tools of the same names in identifier form
 ([gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md),
 [gui/edits/drop-colour-model.md](../gui/edits/drop-colour-model.md)).

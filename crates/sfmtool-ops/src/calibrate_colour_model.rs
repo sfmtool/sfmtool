@@ -5,11 +5,12 @@
 //! its own tracks and photographs.
 
 use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::reconstruction::colour_model::{
-    calibrate_colour_model_preconditions, ColourCalibration, ColourCalibrationOptions,
-    UncalibratedResponseReason, VignettingNotKeptReason,
+    calibrate_colour_model_preconditions, ColourCalibration, ColourCalibrationError,
+    ColourCalibrationOptions, UncalibratedResponseReason, VignettingNotKeptReason,
 };
-use sfmtool_core::EditedReconstruction;
+use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_progress::Progress;
 
 use crate::context::{OpContext, PhotographScope};
@@ -87,29 +88,9 @@ impl Op for CalibrateColourModel {
         progress: &Progress<'_>,
     ) -> Result<(Replaced<EditedReconstruction>, ColourCalibration), OpError> {
         <Self as Op>::check(&inputs, params)?;
-        progress.check_cancel()?;
-        let [p_read, p_calibrate] = progress.split(READ_AND_CALIBRATE);
-        let edited = &inputs.reconstruction;
-        let images = PhotographScope::Observed.images(edited);
-        let read = read_views(ctx, &edited.base, &images, &p_read)?;
-        progress.check_cancel()?;
-        let (recon, map) = inputs.merged(&p_calibrate);
-        let pool = RegionPool::for_kernel_call();
-        let calibrated = recon.calibrate_colour_model(
-            &read.available_views(),
-            None,
-            &pool,
-            params,
-            &p_calibrate,
-        );
-        note_region_reads(&pool, &p_calibrate);
-        let (next, calibration) = calibrated?;
-        let output = if next.stores_same_colour_model(&recon) {
-            inputs.nothing_changed(recon, map)
-        } else {
-            Replaced::next(next, map)
-        };
-        Ok((output, calibration))
+        run_calibration(inputs, ctx, progress, |recon, views, pool, progress| {
+            recon.calibrate_colour_model(views, None, pool, params, progress)
+        })
     }
 
     fn text(_params: &ColourCalibrationOptions, calibration: &ColourCalibration) -> OpText {
@@ -132,6 +113,44 @@ impl Op for CalibrateColourModel {
     ) -> OpText {
         Self::text(params, calibration).and_then("the colour model is unchanged")
     }
+}
+
+/// Run `calibrate` on the reconstruction of `inputs`, with its pending edits
+/// merged, and the photographs of the images some live point observes: what
+/// [`CalibrateColourModel`] and
+/// [`CalibrateUncalibratedImages`](crate::CalibrateUncalibratedImages) both do
+/// once their checks have passed.
+///
+/// The output is unchanged where the calibration's reconstruction stores the
+/// colour model and the view-direction terms that the input stores.
+pub(crate) fn run_calibration<R>(
+    inputs: ReconstructionInput,
+    ctx: &OpContext<'_>,
+    progress: &Progress<'_>,
+    calibrate: impl FnOnce(
+        &SfmrReconstruction,
+        &[Option<ProjectedImage<'_>>],
+        &RegionPool,
+        &Progress<'_>,
+    ) -> Result<(SfmrReconstruction, R), ColourCalibrationError>,
+) -> Result<(Replaced<EditedReconstruction>, R), OpError> {
+    progress.check_cancel()?;
+    let [p_read, p_calibrate] = progress.split(READ_AND_CALIBRATE);
+    let edited = &inputs.reconstruction;
+    let images = PhotographScope::Observed.images(edited);
+    let read = read_views(ctx, &edited.base, &images, &p_read)?;
+    progress.check_cancel()?;
+    let (recon, map) = inputs.merged(&p_calibrate);
+    let pool = RegionPool::for_kernel_call();
+    let calibrated = calibrate(&recon, &read.available_views(), &pool, &p_calibrate);
+    note_region_reads(&pool, &p_calibrate);
+    let (next, report) = calibrated?;
+    let output = if next.stores_same_colour_model(&recon) {
+        inputs.nothing_changed(recon, map)
+    } else {
+        Replaced::next(next, map)
+    };
+    Ok((output, report))
 }
 
 /// How a run's progress is divided between reading the photographs and the

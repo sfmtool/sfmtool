@@ -727,11 +727,6 @@ pub(crate) enum Command {
     ConvertToEmbeddedPatches {
         reconstruction_label: String,
     },
-    /// Calibrate the images of one node's colour model that are not
-    /// calibrated, against its calibrated records, as one version.
-    CalibrateUncalibratedImages {
-        reconstruction_label: String,
-    },
     /// Judge every view of one node by colour through its colour model and
     /// retire those that differ over too much of their patch, as one version.
     ClearInconsistentColour {
@@ -2422,9 +2417,6 @@ pub(crate) fn apply_with_window(
         Command::ConvertToEmbeddedPatches {
             reconstruction_label,
         } => edit::convert_to_embedded_patches(state, &reconstruction_label),
-        Command::CalibrateUncalibratedImages {
-            reconstruction_label,
-        } => edit::calibrate_uncalibrated_images(state, &reconstruction_label),
         Command::ClearInconsistentColour {
             reconstruction_label,
         } => edit::clear_inconsistent_colour(state, &reconstruction_label),

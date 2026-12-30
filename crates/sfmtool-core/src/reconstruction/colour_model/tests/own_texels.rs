@@ -654,7 +654,7 @@ fn an_added_image_is_compared_with_the_calibrated_views_that_have_each_texel() {
         calibrate_images_from_tiles(
             tiles,
             &input,
-            &ColourCalibrationOptions::default(),
+            &UncalibratedImageCalibrationOptions::default(),
             &Progress::none(),
         )
         .unwrap()
@@ -716,7 +716,7 @@ fn tiles_on_the_texels_all_views_see(
                         recon,
                         keypoints,
                         test_pool(),
-                        options,
+                        options.sampler,
                         &none,
                     )
                     .unwrap(),
@@ -986,7 +986,7 @@ fn an_added_image_keeps_a_texel_that_one_calibrated_view_of_its_point_does_not_s
         .iter()
         .all(|record| record.calibrated));
     let add = |recon: &SfmrReconstruction| {
-        let options = ColourCalibrationOptions::default();
+        let options = UncalibratedImageCalibrationOptions::default();
         let input = settled(joint);
         calibrate_uncalibrated_images_at_views(recon, &views, test_pool(), &input, &options, &none)
             .unwrap()

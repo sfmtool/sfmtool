@@ -9,9 +9,10 @@
 
 use nalgebra::Vector3;
 use rayon::prelude::*;
+use sfmtool_params::{Params, Values};
 use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
-use crate::camera::sampler::RegionPool;
+use crate::camera::sampler::{RegionPool, SamplerChoice};
 use crate::camera::{PhotographCache, PhotographReadError};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::{PatchCloud, PatchCounter};
@@ -19,8 +20,8 @@ use crate::progress::Progress;
 use crate::{progress_note, SfmrReconstruction};
 
 use super::calibrate::{
-    point_tiles, read_photographs, record_refusal, record_standard_errors, render_view,
-    seen_and_clipped, RenderedView,
+    per_image, per_image_errors, point_tiles, read_photographs, record_refusal,
+    record_standard_errors, render_view, seen_and_clipped, RenderedView,
 };
 use super::fit::huber_location;
 use super::gains::{
@@ -99,8 +100,75 @@ impl<'a> SettledViewDirectionTerms<'a> {
     }
 }
 
+/// The settings of [`calibrate_uncalibrated_images`]: those of the joint
+/// calibration ([`ColourCalibrationOptions`]) but its rounds and their
+/// tolerance, since an image's record is fitted in no rounds. Each has the
+/// joint calibration's default and range.
+#[derive(Debug, Clone, Copy, PartialEq, Params)]
+pub struct UncalibratedImageCalibrationOptions {
+    /// One more than the calibrated views that a point needs for a view of it to
+    /// be compared with them, as many as a point needs in the joint calibration.
+    /// A view is never compared with fewer than two. It also sets how many of
+    /// the calibrated views must see a texel for the texel to be read, one fewer
+    /// than this and never fewer than two.
+    #[param(range = 2..)]
+    pub min_observations: usize,
+    /// The fewest texels a view needs at a point, those it sees that enough of
+    /// the point's calibrated views see and neither it nor they clip. A view
+    /// with fewer is not used at that point.
+    #[param(range = 1..)]
+    pub min_texels: usize,
+    /// The share of a view's texels at a point, those with the smallest
+    /// residuals, that its gain is fitted on. It has to be above 0.
+    #[param(range = 0.0..=1.0)]
+    pub trim_share: f32,
+    /// The sampler each view's tile is rendered with.
+    pub sampler: SamplerChoice,
+}
+
+impl Default for UncalibratedImageCalibrationOptions {
+    fn default() -> Self {
+        let ColourCalibrationOptions {
+            min_observations,
+            min_texels,
+            trim_share,
+            sampler,
+            ..
+        } = ColourCalibrationOptions::default();
+        Self {
+            min_observations,
+            min_texels,
+            trim_share,
+            sampler,
+        }
+    }
+}
+
+impl UncalibratedImageCalibrationOptions {
+    /// Check that every option is in its range, as
+    /// [`ColourCalibrationOptions::validate`] checks the same options of the
+    /// joint calibration. The calibration checks its options this way before it
+    /// reads anything.
+    pub fn validate(&self) -> Result<(), ColourCalibrationError> {
+        let Self {
+            min_observations,
+            min_texels,
+            trim_share,
+            sampler,
+        } = *self;
+        ColourCalibrationOptions {
+            min_observations,
+            min_texels,
+            trim_share,
+            sampler,
+            ..Default::default()
+        }
+        .validate()
+    }
+}
+
 /// What [`calibrate_uncalibrated_images`] did with one image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Values)]
 pub enum ImageCalibrationOutcome {
     /// The image was calibrated in the model given: its record was not
     /// read as an unknown and is unchanged.
@@ -125,7 +193,7 @@ impl ImageCalibrationOutcome {
 }
 
 /// Why [`calibrate_uncalibrated_images`] left an image not calibrated.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
 pub enum UncalibratedImageReason {
     /// No view of the image could be compared with calibrated views: none
     /// of its observations is of a point with enough calibrated views of
@@ -145,8 +213,13 @@ pub enum UncalibratedImageReason {
     /// ([`UncalibratedImageCalibration::image_record_standard_errors`])
     /// leaves the errors of the half fits' records out of it.
     StandardError {
+        /// The part furthest above its leftover.
         part: ImageRecordPart,
+        /// The standard error it was judged by.
+        #[value(unit = "stops")]
         standard_error_stops: f32,
+        /// The leftover it was judged against.
+        #[value(unit = "stops")]
         held_out_leftover_stops: f32,
     },
 }
@@ -164,25 +237,36 @@ impl UncalibratedImageReason {
 
 /// A colour model with the records of some of its images newly fitted, and
 /// what the fit measured: the result of [`calibrate_uncalibrated_images`].
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Its [`Values`] are what the calibration measured. The model is not among them,
+/// since the reconstruction that
+/// [`SfmrReconstruction::calibrate_uncalibrated_images`] returns holds it. The
+/// standard errors that are `NaN` here, those of an image that was calibrated
+/// already, are `null` among the values.
+#[derive(Debug, Clone, PartialEq, Values)]
 pub struct UncalibratedImageCalibration {
     /// The model given, with the record of every
     /// [`ImageCalibrationOutcome::NewlyCalibrated`] image set and marked
     /// calibrated. Every other record and every camera's vignetting is the
     /// model's, bit for bit. It is not recentred.
+    #[value(skip)]
     pub model: ColourModel,
     /// Per image, what was done with it.
+    #[value(with = per_image)]
     pub image_outcomes: Vec<ImageCalibrationOutcome>,
     /// Per image, why it was left not calibrated: `Some` exactly for an
     /// image whose outcome is [`ImageCalibrationOutcome::NotCalibrated`].
+    #[value(with = per_image)]
     pub not_calibrated_reasons: Vec<Option<UncalibratedImageReason>>,
     /// Per image, its connected set: the sets given, with each newly
     /// calibrated image in the set of the calibrated images it was fitted
     /// against. The entry of an image that stays not calibrated is the one
     /// given.
+    #[value(with = per_image)]
     pub image_connected_sets: Vec<u32>,
     /// Per image that was not calibrated, how many of its views its record
     /// was fitted on; `0` for an image that was calibrated already.
+    #[value(with = per_image)]
     pub image_observation_counts: Vec<u32>,
     /// The points with a view a record was fitted on.
     pub point_count: usize,
@@ -211,15 +295,18 @@ pub struct UncalibratedImageCalibration {
     /// image that was not calibrated and has no such view, and
     /// [`ImageRecordStandardErrors::NAN`] for an image that was calibrated
     /// already, whose record this call did not measure.
+    #[value(with = per_image_errors)]
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     /// The held-out leftover common to the channels given, which the
     /// exposure offsets' standard errors were judged against.
+    #[value(unit = "stops")]
     pub held_out_leftover_common_stops: f32,
     /// The chromatic held-out leftover given, which the channel offsets'
     /// standard errors were judged against.
+    #[value(unit = "stops")]
     pub held_out_leftover_chromatic_stops: f32,
     /// The options the calibration ran with.
-    pub options: ColourCalibrationOptions,
+    pub options: UncalibratedImageCalibrationOptions,
 }
 
 /// Calibrate the images `settled.model` holds as not calibrated against its
@@ -241,20 +328,19 @@ pub struct UncalibratedImageCalibration {
 /// use sfmtool_core::progress::Progress;
 /// use sfmtool_core::reconstruction::colour_model::{
 ///     calibrate_colour_model, calibrate_uncalibrated_images, ColourCalibrationOptions,
-///     SettledColourCalibration, SettledViewDirectionTerms,
+///     SettledColourCalibration, SettledViewDirectionTerms, UncalibratedImageCalibrationOptions,
 /// };
 /// use sfmtool_core::SfmrReconstruction;
 ///
 /// # fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// let photographs = PhotographCache::new(PhotographCacheOptions::default());
-/// let options = ColourCalibrationOptions::default();
 /// let before = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
 /// let joint = calibrate_colour_model(
 ///     &before,
 ///     &photographs,
 ///     None,
 ///     &RegionPool::for_kernel_call(),
-///     &options,
+///     &ColourCalibrationOptions::default(),
 ///     &Progress::none(),
 /// )?;
 ///
@@ -281,7 +367,7 @@ pub struct UncalibratedImageCalibration {
 ///         view_direction_terms: (joint.view_direction_term.as_ref())
 ///             .map(|f| SettledViewDirectionTerms::new(&joint.point_view_direction_terms, f)),
 ///     },
-///     &options,
+///     &UncalibratedImageCalibrationOptions::default(),
 ///     &Progress::none(),
 /// )?;
 /// println!("{}", added.image_outcomes[before.image_count()].name());
@@ -297,7 +383,7 @@ pub fn calibrate_uncalibrated_images(
     photographs: &PhotographCache,
     pool: &RegionPool,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
     options.validate()?;
@@ -343,7 +429,7 @@ pub fn calibrate_uncalibrated_images(
 ///
 /// **What is used.** For an image that is not calibrated, each of its
 /// observations of a point that has a patch frame and at least
-/// [`min_observations`](ColourCalibrationOptions::min_observations)` − 1`
+/// [`min_observations`](UncalibratedImageCalibrationOptions::min_observations)` − 1`
 /// observations in calibrated images with a view, and never fewer than
 /// two, all of one connected set: as many views to compare with as a view
 /// has in the joint calibration. A point seen only by images that are not
@@ -355,7 +441,7 @@ pub fn calibrate_uncalibrated_images(
 /// those texels the observation is read on the ones it sees and does not
 /// clip, each against the calibrated views that have it; an observation
 /// left with fewer than
-/// [`min_texels`](ColourCalibrationOptions::min_texels) is not used. Where
+/// [`min_texels`](UncalibratedImageCalibrationOptions::min_texels) is not used. Where
 /// an image's usable observations compare with calibrated views of more
 /// than one connected set, those of the set with the most are used.
 ///
@@ -370,10 +456,7 @@ pub fn calibrate_uncalibrated_images(
 /// difference is the image's `Δt + c_ch` as one view measures it. It is
 /// fitted with no factor, since the view is in no median it is compared
 /// with, and reading it again through the fitted record would give the
-/// same record, so there are no rounds
-/// ([`max_rounds`](ColourCalibrationOptions::max_rounds) and
-/// [`tolerance_stops`](ColourCalibrationOptions::tolerance_stops) are not
-/// read). The image's record in a channel is the Huber estimate of the
+/// same record, so there are no rounds. The image's record in a channel is the Huber estimate of the
 /// location of those differences, over the views with one in every
 /// channel. Each image is fitted on its own: its record does not depend on
 /// which other images are not calibrated.
@@ -413,7 +496,7 @@ pub fn calibrate_uncalibrated_images_at_views(
     views: &[Option<ProjectedImage<'_>>],
     pool: &RegionPool,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
     options.validate()?;
@@ -576,7 +659,7 @@ fn render_points(
     views: &[Option<ProjectedImage<'_>>],
     pool: &RegionPool,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<Referenced, ColourCalibrationError> {
     let counter = PatchCounter::new(cloud.patches.len(), "points", progress);
@@ -625,7 +708,7 @@ fn render_point(
     views: &[Option<ProjectedImage<'_>>],
     pool: &RegionPool,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<RenderedPoint, PhotographReadError> {
     let mut out = RenderedPoint {
@@ -658,7 +741,17 @@ fn render_point(
         let view = views[images[k] as usize]
             .as_ref()
             .expect("an observation kept has a view");
-        render_view(patch, p, j, view, recon, keypoints, pool, options, progress)
+        render_view(
+            patch,
+            p,
+            j,
+            view,
+            recon,
+            keypoints,
+            pool,
+            options.sampler,
+            progress,
+        )
     };
     let resolution = set.default_bitmap_resolution() as usize;
     let samples = resolution * resolution;
@@ -744,7 +837,7 @@ fn render_point(
 pub(super) fn calibrate_images_from_tiles(
     rendered: &Referenced,
     settled: &SettledColourCalibration<'_>,
-    options: &ColourCalibrationOptions,
+    options: &UncalibratedImageCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<UncalibratedImageCalibration, ColourCalibrationError> {
     validate_settled_sizes(settled)?;

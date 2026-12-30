@@ -1827,9 +1827,9 @@ fn the_scene_panel_lists_the_loaded_reconstruction() {
 /// edits apply, *Convert to Embedded Patches* does not, *Switch SIFT Extraction
 /// to sfmtool* is not there, and the demo holds no patch surfaces, so *Convert to
 /// Patch Surfaces* applies and *Drop Patch Surfaces* does not, and it holds the
-/// identity colour model, so *Calibrate Colour Model...* applies and *Calibrate Images Not Calibrated*,
-/// *Drop Colour Model* and *Clear Inconsistent Colour*, which compares views
-/// through a calibrated model, do not. When each
+/// identity colour model, so *Calibrate Colour Model...* applies and *Calibrate
+/// Images Not Calibrated...*, *Drop Colour Model* and *Clear Inconsistent
+/// Colour*, which compares views through a calibrated model, do not. When each
 /// entry is enabled is covered headlessly in `scene_graph/tests.rs`; this test
 /// pins a few of them to show the listing reports egui's own state.
 #[test]
@@ -1887,7 +1887,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Convert to Patch Surfaces", true),
             ("Drop Patch Surfaces", false),
             ("Calibrate Colour Model...", true),
-            ("Calibrate Images Not Calibrated", false),
+            ("Calibrate Images Not Calibrated...", false),
             ("Drop Colour Model", false),
             ("Clear Inconsistent Colour", false),
             ("Close", true),

@@ -75,14 +75,17 @@ pub use calibrate::{
 pub use calibrate_images::{
     calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,
     SettledColourCalibration, SettledViewDirectionTerms, UncalibratedImageCalibration,
-    UncalibratedImageReason,
+    UncalibratedImageCalibrationOptions, UncalibratedImageReason,
 };
 
-pub use operations::{calibrate_colour_model_preconditions, DroppedColourModel};
+pub use operations::{
+    calibrate_colour_model_preconditions, calibrate_uncalibrated_images_preconditions,
+    DroppedColourModel,
+};
 /// What the last joint calibration of a stored colour model measured, and
 /// the settings it ran with, as a `.sfmr` file records them.
 pub use sfmtool_sfmr_format::{
-    ColourCalibrationRecord, ColourTestNullSource, StoredColourCalibrationOptions,
+    ColourCalibrationRecord, ColourTestNullSource, ReadingSampler, StoredColourCalibrationOptions,
     StoredColourTest, StoredColourTestOptions, ViewDirectionTermFigures,
 };
 pub(crate) use stored::reading_sampler;
@@ -130,7 +133,7 @@ impl ImageColourRecord {
 
 /// One of the two parts of an image's colour record a standard error is
 /// read for ([`ImageRecordStandardErrors`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum ImageRecordPart {
     /// The exposure offset `Δt`, judged against the held-out leftover
     /// common to the channels.
