@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Headless frames of the 3D view drawing the fixture's measurements
-//! ([`crate::measurements::fixture`]): where the marks and lines land, what a
+//! ([`crate::annotations::distance::fixture`]): where the marks and lines land, what a
 //! hover, a click and a double-click ask for, that a press on a mark is the
 //! mark's, and the off-screen indicator.
 //!
@@ -14,10 +14,10 @@ use eframe::egui;
 use nalgebra::{Point3, Vector3};
 use sfmtool_core::Camera;
 
+use crate::annotations::distance::fixture::{measured_state, POINTS};
+use crate::annotations::distance::{DistanceRef, EndpointSide};
 use crate::click::Click;
 use crate::measurement_marks::{DrawnId, MeasurementGesture};
-use crate::measurements::fixture::{measured_state, POINTS};
-use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::platform::ScrollInput;
 use crate::scene::ReconId;
 use crate::scene_renderer::{pack_rgba8, OverlayInstance};
@@ -172,8 +172,8 @@ fn eye() -> Point3<f64> {
     Point3::new(0.0, -10.0, 0.0)
 }
 
-fn select(state: &mut AppState, id: ReconId, index: usize) -> MeasurementRef {
-    let m = MeasurementRef::distance(id, index);
+fn select(state: &mut AppState, id: ReconId, index: usize) -> DistanceRef {
+    let m = DistanceRef::new(id, index);
     state.select_annotation(m);
     m
 }
@@ -1061,18 +1061,18 @@ fn the_instances_are_built_when_their_key_changes_and_not_for_the_camera() {
         assert!(viewer.measurement_upload.is_none(), "{what}, a frame later");
     };
     let put = state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     changed(&mut viewer, &mut state, "the item focused");
     state
-        .set_bench_measurement_label(id, &put.label, "door")
+        .set_bench_annotation_label(id, &put.label, "door")
         .unwrap();
     changed(&mut viewer, &mut state, "a step on the item");
     state.undo(id).unwrap();
     changed(&mut viewer, &mut state, "an undo");
     select(&mut state, id, 1);
     changed(&mut viewer, &mut state, "another measurement selected");
-    state.select_vertex(MeasurementRef::distance(id, 1), EndpointSide::A.index());
+    state.select_vertex(DistanceRef::new(id, 1), EndpointSide::A.index());
     changed(&mut viewer, &mut state, "an endpoint selected");
     state.show_all_measurements = true;
     changed(&mut viewer, &mut state, "show all toggled");

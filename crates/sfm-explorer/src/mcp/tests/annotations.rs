@@ -1,29 +1,34 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The annotation tools on the fixture in `crate::annotations::fixture`:
+//! The annotation tools on the fixture in `crate::annotations::edge::fixture`:
 //! `get_scene`'s counts and selection block, `list_annotations` and
 //! `get_annotation`, their refusals, and what they list after an image is
-//! deleted and after the images are sorted.
+//! deleted and after the images are sorted; the bench; and the one selection of
+//! both kinds. [`distance`] has the distances and the tools of a distance
+//! alone, and [`edge`] the step tools of an edge.
 
 use super::*;
-use crate::annotations::fixture::{ALONG_X, SLANTED};
+use crate::annotations::edge::fixture::{ALONG_X, SLANTED};
 use crate::annotations::EdgeRef;
-use crate::bench::annotation::AnnotationStep;
+use crate::bench::annotation::EdgeStep;
+
+mod distance;
+mod edge;
 
 /// Why no tangent is offered for a vertex with no neighbour in its image.
 const NO_NEIGHBOUR: &str = "no neighbouring vertex is in this vertex's image at another pixel, so \
                             nothing gives a direction there";
 
 fn edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::edged_state();
+    let (state, id) = crate::annotations::edge::fixture::edged_state();
     (state, id, Viewer3D::new())
 }
 
 /// The same edges on a reconstruction with embedded patches, whose bench
 /// takes every step.
 fn editable() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::editable_edged_state();
+    let (state, id) = crate::annotations::edge::fixture::editable_edged_state();
     (state, id, Viewer3D::new())
 }
 
@@ -36,19 +41,28 @@ fn get_scene_counts_each_kind_of_annotation() {
         sfmtool_core::SfmrReconstruction::demo(8),
     ));
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
-    assert_eq!(scene["scene"][0]["annotation_counts"], json!({ "edge": 3 }));
-    assert_eq!(scene["scene"][1]["annotation_counts"], json!({ "edge": 0 }));
+    assert_eq!(
+        scene["scene"][0]["annotation_counts"],
+        json!({ "distance": 0, "edge": 3 })
+    );
+    assert_eq!(
+        scene["scene"][1]["annotation_counts"],
+        json!({ "distance": 0, "edge": 0 })
+    );
 }
 
 /// `list_annotations` gives each edge the row the Scene tree draws, with its
-/// handle and its counts, and an empty list for a reconstruction that stores
+/// handle, its counts and where its vertices are, and an empty list for a reconstruction that stores
 /// no annotations.
 #[test]
 fn list_annotations_gives_each_row() {
     let (mut state, _, mut viewer) = edged();
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
     assert_eq!(listed["reconstruction_label"], "edged");
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 3 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 3 })
+    );
     assert_eq!(
         listed["annotations"],
         json!([
@@ -59,6 +73,11 @@ fn list_annotations_gives_each_row() {
                 "row_text": "Edge #0  ridge  3 vertices in 3 images",
                 "vertex_count": 3,
                 "camera_image_count": 3,
+                "vertices": [
+                    { "vertex": 0, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [10.0, 20.0] },
+                    { "vertex": 1, "camera_image": 1, "camera_image_name": "image_001.jpg", "pixel": [11.0, 20.0] },
+                    { "vertex": 2, "camera_image": 3, "camera_image_name": "image_003.jpg", "pixel": [12.0, 20.0] },
+                ],
             },
             {
                 "annotation_kind": "edge",
@@ -67,6 +86,10 @@ fn list_annotations_gives_each_row() {
                 "row_text": "Edge #1  sill  2 vertices in 2 images",
                 "vertex_count": 2,
                 "camera_image_count": 2,
+                "vertices": [
+                    { "vertex": 0, "camera_image": 1, "camera_image_name": "image_001.jpg", "pixel": [13.0, 20.0] },
+                    { "vertex": 1, "camera_image": 2, "camera_image_name": "image_002.jpg", "pixel": [14.0, 20.0] },
+                ],
             },
             {
                 "annotation_kind": "edge",
@@ -75,6 +98,11 @@ fn list_annotations_gives_each_row() {
                 "row_text": "Edge #2  eave  3 vertices in 2 images",
                 "vertex_count": 3,
                 "camera_image_count": 2,
+                "vertices": [
+                    { "vertex": 0, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [15.0, 20.0] },
+                    { "vertex": 1, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [16.0, 20.0] },
+                    { "vertex": 2, "camera_image": 2, "camera_image_name": "image_002.jpg", "pixel": [17.0, 20.0] },
+                ],
             },
         ])
     );
@@ -84,7 +112,10 @@ fn list_annotations_gives_each_row() {
         sfmtool_core::SfmrReconstruction::demo(8),
     ));
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 0 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 0 })
+    );
     assert_eq!(listed["annotations"], json!([]));
 }
 
@@ -127,12 +158,12 @@ fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
         ])
     );
 
-    // The kind defaults to edge, and each vertex keeps its own flags.
+    // Each vertex keeps its own flags.
     let ridge = call(
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "annotation_index": 0 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert_eq!(ridge["label"], "ridge");
     let vertices = ridge["vertices"].as_array().expect("an array");
@@ -159,7 +190,7 @@ fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
 
 /// A call the tools cannot answer is refused with a sentence, never a panic:
 /// an index past the rows, a reconstruction that stores no annotations, an
-/// unknown kind, a missing or mistyped index, and an unknown reconstruction.
+/// unknown or missing kind, a missing or mistyped index, and an unknown reconstruction.
 #[test]
 fn the_annotation_tools_refuse_what_they_cannot_answer() {
     let (mut state, _, mut viewer) = edged();
@@ -172,7 +203,7 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "reconstruction_label": "edged", "annotation_index": 3 }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 3 }),
     );
     assert_eq!(
         past.0,
@@ -182,7 +213,7 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "reconstruction_label": plain_label, "annotation_index": 0 }),
+        json!({ "reconstruction_label": plain_label, "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert_eq!(
         none.0,
@@ -192,7 +223,7 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "reconstruction_label": "edged", "annotation_index": u64::MAX }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": u64::MAX }),
     );
     assert!(huge.0.contains("annotation_index"), "{huge}");
 
@@ -201,10 +232,28 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
             json!({ "annotation_kind": "corner", "annotation_index": 0 }),
             "does not know the annotation_kind \"corner\"",
         ),
-        (json!({}), "annotation_index"),
-        (json!({ "annotation_index": "0" }), "annotation_index"),
-        (json!({ "annotation_index": -1 }), "annotation_index"),
-        (json!({ "annotation_index": 0.5 }), "annotation_index"),
+        (json!({}), "annotation_kind and annotation_index"),
+        // A kind names no annotation alone, and an index none without a kind.
+        (
+            json!({ "annotation_kind": "edge" }),
+            "annotation_kind and annotation_index",
+        ),
+        (
+            json!({ "annotation_index": 0 }),
+            "get_annotation needs annotation_kind.",
+        ),
+        (
+            json!({ "annotation_kind": "edge", "annotation_index": "0" }),
+            "annotation_index",
+        ),
+        (
+            json!({ "annotation_kind": "edge", "annotation_index": -1 }),
+            "annotation_index",
+        ),
+        (
+            json!({ "annotation_kind": "edge", "annotation_index": 0.5 }),
+            "annotation_index",
+        ),
         (
             json!({ "annotation_index": 0, "annotation_kind": 3 }),
             "annotation_kind",
@@ -221,7 +270,7 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
         ),
         (
             "get_annotation",
-            json!({ "reconstruction_label": "nowhere", "annotation_index": 0 }),
+            json!({ "reconstruction_label": "nowhere", "annotation_kind": "edge", "annotation_index": 0 }),
             "nowhere",
         ),
         // list_annotations names no annotation.
@@ -247,7 +296,7 @@ fn the_annotation_tools_refuse_what_they_cannot_answer() {
 /// without a panic: an edge has the vertices its columns hold.
 #[test]
 fn mismatched_columns_are_read_without_a_panic() {
-    let mut recon = crate::annotations::fixture::edged_reconstruction();
+    let mut recon = crate::annotations::edge::fixture::edged_reconstruction();
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
     edge.vertex_counts[2] = 50;
     edge.labels.truncate(2);
@@ -261,7 +310,7 @@ fn mismatched_columns_are_read_without_a_panic() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "annotation_index": 2 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 2 }),
     );
     assert_eq!(one["vertices"].as_array().map(Vec::len), Some(3));
 }
@@ -301,7 +350,10 @@ fn the_listing_follows_an_image_delete_and_its_undo() {
         json!({ "reconstruction_label": "edged", "camera_image": 1 }),
     );
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 2 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 2 })
+    );
     let rows: Vec<&str> = listed["annotations"]
         .as_array()
         .expect("an array")
@@ -319,7 +371,7 @@ fn the_listing_follows_an_image_delete_and_its_undo() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "annotation_index": 0 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 0 }),
     );
     let places: Vec<(u64, &str)> = ridge["vertices"]
         .as_array()
@@ -334,7 +386,10 @@ fn the_listing_follows_an_image_delete_and_its_undo() {
         .collect();
     assert_eq!(places, [(0, "image_000.jpg"), (2, "image_003.jpg")]);
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
-    assert_eq!(scene["scene"][0]["annotation_counts"], json!({ "edge": 2 }));
+    assert_eq!(
+        scene["scene"][0]["annotation_counts"],
+        json!({ "distance": 0, "edge": 2 })
+    );
     assert_eq!(scene["selection"]["annotation"]["annotation_index"], 1);
 
     call(
@@ -344,7 +399,10 @@ fn the_listing_follows_an_image_delete_and_its_undo() {
         json!({ "reconstruction_label": "edged" }),
     );
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 3 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 3 })
+    );
     assert_eq!(listed["annotations"][1]["label"], "sill");
 }
 
@@ -358,7 +416,7 @@ fn the_listing_follows_an_image_sort() {
     let mut state = AppState::new();
     state.append_node(crate::scene::SceneNode::from_path(
         std::path::Path::new("edged.sfmr"),
-        crate::annotations::fixture::with_edges(reversed),
+        crate::annotations::edge::fixture::with_edges(reversed),
     ));
     let mut viewer = Viewer3D::new();
     let places = |state: &mut AppState, viewer: &mut Viewer3D| -> Vec<(u64, String)> {
@@ -366,7 +424,7 @@ fn the_listing_follows_an_image_sort() {
             state,
             viewer,
             "get_annotation",
-            json!({ "annotation_index": 1 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 1 }),
         );
         assert_eq!(sill["label"], "sill");
         sill["vertices"]
@@ -402,7 +460,10 @@ fn the_listing_follows_an_image_sort() {
         ]
     );
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 3 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 3 })
+    );
 }
 
 /// `put_annotation_on_bench` puts a stored edge on the bench as one version
@@ -416,7 +477,7 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "reconstruction_label": "edged", "annotation_index": 1 }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 1 }),
     );
     assert_eq!(put["item"], "edge #1");
     assert_eq!(put["changed"], true);
@@ -448,7 +509,10 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
     );
     assert_eq!(read["reconstruction_label"], "edged");
     assert_eq!(read["origin"], json!({ "annotation_index": 1 }));
-    assert_eq!(read["counts"], json!({ "vertices": 2, "camera_images": 2 }));
+    assert_eq!(read["item"], "edge #1");
+    assert_eq!(read["kind"], "annotation");
+    assert_eq!(read["vertex_count"], 2);
+    assert_eq!(read["camera_image_count"], 2);
     // Each vertex is alone in its image, so no tangent is offered for it.
     let no_offer = json!({ "tangent": null, "from": null, "reason": NO_NEIGHBOUR });
     assert_eq!(
@@ -483,7 +547,7 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "reconstruction_label": "edged", "annotation_index": 1 }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 1 }),
     );
     assert_eq!(again["item"], "edge #1");
     assert_eq!(again["changed"], false);
@@ -573,7 +637,10 @@ fn a_new_edge_is_started_listed_and_not_yet_committable() {
          this one has 1."
     );
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 3 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 3 })
+    );
 }
 
 /// `delete_annotation` deletes a stored edge as one version, an item whose
@@ -587,18 +654,21 @@ fn an_edge_is_deleted_committed_back_and_its_item_discarded() {
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 0 }),
     );
     let deleted = call(
         &mut state,
         &mut viewer,
         "delete_annotation",
-        json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert_eq!(deleted["changed"], true);
     assert_eq!(deleted["label"], "Deleted edge #0 in edged");
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 2 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 2 })
+    );
     assert_eq!(listed["annotations"][0]["label"], "sill");
     let bench = call(
         &mut state,
@@ -680,24 +750,31 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
     for tool in ["put_annotation_on_bench", "delete_annotation"] {
         for (arguments, expected) in [
             (
-                json!({ "reconstruction_label": "edged", "annotation_index": 3 }),
+                json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 3 }),
                 "edged stores 3 edge annotations, so there is no annotation_index 3",
             ),
             (
-                json!({ "reconstruction_label": "edged", "annotation_index": u64::MAX }),
+                json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": u64::MAX }),
                 "annotation_index",
             ),
             (
-                json!({ "reconstruction_label": "edged", "annotation_index": "0" }),
+                json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": "0" }),
                 "annotation_index",
             ),
             (
-                json!({ "reconstruction_label": "edged" }),
-                "annotation_index",
+                json!({ "reconstruction_label": "edged", "annotation_kind": "edge" }),
+                "needs annotation_index.",
             ),
-            (json!({ "annotation_index": 0 }), "reconstruction_label"),
             (
-                json!({ "reconstruction_label": "nowhere", "annotation_index": 0 }),
+                json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+                "needs annotation_kind.",
+            ),
+            (
+                json!({ "annotation_kind": "edge", "annotation_index": 0 }),
+                "reconstruction_label",
+            ),
+            (
+                json!({ "reconstruction_label": "nowhere", "annotation_kind": "edge", "annotation_index": 0 }),
                 "nowhere",
             ),
             (
@@ -788,19 +865,14 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
             .starts_with("No item on edged's bench is focused."),
         "{none_focused}"
     );
-    let measurement = call(
+    let track = call(
         &mut state,
         &mut viewer,
-        "create_bench_measurement",
-        json!({ "reconstruction_label": "edged", "camera_image": 0, "pixel": [10.0, 20.0] }),
+        "create_bench_track",
+        json!({ "reconstruction_label": "edged", "point": 0 }),
     );
-    let measurement = measurement["item"].as_str().unwrap().to_string();
+    let track = track["item"].as_str().unwrap().to_string();
     for (tool, arguments, expected) in [
-        (
-            "commit_bench_annotation",
-            json!({ "reconstruction_label": "edged", "item": measurement }),
-            format!("{measurement} is a measurement, not an edge: the measurement tools take it."),
-        ),
         (
             "commit_bench_annotation",
             json!({ "reconstruction_label": "edged", "item": 7 }),
@@ -808,8 +880,18 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
         ),
         (
             "get_annotation",
-            json!({ "item": measurement }),
-            format!("{measurement} is a measurement, not an edge: the measurement tools take it."),
+            json!({ "item": track }),
+            format!("{track} is a track, not an annotation."),
+        ),
+        (
+            "commit_bench_annotation",
+            json!({ "reconstruction_label": "edged", "item": track }),
+            format!("{track} is a track, not an annotation."),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "reconstruction_label": "edged", "item": track, "label": "rim" }),
+            format!("{track} is a track, not an annotation."),
         ),
         (
             "get_annotation",
@@ -819,19 +901,20 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
         (
             "get_annotation",
             json!({}),
-            "Name a stored annotation with annotation_index, or an item on the bench with item."
+            "Name a stored annotation with annotation_kind and annotation_index, or an item on the \
+             bench with item."
                 .to_string(),
         ),
     ] {
         let error = refused_call(&mut state, &mut viewer, tool, arguments.clone());
         assert!(error.0.contains(&expected), "{tool} {arguments}: {error}");
     }
-    // And the track and measurement reads name an annotation item as one.
+    // And the reads of a track and of a distance say what an edge item is.
     call(
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+        json!({ "reconstruction_label": "edged", "annotation_kind": "edge", "annotation_index": 0 }),
     );
     let error = refused_call(
         &mut state,
@@ -846,22 +929,41 @@ fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
     let error = refused_call(
         &mut state,
         &mut viewer,
-        "get_measurement",
-        json!({ "item": "edge #0" }),
+        "get_distance_endpoint_views",
+        json!({ "reconstruction_label": "edged", "item": "edge #0", "endpoint": "a" }),
     );
     assert!(
-        error
-            .0
-            .contains("edge #0 is an edge, not a measurement: the annotation tools take it."),
+        error.0.contains("edge #0 is an edge, not a distance."),
         "{error}"
     );
+}
+
+/// `list_annotations` gives the distances and then the edges, each numbered
+/// within its kind, and counts both kinds.
+#[test]
+fn list_annotations_gives_the_distances_and_then_the_edges() {
+    let (mut state, _, mut viewer) = measured_and_edged();
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 5, "edge": 3 })
+    );
+    let named: Vec<Value> = listed["annotations"]
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|row| json!([row["annotation_kind"], row["annotation_index"]]))
+        .collect();
+    let distances = (0..5).map(|index| json!(["distance", index]));
+    let edges = (0..3).map(|index| json!(["edge", index]));
+    assert_eq!(named, distances.chain(edges).collect::<Vec<_>>());
 }
 
 // ── `select_annotation` and the one selection ────────────────────────────
 
 /// A reconstruction that stores five measurements and three edges.
 fn measured_and_edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
     (state, id, Viewer3D::new())
 }
 
@@ -881,17 +983,17 @@ fn the_selection_block_names_the_selected_vertex() {
 }
 
 /// `select_annotation` selects the edge as a row click does and answers the
-/// selection block. It replaces a selected measurement and its endpoint, and
-/// `select_measurement` replaces the selected edge: the block names the one
-/// selected annotation with its kind. `clear_selection` clears either.
+/// selection block. It replaces a selected distance and its endpoint, and a
+/// distance replaces the selected edge: the block names the one selected
+/// annotation with its kind. `clear_selection` clears either.
 #[test]
 fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
     let (mut state, id, mut viewer) = measured_and_edged();
     let reply = call(
         &mut state,
         &mut viewer,
-        "select_measurement",
-        json!({ "measurement_index": 4, "vertex": 0 }),
+        "select_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 4, "vertex": 0 }),
     );
     assert_eq!(
         reply["selection"]["annotation"],
@@ -941,20 +1043,20 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(scene["selection"], reply["selection"]);
 
-    // The kind defaults to edge and the label to the selected reconstruction.
+    // The label defaults to the selected reconstruction.
     let reply = call(
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 2 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 2 }),
     );
     assert_eq!(reply["selection"]["annotation"]["annotation_index"], 2);
 
     let reply = call(
         &mut state,
         &mut viewer,
-        "select_measurement",
-        json!({ "measurement_index": 0 }),
+        "select_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 0 }),
     );
     assert_eq!(
         reply["selection"]["annotation"],
@@ -969,7 +1071,7 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 0 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert!(state.selected_edge().is_some(), "test setup");
     let reply = call(&mut state, &mut viewer, "clear_selection", json!({}));
@@ -987,7 +1089,7 @@ fn select_annotation_selects_the_edge_and_replaces_a_selected_measurement() {
 fn a_selection_tool_selects_a_vertex_the_annotation_has() {
     let (mut state, id, mut viewer) = measured_and_edged();
     let vertices =
-        crate::annotations::edge_rows(&state.node(id).unwrap().recon().image_set.annotations)
+        crate::annotations::edge::edge_rows(&state.node(id).unwrap().recon().image_set.annotations)
             .remove(1)
             .vertices;
     let last = vertices.len() - 1;
@@ -995,7 +1097,7 @@ fn a_selection_tool_selects_a_vertex_the_annotation_has() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 1, "vertex": last }),
+        json!({ "annotation_kind": "edge", "annotation_index": 1, "vertex": last }),
     );
     assert_eq!(reply["selection"]["annotation"]["annotation_kind"], "edge");
     assert_eq!(reply["selection"]["annotation"]["annotation_index"], 1);
@@ -1008,22 +1110,22 @@ fn a_selection_tool_selects_a_vertex_the_annotation_has() {
     for (tool, arguments, expected) in [
         (
             "select_annotation",
-            json!({ "annotation_index": 0, "vertex": 60 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 0, "vertex": 60 }),
             "edge #0 has 3 vertices, so there is no vertex 60".to_string(),
         ),
         (
-            "select_measurement",
-            json!({ "measurement_index": 0, "vertex": 2 }),
+            "select_annotation",
+            json!({ "annotation_kind": "distance", "annotation_index": 0, "vertex": 2 }),
             "distance #0 has 2 vertices, so there is no vertex 2".to_string(),
         ),
         (
-            "select_measurement",
-            json!({ "measurement_index": 0, "vertex": "a" }),
-            "select_measurement wants vertex to be a whole number, zero or more".to_string(),
+            "select_annotation",
+            json!({ "annotation_kind": "distance", "annotation_index": 0, "vertex": "a" }),
+            "select_annotation wants vertex to be a whole number, zero or more".to_string(),
         ),
         (
-            "select_measurement",
-            json!({ "measurement_index": 0, "endpoint": "a" }),
+            "select_annotation",
+            json!({ "annotation_kind": "distance", "annotation_index": 0, "endpoint": "a" }),
             "has no argument \"endpoint\"".to_string(),
         ),
     ] {
@@ -1034,23 +1136,23 @@ fn a_selection_tool_selects_a_vertex_the_annotation_has() {
     }
 
     // With the edge's item focused the vertices are the item's.
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
-    let remove = AnnotationStep::RemoveVertex { vertex: 0 };
+    let remove = EdgeStep::RemoveVertex { vertex: 0 };
     for held in ["edge #0 has 2 vertices,", "edge #0 has 1 vertex,"] {
-        state.step_bench_annotation(id, "edge #0", &remove).unwrap();
+        state.step_bench_edge(id, "edge #0", &remove).unwrap();
         let error = refused_call(
             &mut state,
             &mut viewer,
             "select_annotation",
-            json!({ "annotation_index": 0, "vertex": 2 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 0, "vertex": 2 }),
         );
         assert!(error.0.contains(held), "{error}");
     }
 }
 
-/// `select_annotation` unfocuses a focused measurement item, and an
-/// annotation item that came from another edge, and keeps the item that came
+/// Selecting an edge unfocuses a focused distance item, and an edge item
+/// that came from another edge, and keeps the item that came
 /// from the edge it selects.
 #[test]
 fn select_annotation_unfocuses_an_item_it_is_not_the_origin_of() {
@@ -1058,8 +1160,8 @@ fn select_annotation_unfocuses_an_item_it_is_not_the_origin_of() {
     call(
         &mut state,
         &mut viewer,
-        "put_measurement_on_bench",
-        json!({ "reconstruction_label": "measured", "measurement_index": 0 }),
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "measured", "annotation_kind": "distance", "annotation_index": 0 }),
     );
     assert_eq!(
         state.focused_item_label(id),
@@ -1070,7 +1172,7 @@ fn select_annotation_unfocuses_an_item_it_is_not_the_origin_of() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 1 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 1 }),
     );
     assert_eq!(state.focused_item_label(id), None);
 
@@ -1078,21 +1180,21 @@ fn select_annotation_unfocuses_an_item_it_is_not_the_origin_of() {
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "reconstruction_label": "measured", "annotation_index": 1 }),
+        json!({ "reconstruction_label": "measured", "annotation_kind": "edge", "annotation_index": 1 }),
     );
     assert_eq!(state.focused_item_label(id), Some("edge #1"), "test setup");
     call(
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 1 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 1 }),
     );
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
     call(
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 0 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert_eq!(state.focused_item_label(id), None);
 }
@@ -1100,8 +1202,8 @@ fn select_annotation_unfocuses_an_item_it_is_not_the_origin_of() {
 /// `select_annotation` answers a sentence, and selects nothing, for an index
 /// that is negative, fractional, too large for a number, past the rows, null
 /// or of another type, for a kind or a reconstruction it does not know, and
-/// for an argument it does not have; `select_measurement` refuses the same
-/// index in the same words.
+/// for an argument it does not have; it refuses the same index of either kind
+/// in the same words.
 #[test]
 fn select_annotation_refuses_what_it_cannot_select_and_changes_nothing() {
     let (mut state, id, mut viewer) = measured_and_edged();
@@ -1109,37 +1211,45 @@ fn select_annotation_refuses_what_it_cannot_select_and_changes_nothing() {
     state.select_annotation(selected);
     for (arguments, expected) in [
         (
-            json!({ "annotation_index": -1 }),
+            json!({ "annotation_kind": "edge", "annotation_index": -1 }),
             "select_annotation wants annotation_index to be a whole number, zero or more",
         ),
         (
-            json!({ "annotation_index": 1.5 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 1.5 }),
             "select_annotation wants annotation_index to be a whole number, zero or more",
         ),
         (
-            json!({ "annotation_index": 1e30 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 1e30 }),
             "select_annotation wants annotation_index to be a whole number, zero or more",
         ),
         (
-            json!({ "annotation_index": "1" }),
+            json!({ "annotation_kind": "edge", "annotation_index": "1" }),
             "select_annotation wants annotation_index to be a whole number, zero or more",
         ),
         (
-            json!({ "annotation_index": [1] }),
+            json!({ "annotation_kind": "edge", "annotation_index": [1] }),
             "select_annotation wants annotation_index to be a whole number, zero or more",
         ),
         (
-            json!({ "annotation_index": null }),
+            json!({ "annotation_kind": "edge", "annotation_index": null }),
             "select_annotation needs annotation_index.",
         ),
-        (json!({}), "select_annotation needs annotation_index."),
         (
-            json!({ "annotation_index": u64::MAX }),
+            json!({ "annotation_kind": "edge" }),
+            "select_annotation needs annotation_index.",
+        ),
+        (
+            json!({ "annotation_index": 1 }),
+            "select_annotation needs annotation_kind.",
+        ),
+        (json!({}), "select_annotation needs annotation_kind."),
+        (
+            json!({ "annotation_kind": "edge", "annotation_index": u64::MAX }),
             "measured stores 3 edge annotations, so there is no annotation_index \
              18446744073709551615",
         ),
         (
-            json!({ "annotation_index": 3 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 3 }),
             "measured stores 3 edge annotations, so there is no annotation_index 3",
         ),
         (
@@ -1151,15 +1261,15 @@ fn select_annotation_refuses_what_it_cannot_select_and_changes_nothing() {
             "select_annotation wants annotation_kind to be",
         ),
         (
-            json!({ "annotation_index": 1, "reconstruction_label": "nowhere" }),
+            json!({ "annotation_kind": "edge", "annotation_index": 1, "reconstruction_label": "nowhere" }),
             "No loaded reconstruction is labelled \"nowhere\"",
         ),
         (
-            json!({ "annotation_index": 1, "reconstruction_label": 4 }),
+            json!({ "annotation_kind": "edge", "annotation_index": 1, "reconstruction_label": 4 }),
             "select_annotation wants reconstruction_label to be",
         ),
         (
-            json!({ "annotation_index": 1, "endpoint": "a" }),
+            json!({ "annotation_kind": "edge", "annotation_index": 1, "endpoint": "a" }),
             "has no argument \"endpoint\"",
         ),
     ] {
@@ -1177,27 +1287,25 @@ fn select_annotation_refuses_what_it_cannot_select_and_changes_nothing() {
         );
     }
 
-    // The two tools refuse a bad index in the same form.
+    // A bad index of either kind is refused in the same form.
     for index in [json!(-1), json!(1.5), json!("1"), json!(null), json!(9)] {
         let edge = refused_call(
             &mut state,
             &mut viewer,
             "select_annotation",
-            json!({ "annotation_index": index }),
+            json!({ "annotation_kind": "edge", "annotation_index": index }),
         );
         let distance = refused_call(
             &mut state,
             &mut viewer,
-            "select_measurement",
-            json!({ "measurement_index": index }),
+            "select_annotation",
+            json!({ "annotation_kind": "distance", "annotation_index": index }),
         );
         assert_eq!(
             edge.0,
             distance
                 .0
-                .replace("select_measurement", "select_annotation")
-                .replace("measurement_index", "annotation_index")
-                .replace("5 distance measurements", "3 edge annotations"),
+                .replace("5 distance annotations", "3 edge annotations"),
             "{index}"
         );
     }
@@ -1218,7 +1326,7 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "reconstruction_label": label, "annotation_index": 0 }),
+        json!({ "reconstruction_label": label, "annotation_kind": "edge", "annotation_index": 0 }),
     );
     assert_eq!(
         error.0,
@@ -1230,7 +1338,7 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
     );
     assert_eq!(state.selected_edge(), None);
 
-    let mut recon = crate::annotations::fixture::edged_reconstruction();
+    let mut recon = crate::annotations::edge::fixture::edged_reconstruction();
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
     edge.vertex_counts[2] = 50;
     edge.labels.truncate(2);
@@ -1242,7 +1350,7 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "reconstruction_label": "odd", "annotation_index": 2 }),
+        json!({ "reconstruction_label": "odd", "annotation_kind": "edge", "annotation_index": 2 }),
     );
     assert_eq!(reply["selection"]["annotation"]["annotation_index"], 2);
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(odd, 2)));
@@ -1250,14 +1358,14 @@ fn select_annotation_on_a_reconstruction_with_no_annotations_is_refused() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "reconstruction_label": "odd", "annotation_index": 3 }),
+        json!({ "reconstruction_label": "odd", "annotation_kind": "edge", "annotation_index": 3 }),
     );
     assert!(error.0.contains("odd stores 3 edge annotations"), "{error}");
 }
 
 /// A selection pushes no version, so `select_annotation` is taken while a
-/// background task holds the node, as `select_measurement` is, and a refusal
-/// then is still its own sentence.
+/// background task holds the node, for either kind, and a refusal then is
+/// still its own sentence.
 #[test]
 fn select_annotation_is_taken_while_a_task_holds_the_node() {
     use crate::background::{Finished, Operation};
@@ -1273,8 +1381,8 @@ fn select_annotation_is_taken_while_a_task_holds_the_node() {
     let reply = call(
         &mut state,
         &mut viewer,
-        "select_measurement",
-        json!({ "measurement_index": 1 }),
+        "select_annotation",
+        json!({ "annotation_kind": "distance", "annotation_index": 1 }),
     );
     assert_eq!(
         reply["selection"]["annotation"]["annotation_kind"],
@@ -1285,7 +1393,7 @@ fn select_annotation_is_taken_while_a_task_holds_the_node() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 2 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 2 }),
     );
     assert_eq!(reply["selection"]["annotation"]["annotation_kind"], "edge");
     assert_eq!(reply["selection"]["annotation"]["annotation_index"], 2);
@@ -1293,7 +1401,7 @@ fn select_annotation_is_taken_while_a_task_holds_the_node() {
         &mut state,
         &mut viewer,
         "select_annotation",
-        json!({ "annotation_index": 3 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 3 }),
     );
     assert_eq!(
         error.0,

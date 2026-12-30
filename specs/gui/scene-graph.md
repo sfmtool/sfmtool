@@ -64,18 +64,16 @@ Scene (root, implicit)
 │   ├── Points (1,204,551 · 12 at ∞)  ← fixed group node
 │   │     Style [Dots|Squares|Patches]  ← the point style selector, only with patch data
 │   │   └── ▸ selected: pt3d_a1b2c3_88231   ← the selection row only
-│   ├── Measurements (4)           ← the stored measurements, when there are any
-│   │   └── Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
-│   ├── Annotations (2)            ← the stored annotations, when there are any
-│   │   └── Edge #0  ridge  3 vertices in 2 images
+│   ├── Annotations (6)            ← the stored annotations, when there are any
+│   │   ├── Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%   ← the distances, then
+│   │   └── Edge #0  ridge  3 vertices in 2 images              ← the edges
 │   ├── Bench Points (2)           ← the bench's track-stage items, when it has any
 │   │   └── pt3d_a1b2c3_88231  5 in   ← one row per item, the focused one marked
 │   ├── Bench Clusters (1)         ← its cluster-stage items, likewise
 │   │   └── IMG_0004@120,90  3 in
-│   ├── Bench Measurements (1)     ← its measurement items, likewise
+│   ├── Bench Annotations (2)      ← its annotation items, of either kind, likewise
+│   │   ├── edge #0                ← in the bench's own order
 │   │   └── distance #0
-│   ├── Bench Annotations (1)      ← its annotation items, likewise
-│   │   └── edge #0
 │   └── Index Files  1 of 2 current  ← the files that a bench search reads
 │       ├── SIFT Index  1.2M descriptors  ← there or absent
 │       └── Cluster Patches  3,412 clusters  ← likewise
@@ -901,99 +899,76 @@ node with patch data the line `Style [Dots|Squares|Patches]`
   it should arrive as a filtered/query view (e.g. "worst reprojection error",
   "longest tracks"), not a raw list.
 
-**Measurements group row** — `[▸] Measurements (4)` — no eye, between the
+**Annotations group row** — `[▸] Annotations (5)` — no eye, between the
 Points group and the Bench groups, drawn only on a node whose version on screen
-stores measurements. The count is of every kind. It expands, open by default,
-to one row per measurement, directly under the group while distance is the one
-kind ([annotation-view.md](annotation-view.md) § "The Scene tree's
-Measurements group"):
+stores annotations, distances or edges. The count is of both kinds. It expands,
+open by default, to one row per annotation, directly under the group, the
+distances first and then the edges, each kind in stored order:
 
 ```
 Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
-Distance #2  4.2 cm  ⚠ endpoint B: no patch holds the pixel
-Distance #3  8 cm  → 0.317 su
-```
-
-Each row names its kind and index, its label where it has one, its stated
-distance, and the reconstruction's reading of it, from the node's cached
-readings (`crate::measurements::readings`). A **click** (G1) selects the
-measurement and its reconstruction, and nothing more.
-A **double-click** (G2, a stored measurement) puts it on the bench and focuses
-it, or focuses its item where it is on the bench already, which selects it;
-raises Annotation View beside the tree through `show_panel_beside` (G9); and
-frames the measurement's finite endpoints in the 3D view, keeping its
-orientation ([annotation-view.md](annotation-view.md) § "The Edit box"). The
-selected measurement's row is drawn selected, and selecting a measurement
-deselects a selected annotation, whose row is then drawn unselected (the
-Annotations group, below). A secondary click (G3) opens
-the row's menu: *Edit on Bench*, which is the double-click,
-and *Delete*, which deletes the stored measurement as a direct edit
-(`delete_measurement` in the response, applied by the dock), greyed while a
-background task or a camera model proposal holds the node. The double-click
-and *Edit on Bench* travel in the
-response as `open_measurement`, which the panel keeps for
-`SceneGraphPanel::take_measurement_open` and `app.rs` applies once the dock is
-back in the state, for the reason the Bench rows' double-click is applied there
-(below). The group is drawn by
-[scene_graph/measurements.rs](../../crates/sfm-explorer/src/scene_graph/measurements.rs).
-
-**Annotations group row** — `[▸] Annotations (2)` — no eye, between the
-Measurements group and the Bench groups, drawn only on a node whose version on
-screen stores annotations
-([stored-annotations.md](../core/reconstruction/stored-annotations.md)). The
-count is of every kind. It expands, open by default, to one row per
-annotation, directly under the group while the edge is the one kind:
-
-```
+Distance #1  4.2 cm  ⚠ endpoint B: no patch holds the pixel
+Distance #2  8 cm  → 0.317 su
 Edge #0  ridge  3 vertices in 2 images
 Edge #1  sill  2 vertices in 1 image
 ```
 
-Each row names its kind and index, its label, and how many vertices the edge
-has in how many different images (`annotations::row_text`). An edge
-states no quantity, so a row has no reading. Its hover text lists each
-vertex with its image, pixel, tangent and flagged sides, as the file stores
-them, and then the row's gestures. The group has no eye, as the Measurements
-group has none: Image Detail draws an edge while it is selected, or while its
-*Show all edges* is on, and the node's own eye hides them all
-([annotation-view.md](annotation-view.md) § "Drawing edges").
+Each row names its kind and its index among those of its kind, as the file
+numbers them, then its label where it has one. A distance's row goes on with its
+stated distance and the reconstruction's reading of it, from the node's cached
+readings (`annotations::distance::readings`,
+[annotation-view.md](annotation-view.md) § "The Scene tree's Annotations
+group"). An edge states no quantity, so its row has no reading and says how many
+vertices the edge has in how many different images
+(`annotations::edge::row_text`), and its hover text lists each vertex with its
+image, pixel, tangent and flagged sides, as the file stores them
+([stored-annotations.md](../core/reconstruction/stored-annotations.md)). Every
+row's hover text ends with the row's gestures. The group has no eye: a view
+draws an annotation while it is selected, or while its *Show all measurements*
+or Image Detail's *Show all edges* is on, and the node's own eye hides them all
+([annotation-view.md](annotation-view.md) § "Drawing measurements", § "Drawing
+edges").
 
-A stored edge and a stored measurement are both annotations, and one annotation
-is selected in the whole viewer. It is
+One annotation is selected in the whole viewer. It is
 `AppState::selected_annotation`, an `AnnotationRef`, which holds a
-`MeasurementRef` or an `EdgeRef`, the latter naming its node
-and its row within the edges; `AppState::selected_edge()` reads
-it as the selected edge, or none where a measurement is selected
-([annotation-view.md](annotation-view.md) § "The selection"). A **click**
-on a row (G1) selects the edge and its reconstruction, and nothing
-more: no image of a vertex and no point. It replaces a selected measurement,
-so that measurement's row is drawn unselected and, with *Show all measurements* off, the views stop drawing its marks. The Action Log
-takes one row, `Selected edge #1 in run_a`, and none for the measurement
-deselected. A focused track stays focused; a focused measurement item is
-unfocused, since no edge is its origin; and a focused edge item
-stays focused when the edge is its origin and is unfocused otherwise,
-as a focused measurement item is by a click on another measurement
-([bench.md](bench.md) § "The focused item"). The
-selected annotation's row is drawn
-selected. A **Ctrl-click** on that row deselects it (`Deselected edge`). Both
-clicks go through `AppState::click_annotation`, which the dock calls with
-`select_annotation` from the panel's response. A **double-click** (G2, a
-stored annotation) puts the annotation on the bench and focuses it, or
-focuses its item where it is on the bench already, which selects it
-(`AppState::put_annotation_on_bench`, [bench.md](bench.md) § "Annotation
-items"), and raises Annotation View on it beside the tree, through
-`show_panel_beside` (G9). It moves no view, since a vertex has no 3D position
-to frame. The raise
-is a layout operation, so the panel keeps the double-click for
-`SceneGraphPanel::take_annotation_open` and `app.rs` applies it once the dock
-is back in the state (`app::apply_annotation_open`); a put refused while a
-background task holds the node is one failed row, and nothing is raised. A
-secondary click (G3) opens
-the row's menu: *Edit on Bench*, which is the double-click, and *Delete*,
-which deletes the stored annotation as a direct edit
-(`AppState::delete_annotation`), greyed while a background task or a camera
-model proposal holds the node. *Delete* travels in the response, as
-`delete_annotation`, and the dock applies it.
+`DistanceRef` or an `EdgeRef`, each naming its node and its row within its kind;
+`AppState::selected_distance()` and `AppState::selected_edge()` read it as the
+selected distance or the selected edge, or none where the other kind is
+selected ([annotation-view.md](annotation-view.md) § "The selection"). The
+gestures are one set for both kinds of row:
+
+- A **click** (G1) selects the annotation and its reconstruction, and nothing
+  more: no image of a vertex and no point. It replaces the selected annotation
+  of either kind, so that row is drawn unselected, and, with *Show all
+  measurements* off, the views stop drawing a measurement that was selected. The
+  Action Log takes one row, `Selected edge #1 in run_a`, and none for the
+  annotation deselected. A focused track stays focused; a focused annotation
+  item stays focused when the annotation is its origin and is unfocused
+  otherwise ([bench.md](bench.md) § "The focused item"). The selected
+  annotation's row is drawn selected. A **Ctrl-click** on that row deselects it
+  (`Deselected edge`, `Deselected distance`). Both clicks go through
+  `AppState::click_annotation`, which the dock calls with `select_annotation`
+  from the panel's response.
+- A **double-click** (G2, a stored annotation) puts the annotation on the bench
+  and focuses it, or focuses its item where it is on the bench already, which
+  selects it (`AppState::put_annotation_on_bench`, [bench.md](bench.md)
+  § "Measurement items", § "Annotation items"), and raises Annotation View on it
+  beside the tree, through `show_panel_beside` (G9). It frames a distance's
+  finite endpoints in the 3D view, keeping its orientation
+  ([annotation-view.md](annotation-view.md) § "The Scene tree's Annotations
+  group"), and moves no view for an edge, since an edge's vertex has no 3D
+  position to frame. The raise is a layout operation, so the response's
+  `open_annotation` is kept for `SceneGraphPanel::take_annotation_open` and
+  `app.rs` applies it once the dock is back in the state
+  (`app::apply_annotation_open`), as the Bench rows' double-click is applied
+  (below); a put refused while a background task holds the node is one failed
+  row, and nothing is raised or framed.
+- A **secondary click** (G3) opens the row's menu: *Edit on Bench*, which is the
+  double-click, and *Delete*, which deletes the stored annotation as a direct
+  edit (`AppState::delete_annotation`), greyed while a background task or a
+  camera model proposal holds the node. *Delete* travels in the response, as
+  `delete_annotation`, and the dock applies it. Its hover text says that each
+  later annotation of the same kind takes the index one lower.
 
 The selection stays inside the selected reconstruction, as every other
 selection does: selecting another reconstruction, or an image, a camera or a
@@ -1006,7 +981,7 @@ rows:
 - **Deleting an image** drops each vertex in it and each edge left with fewer
   than two vertices, and the edges after a dropped one take lower indexes. The
   selected edge moves to its new row, or the selection is cleared where its
-  edge was dropped (`annotations::edge_rows_after_deleting_image`,
+  edge was dropped (`annotations::edge::edge_rows_after_deleting_image`,
   `AppState::follow_annotation_step`). The delete's Action Log row says how
   many vertices and edges it dropped.
 - **Sort Images by Name** keeps every edge at its row and gives each vertex
@@ -1031,7 +1006,7 @@ and the rows' text and the row map of an image delete are in
 [annotations.rs](../../crates/sfm-explorer/src/annotations.rs). Over MCP,
 `get_scene` gives each reconstruction's `annotation_counts` and the selected
 annotation in its `selection` block, `select_annotation` selects a row as a
-click does ([mcp-server.md](mcp-server.md#the-seven-selection-tools)),
+click does ([mcp-server.md](mcp-server.md#the-six-selection-tools)),
 `list_annotations` and
 `get_annotation` read the rows
 ([mcp-server.md](mcp-server.md#list_annotations--get_annotation)), and
@@ -1039,12 +1014,12 @@ click does ([mcp-server.md](mcp-server.md#the-seven-selection-tools)),
 and its *Delete*
 ([mcp-server.md](mcp-server.md#put_annotation_on_bench--create_bench_edge--commit_bench_annotation--delete_annotation)).
 
-**Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`,
-`[▸] Bench Measurements (1)` and `[▸] Bench Annotations (1)` — no eye: one
+**Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`
+and `[▸] Bench Annotations (2)` — no eye: one
 per **stage** of the node's bench's
 tracks ([bench.md](bench.md)), the track-stage items, which stand at a
 position, and the cluster-stage ones, which are image patches with no geometry
-behind them, one for its measurement items and one for its annotation items. The split is the tree saying
+behind them, and one for its annotation items, distances and edges together. The split is the tree saying
 which an item is, rather than leaving it to a row's hover text, and a track
 taken up or down moves between its two groups. A group with nothing in it is
 not drawn, which is what the single bench group did with an empty bench, so a
@@ -1908,19 +1883,22 @@ bundle from `retain_nodes` on the next frame.
   selected-reconstruction marking, `Align to` menu gating (point mode
   disabled without feature indexes).
 - **The Annotations group** (`scene_graph/tests.rs`): it is drawn only on a
-  node that stores annotations, with one row per edge reading as its row
-  text, after the last Measurements row and before the Index Files group; a
-  click reports the edge and nothing else, the second click of a double-click
+  node that stores annotations, of either kind, counting both, with one row per
+  annotation reading as its row text, the distances and then the edges in one
+  group, before the Index Files group; a
+  click reports the annotation and nothing else, the second click of a double-click
   also asks for it to be put on the bench, which the panel keeps once, and a
-  Ctrl double-click does not; `app/tests.rs` has that request putting the edge
-  on the bench and raising Annotation View, never over the tree, and raising
+  Ctrl double-click does not; `app/tests.rs` has that request putting the annotation
+  on the bench and raising Annotation View, never over the tree, framing a
+  distance and moving no view for an edge, and raising
   nothing where the put is refused;
   the row of the selected edge is the one painted with the selection
   fill; a right-click selects nothing and opens the row's menu, whose *Edit
   on Bench* and *Delete* report the edge, *Delete* greyed while a task holds
   the node; a Ctrl-click reports
-  the Ctrl-click; and an annotation item is listed under Bench Annotations
-  with its hover text. `annotations/tests.rs` covers the rows' text, that
+  the Ctrl-click; an annotation item is listed under Bench Annotations
+  with its hover text; and items of both kinds are listed in that one group in
+  the bench's own order, each row reporting its position on the whole bench. `annotations/edge/tests.rs` covers the rows' text, that
   selecting an edge leaves the image and the point selected and logs one row,
   the Ctrl-click, that selecting another reconstruction or an image, a camera
   or a point of one clears the selected edge, the selection following its
@@ -1928,7 +1906,7 @@ bundle from `retain_nodes` on the next frame.
   columns of mismatched lengths, undo and redo carrying the selection through
   each step's row map, the prune, and an
   image sort keeping each edge at its row with each vertex in the same
-  photograph. `annotations/tests/one_selection.rs` covers the one selection
+  photograph. `annotations/tests.rs` covers the one selection
   an edge shares with a measurement ([bench.md](bench.md) § "Testing").
   `ui_basic` opens a copy of the seoul_bull ground truth that
   stores two edges, finds the group and its two rows in the Scene tree, and

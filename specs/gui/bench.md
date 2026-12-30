@@ -29,7 +29,7 @@ item as its bench layer), [`annotation-view.md`](annotation-view.md) (the
 panel that edits a focused measurement and shows a focused annotation), [`edits/commit-track.md`](edits/commit-track.md) (the step that writes
 a track into the reconstruction), [`document-model.md`](document-model.md) (the version the
 bench is a half of), [`edit-history.md`](edit-history.md) (the cursor that walks
-it), [`scene-graph.md`](scene-graph.md) (the tree the two Bench groups are
+it), [`scene-graph.md`](scene-graph.md) (the tree the Bench groups are
 children of), [`background-tasks.md`](background-tasks.md) (where a fit and a
 stage change run),
 [`action-log.md`](action-log.md) (the row each step writes),
@@ -300,98 +300,101 @@ impl AppState {
     pub(crate) fn focused_track_label(&self, id: ReconId) -> Option<&str>;
     /// The focused item's label on `id`'s bench when it is a measurement:
     /// what Annotation View's edited mode shows.
-    pub(crate) fn focused_measurement_label(&self, id: ReconId) -> Option<&str>;
+    pub(crate) fn focused_distance_label(&self, id: ReconId) -> Option<&str>;
 }
 
-// Measurement items, in
-// [bench/measurement.rs](../../crates/sfm-explorer/src/bench/measurement.rs)
+// Items of either kind of annotation, a measurement or an edge, in
+// [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
+// (§ "Measurement items", § "Annotation items").
+/// An annotation item on a bench, borrowed, whichever of core's two items
+/// holds it.
+pub(crate) enum AnnotationItem<'a> {
+    Distance(&'a EditableMeasurement),
+    Edge(&'a EditableAnnotation),
+}
+impl AnnotationItem<'_> {
+    /// The row its origin names at the node's cursor.
+    pub(crate) fn origin_in(self, node: &SceneNode) -> Option<AnnotationRef>;
+}
+impl AppState {
+    /// The focused item's label on `id`'s bench when it is an annotation: what
+    /// Annotation View shows with its toolbar.
+    pub(crate) fn focused_annotation_label(&self, id: ReconId) -> Option<&str>;
+    pub(crate) fn bench_annotation(&self, id: ReconId, label: &str)
+        -> Option<AnnotationItem<'_>>;
+    /// The item that came from a stored annotation, by its label.
+    pub(crate) fn bench_item_from_annotation(&self,
+                                             annotation: impl Into<AnnotationRef>)
+        -> Option<String>;
+    /// Put a stored annotation on the bench and focus it, or focus the item
+    /// already there.
+    pub(crate) fn put_annotation_on_bench(&mut self,
+                                          annotation: impl Into<AnnotationRef>)
+        -> Result<PutAnnotation, String>;
+    /// Annotation View's Edit box.
+    pub(crate) fn set_annotation_editing(&mut self, id: ReconId, on: bool)
+        -> Result<(), String>;
+    /// A bench step: the annotation's own label. It, and every step below, is
+    /// committed with it while Annotation View's Auto-Commit is ticked, and
+    /// says what became of that commit.
+    pub(crate) fn set_bench_annotation_label(&mut self, id: ReconId, label: &str, to: &str)
+        -> Result<AnnotationStepped, String>;
+    /// Annotation View's Auto-Commit box: a tick commits what the focused item
+    /// holds uncommitted, and that commit comes back.
+    pub(crate) fn set_annotation_auto_commit(&mut self, on: bool)
+        -> Option<Result<AnnotationCommitted, String>>;
+    /// Whether the item holds what its row does not: what shows Commit while
+    /// Auto-Commit is ticked.
+    pub(crate) fn annotation_uncommitted(&self, id: ReconId, label: &str) -> bool;
+    /// What greys Annotation View's Commit.
+    pub(crate) fn annotation_commit_refusal(&self, id: ReconId, label: &str)
+        -> Option<String>;
+    pub(crate) fn commit_bench_annotation(&mut self, id: ReconId, label: &str)
+        -> Result<AnnotationCommitted, String>;
+    /// A direct edit of the reconstruction, not a bench step.
+    pub(crate) fn delete_annotation(&mut self, annotation: impl Into<AnnotationRef>)
+        -> Result<(), String>;
+}
+
+// What only a distance has, in
+// [bench/annotation/distance.rs](../../crates/sfm-explorer/src/bench/annotation/distance.rs)
 // (§ "Measurement items").
 impl AppState {
-    /// The row a measurement item's origin names at the cursor.
-    pub(crate) fn resolved_measurement_origin(&self, node: &SceneNode,
-                                              item: &EditableMeasurement) -> Option<u32>;
-    /// The item that came from a stored measurement, by its label.
-    pub(crate) fn bench_item_from_measurement(&self, measurement: MeasurementRef)
-        -> Option<String>;
-    /// Put a stored measurement on the bench and focus it, or focus the item
-    /// already there.
-    pub(crate) fn put_measurement_on_bench(&mut self, measurement: MeasurementRef)
-        -> Result<PutMeasurement, String>;
     /// Put a new measurement item on the bench with endpoint A at `pixel` of
     /// `image`, and focus it; its label, and what became of the commit
     /// Auto-Commit makes with it, come back.
     pub(crate) fn start_measurement(&mut self, image: ImageRef, pixel: [f64; 2])
         -> Result<MeasurementStarted, String>;
-    /// Annotation View's Edit box.
-    pub(crate) fn set_annotation_editing(&mut self, id: ReconId, on: bool)
-        -> Result<(), String>;
-    /// What greys Annotation View's Commit.
-    /// Bench steps on one measurement item: its own label, and its stated
-    /// distance from text such as `4.2 cm`. Each, and the endpoint step and
-    /// the start, is committed with it while Annotation View's Auto-Commit is
-    /// ticked, and says what became of that commit.
-    pub(crate) fn set_bench_measurement_label(&mut self, id: ReconId, label: &str, to: &str)
-        -> Result<MeasurementStep, String>;
-    pub(crate) fn set_bench_measurement_distance(&mut self, id: ReconId, label: &str,
-                                                 text: &str)
+    /// A bench step: the stated distance, from text such as `4.2 cm`.
+    pub(crate) fn set_bench_stated_distance(&mut self, id: ReconId, label: &str,
+                                            text: &str)
         -> Result<StatedDistanceSet, String>;
     /// A bench step moving one endpoint to an image and a pixel: a row of the
     /// Switch image… popup (`EndpointMove::Switch`), or the wire's pixel
     /// given outright (`EndpointMove::Set`).
-    pub(crate) fn set_bench_measurement_endpoint(&mut self, id: ReconId, label: &str,
-                                                 side: EndpointSide, image: u32,
-                                                 pixel: [f64; 2], how: EndpointMove)
-        -> Result<MeasurementStep, String>;
-    /// Annotation View's Auto-Commit box, for annotation items of either kind:
-    /// a tick commits what the focused item holds uncommitted, and that commit
-    /// comes back.
-    pub(crate) fn set_measurement_auto_commit(&mut self, on: bool)
-        -> Option<Result<FocusedCommitted, String>>;
-    pub(crate) fn measurement_commit_refusal(&self, id: ReconId, label: &str)
-        -> Option<String>;
-    pub(crate) fn commit_bench_measurement(&mut self, id: ReconId, label: &str)
-        -> Result<MeasurementCommitted, String>;
-    /// A direct edit of the reconstruction, not a bench step.
-    pub(crate) fn delete_measurement(&mut self, measurement: MeasurementRef)
-        -> Result<(), String>;
+    pub(crate) fn set_bench_distance_endpoint(&mut self, id: ReconId, label: &str,
+                                              side: EndpointSide, image: u32,
+                                              pixel: [f64; 2], how: EndpointMove)
+        -> Result<AnnotationStepped, String>;
 }
 
-// Annotation items, in
-// [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
+// What only an edge has, in
+// [bench/annotation/edge.rs](../../crates/sfm-explorer/src/bench/annotation/edge.rs)
 // (§ "Annotation items").
 impl AppState {
-    /// The focused item's label on `id`'s bench when it is an edge: what
-    /// Annotation View shows with its toolbar.
+    /// The focused item's label on `id`'s bench when it is an edge.
     pub(crate) fn focused_edge_label(&self, id: ReconId) -> Option<&str>;
-    /// The row an annotation item's origin names at the cursor.
-    pub(crate) fn resolved_annotation_origin(&self, node: &SceneNode,
-                                             item: &EditableAnnotation) -> Option<u32>;
-    /// Put a stored annotation on the bench and focus it, or focus the item
-    /// it already made.
-    pub(crate) fn put_annotation_on_bench(&mut self, annotation: AnnotationRef)
-        -> Result<PutAnnotation, String>;
     /// Put a new edge item on the bench with one vertex and focus it; its
     /// label, and what became of the commit Auto-Commit makes with it, come
     /// back.
     pub(crate) fn start_edge(&mut self, image: ImageRef, pixel: [f64; 2],
                              tangent: [f64; 2], sides: EdgeSides)
         -> Result<EdgeStarted, String>;
-    /// One editing step on an item, committed with it while Annotation View's
-    /// Auto-Commit is ticked; says what became of that commit.
-    pub(crate) fn step_bench_annotation(&mut self, id: ReconId, label: &str,
-                                        step: &AnnotationStep)
-        -> Result<AnnotationStepDone, String>;
-    /// Whether the item holds what its row does not: what shows Commit while
-    /// Auto-Commit is ticked.
-    pub(crate) fn annotation_uncommitted(&self, id: ReconId, label: &str) -> bool;
-    /// What greys Annotation View's Commit for an annotation item.
-    pub(crate) fn annotation_commit_refusal(&self, id: ReconId, label: &str)
-        -> Option<String>;
-    pub(crate) fn commit_bench_annotation(&mut self, id: ReconId, label: &str)
-        -> Result<AnnotationCommitted, String>;
-    /// A direct edit of the reconstruction, not a bench step.
-    pub(crate) fn delete_annotation(&mut self, annotation: AnnotationRef)
-        -> Result<(), String>;
+    /// One editing step on an edge item, committed with it while Annotation
+    /// View's Auto-Commit is ticked; says what became of that commit.
+    pub(crate) fn step_bench_edge(&mut self, id: ReconId, label: &str,
+                                  step: &EdgeStep)
+        -> Result<EdgeStepDone, String>;
 }
 
 // The selected observations, held in `AppState::bench_rows`
@@ -440,9 +443,9 @@ impl AppState {
     /// A click (G1): the vertex, its image and a reveal of its pixel, or on
     /// the one selected a Ctrl-click deselects it alone.
     pub(crate) fn click_item_vertex(&mut self, id: ReconId, vertex: usize, click: Click);
-    /// A gesture's step on an annotation item, through `step_bench_annotation`;
+    /// A gesture's step on an annotation item, through `step_bench_edge`;
     /// a refusal is one failed row.
-    pub(crate) fn edit_annotation(&mut self, id: ReconId, label: &str, step: &AnnotationStep);
+    pub(crate) fn edit_edge(&mut self, id: ReconId, label: &str, step: &EdgeStep);
 }
 
 // The index the search queries, in
@@ -795,11 +798,9 @@ step (`bench::ViewOnlyStep`):
 | A step on a track (`Track`) | *then put the point on the bench again.* |
 | Starting a cluster at a pixel (`NewCluster`) | *then start the cluster again.* |
 | Starting a measurement at a pixel (`NewMeasurement`) | *then start the measurement again.* |
-| An edit of a measurement item (`MeasurementEdit`) | *then edit the measurement again.* |
-| Committing a measurement item (`MeasurementCommit`) | *then commit the measurement again.* |
 | Starting an edge at a pixel (`NewEdge`) | *then start the edge again.* |
-| An edit of an annotation item (`AnnotationEdit`) | *then edit the annotation again.* |
-| Committing an annotation item (`AnnotationCommit`) | *then commit the annotation again.* |
+| An edit of an annotation item, a measurement or an edge (`AnnotationEdit`) | *then edit the annotation again.* |
+| Committing an annotation item, a measurement or an edge (`AnnotationCommit`) | *then commit the annotation again.* |
 
 A track put on the bench from a point is rebuilt with a patch frame when its
 point is put on the bench again (below). A start at a pixel put nothing on the
@@ -829,21 +830,21 @@ everywhere:
   viewer's bench figure offers no handle either.
 
 A measurement item on a view-only bench is the same: it goes on the bench
-(`put_measurement_on_bench`, a double-click on a Measurements row) and is
+(`put_annotation_on_bench`, a double-click on a distance's row in the Scene tree) and is
 viewed, and its commit and every step on it (its label, its stated distance
-and moving an endpoint, on the wire `set_bench_measurement_label`,
-`set_bench_measurement_distance` and `set_bench_measurement_endpoint`) are
-refused with the sentence, ending in *then commit the measurement again.* for
-the commit and *then edit the measurement again.* for the rest. It greys
+and moving an endpoint, on the wire `set_bench_annotation_label`,
+`set_bench_stated_distance` and `set_bench_distance_endpoint`) are
+refused with the sentence, ending in *then commit the annotation again.* for
+the commit and *then edit the annotation again.* for the rest. It greys
 Annotation View's *Commit* where it is shown, its header fields, its endpoint
 fields and its *Switch image…*, and *Set Endpoint A Here* and *Set Endpoint B
 Here* in Image Detail's menu and the 3D view's point menu. Starting a new
 measurement (*New Measurement from Here* in both menus, and
-`create_bench_measurement`) is refused with it too, ending in *then start the
+`create_bench_distance`) is refused with it too, ending in *then start the
 measurement again.*: unlike a stored measurement put on to be viewed, the new
 item would show nothing a person could not see in the photograph, and could
 take no step after its first.
-`get_measurement_endpoint_views` and `get_point_reference_pixel` read, and are
+`get_distance_endpoint_views` and `get_point_reference_pixel` read, and are
 not refused. Deleting a stored measurement is not a bench step and is not
 refused.
 
@@ -891,13 +892,13 @@ The item Track View or Annotation View edits while its *Edit* box is ticked,
 and the item a bench panel's gesture or a wire call means when it names none,
 is the **focused item**: `AppState::focused_item`, a `FocusedItem` naming a node
 and an item on that node's bench by its `ItemId`. There is **at most one for
-the whole viewer**, not one per bench and not one per kind: focusing a
+the whole viewer**, not one per bench and not one per kind: focusing an
 annotation unfocuses a track, and the reverse. A track, a cluster and
 an annotation are focused alike, and an item with no point in the reconstruction
 is focused like any other, since a `FocusedItem` names an item and never a
 point. Track View's *Edit* box is ticked only for a track
 (`focused_track_label`), and Annotation View's only for a measurement
-(`focused_measurement_label`) or an edge (`focused_edge_label`).
+(`focused_distance_label`) or an edge (`focused_edge_label`).
 
 **It is not part of any version.** It is held beside the selection, and
 focusing and unfocusing are not bench steps: they push no version and write one
@@ -1767,15 +1768,15 @@ do not match the reconstruction) is one failed row in core's words.
 A stored measurement goes on the bench as an `EditableMeasurement`
 ([`../core/bench/editable-measurement.md`](../core/bench/editable-measurement.md)),
 which holds the row's endpoints, stated distance, unit and label and nothing
-derived from them. `AppState::put_measurement_on_bench` is the one call behind
-every way in: a double-click on a Measurements row, *Edit on Bench* in its
-menu, ticking Annotation View's *Edit* box with the measurement selected, and
-the wire's `put_measurement_on_bench`
+derived from them. `AppState::put_annotation_on_bench` is the one call behind
+every way in: a double-click on its row in the Scene tree, *Edit on Bench* in
+its menu, ticking Annotation View's *Edit* box with the measurement selected, and
+the wire's `put_annotation_on_bench`
 ([`annotation-view.md`](annotation-view.md)). It selects the measurement,
 then puts it on in one version (`Put distance #2 on the bench`), labelled by its
 kind and row, and focuses it. **Putting a measurement on the bench twice focuses
 the item it already made**, with no version: the test is the item's origin
-followed to the cursor (`bench_item_from_measurement`).
+followed to the cursor (`bench_item_from_annotation`).
 
 **Following the origin.** The origin names a row at the version the item was
 read from. The viewer follows it with `History::follow_measurement`, a walk of
@@ -1785,7 +1786,7 @@ edits renumber rows and push a map: deleting an image drops the measurements
 with an endpoint in it, and deleting a measurement drops one row. An origin
 whose row was dropped resolves to none, and the item's commit then appends.
 
-**The commit** (`AppState::commit_bench_measurement`) writes the focused item,
+**The commit** (`AppState::commit_bench_annotation`) writes the focused item,
 or the one named, into the reconstruction. It follows the origin to a row,
 calls core's `commit_measurement`, and pushes the value and the bench in one
 version, as a track's commit does: one `Edit` row (`Committed distance #2 in
@@ -1798,10 +1799,10 @@ and writes the no-effect row. It is refused while a background task or a
 camera model proposal holds the node, on a view-only bench, and with core's
 refusals (a label the file does not store, a placed endpoint's image past the
 image set or its pixel outside its image), each in one sentence
-(`measurement_commit_refusal`, which greys Annotation View's *Commit*). An
+(`annotation_commit_refusal`, which greys Annotation View's *Commit*). An
 endpoint not placed and no stated distance are written as absent, not refused.
 
-**Deleting a stored measurement** (`AppState::delete_measurement`) is a direct
+**Deleting a stored measurement** (`AppState::delete_annotation`) is a direct
 edit of the reconstruction, not a bench step: one version (`Deleted distance #2
 in dino`), one `Edit` row, refused while a task or a proposal holds the node.
 The selected measurement follows the row map, and every item's origin follows
@@ -1809,8 +1810,8 @@ it through the version graph; an item whose origin was the deleted row stays on
 the bench with none.
 
 **Setting the label and the stated distance**
-(`AppState::set_bench_measurement_label` and
-`AppState::set_bench_measurement_distance`) are bench steps on one item: each
+(`AppState::set_bench_annotation_label` and
+`AppState::set_bench_stated_distance`) are bench steps on one item: each
 replaces the item's `Arc` under the same `ItemId` in one version through
 `History::push_bench` (`Set the label of distance #2 to "paw width"`, `Set the
 stated distance of distance #2 to 4.2 cm`), with one `Bench` row, and leaves
@@ -1821,13 +1822,13 @@ node and on a view-only bench, and the label where it breaks the file's rule
 for one ([`annotation-view.md`](annotation-view.md) § "The label and the
 stated distance").
 
-**Moving an endpoint** (`AppState::set_bench_measurement_endpoint`) is a bench
+**Moving an endpoint** (`AppState::set_bench_distance_endpoint`) is a bench
 step of the same shape, made by core's `set_measurement_endpoint`: it sets one
 endpoint's image and pixel and nothing else, since the point, texel and
 position it lands on follow from them through the resolver. A row of
 Annotation View's *Switch image…* popup is a switch, labelled by the two
 images (`Moved endpoint A of distance #2 from IMG_0004.jpg to
-IMG_0011.jpg`); the wire's `set_bench_measurement_endpoint` gives the pixel
+IMG_0011.jpg`); the wire's `set_bench_distance_endpoint` gives the pixel
 outright and is labelled by it (`Moved endpoint A of distance #2 to
 IMG_0004.jpg (412.3, 230.5)`, or `Set endpoint B of distance #2 to ...` for an
 endpoint not placed). An endpoint at that image and pixel already, as the file
@@ -1866,7 +1867,7 @@ minted from where it starts, the image stem and the rounded pixel after
 origin, so focusing it clears the selected measurement and its commit appends
 a row. *New Measurement from Here* in Image Detail's menu and the 3D view's
 point menu makes it and raises Annotation View beside the panel the gesture
-was made in, and the wire's `create_bench_measurement` makes it without the
+was made in, and the wire's `create_bench_distance` makes it without the
 raise. With Auto-Commit ticked the same version appends the new row (`Put
 distance from IMG_0042@142,198 on the bench and added distance #5 in dino`),
 which the item's origin then names. It is refused while a background task holds the node and on a
@@ -1889,14 +1890,15 @@ view-only or busy bench draws them and offers no handle
 An edge goes on the bench as an `EditableAnnotation`
 ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
 which holds the edge's label and its vertices, each with its image, pixel,
-tangent and two side flags, and nothing derived from them. The viewer's steps
-are in
+tangent and two side flags, and nothing derived from them. The put, the label,
+the commit and the delete are the calls a measurement item has (§ "Measurement
+items"), in
 [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs), and
-each follows the measurement item's step of the same name (§ "Measurement
-items").
+the steps only an edge has are in
+[bench/annotation/edge.rs](../../crates/sfm-explorer/src/bench/annotation/edge.rs).
 
 **Putting a stored edge on the bench** (`AppState::put_annotation_on_bench`)
-is the one call behind a double-click on an Annotations row, *Edit on Bench*
+is the one call behind a double-click on an edge's row, *Edit on Bench*
 in its menu and the wire's `put_annotation_on_bench`
 ([`scene-graph.md`](scene-graph.md) § "Tree rows"). It selects the annotation,
 which deselects a selected measurement and unfocuses a focused measurement
@@ -1967,11 +1969,11 @@ selected measurement stays on its row, and
 every item's origin follows it through the version graph; an item whose origin
 was the deleted row stays on the bench with none.
 
-**The editing steps** (`AppState::step_bench_annotation`) are core's steps on
+**The editing steps** (`AppState::step_bench_edge`) are core's steps on
 an editable edge
 ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
 each made as one version, as a measurement item's step is. The caller names the
-item and one `AnnotationStep`:
+item and one `EdgeStep`:
 
 | Step | Core's function | The version's label |
 |---|---|---|
@@ -1982,12 +1984,13 @@ item and one `AnnotationStep`:
 | `SetSides` | `set_edge_sides` | `Set the sides of edge #1 to left` |
 | `Reverse` | `reverse_edge` | `Reversed edge #1` |
 | `RemoveVertex` | `remove_edge_vertex` | `Removed vertex 1 of edge #1` |
-| `SetLabel` | `set_annotation_label` | `Set the label of edge #1 to "rim"` |
 
-The label field in Annotation View's header makes the `SetLabel` step. The item
-keeps its bench label and its place on the bench, so it stays focused, and an
-undo takes the step back and a redo makes it again as
-for any bench step. A step that leaves the item as the file would store it
+The label field in Annotation View's header makes the label step a measurement
+item has too, `AppState::set_bench_annotation_label`, with core's
+`set_annotation_label` for an edge: `Set the label of edge #1 to "rim"`. After
+any of these steps the item keeps its bench label and its place on the bench,
+so it stays focused, and an undo takes the step back and a redo makes it again
+as for any bench step. A step that leaves the item as the file would store it
 (the label it has, the flags it has, a pixel that is the same `float32`)
 pushes no version and writes the no-effect row (`Set the label of edge #1 to
 "rim": no effect, it has that label already`). Adding, removing and reversing
@@ -2036,7 +2039,7 @@ of its arrow's tip sets its tangent, *Surface on left* and *Surface on right*
 set its flags, *Sides to All Vertices* sets the edge's, and *Remove Vertex* in
 the photograph's menu removes one ([`annotation-view.md`](annotation-view.md)
 § "Drawing edges" and § "The side controls"). Each goes through
-`AppState::edit_annotation`, which makes the step the tool makes and logs a
+`AppState::edit_edge`, which makes the step the tool makes and logs a
 refusal as one failed row. Adding a vertex, starting an edge and reversing one
 are done over MCP
 ([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),
@@ -2046,11 +2049,11 @@ step 5 of its step plan, holds the gestures that add one).
 
 ## The Bench groups in the Scene tree
 
-Each node gains up to four **Bench** children beside its Camera Intrinsics,
-Camera Images, Points, Measurements and Annotations groups ([`scene-graph.md`](scene-graph.md)):
+Each node gains up to three **Bench** children beside its Camera Intrinsics,
+Camera Images, Points and Annotations groups ([`scene-graph.md`](scene-graph.md)):
 `Bench Points (2)` for the track-stage items, `Bench Clusters (1)` for the
-cluster-stage ones, `Bench Measurements (1)` for the measurement items and
-`Bench Annotations (1)` for the annotation items. The
+cluster-stage ones, and `Bench Annotations (2)` for the annotation items, the
+distances and the edges together. The
 tree says which of the two track stages an item is at because the two are
 different things -- a track stands at a position and a cluster is a set of
 image patches with no geometry behind them -- and an item taken up or down moves
@@ -2098,11 +2101,11 @@ is drawn under, so every group's rows reach one list.
 
 ## The wire
 
-An agent gets the same bench a human does, through fifty-one MCP tools
+An agent gets the same bench a human does, through forty-eight MCP tools
 ([mcp-server.md](mcp-server.md) § "The bench family"), in
 [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs) and, for a
 measurement item,
-[mcp/measurements.rs](../../crates/sfm-explorer/src/mcp/measurements.rs),
+[mcp/annotations/distance.rs](../../crates/sfm-explorer/src/mcp/annotations/distance.rs),
 and for an annotation item
 [mcp/annotations.rs](../../crates/sfm-explorer/src/mcp/annotations.rs).
 **Each one is one of
@@ -2221,35 +2224,35 @@ when the focused item was already what the call asked for.
 // A measurement item: put on from its row or started at a pixel, its label,
 // its stated distance, one endpoint moved to another photograph that shows
 // its place, and the commit. "item" omitted means the focused item.
-// put_measurement_on_bench        { "reconstruction_label": "bull", "measurement_index": 2 }
-// create_bench_measurement        { "reconstruction_label": "bull", "camera_image": 3,
+// put_annotation_on_bench      { "reconstruction_label": "bull",
+//                                 "annotation_kind": "distance", "annotation_index": 2 }
+// create_bench_distance        { "reconstruction_label": "bull", "camera_image": 3,
 //                                   "pixel": [141.6, 198.4] }
-// set_bench_measurement_label     { "reconstruction_label": "bull", "label": "paw width" }
-// set_bench_measurement_distance  { "reconstruction_label": "bull", "distance": "4.2 cm" }
-// get_measurement_endpoint_views  { "reconstruction_label": "bull", "endpoint": "a" }
-// set_bench_measurement_endpoint  { "reconstruction_label": "bull", "endpoint": "a",
+// set_bench_annotation_label   { "reconstruction_label": "bull", "label": "paw width" }
+// set_bench_stated_distance    { "reconstruction_label": "bull", "distance": "4.2 cm" }
+// get_distance_endpoint_views  { "reconstruction_label": "bull", "endpoint": "a" }
+// set_bench_distance_endpoint  { "reconstruction_label": "bull", "endpoint": "a",
 //                                   "camera_image": 10, "pixel": [388.2, 241.7] }
-// commit_bench_measurement        { "reconstruction_label": "bull" }
+// commit_bench_annotation      { "reconstruction_label": "bull" }
 ```
 
 The measurement tools are in [mcp-server.md](mcp-server.md) § "The bench
 family", and each is the `AppState` call of § "Measurement items" its panel
-gesture makes; `get_measurement_endpoint_views` reads the offers of
+gesture makes; `get_distance_endpoint_views` reads the offers of
 Annotation View's *Switch image…* popup, and passing one of them to
-`set_bench_measurement_endpoint` is the popup's step.
+`set_bench_distance_endpoint` is the popup's step.
 
 **The two reads have no panel gesture behind them**, because a panel shows what
 they answer. `get_bench` is the bench as JSON: each item's label, kind, stage,
 origin and counts, each with `focused`, and `focused_item`: the focused item's
 label when it is on this node's bench, and `null` otherwise, which a bench
 holding items can be. It is **one flat list** in the
-bench's own order, with the stage on each item, rather than the tree's two
+bench's own order, with the stage on each item, rather than the tree's
 groups: a reader that wants them apart has the field to do it with, and a
 grouping on the wire would be the panel's layout rather than the bench's own
-state. A measurement item's entry has its `measurement_kind`, `origin`,
-`label` and `counts.endpoints`, and an annotation item's its
-`annotation_kind`, `origin`, `label` and `counts` of `vertices` and
-`camera_images` ([mcp-server.md](mcp-server.md) § "The bench family"). The
+state. An annotation item's entry has its `annotation_kind`, `origin`, `label`
+and `counts` of `vertices` and `camera_images`, with `placed_endpoints` for a
+distance ([mcp-server.md](mcp-server.md) § "The bench family"). The
 two reads both carry each track's `evaluation`: its `state` (`current`, `evaluating`,
 `refused` or `failed`, § "Live evaluation"), the `reason` sentence where it is
 refused or failed, `running` for whether an evaluation of the current inputs is
@@ -2720,7 +2723,7 @@ it over the near plane.
 The view-only bench is tested over the wire in
 [mcp/tests/bench.rs](../../crates/sfm-explorer/src/mcp/tests/bench.rs), on a
 `sift_files` node with `.sift` files beside it: a point goes on the bench, every
-editing tool, `create_bench_cluster` and `create_bench_measurement` is refused
+editing tool, `create_bench_cluster` and `create_bench_distance` is refused
 with the view-only sentence ending in its step's closing clause and pushes
 nothing, the conversion runs, and putting the point on the bench again rebuilds
 the item with a patch frame in one version, after which it takes a verdict.
@@ -2748,7 +2751,7 @@ takes back by id; a pixel every member refuses is a tool error whose lines are
 each member's stage in the order tried; and a pixel off the photograph is
 refused in the call with no task.
 
-[bench/measurement/tests.rs](../../crates/sfm-explorer/src/bench/measurement/tests.rs),
+[bench/annotation/distance/tests.rs](../../crates/sfm-explorer/src/bench/annotation/distance/tests.rs),
 headless, over the measurement fixture of
 [annotation-view.md](annotation-view.md) § "Artificial measurements", covers
 measurement items: a put and a second put of the same row, the selection a
@@ -2776,12 +2779,12 @@ Annotation View's Auto-Commit cleared; with it ticked, the same file covers
 each step and its commit as one version with its undo and redo, the start
 appending its row, a tick committing what the item holds, a commit refused by
 an open camera model proposal, and a deleted row added back by the next step.
-`mcp/tests/measurements.rs` covers `put_measurement_on_bench`,
-`create_bench_measurement`,
-`set_bench_measurement_label`, `set_bench_measurement_distance`,
-`get_measurement_endpoint_views`, `set_bench_measurement_endpoint`,
-`commit_bench_measurement` and `delete_measurement`,
-`get_measurement_auto_commit` and `set_measurement_auto_commit` with the step
+`mcp/tests/annotations/distance.rs` covers `put_annotation_on_bench`,
+`create_bench_distance`,
+`set_bench_annotation_label`, `set_bench_stated_distance`,
+`get_distance_endpoint_views`, `set_bench_distance_endpoint`,
+`commit_bench_annotation` and `delete_annotation`,
+`get_annotation_auto_commit` and `set_annotation_auto_commit` with the step
 tools following them, `get_bench` listing a measurement item, and a track tool
 refusing one.
 
@@ -2829,14 +2832,14 @@ auto-committed over earlier ones and of a commit that carries a reversal, the re
 of a discard, and an undo that leaves two equal vertices or one in another
 photograph. The test of an image sort in
 `bench/annotation/tests.rs` covers the sort keeping it.
-`mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
+`mcp/tests/annotations/edge.rs` covers the eight step tools: an edge of three
 vertices in two images built from nothing, committed, read back, put on the
 bench again, reversed, with a vertex moved and one removed, and committed
 over its row; each step as one bench version under its label with Auto-Commit
 cleared, its second call answering `changed: false`, the stored row unchanged,
 and an undo and a redo of the last step with the item focused; with it ticked,
 `auto_commit`, `committed` and `commit_refused` in the replies of the start and
-of the eight tools, and the row `set_measurement_auto_commit` names for an edge;
+of the eight tools, and the row `set_annotation_auto_commit` names for an edge;
 the offered
 tangent read from `get_annotation` and taken by a vertex added with none, at
 the end and between two vertices, and the add refused where none is offered;
@@ -2850,8 +2853,8 @@ measurement tool refusing an annotation item.
 
 The one selection of a stored annotation is covered on a
 reconstruction that stores five measurements and three edges
-(`annotations::fixture::measured_and_edged_state`).
-`annotations/tests/one_selection.rs`: selecting an edge deselecting the
+(`annotations::edge::fixture::measured_and_edged_state`).
+`annotations/tests.rs`: selecting an edge deselecting the
 selected measurement and its endpoint, and the reverse, each with one
 `Selected …` row; a Ctrl-click replacing the other kind and then clearing the
 selection; `clear_selection` clearing either kind; a stored row of the other
@@ -2864,16 +2867,16 @@ the other on its row; a commit selecting its row over a selection of the
 other kind, and unfocusing a focused item of the other kind; a focused track
 staying focused while the selection changes kind; and a selection keeping
 its kind across an undo and a redo of a commit of the other kind.
-`mcp/tests/annotations.rs`: `select_annotation` and `select_measurement` each
+`mcp/tests/annotations.rs`: `select_annotation` for each kind
 answering the selection block with `annotation` naming its kind; `vertex` selecting
 a vertex, and one the annotation lacks refused; the item it unfocuses and
 the one it keeps; its refusal, with the selection unchanged, of an index that
 is negative, fractional, too large, past the rows, null or of another type,
-of an unknown kind or reconstruction and of an argument it does not have,
-each in the words `select_measurement` refuses in; a reconstruction with no
+of a missing or unknown kind, an unknown reconstruction and of an argument it
+does not have; a reconstruction with no
 annotations and one whose columns disagree in length; and the call taken
 while a background task holds the node. What a person sees is covered by
-`scene_graph/tests.rs`, where at most one Measurements or Annotations row is
+`scene_graph/tests.rs`, where at most one Annotations row is
 painted selected after a click on a row of each kind, and
 `measurement_marks/tests.rs`, where selecting an edge leaves the views'
 measurement layer empty with *Show all measurements* off.
@@ -2904,5 +2907,5 @@ measurement layer empty with *Show all measurements* off.
   ([`viewer-3d-bench-layer.md`](viewer-3d-bench-layer.md)).
 - **Wire tools for the searches.** The three tools that would drive a descriptor
   search, a view sweep and a pull-in wait on the core steps behind them, and are
-  proposed in the same draft. The fifty-one tools for the steps that exist
+  proposed in the same draft. The forty-eight tools for the steps that exist
   are § "The wire".

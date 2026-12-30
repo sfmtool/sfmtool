@@ -88,7 +88,7 @@ pub(crate) struct BenchMenu<'a> {
     /// they can set an endpoint of the focused item on this node; and
     /// `Some(Some(why))` where they are greyed: the item on another node, a
     /// task holding the node, or a view-only bench
-    /// ([`crate::bench::measurement::EndpointTarget::refusal_on`]).
+    /// ([`crate::bench::annotation::distance::EndpointTarget::refusal_on`]).
     pub(crate) set_endpoint: Option<Option<&'a str>>,
     /// Why *Remove Vertex* on the focused edge item's marks is greyed, or
     /// `None` where it can run or no edge item is focused
@@ -640,7 +640,8 @@ impl ImageDetail {
             // it raises Annotation View, so the panel keeps it for `app.rs`
             // (`ImageDetail::take_measurement_start`).
             ui.separator();
-            let button = egui::Button::new(crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL);
+            let button =
+                egui::Button::new(crate::bench::annotation::distance::NEW_MEASUREMENT_HERE_LABEL);
             let clicked = match new_measurement_entry(bench) {
                 Ok(()) => ui
                     .add(button)
@@ -663,9 +664,10 @@ impl ImageDetail {
             // pixel the menu was opened at: a bench step, like the entries
             // above.
             if let Some(entry) = set_endpoint_here_entry(bench) {
-                for side in crate::measurements::EndpointSide::BOTH {
-                    let button =
-                        egui::Button::new(crate::bench::measurement::set_endpoint_here_label(side));
+                for side in crate::annotations::distance::EndpointSide::BOTH {
+                    let button = egui::Button::new(
+                        crate::bench::annotation::distance::set_endpoint_here_label(side),
+                    );
                     let clicked = match &entry {
                         Ok(()) => ui
                             .add(button)

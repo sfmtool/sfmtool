@@ -10,7 +10,7 @@
 use eframe::egui;
 use sfmtool_core::bench::EdgeSides;
 
-use crate::bench::annotation::AnnotationStep;
+use crate::bench::annotation::EdgeStep;
 use crate::bench::ViewOnlyStep;
 use crate::scene::ReconId;
 use crate::state::AppState;
@@ -50,7 +50,7 @@ impl EdgeSidesControls {
     pub(crate) fn of(state: &AppState, id: ReconId) -> Option<Self> {
         let item = state.focused_edge_label(id)?.to_string();
         let vertex = state.selected_item_vertex(id).and_then(|index| {
-            let held = state.bench_annotation(id, &item)?.as_edge()?;
+            let held = state.bench_edge(id, &item)?.as_edge()?;
             Some((index, held.vertices.get(index)?.sides))
         });
         Some(Self {
@@ -64,7 +64,7 @@ impl EdgeSidesControls {
 
     /// Draw the controls in the toolbar's row and return the step a
     /// click on one asks for.
-    pub(crate) fn show(&self, ui: &mut egui::Ui) -> Option<AnnotationStep> {
+    pub(crate) fn show(&self, ui: &mut egui::Ui) -> Option<EdgeStep> {
         let mut step = None;
         let sides = self.vertex.map(|(_, sides)| sides);
         let name = self
@@ -105,7 +105,7 @@ impl EdgeSidesControls {
                 } else {
                     EdgeSides { right: on, ..held }
                 };
-                step = Some(AnnotationStep::SetVertexSides { vertex, sides });
+                step = Some(EdgeStep::SetVertexSides { vertex, sides });
             }
         }
         let button = ui
@@ -119,7 +119,7 @@ impl EdgeSidesControls {
                 self.item
             ));
         if button.clicked() {
-            step = sides.map(AnnotationStep::SetSides);
+            step = sides.map(EdgeStep::SetSides);
         }
         step
     }

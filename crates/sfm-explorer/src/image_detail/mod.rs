@@ -404,7 +404,7 @@ pub(crate) struct ImageDetailResponse {
     /// B Here` was clicked for, with the pixel the menu was opened at: that
     /// endpoint of the focused measurement item is set to the image shown and
     /// that pixel. Applied by the dock, since the step raises no panel.
-    pub(crate) set_endpoint_here: Option<(crate::measurements::EndpointSide, [f32; 2])>,
+    pub(crate) set_endpoint_here: Option<(crate::annotations::distance::EndpointSide, [f32; 2])>,
     /// The vertex of the focused edge item the context menu's *Remove Vertex*
     /// was clicked for, by its index. Applied by the dock.
     pub(crate) remove_vertex: Option<usize>,

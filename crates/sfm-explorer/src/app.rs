@@ -1314,12 +1314,9 @@ impl App {
                         current_time,
                     );
                 }
-                if let Some(measurement) = scene_graph.take_measurement_open() {
-                    let current_time = ui.input(|i| i.time);
-                    apply_measurement_open(app_state, viewer_3d, measurement, current_time);
-                }
                 if let Some(annotation) = scene_graph.take_annotation_open() {
-                    apply_annotation_open(app_state, annotation);
+                    let current_time = ui.input(|i| i.time);
+                    apply_annotation_open(app_state, viewer_3d, annotation, current_time);
                 }
                 // A double-click on the Colour Model row, whose click has
                 // selected the reconstruction the panel follows.
@@ -1688,50 +1685,26 @@ fn apply_bench_edit(
     turn_and_move_onto(viewer_3d, target, current_time);
 }
 
-/// A Scene tree double-click on a Measurements row, or *Edit on Bench* in its
-/// menu: put the measurement on the bench and focus it, or focus its item
-/// where it is on the bench already
-/// ([`crate::state::AppState::put_measurement_on_bench`], which selects it),
-/// raise Annotation View beside the tree, and frame the measurement's finite
-/// endpoints in the 3D view, keeping its orientation
-/// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]). A measurement
-/// with no finite endpoint leaves the view where it is. A refused put (a busy
-/// node) is one failed row, and nothing is raised or framed.
-///
-/// Applied by the frame once the dock is back in the state, since the raise is
-/// a layout operation.
-pub(crate) fn apply_measurement_open(
-    state: &mut crate::state::AppState,
-    viewer_3d: &mut crate::viewer_3d::Viewer3D,
-    measurement: crate::measurements::MeasurementRef,
-    current_time: f64,
-) {
-    if let Err(why) = state.put_measurement_on_bench(measurement) {
-        state.action_log.fail(crate::action_log::Kind::Bench, why);
-        return;
-    }
-    state.show_panel_beside(
-        crate::dock::Tab::AnnotationView,
-        crate::dock::Tab::SceneGraph,
-    );
-    let points = crate::measurements::world_endpoints(&state.scene, measurement);
-    viewer_3d.frame_keeping_orientation(&points, current_time);
-}
-
 /// A Scene tree double-click on an Annotations row, or *Edit on Bench* in its
-/// menu: put the annotation on the bench and focus it, or focus its item where
-/// it is on the bench already
+/// menu: put the annotation on the bench and focus it, or focus its item
+/// where it is on the bench already
 /// ([`crate::state::AppState::put_annotation_on_bench`], which selects it),
-/// and raise Annotation View beside the tree. No view moves, since the vertices
-/// have no 3D position to frame. A refused put (a busy node) is one failed
-/// row, and nothing is raised.
+/// and raise Annotation View beside the tree. A distance's finite endpoints
+/// are framed in the 3D view, keeping its orientation
+/// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]); a distance
+/// with none leaves the view where it is, and so does an edge, whose vertices
+/// have no 3D position. A refused put (a busy node) is one failed row, and
+/// nothing is raised or framed.
 ///
 /// Applied by the frame once the dock is back in the state, since the raise is
 /// a layout operation.
 pub(crate) fn apply_annotation_open(
     state: &mut crate::state::AppState,
-    annotation: crate::annotations::EdgeRef,
+    viewer_3d: &mut crate::viewer_3d::Viewer3D,
+    annotation: crate::annotations::AnnotationRef,
+    current_time: f64,
 ) {
+    use crate::annotations::AnnotationRef;
     if let Err(why) = state.put_annotation_on_bench(annotation) {
         state.action_log.fail(crate::action_log::Kind::Bench, why);
         return;
@@ -1740,6 +1713,10 @@ pub(crate) fn apply_annotation_open(
         crate::dock::Tab::AnnotationView,
         crate::dock::Tab::SceneGraph,
     );
+    if let AnnotationRef::Distance(distance) = annotation {
+        let points = crate::annotations::distance::world_endpoints(&state.scene, distance);
+        viewer_3d.frame_keeping_orientation(&points, current_time);
+    }
 }
 
 /// The Colour Model panel's *List in Track Table*: the Track Table's query is

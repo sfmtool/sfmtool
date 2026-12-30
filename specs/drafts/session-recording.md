@@ -22,7 +22,7 @@ endpoints, each an image name and a pixel; a measurement reference marks an
 absent endpoint as absent, orders its two endpoints, treats an endpoint in
 every respect as the observation form of a point reference, and carries the
 measurement's stored label; a recording holds no measurement-row map;
-`get_measurement` and `select_measurement` accept a measurement reference, so
+`get_annotation` and `select_annotation` accept a measurement reference, so
 that the calls are consistent; and recordings go in a directory inside the
 workspace, where their `.sfmr` files are saved; and the starting file is saved
 into the recording, not copied bit for bit, so that it carries the workspace
@@ -126,8 +126,8 @@ A recording has three uses:
     explicit. A point or a track has no stored label, which is why a point
     reference has none.
 17. **A recording holds no measurement-row map.**
-18. **The read and selection calls for a measurement, `get_measurement` and
-    `select_measurement`, accept a measurement reference.** The maintainer
+18. **The read and selection calls for a measurement, `get_annotation` and
+    `select_annotation`, accept a measurement reference.** The maintainer
     gave this as "let's make the APIs consistent and logical". This draft
     also applies that sentence, as a principle of the proposal and not as a
     decision, to every call that names a point or a measurement
@@ -234,7 +234,7 @@ Python names from the binding sources that
 |------|----------|-------------|-----|
 | Delete points (also the eraser brush's stroke) | `delete_point`, `delete_points` | `ER.delete_point(index)`, `ER.delete_points(indices)` | Both surfaces take indexes (the tool also a point ID); by decision 7 each has to accept point references, `delete_points` an array of them ([The argument for many points](#the-argument-for-many-points)) |
 | Delete image | `delete_camera_image` | `ER.materialize()`, then `SR.subset_by_image_indices(image_indices, drop_orphaned_points=True)` | The viewer's edit also renumbers the bench and drops measurements with an endpoint in the image; no one Python call does all of it or returns the map |
-| Delete measurement | `delete_measurement` | `SR.clone_with_changes(measurements=...)` replaces the whole section | No Python call deletes one row; `ER` has no binding of `with_measurements`. The tool names the row by `measurement_index`; by decisions 2 and 12 both surfaces have to accept a measurement reference |
+| Delete measurement | `delete_annotation` | `SR.clone_with_changes(measurements=...)` replaces the whole section | No Python call deletes one row; `ER` has no binding of `with_measurements`. The tool names the row by `annotation_kind` and `annotation_index`; by decisions 2 and 12 both surfaces have to accept a measurement reference |
 | Move camera | `move_camera_image` (`camera_image`, `world_from_camera` with `rotation_wxyz` and `translation`) | `ER.move_camera(image, quaternion_wxyz, translation)` | Same world-from-camera pose under different parameter names; Python takes the image index only |
 | Resect image | `resect_camera_image` (`camera_image`) | `ER.resect_image_in_place(image, *, cluster_patches_path, min_obs, accept_gate, seed, max_cluster_residual_px)` | The tool's documented call names the image only; it reads the workspace's cluster patches of the images, which Python names by path |
 | Add image to tracks | `add_camera_image_to_tracks` (`camera_image`) | `ER.add_image_to_tracks(image, images, *, …)` | The tool's documented call names the image only; the settings are varied in the binding ([gui/edits/add-image-to-tracks.md](../gui/edits/add-image-to-tracks.md)) |
@@ -252,9 +252,9 @@ Python names from the binding sources that
 | Commit a bench track | `commit_bench_track` | `sfmtool.bench.commit(edited, track)` | none for the commit; the track it commits is the result of the bench steps before it (below) |
 | Create Track Here | `create_track_at_pixel` (`camera_image`, `pixel`) | `sfmtool.bench.build_track_at_pixel(…)`, then `commit` | Two Python calls for one tool; the tool reads the node's index files |
 | Find Nearby Tracks | `find_nearby_tracks` (`camera_image`, `pixel`, `commit`, `label`) | `sfmtool.bench.find_nearby_tracks(…)`, then `commit` for each new track | Several Python calls for one tool |
-| Commit a measurement | `commit_bench_measurement` | `sfmtool.bench.commit_measurement(edited, measurement, origin_row)` | The tool follows the item's origin to its row; Python takes the row from the caller as `origin_row`, and has to accept a measurement reference there ([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)) |
+| Commit a measurement | `commit_bench_annotation` | `sfmtool.bench.commit_measurement(edited, measurement, origin_row)` | The tool follows the item's origin to its row; Python takes the row from the caller as `origin_row`, and has to accept a measurement reference there ([How a record refers to a measurement](#how-a-record-refers-to-a-measurement)) |
 | Bench steps on a track | the bench family: `create_bench_track`, `add_bench_track_observation`, `translate_bench_patch`, `tilt_bench_patch`, `set_bench_observation_verdict`, `fit_bench_track`, `fit_bench_track_normal`, … | `sfmtool.bench`: `create_track`, `add_observation`, `translate_patch`, `tilt_patch`, `set_verdict`, `fit`, `grown_plane_normal`, … | `resize_bench_shape` and `spin_bench_shape` have no Python step of their own name; the bench list has `shape_observation`. `create_bench_track` and `create_bench_tracks` name points by index and have to accept point references. The viewer evaluates a track after every step with no call ([Bench steps](#bench-steps-and-the-live-evaluation)) |
-| Bench steps on a measurement | `create_bench_measurement`, `put_measurement_on_bench`, `set_bench_measurement_label`, `set_bench_measurement_distance`, `set_bench_measurement_endpoint` | `sfmtool.bench`: `start_measurement`, `put_measurement`, `set_measurement_label`, `set_stated_distance`, `set_measurement_endpoint` | With Auto-Commit ticked the viewer commits in the same version; Python commits with a second call. `put_measurement_on_bench` and `put_measurement` name the stored row by index and have to accept a measurement reference; the other steps name the bench item by its label |
+| Bench steps on a measurement | `create_bench_distance`, `put_annotation_on_bench`, `set_bench_annotation_label`, `set_bench_stated_distance`, `set_bench_distance_endpoint` | `sfmtool.bench`: `start_measurement`, `put_measurement`, `set_measurement_label`, `set_stated_distance`, `set_measurement_endpoint` | With Auto-Commit ticked the viewer commits in the same version; Python commits with a second call. `put_annotation_on_bench` and `put_measurement` name the stored row by index and have to accept a measurement reference; the other steps name the bench item by its label |
 | Reframe (set or reset the display transform, `Align to…`) | `set_reconstruction_transform`, `set_reconstruction_transform_from_patch` | none; the transform is the viewer's | `Align to…` has no MCP tool and reads a second reconstruction |
 | Undo, redo, jump to a version | `undo`, `redo`, `jump_to_version` | none; Python has no history | [Cursor moves](#cursor-moves) |
 | Save | `save_reconstruction` | `SR.save(…)` | A viewer save that materialises pending point edits stamps `operation`, `tool` and `tool_version` on the value before it hashes it ([Verifying a replay](#proposal-verifying-a-replay)) |
@@ -810,9 +810,9 @@ that the file holds an image index where a record holds the image name
 (decision 5).
 
 A stored measurement has no identifier besides its row. The viewer and the
-wire name it by `measurement_kind` and `measurement_index`
-([gui/mcp-server.md](../gui/mcp-server.md) § "`list_measurements` /
-`get_measurement`"), and two edits renumber the rows: deleting a measurement,
+wire name it by `annotation_kind`, `distance`, and `annotation_index`
+([gui/mcp-server.md](../gui/mcp-server.md) § "`list_annotations` /
+`get_annotation`"), and two edits renumber the rows: deleting a measurement,
 and deleting an image, which drops the measurements with an endpoint in it
 ([gui/bench.md](../gui/bench.md) § "Measurement items").
 
@@ -821,13 +821,13 @@ and deleting an image, which drops the measurements with an endpoint in it
 The calls that name a stored measurement by its row today, and so take a
 measurement reference under that proposal:
 
-- `delete_measurement` (`measurement_index`), which has no single Python call
+- `delete_annotation` (`annotation_kind`, `annotation_index`), which has no single Python call
   ([the edit table](#the-edits-and-the-calls-each-surface-has-for-them)).
-- `put_measurement_on_bench` (`measurement_kind`, `measurement_index`) and
+- `put_annotation_on_bench` (`annotation_kind`, `annotation_index`) and
   Python's `sfmtool.bench.put_measurement(bench, edited, kind, index, *,
   version=0)`.
 - The commit of a measurement item that has an origin. Over MCP,
-  `commit_bench_measurement` names the item, and the viewer follows the item's
+  `commit_bench_annotation` names the item, and the viewer follows the item's
   origin to a row through the history's measurement maps
   ([gui/bench.md](../gui/bench.md) § "Measurement items"). In Python,
   `sfmtool.bench.commit_measurement(edited, measurement, origin_row=None)`
@@ -836,21 +836,21 @@ measurement reference under that proposal:
   record of such a commit holds a measurement reference to the row it
   replaces, written from that row as it stood before the commit, and that the
   Python call accepts the reference where it takes `origin_row` today.
-- The reads and the selection, `get_measurement` and `select_measurement`,
+- The reads and the selection, `get_annotation` and `select_annotation`,
   which by decision 18 accept a measurement reference.
 
 **The label when it changes.** A reference written at a step holds the label
 the row had at that step, as it holds the pixels the endpoints had then. A
 step that sets a measurement's label therefore has two labels in its record:
 the old one inside the reference that finds the row, and the new one as the
-step's own parameter. With Auto-Commit ticked, `set_bench_measurement_label`
+step's own parameter. With Auto-Commit ticked, `set_bench_annotation_label`
 commits in the same version, and the reference to the row that commit
 replaces holds the label from before the step. The same holds for a step that
 moves an endpoint: the reference holds the endpoint's old pixel, and the
 parameter the new one.
 
-The steps on a measurement item (`set_bench_measurement_label`,
-`set_bench_measurement_distance`, `set_bench_measurement_endpoint`, and in
+The steps on a measurement item (`set_bench_annotation_label`,
+`set_bench_stated_distance`, `set_bench_distance_endpoint`, and in
 Python `set_measurement_label`, `set_stated_distance` and
 `set_measurement_endpoint`) name the item on the bench, not a stored row. A
 bench item has an identity of its own: an `ItemId`, and a label that is unique
@@ -865,7 +865,7 @@ replaying a recording, as the point index does.
 ### A measurement created during the session
 
 A measurement is made one endpoint at a time. `start_measurement` (the wire's
-`create_bench_measurement`) puts an item on the bench with endpoint A at an
+`create_bench_distance`) puts an item on the bench with endpoint A at an
 image and a pixel and nothing else, and its label is minted from where it
 starts (`distance from IMG_0042@142,198`). Endpoint B, the label and the
 stated distance are later steps on that item
@@ -1164,7 +1164,7 @@ They are the Action Log's entries that are not edits
 |-----------------|---------------------|-----|
 | Selection | yes: the reconstruction, image, camera intrinsics, point or measurement selected, each clearing, and focusing or unfocusing a bench item (`Editing X`, `Stopped editing X`) | It is what the next edit was aimed at, and which track or measurement was being inspected |
 | View | yes: `Framed …`, `Looking through {name}`, and taking, cancelling or releasing a camera with the Move Camera lock | It says which image the 3D view was looking through |
-| Query | yes for an agent's reads of the reconstruction (`get_point`, `get_camera_image`, `find_points`, `get_measurement`, `screenshot`); open for the rest | They are what an agent looked at |
+| Query | yes for an agent's reads of the reconstruction (`get_point`, `get_camera_image`, `find_points`, `get_annotation`, `screenshot`); open for the rest | They are what an agent looked at |
 | File | yes: open, save and close, with paths | A save is where a snapshot may be taken |
 | Display | open: the Track Table's query and *Filter the 3D view* say which points were visible; a point size slider says little | |
 | Failed entries of any kind | yes | A refused edit shows what was tried |
@@ -1793,9 +1793,9 @@ on the open questions.
    `sfmtool-core` from an ordered pair of endpoints, each present or marked
    absent, and a label, to a distance measurement's row, all or nothing. It
    compares a present endpoint through the code that compares the observation
-   form of a point reference. `delete_measurement`,
-   `put_measurement_on_bench`, `put_measurement`, `commit_measurement`,
-   `get_measurement` and `select_measurement` accept it, with one argument
+   form of a point reference. `delete_annotation`,
+   `put_annotation_on_bench`, `put_measurement`, `commit_measurement`,
+   `get_annotation` and `select_annotation` accept it, with one argument
    shape. Tests: every stored measurement of the demo scene and of a file
    with several resolves to its own row from its reference; a reference with
    the two endpoints exchanged matches nothing; a reference with the right
@@ -1806,7 +1806,7 @@ on the open questions.
    label, and two such rows with one label make the reference fail, naming
    both; an endpoint is accepted or refused at the same distances as an
    observation-form point reference at the same radius, just inside and just
-   outside it; after a `delete_measurement` of an earlier row, a reference
+   outside it; after a `delete_annotation` of an earlier row, a reference
    written before it resolves to the row's new index; two rows with equal
    ordered endpoints and labels make a reference to either fail, naming both
    rows, and the call changes nothing; after a label change, a reference

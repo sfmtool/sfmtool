@@ -3,11 +3,11 @@
 
 //! Which measurements are drawn, where their endpoints are placed, and the
 //! screen geometry both views share: the hit test, the indicator and the
-//! segment test. On the fixture in [`crate::measurements::fixture`], with no
+//! segment test. On the fixture in [`crate::annotations::distance::fixture`], with no
 //! window.
 
 use super::*;
-use crate::measurements::fixture::{measured_state, POINTS};
+use crate::annotations::distance::fixture::{measured_state, POINTS};
 use crate::scene::ImageRef;
 
 fn ids(layer: &MeasurementLayer) -> Vec<(DrawnId, Role)> {
@@ -26,7 +26,7 @@ fn the_option_draws_the_selected_measurement_or_all_of_them() {
         5,
         "with the option on, every stored measurement"
     );
-    let selected = MeasurementRef::distance(id, 2);
+    let selected = DistanceRef::new(id, 2);
     state.select_annotation(selected);
     assert_eq!(
         ids(&state.measurement_layer(false)),
@@ -55,8 +55,8 @@ fn the_option_draws_the_selected_measurement_or_all_of_them() {
 /// selection, so a view builds its layer again.
 #[test]
 fn selecting_an_edge_stops_drawing_the_measurement_that_was_selected() {
-    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
-    let selected = MeasurementRef::distance(id, 2);
+    let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
+    let selected = DistanceRef::new(id, 2);
     state.select_annotation(selected);
     assert_eq!(
         ids(&state.measurement_layer(false)),
@@ -79,7 +79,7 @@ fn selecting_an_edge_stops_drawing_the_measurement_that_was_selected() {
 #[test]
 fn a_hidden_reconstruction_draws_no_stored_measurement() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    state.select_annotation(DistanceRef::new(id, 0));
     state.scene[0].visible = false;
     assert!(state.measurement_layer(false).drawn.is_empty());
     assert!(state.measurement_layer(true).drawn.is_empty());
@@ -116,7 +116,7 @@ fn an_endpoint_is_placed_finite_at_infinity_or_refused() {
     }
     assert_eq!(layer.drawn[2].endpoints[1].place, Place::Refused);
     assert_eq!(layer.drawn[3].endpoints[1].place, Place::AtInfinity);
-    let bare = crate::measurements::fixture::BARE_PIXEL;
+    let bare = crate::annotations::distance::fixture::BARE_PIXEL;
     assert_eq!(
         layer.drawn[2].endpoints[1].pixel,
         [f64::from(bare[0]), f64::from(bare[1])]
@@ -131,7 +131,7 @@ fn an_endpoint_is_placed_finite_at_infinity_or_refused() {
 /// states none.
 #[test]
 fn a_stored_endpoint_not_placed_draws_nothing() {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let m = recon.image_set.measurements.distance.as_mut().unwrap();
     m.image_indexes[[1, 0]] = u32::MAX;
     m.endpoints_xy[[1, 0, 0]] = f32::NAN;
@@ -192,7 +192,7 @@ fn the_focused_item_is_drawn_as_the_bench_layer() {
 #[test]
 fn a_tinted_node_s_measurements_take_its_tint() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    state.select_annotation(DistanceRef::new(id, 0));
     let plain = state.measurement_layer(false).drawn[0].color;
     assert_eq!(
         plain,
@@ -276,7 +276,7 @@ fn the_indicator_sits_on_the_border_pointing_the_way_asked() {
 #[test]
 fn the_hit_test_takes_marks_before_lines() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 1));
+    state.select_annotation(DistanceRef::new(id, 1));
     let layer = state.measurement_layer(true);
     let (a, b) = (Pos2::new(100.0, 100.0), Pos2::new(300.0, 100.0));
     let screen = Screen {
@@ -310,7 +310,7 @@ fn the_hit_test_takes_marks_before_lines() {
         indicator: None,
     };
     let top = layer.drawn[4].id.clone();
-    assert_eq!(top, DrawnId::Stored(MeasurementRef::distance(id, 1)));
+    assert_eq!(top, DrawnId::Stored(DistanceRef::new(id, 1)));
     assert_eq!(
         screen.hit(&layer, Pos2::new(103.0, 101.0)),
         Some(Target::Mark(top.clone(), EndpointSide::A))
@@ -333,10 +333,7 @@ fn the_hit_test_takes_marks_before_lines() {
 /// Ctrl double-click, two Ctrl-clicks, looks through nothing (G1).
 #[test]
 fn a_click_asks_for_what_the_target_stands_for() {
-    let id = DrawnId::Stored(MeasurementRef::distance(
-        crate::scene::ReconId::from_raw(1),
-        0,
-    ));
+    let id = DrawnId::Stored(DistanceRef::new(crate::scene::ReconId::from_raw(1), 0));
     let mark = Target::Mark(id.clone(), EndpointSide::B);
     for click in [Click::Select, Click::Toggle] {
         assert_eq!(
@@ -407,7 +404,7 @@ fn the_hover_text_sits_right_of_the_pointer_and_moves_left_at_the_right_edge() {
 fn an_unchanged_key_builds_the_layer_once() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let mut cache = MeasurementLayerCache::default();
     cache.update(&state, true);
@@ -455,24 +452,24 @@ fn each_input_of_the_key_builds_the_layer_again() {
     let changes: [(&str, Change); 15] = [
         ("show all", |_, at| at.show_all = false),
         ("the selected measurement", |state, at| {
-            state.select_annotation(MeasurementRef::distance(at.id, 2))
+            state.select_annotation(DistanceRef::new(at.id, 2))
         }),
         ("the selected endpoint", |state, at| {
-            state.select_vertex(MeasurementRef::distance(at.id, 2), EndpointSide::B.index())
+            state.select_vertex(DistanceRef::new(at.id, 2), EndpointSide::B.index())
         }),
         ("the focused item", |state, at| {
             state
-                .put_measurement_on_bench(MeasurementRef::distance(at.id, 0))
+                .put_annotation_on_bench(DistanceRef::new(at.id, 0))
                 .unwrap();
         }),
         ("a step on the item", |state, at| {
-            let label = state.focused_measurement_label(at.id).unwrap().to_string();
+            let label = state.focused_distance_label(at.id).unwrap().to_string();
             state
-                .set_bench_measurement_label(at.id, &label, "door")
+                .set_bench_annotation_label(at.id, &label, "door")
                 .unwrap();
         }),
         ("the item's label on the bench", |state, at| {
-            let label = state.focused_measurement_label(at.id).unwrap().to_string();
+            let label = state.focused_distance_label(at.id).unwrap().to_string();
             state.rename_bench_item(at.id, &label, "renamed").unwrap();
         }),
         ("a task starting on the node", |state, at| {
@@ -493,9 +490,7 @@ fn each_input_of_the_key_builds_the_layer_again() {
             state.finish_background_task(at.task.take().unwrap());
         }),
         ("the document", |state, at| {
-            state
-                .delete_measurement(MeasurementRef::distance(at.id, 4))
-                .unwrap();
+            state.delete_annotation(DistanceRef::new(at.id, 4)).unwrap();
         }),
         ("the display transform", |state, _| {
             state.scene[0].history.transform_mut().scale = 2.0
@@ -542,7 +537,7 @@ fn each_input_of_the_key_builds_the_layer_again() {
 #[test]
 fn the_two_views_keep_a_layer_each() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.select_annotation(DistanceRef::new(id, 2));
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     let mut detail = crate::image_detail::ImageDetail::new();
     for _ in 0..3 {

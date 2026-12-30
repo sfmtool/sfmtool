@@ -13,7 +13,7 @@
 //! The panel decides nothing. What a person does lands in
 //! [`AnnotationViewResponse`], and the dock applies it through `AppState`.
 //! A stored measurement's reading is the node's cached one
-//! ([`crate::measurements::readings`]), and the focused item's is the node's
+//! ([`crate::annotations::distance::readings`]), and the focused item's is the node's
 //! too (`SceneNode::item_reading`).
 
 use std::collections::HashMap;
@@ -28,14 +28,15 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
 };
 use sfmtool_core::LengthUnit;
 
+use crate::annotations::distance::{
+    self, DistanceRef, DistanceResult, DistanceRow, EndpointSide, ItemReading, MINUS,
+};
 use crate::annotations::AnnotationRef;
-use crate::bench::measurement::AUTO_COMMIT_LABEL;
+use crate::bench::annotation::AnnotationItem;
+use crate::bench::annotation::AUTO_COMMIT_LABEL;
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::document::VersionSerial;
-use crate::measurements::{
-    self, DistanceResult, DistanceRow, EndpointSide, ItemReading, MeasurementRef, MINUS,
-};
 use crate::patch_pictures::crop::{self, DrawnCrop, Outline, CELL_TEXTURE_OPTIONS};
 use crate::patch_pictures::marks::CONTEXT_HOVER_SIDE;
 use crate::patch_pictures::PanelRegionPool;
@@ -88,7 +89,7 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) select_item_vertex: Option<(ReconId, usize)>,
     /// An endpoint block of a stored measurement was double-clicked: enter
     /// camera view through its image, turned toward its pixel.
-    pub(crate) look_through: Option<(MeasurementRef, EndpointSide)>,
+    pub(crate) look_through: Option<(DistanceRef, EndpointSide)>,
     /// An endpoint block of the focused item on this node was double-clicked.
     pub(crate) look_through_item: Option<(ReconId, EndpointSide)>,
     /// A vertex row was double-clicked: enter camera view through the
@@ -101,27 +102,22 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) set_edit: Option<(ReconId, bool)>,
     /// *Auto-Commit* was ticked (`true`) or cleared.
     pub(crate) set_auto_commit: Option<bool>,
-    /// *Commit* was clicked on the measurement item with this label.
-    pub(crate) commit: Option<(ReconId, String)>,
     /// *Commit* was clicked on the annotation item with this label.
-    pub(crate) commit_annotation: Option<(ReconId, String)>,
+    pub(crate) commit: Option<(ReconId, String)>,
     /// *Discard* was clicked on the item with this label.
     pub(crate) discard: Option<(ReconId, String)>,
     /// *Rename* was committed: the item, and the label it should take.
     pub(crate) rename: Option<(ReconId, String, String)>,
-    /// The label field of a measurement item was committed: the item, and the
-    /// label it should hold.
-    pub(crate) set_label: Option<(ReconId, String, String)>,
     /// The label field of an annotation item was committed: the item, and the
     /// label it should hold.
-    pub(crate) set_annotation_label: Option<(ReconId, String, String)>,
+    pub(crate) set_label: Option<(ReconId, String, String)>,
     /// The stated distance field was committed: the item, and the text typed.
     pub(crate) set_distance: Option<(ReconId, String, String)>,
     /// A row of an endpoint's *Switch image…* popup was clicked.
     pub(crate) switch_endpoint: Option<EndpointSwitch>,
     /// An endpoint block's image drop-down or pixel field was committed: the
     /// endpoint set to that image and pixel.
-    pub(crate) set_endpoint: Option<crate::bench::measurement::EndpointSet>,
+    pub(crate) set_endpoint: Option<crate::bench::annotation::distance::EndpointSet>,
     /// A pixel field was committed with text that is not a number: the
     /// sentence the dock writes as a failed row.
     pub(crate) endpoint_refused: Option<String>,
@@ -772,15 +768,15 @@ impl AnnotationView {
             });
             return response;
         };
-        let rows = measurements::distance_rows(node.edited().measurements());
-        let readings = measurements::readings(node);
+        let rows = distance::distance_rows(node.edited().measurements());
+        let readings = distance::readings(node);
         let selected = state
-            .selected_measurement()
+            .selected_distance()
             .filter(|m| m.recon == node.id && m.index() < rows.len());
         let selected_edge = state
             .selected_edge()
             .filter(|a| a.recon == node.id && state.holds_annotation(*a));
-        let editing = state.focused_measurement_label(node.id).map(str::to_string);
+        let editing = state.focused_distance_label(node.id).map(str::to_string);
         let editing_annotation = state.focused_edge_label(node.id).map(str::to_string);
         let shown_item = editing.as_ref().or(editing_annotation.as_ref());
         self.annotation_label_draft = self
@@ -801,7 +797,7 @@ impl AnnotationView {
                 editing_annotation.as_ref().map(|_| edge::EDGE_NOUN)
             },
             selected
-                .map(AnnotationRef::Measurement)
+                .map(AnnotationRef::Distance)
                 .or(selected_edge.map(AnnotationRef::Edge)),
             &mut response,
         );
@@ -846,7 +842,7 @@ impl AnnotationView {
             Some(Endpoint {
                 image: endpoint.image,
                 pixel: endpoint.pixel,
-                resolution: measurements::endpoint(resolved, side).clone(),
+                resolution: distance::endpoint(resolved, side).clone(),
             })
         });
         let target = Target::Stored(measurement);
@@ -880,12 +876,14 @@ impl AnnotationView {
         resolved: &[ResolvedDistanceMeasurement],
         response: &mut AnnotationViewResponse,
     ) {
-        let Some(item) = state.bench_measurement(node.id, label).cloned() else {
+        let Some(item) = state.bench_distance(node.id, label).cloned() else {
             return;
         };
         let reading = node.item_reading(&item);
         self.reading = Some(Arc::clone(&reading));
-        let origin = state.resolved_measurement_origin(node, &item);
+        let origin = AnnotationItem::Distance(&item)
+            .origin_in(node)
+            .map(|row| row.index() as u32);
         let unit = node.recon().metadata.world_space_unit.as_deref();
         let endpoints = item.as_distance().map_or([None, None], |d| d.endpoints);
         let blocks: [Option<Endpoint>; 2] = [0, 1].map(|k| {
@@ -896,7 +894,7 @@ impl AnnotationView {
                 resolution: reading.endpoints[k].clone()?,
             })
         });
-        let row = measurements::item_row(&item);
+        let row = distance::item_row(&item);
         egui::ScrollArea::vertical()
             .id_salt("annotation_view_item")
             .auto_shrink([false, false])
@@ -907,31 +905,25 @@ impl AnnotationView {
                     label,
                     noun: MEASUREMENT_NOUN,
                     rename_name: RENAME_NAME,
-                    commit_refusal: state.measurement_commit_refusal(node.id, label),
-                    uncommitted: state.measurement_auto_commit
-                        && state.measurement_uncommitted(node.id, label),
+                    commit_refusal: state.annotation_commit_refusal(node.id, label),
+                    uncommitted: state.annotation_auto_commit
+                        && state.annotation_uncommitted(node.id, label),
                     refusal_expected: false,
                 };
                 if self.show_toolbar(ui, state, toolbar, response) {
                     response.commit = Some((node.id, label.to_string()));
                 }
                 ui.separator();
-                show_item_origin(ui, node, label, &item, origin);
+                show_item_origin(ui, node, label, origin);
                 self.show_header_fields(ui, width, state, node, label, &item, response);
                 show_item_comparison(ui, &row, || {
-                    measurements::item_scale_comparison(
-                        rows,
-                        resolved,
-                        origin,
-                        &row,
-                        &reading.resolved,
-                    )
+                    distance::item_scale_comparison(rows, resolved, origin, &row, &reading.resolved)
                 });
                 ui.separator();
                 let edit = ItemEdit {
                     label,
                     item: &item,
-                    refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit),
+                    refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit),
                 };
                 self.show_blocks(
                     ui,
@@ -967,12 +959,11 @@ impl AnnotationView {
         item: &EditableMeasurement,
         response: &mut AnnotationViewResponse,
     ) {
-        let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit);
-        let bare =
-            crate::bench::measurement::bare_unit(node.recon().metadata.world_space_unit.as_deref());
-        let stated = measurements::item_row(item)
-            .stated_text()
-            .unwrap_or_default();
+        let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit);
+        let bare = crate::bench::annotation::distance::bare_unit(
+            node.recon().metadata.world_space_unit.as_deref(),
+        );
+        let stated = distance::item_row(item).stated_text().unwrap_or_default();
         let columns = HeaderColumns::new(ui, panel_width, &["Label", "Stated distance"]);
         let width = columns.field;
         ui.horizontal(|ui| {
@@ -1079,7 +1070,7 @@ impl AnnotationView {
             refusal_expected,
         } = item;
         let busy = state.busy_refusal(id);
-        let auto = state.measurement_auto_commit;
+        let auto = state.annotation_auto_commit;
         let mut commit = false;
         ui.vertical(|ui| {
             ui.horizontal_wrapped(|ui| {
@@ -1473,8 +1464,7 @@ impl AnnotationView {
                 targets.push(
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(measurements::image_name(recon, view.image))
-                                .strong(),
+                            egui::RichText::new(distance::image_name(recon, view.image)).strong(),
                         )
                         .sense(egui::Sense::click())
                         .truncate(),
@@ -1523,9 +1513,9 @@ impl AnnotationView {
     }
 
     /// No annotation selected: one line saying so, then the reconstruction's
-    /// annotations, its measurements and then its edges, each as a link that
+    /// annotations, its distances and then its edges, each as a link that
     /// selects it, so the panel is usable without the Scene tree. The lists
-    /// scroll, so a long list of measurements does not put the edges out of
+    /// scroll, so a long list of distances does not put the edges out of
     /// reach.
     fn show_empty_state(
         &mut self,
@@ -1535,7 +1525,7 @@ impl AnnotationView {
         resolved: &[ResolvedDistanceMeasurement],
         response: &mut AnnotationViewResponse,
     ) {
-        let edges = crate::annotations::edge_rows(node.edited().annotations());
+        let edges = crate::annotations::edge::edge_rows(node.edited().annotations());
         egui::ScrollArea::vertical()
             .id_salt("annotation_view_empty")
             .auto_shrink([false, false])
@@ -1547,15 +1537,15 @@ impl AnnotationView {
                 }
                 if !rows.is_empty() {
                     ui.add_space(4.0);
-                    ui.weak(format!("The measurements {} stores:", node.label));
+                    ui.weak(format!("The distances {} stores:", node.label));
                 }
                 let unit = node.recon().metadata.world_space_unit.as_deref();
                 for (index, row) in rows.iter().enumerate() {
                     let Some(reading) = resolved.get(index) else {
                         continue;
                     };
-                    let measurement = MeasurementRef::distance(node.id, index);
-                    let link = ui.link(measurements::row_text(measurement, row, reading, unit));
+                    let measurement = DistanceRef::new(node.id, index);
+                    let link = ui.link(distance::row_text(measurement, row, reading, unit));
                     self.links.push(link.rect);
                     if link.clicked() {
                         response.select_annotation = Some(measurement.into());
@@ -1651,7 +1641,7 @@ impl AnnotationView {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Target {
     /// A stored row: the read-only mode.
-    Stored(MeasurementRef),
+    Stored(DistanceRef),
     /// The focused item on this node's bench: the edited mode.
     Item(ReconId),
 }
@@ -1691,15 +1681,9 @@ fn show_edit_box(
         match selected {
             None => recent
                 .is_none()
-                .then(crate::bench::measurement::nothing_to_edit),
+                .then(crate::bench::annotation::nothing_to_edit),
             Some(selected) => {
-                let on_bench = match selected {
-                    AnnotationRef::Measurement(measurement) => {
-                        state.bench_item_from_measurement(measurement)
-                    }
-                    AnnotationRef::Edge(edge) => state.bench_item_from_annotation(edge),
-                };
-                if on_bench.is_some() {
+                if state.bench_item_from_annotation(selected).is_some() {
                     None
                 } else {
                     state.busy_refusal(id)
@@ -1716,7 +1700,7 @@ fn show_edit_box(
         (None, selected, _) => {
             let noun = match selected {
                 Some(AnnotationRef::Edge(_)) => edge::EDGE_NOUN,
-                Some(AnnotationRef::Measurement(_)) | None => MEASUREMENT_NOUN,
+                Some(AnnotationRef::Distance(_)) | None => MEASUREMENT_NOUN,
             };
             format!("Put the selected {noun} on the bench and edit it")
         }
@@ -1753,7 +1737,7 @@ fn entry(ui: &mut egui::Ui, text: &str, refusal: Option<String>, hint: &str) -> 
 pub(crate) fn place_instruction(side: EndpointSide) -> String {
     format!(
         "Right-click a pixel in Image Detail, or a point in the 3D view, and choose {}.",
-        crate::bench::measurement::set_endpoint_here_label(side)
+        crate::bench::annotation::distance::set_endpoint_here_label(side)
     )
 }
 
@@ -1920,10 +1904,10 @@ pub(crate) fn offer_readings_text(
 ) -> String {
     let length = match view.localization {
         None => "\u{2113} not read".to_string(),
-        Some(l) if at_infinity => format!("\u{2113} {}\u{00b0}", measurements::significant(l, 3)),
+        Some(l) if at_infinity => format!("\u{2113} {}\u{00b0}", distance::significant(l, 3)),
         Some(l) => format!(
             "\u{2113} {} {}",
-            measurements::significant(l, 3),
+            distance::significant(l, 3),
             unit.unwrap_or("su")
         ),
     };
@@ -1963,19 +1947,9 @@ fn unit_of(node: &SceneNode) -> Option<&str> {
 /// and where it came from. The label and stated distance fields follow
 /// ([`AnnotationView::show_header_fields`]), then the median line
 /// ([`show_item_comparison`]).
-fn show_item_origin(
-    ui: &mut egui::Ui,
-    node: &SceneNode,
-    label: &str,
-    item: &EditableMeasurement,
-    origin: Option<u32>,
-) {
-    let from = origin.map(|index| MeasurementRef {
-        recon: node.id,
-        kind: item.kind(),
-        index,
-    });
-    show_bench_origin(ui, node, label, from.map(MeasurementRef::title));
+fn show_item_origin(ui: &mut egui::Ui, node: &SceneNode, label: &str, origin: Option<u32>) {
+    let from = origin.map(|index| DistanceRef::new(node.id, index as usize));
+    show_bench_origin(ui, node, label, from.map(DistanceRef::title));
 }
 
 /// An item's label on the bench, its node, and what its commit does to the
@@ -1997,10 +1971,10 @@ fn show_bench_origin(ui: &mut egui::Ui, node: &SceneNode, label: &str, from: Opt
 fn show_item_comparison(
     ui: &mut egui::Ui,
     row: &DistanceRow,
-    comparison: impl FnOnce() -> Option<measurements::ScaleComparison>,
+    comparison: impl FnOnce() -> Option<distance::ScaleComparison>,
 ) {
     if let Some(line) = comparison() {
-        ui.label(measurements::scale_comparison_text(&line, row.unit))
+        ui.label(distance::scale_comparison_text(&line, row.unit))
             .on_hover_text(
                 "The median of the scales this measurement and the other stored ones imply, \
                  and how far this one's is from it. su: one unit of the reconstruction's own \
@@ -2025,7 +1999,7 @@ fn show_title(ui: &mut egui::Ui, title: &str, node: &SceneNode) {
 fn show_header(
     ui: &mut egui::Ui,
     node: &SceneNode,
-    measurement: MeasurementRef,
+    measurement: DistanceRef,
     row: &DistanceRow,
     rows: &[DistanceRow],
     resolved: &[ResolvedDistanceMeasurement],
@@ -2041,11 +2015,11 @@ fn show_header(
             ui.label(format!("Stated distance: {stated}"));
         }
         None => {
-            ui.weak(measurements::NO_STATED_DISTANCE);
+            ui.weak(distance::NO_STATED_DISTANCE);
         }
     }
-    if let Some(line) = measurements::scale_comparison(rows, resolved, measurement.index()) {
-        ui.label(measurements::scale_comparison_text(&line, row.unit))
+    if let Some(line) = distance::scale_comparison(rows, resolved, measurement.index()) {
+        ui.label(distance::scale_comparison_text(&line, row.unit))
             .on_hover_text(
                 "The median of the scales the measurements with a reading imply, and how far \
              this one's is from it. su: one unit of the reconstruction's own coordinates.",
@@ -2097,7 +2071,7 @@ pub(crate) fn result_lines(
     world_space_unit: Option<&str>,
 ) -> Vec<ResultLine> {
     let unit = row.unit.name();
-    match measurements::distance_result(row, resolved, world_space_unit) {
+    match distance::distance_result(row, resolved, world_space_unit) {
         DistanceResult::WithUnit {
             reconstructed,
             error,
@@ -2107,31 +2081,31 @@ pub(crate) fn result_lines(
             let words = if error >= 0.0 {
                 format!(
                     "the reconstruction is {} {unit} longer than the stated distance",
-                    measurements::significant(error.abs(), 3)
+                    distance::significant(error.abs(), 3)
                 )
             } else {
                 format!(
                     "the reconstruction is {} {unit} shorter than the stated distance",
-                    measurements::significant(error.abs(), 3)
+                    distance::significant(error.abs(), 3)
                 )
             };
             vec![
                 ResultLine::Text(format!(
                     "Reconstructed: {} {unit}",
-                    measurements::significant(reconstructed, 4)
+                    distance::significant(reconstructed, 4)
                 )),
                 ResultLine::Hovered(
                     format!(
                         "Error: {} {unit} ({}%)",
                         signed_significant(error, 3),
-                        measurements::signed(error_percent, 2)
+                        distance::signed(error_percent, 2)
                     ),
                     format!("Reconstructed minus stated: {words}"),
                 ),
                 ResultLine::Hovered(
                     format!(
                         "Implied scale: {}{}",
-                        measurements::significant(implied_scale, 5),
+                        distance::significant(implied_scale, 5),
                         "\u{00d7}"
                     ),
                     "Stated over reconstructed: the factor the reconstruction's lengths \
@@ -2147,7 +2121,7 @@ pub(crate) fn result_lines(
             ResultLine::Hovered(
                 format!(
                     "Reconstructed: {} su",
-                    measurements::significant(scene_distance, 4)
+                    distance::significant(scene_distance, 4)
                 ),
                 "su: the reconstruction declares no unit, so its lengths are in scene units"
                     .to_string(),
@@ -2155,7 +2129,7 @@ pub(crate) fn result_lines(
             ResultLine::Hovered(
                 format!(
                     "Implied scale: 1 su = {} {unit}",
-                    measurements::significant(unit_per_scene_unit, 4)
+                    distance::significant(unit_per_scene_unit, 4)
                 ),
                 "What Scale to Median Measurement and sfm xform \
                  --scale-to-median-measurement would apply were this the only measurement"
@@ -2179,7 +2153,7 @@ pub(crate) fn result_lines(
             unit: Some(unit),
         } => vec![ResultLine::Text(format!(
             "Reconstructed: {}",
-            measurements::unstated_text(reconstructed, Some(unit), 4)
+            distance::unstated_text(reconstructed, Some(unit), 4)
         ))],
         DistanceResult::Unstated {
             reconstructed,
@@ -2187,7 +2161,7 @@ pub(crate) fn result_lines(
         } => vec![ResultLine::Hovered(
             format!(
                 "Reconstructed: {}",
-                measurements::unstated_text(reconstructed, None, 4)
+                distance::unstated_text(reconstructed, None, 4)
             ),
             "su: the reconstruction declares no unit, so its lengths are in scene units"
                 .to_string(),
@@ -2198,7 +2172,7 @@ pub(crate) fn result_lines(
 /// `value` with `digits` significant digits and its sign, the minus as
 /// [`MINUS`].
 fn signed_significant(value: f64, digits: i32) -> String {
-    let text = measurements::significant(value.abs(), digits);
+    let text = distance::significant(value.abs(), digits);
     if value < 0.0 {
         format!("{MINUS}{text}")
     } else {
@@ -2268,7 +2242,7 @@ impl EndpointBlock<'_> {
                             egui::RichText::new(format!(
                                 "{}  {}",
                                 self.side.letter(),
-                                measurements::image_name(recon, image)
+                                distance::image_name(recon, image)
                             ))
                             .strong(),
                         )
@@ -2360,7 +2334,7 @@ fn show_crop(
     let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
-    let full_name = measurements::image_name(recon, image);
+    let full_name = distance::image_name(recon, image);
     match crop {
         Some(Crop::Ready {
             cell,
@@ -2458,7 +2432,7 @@ impl EndpointBlock<'_> {
         } = fields;
         let recon = self.node.recon();
         let side = self.side;
-        let set = |image: u32, pixel: [f64; 2]| crate::bench::measurement::EndpointSet {
+        let set = |image: u32, pixel: [f64; 2]| crate::bench::annotation::distance::EndpointSet {
             node: self.node.id,
             item: item.to_string(),
             side,
@@ -2476,7 +2450,7 @@ impl EndpointBlock<'_> {
                 let combo = ui
                     .add_enabled_ui(refusal.is_none(), |ui| {
                         egui::ComboBox::from_id_salt(("measurement_endpoint_image", side.index()))
-                            .selected_text(measurements::image_name(recon, self.image))
+                            .selected_text(distance::image_name(recon, self.image))
                             .width(width)
                             .truncate()
                             .show_ui(ui, |ui| {
@@ -2685,7 +2659,7 @@ pub(crate) fn standing_text(standing: CandidateStanding) -> String {
                 .map_or("none", |(term, _)| term.name());
             format!(
                 "cost {}, costliest term {costliest}",
-                measurements::significant(cost.cost, 3)
+                distance::significant(cost.cost, 3)
             )
         }
         CandidateStanding::Excluded(why) => format!("excluded: {}", why.name().replace('_', " ")),
@@ -2699,9 +2673,9 @@ fn position_text(position: [f64; 3], unit: Option<&str>) -> String {
         .unwrap_or("su");
     format!(
         "({}, {}, {}) {unit}",
-        measurements::significant(position[0], 4),
-        measurements::significant(position[1], 4),
-        measurements::significant(position[2], 4)
+        distance::significant(position[0], 4),
+        distance::significant(position[1], 4),
+        distance::significant(position[2], 4)
     )
 }
 

@@ -207,25 +207,13 @@ fn reconstruction_label_schema() -> Value {
     })
 }
 
-/// The kind of a measurement, which names the subsection of the file its rows
-/// are numbered in.
-fn measurement_kind_schema() -> Value {
-    json!({
-        "type": "string",
-        "enum": crate::measurements::MeasurementKind::ALL.map(|kind| kind.name()),
-        "description": "The kind of measurement, the subsection of the file's measurements \
-                        its index counts in. Defaults to distance, the one kind.",
-    })
-}
-
-/// The kind of a stored annotation, which names the subdirectory of the file
-/// its rows are numbered in.
+/// The kind of a stored annotation, which its index counts within.
 fn annotation_kind_schema() -> Value {
     json!({
         "type": "string",
         "enum": crate::annotations::AnnotationKind::ALL.map(|kind| kind.name()),
-        "description": "The kind of annotation, the subdirectory of the file's annotations \
-                        section its index counts in. Defaults to edge, the one kind.",
+        "description": "The kind of annotation, distance or edge. annotation_index counts within \
+                        it, so the two are given together.",
     })
 }
 
@@ -274,16 +262,6 @@ fn scale_unit_schema() -> Value {
                         Measurement dialog opens on: the reconstruction's world_space_unit, \
                         or where it declares none the unit most of its usable measurements \
                         are stated in, a tie going to the first of mm, cm, m, in, ft.",
-    })
-}
-
-/// A measurement's row within its kind's rows, as list_measurements lists it.
-fn measurement_index_schema() -> Value {
-    json!({
-        "type": "integer",
-        "minimum": 0,
-        "description": "The measurement's index within its kind's rows, as list_measurements \
-                        reports it.",
     })
 }
 
@@ -432,7 +410,7 @@ fn pixel_view_schema() -> Value {
     })
 }
 
-/// One endpoint of a distance measurement, by its letter.
+/// One endpoint of a distance, by its letter.
 fn endpoint_schema() -> Value {
     json!({
         "type": "string",

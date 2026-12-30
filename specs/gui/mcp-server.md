@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and fifty-one tools. Thirty-five read -- thirty-four that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- one hundred and six
+One hundred and forty-four tools. Thirty-three read -- thirty-two that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- one hundred and one
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -179,8 +179,7 @@ spelling").
 | `select_camera_image` | write | Select a camera image — and with it the intrinsics it was shot through |
 | `select_camera_intrinsics` | write | Select an intrinsics record |
 | `select_point` | write | Select a 3D point |
-| `select_measurement` | write | Select a stored distance, or one of its endpoints as a click on its block in Annotation View does |
-| `select_annotation` | write | Select a stored edge, as a click on its Annotations row does, or one of its vertices as a click on its row in Annotation View does |
+| `select_annotation` | write | Select a stored annotation, a distance or an edge, as a click on its Annotations row does, or one of its vertices as a click on it in Annotation View does |
 | `clear_selection` | write | Drop the selection, wholly or one kind of it |
 | `set_reconstruction_display` | write | One reconstruction's eyes, point style, tint, interactivity |
 | `set_reconstruction_transform` | write | Set one reconstruction's display transform outright, the identity included |
@@ -216,33 +215,25 @@ spelling").
 | `find_points` | read | The points of one reconstruction that pass bounds on the track table's columns, optionally only those one camera image sees, sorted by a column, a page at a time with the values asked for; computes the columns it lacks with *Find points*, on a worker thread |
 | `get_point_reference_pixel` | read | A 3D point's reference pixel, the image and keypoint of its reference observation, which the 3D view's *New Measurement from Here* starts a measurement at and its *Set Endpoint A Here* and *Set Endpoint B Here* set a measurement endpoint to where the right-click was not on the point's drawn patch |
 
-**Measurements**
-
-| Tool | Kind | What it does |
-|------|------|--------------|
-| `list_measurements` | read | Every measurement one reconstruction stores, each with the reading its Scene tree row shows |
-| `get_measurement_scale` | read | The scale one reconstruction's distance measurements give it in a physical unit, as the Scale to Median Measurement dialog shows it: the median factor, its statistics, each measurement's factor, and the ones that give none |
-| `get_measurement` | read | One measurement whole, as Annotation View shows it: each endpoint's resolution with every candidate or its refusal, the result, and the median line; or a measurement item on the bench, read live |
-| `get_measurement_endpoint_views` | read | The other images that show the place one endpoint of a measurement item names, as Annotation View's *Switch image…* popup lists them |
-| `scale_reconstruction_to_median_measurement` | write | Scale the reconstruction to a physical unit by the median of its distance measurements' factors, as one version, leaving the 3D view where it is |
-| `delete_measurement` | write | Delete one stored measurement, the rows after it renumbered |
-| `put_measurement_on_bench` | write | Put a stored measurement on the bench and focus it, or focus the item already there |
-| `create_bench_measurement` | write | Start a new measurement item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
-| `get_measurement_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on an annotation item, a measurement or an edge, with it |
-| `set_measurement_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused annotation item holds uncommitted |
-| `commit_bench_measurement` | write | Write a measurement item into the reconstruction, replacing its row or appending one |
-| `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
-| `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
-| `set_bench_measurement_endpoint` | write | Move one endpoint of a measurement item to a pixel of a camera image, as a bench step, committed with it while Auto-Commit is ticked |
-
 **Annotations**
 
 | Tool | Kind | What it does |
 |------|------|--------------|
-| `list_annotations` | read | Every geometric annotation one reconstruction stores, each as its Scene tree row shows it |
-| `get_annotation` | read | One stored annotation whole, as the file stores it, or one annotation item on the bench: for an edge, its label and each vertex's camera image, pixel, tangent and two side flags |
+| `list_annotations` | read | Every annotation one reconstruction stores, the distances and then the edges, each as its Scene tree row shows it: a distance with its reading, an edge with its counts |
+| `get_annotation` | read | One annotation whole, a stored one or an item on the bench read live: its label and vertices, a distance's with each endpoint's resolution or refusal, its result and the median line, an edge's with each tangent and two side flags |
+| `get_measurement_scale` | read | The scale one reconstruction's distance measurements give it in a physical unit, as the Scale to Median Measurement dialog shows it: the median factor, its statistics, each measurement's factor, and the ones that give none |
+| `get_distance_endpoint_views` | read | The other images that show the place one endpoint of a distance item names, as Annotation View's *Switch image…* popup lists them |
+| `scale_reconstruction_to_median_measurement` | write | Scale the reconstruction to a physical unit by the median of its distance measurements' factors, as one version, leaving the 3D view where it is |
+| `delete_annotation` | write | Delete one stored annotation from the reconstruction, the rows of its kind after it renumbered |
 | `put_annotation_on_bench` | write | Put a stored annotation on the bench and focus it, or focus its item where it is on the bench already |
+| `create_bench_distance` | write | Start a new distance item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
 | `create_bench_edge` | write | Start a new edge on the bench with one vertex, at a pixel of a camera image with its tangent and two side flags, and focus it |
+| `commit_bench_annotation` | write | Write an annotation item into the reconstruction: its origin's row replaced, or a row appended |
+| `get_annotation_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on an annotation item with it |
+| `set_annotation_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused annotation item holds uncommitted |
+| `set_bench_annotation_label` | write | Set an annotation item's own label, the one the file stores, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_stated_distance` | write | Set a distance item's stated distance from a number with an optional unit, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_distance_endpoint` | write | Move one endpoint of a distance item to a pixel of a camera image, as a step committed with the item while Auto-Commit is ticked |
 | `add_bench_edge_vertex` | write | Add a vertex to an edge item, at the end or between two vertices, with its tangent given or worked out from its neighbours, as a step committed with the item while Auto-Commit is ticked |
 | `set_bench_edge_vertex` | write | Move one vertex of an edge item to a pixel of a camera image, as a step committed with the item while Auto-Commit is ticked |
 | `set_bench_edge_vertex_tangent` | write | Set the tangent of one vertex of an edge item, as a step committed with the item while Auto-Commit is ticked |
@@ -250,9 +241,6 @@ spelling").
 | `set_bench_edge_sides` | write | Set the two side flags of every vertex of an edge item, as a step committed with the item while Auto-Commit is ticked |
 | `reverse_bench_edge` | write | Put the vertices of an edge item in the opposite order, each tangent negated and its flags exchanged, as a step committed with the item while Auto-Commit is ticked |
 | `remove_bench_edge_vertex` | write | Take one vertex out of an edge item, as a step committed with the item while Auto-Commit is ticked |
-| `set_bench_annotation_label` | write | Set an annotation item's own label, the one the file stores, as a step committed with the item while Auto-Commit is ticked |
-| `commit_bench_annotation` | write | Write an annotation item into the reconstruction: its origin's row replaced, or a row appended |
-| `delete_annotation` | write | Delete one stored annotation from the reconstruction |
 
 **Editing a reconstruction**
 
@@ -380,8 +368,8 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the thirty-four reads that answer with JSON and `screenshot` carry
-`readOnlyHint: true`, the one hundred and six writes `destructiveHint: false` (none of them
+Every tool is annotated: the thirty-two reads that answer with JSON and `screenshot` carry
+`readOnlyHint: true`, the one hundred and one writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
@@ -698,8 +686,7 @@ addressable. No arguments.
                    "show_camera_images": true, "show_points_at_infinity": true,
                    "tint": null },
       "world_space_unit": "m",            // what the file declares; null for scene units
-      "measurement_counts": { "distance": 0 },  // per kind; list_measurements lists them
-      "annotation_counts": { "edge": 0 },       // per kind; list_annotations lists them
+      "annotation_counts": { "distance": 0, "edge": 0 },  // per kind; list_annotations lists them
       "transformed": false,               // SceneNode::has_transform
       "transform": {                      // the display transform in force
         "rotation_wxyz": [1.0, 0.0, 0.0, 0.0],
@@ -736,7 +723,7 @@ addressable. No arguments.
     "camera_intrinsics": { "reconstruction_label": "seoul_bull",
                            "camera_intrinsics_index": 0 },
     "point": null,
-    "annotation": null,                   // of either kind; see § "The seven selection tools"
+    "annotation": null,                   // of either kind; see § "The six selection tools"
     "vertex": null                        // the selected vertex, by index
   },
   "solo": null,                           // a reconstruction label, or null
@@ -1758,7 +1745,7 @@ reply's `discarded` lists the reconstructions whose changes were lost, empty
 when none had any. The name is `quit`'s argument with the verb of this tool,
 long on purpose for the same reason. It defaults to `false`.
 
-### The seven selection tools
+### The six selection tools
 
 ```jsonc
 // select_reconstruction     { "reconstruction_label": "global" }
@@ -1769,8 +1756,9 @@ long on purpose for the same reason. It defaults to `false`.
 // select_camera_intrinsics  { "reconstruction_label": "seoul_bull",
 //                             "camera_intrinsics_index": 0 }
 // select_point              { "point": "pt3d_a1b2c3d4_1207" }  // or bare index
-// select_measurement        { "reconstruction_label": "dino",
-//                             "measurement_index": 2, "vertex": 0 }
+// select_annotation         { "reconstruction_label": "dino",
+//                             "annotation_kind": "distance", "annotation_index": 2,
+//                             "vertex": 0 }
 // select_annotation         { "reconstruction_label": "dino",
 //                             "annotation_kind": "edge", "annotation_index": 0,
 //                             "vertex": 1 }
@@ -1778,7 +1766,7 @@ long on purpose for the same reason. It defaults to `false`.
 //   scope: "all" | "camera_image" | "camera_intrinsics" | "point"
 ```
 
-All seven return the same thing — the resulting `selection` block, exactly as
+All six return the same thing — the resulting `selection` block, exactly as
 `get_scene` renders it — so the agent sees what the invariants did to its
 request rather than assuming it got what it asked for:
 
@@ -1793,8 +1781,8 @@ request rather than assuming it got what it asked for:
 
 `annotation` is the one selected stored annotation, of either kind, or null.
 `annotation_kind` is `distance` or `edge`, and `annotation_index` is the row
-within that kind: a distance's is what the measurement tools take as
-`measurement_index`.
+within that kind. The two together name a stored annotation to every tool that
+takes one.
 
 `vertex` is the index of the selected vertex
 ([bench.md](bench.md#the-selected-vertex)), null where none is. It is a vertex of
@@ -1811,30 +1799,26 @@ selections:
   and the reconstruction that owns it.
 - `select_camera_intrinsics` clears the camera image, unless that image uses
   those intrinsics.
-- `select_measurement` and `select_annotation` select the one annotation, a
-  distance and an edge, and each replaces what the other selected. Naming a
-  `vertex` does what a click on the vertex in Annotation View does, on the
-  endpoint's block or the edge's row: the annotation, then the vertex's
-  camera image with its pixel for Image Detail to reveal, then the vertex;
-  the selected point stays ([annotation-view.md](annotation-view.md)
-  § "The selection"). While the item that came from that row is focused, the
-  vertex selected is the item's at that index. A vertex the annotation, or
-  that item, does not have is refused with the count, `edge #0 has 3 vertices,
-  so there is no vertex 3`, and selects nothing. A camera image other than the vertex's clears
-  the vertex.
-- `select_measurement` selects the measurement and its reconstruction and
-  nothing else: no image and no point, and the views do not move.
-- `select_annotation` selects a stored edge and its reconstruction and
-  nothing else, as a click on its Annotations row does
-  (`AppState::select_annotation`): no image of a vertex and no point, and the
-  views do not move. It takes `annotation_index`, the row within its kind as
-  `list_annotations` reports it, `annotation_kind`, which defaults to `edge`,
-  and `reconstruction_label`, which defaults to the selected reconstruction.
-  An index past the
-  rows is refused with the count, `dino stores 2 edge annotations, so there
-  is no annotation_index 2`, as `select_measurement` refuses one, and a
-  refused call changes nothing. It pushes no version, so it is taken while a
-  background task holds the node, as every selection tool is.
+- `select_annotation` selects the one annotation, a distance or an edge, and
+  its reconstruction, and nothing else, as a click on its Annotations row does
+  (`AppState::select_annotation`): no image and no point, and the views do not
+  move. It replaces whatever annotation was selected, of either kind. It takes
+  `annotation_kind` and `annotation_index`, the row within that kind as
+  `list_annotations` reports it, both required, and `reconstruction_label`,
+  which defaults to the selected reconstruction. An index past the rows is
+  refused with the count, `dino stores 2 edge annotations, so there is no
+  annotation_index 2`, and a refused call changes nothing. It pushes no
+  version, so it is taken while a background task holds the node, as every
+  selection tool is.
+- `select_annotation` naming a `vertex` does what a click on the vertex in
+  Annotation View does, on the endpoint's block or the edge's row: the
+  annotation, then the vertex's camera image with its pixel for Image Detail
+  to reveal, then the vertex; the selected point stays
+  ([annotation-view.md](annotation-view.md) § "The selection"). While the item
+  that came from that row is focused, the vertex selected is the item's at that
+  index. A vertex the annotation, or that item, does not have is refused with
+  the count, `edge #0 has 3 vertices, so there is no vertex 3`, and selects
+  nothing. A camera image other than the vertex's clears the vertex.
 - Every other selection tool keeps the selected annotation only inside
   the reconstruction it leaves selected, and `clear_selection`
   with scope `all` clears it and the vertex.
@@ -1847,14 +1831,14 @@ selections:
   intrinsics of the item's own reconstruction, the origin, and
   `clear_selection` keep it focused ([track-view.md](track-view.md)
   § "Transitions"). While an annotation item is
-  focused, `select_measurement` or `select_annotation` of any stored row but
-  the item's origin unfocuses it in the same way, a row of the other kind
-  included ([bench.md](bench.md) § "The focused item"). An agent that selects
+  focused, `select_annotation` of any stored row but the item's origin
+  unfocuses it in the same way, a row of the other kind included
+  ([bench.md](bench.md) § "The focused item"). An agent that selects
   points while working on a track names the track on every bench call, which
   the bench tools allow.
 - While a camera is held for Move Camera, `select_reconstruction`,
   `select_camera_image`, `select_camera_intrinsics`, `select_point`,
-  `select_measurement` or `select_annotation` naming another reconstruction
+  or `select_annotation` naming another reconstruction
   than the held camera's ends the lock after the drain, as a commit when the
   camera has been moved and silently otherwise, as the same selection made by hand does
   ([edits/move-camera.md](edits/move-camera.md)).
@@ -1872,117 +1856,109 @@ rule — `"camera_image"` drops the camera image and keeps the intrinsics
 (dismissing a photograph says nothing about the lens, per
 `AppState::select_image`), `"all"` drops everything.
 
-### `list_measurements` / `get_measurement`
-
-```jsonc
-// list_measurements  { "reconstruction_label": "seoul_bull" }
-// get_measurement    { "reconstruction_label": "seoul_bull",
-//                      "measurement_kind": "distance", "measurement_index": 0 }
-// get_measurement    { "reconstruction_label": "seoul_bull", "item": "distance #0" }
-```
-
-The measurements a reconstruction stores, read as the Scene tree's
-Measurements rows and Annotation View read them
-([annotation-view.md](annotation-view.md)). A measurement is named by
-`measurement_kind`, the subsection of the file its rows are numbered in
-(`distance`, the default and the one kind), and `measurement_index`, its row
-there. An index past the rows is refused with the count.
-
-`list_measurements` answers the reconstruction's `reconstruction_label`, its
-`world_space_unit`, its `measurement_counts` (as `get_scene` gives them, one
-count per kind) and one entry per measurement:
-
-```jsonc
-{ "measurement_kind": "distance", "measurement_index": 0,
-  "label": "ear to ear", "stated_distance": 12.0, "unit": "cm",
-  "row_text": "Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%",
-  "result": { "state": "with_unit", "reconstructed_distance": 11.94,
-              "error": -0.06, "error_percent": -0.5, "implied_scale": 1.005 },
-  "endpoints": [ { "endpoint": "a", "camera_image": 3,
-                   "camera_image_name": "IMG_0004.jpg",
-                   "pixel": [412.3, 230.5], "resolved": true }, ... ] }
-```
-
-`result.state` is one of `with_unit` (the file declares a `world_space_unit`:
-the reconstructed distance and the error in the measurement's own unit, the
-error as a percentage, and `implied_scale`, stated over reconstructed),
-`scene_units` (it declares none: `scene_distance`, and `unit_per_scene_unit`,
-the length of one scene unit in the measurement's unit), `at_infinity` and
-`refused`, each of the last two naming the `endpoint`, `not_placed`, naming
-the `endpoint` that is not placed, and `no_stated_distance`, for a
-measurement that states none and whose endpoints are both finite: its
-`reconstructed_distance` in the file's `world_space_unit`, named by `unit`, or
-in scene units where `unit` is null. A measurement that states no distance has
-a null `stated_distance` and keeps its `unit`, and an endpoint not placed is
-null in `endpoints`. Every reading is in the
-file's own coordinates: a display transform never scales one.
-
-`get_measurement` gives each placed endpoint's `endpoint`, `camera_image`,
-`camera_image_name` and `pixel` as above, its `position_unit` (the file's
-`world_space_unit`, null where it declares none), and in place of `resolved`
-its `resolution` (`chosen`, an index into
-`candidates`, and each candidate's `point`, `point_id`, `observation`,
-`patch_coords`, `position` or `direction`, `depth`, `standing`, `exclusion` and
-a ranked candidate's `cost` factors, as
-[measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
-names them) or its `refusal` (`sentence`, which names the remedy, and
-`short`, the words the row shows), with an endpoint not placed null, and
-`median`, the header's comparison line (`count`,
-`median_unit_per_scene_unit`, `deviation_percent` and `text`), null with fewer
-than two measurements that state a distance and have a reading.
-
-**Naming `item` in place of `measurement_index`** reads a measurement item on
-the bench, live from the item as Annotation View's edited mode reads it
-([annotation-view.md](annotation-view.md) § "Live readings"): the same
-fields, plus `item`, `focused`, and `origin`, `{ "measurement_index": n }` for
-the row its commit would replace or null where it would append one. An
-endpoint not placed is null in `endpoints`, and `result` is then
-`not_placed`; the median line leaves the item's origin out. A call naming
-neither is refused.
-
 ### `list_annotations` / `get_annotation`
 
 ```jsonc
 // list_annotations  { "reconstruction_label": "seoul_bull" }
 // get_annotation    { "reconstruction_label": "seoul_bull",
-//                     "annotation_kind": "edge", "annotation_index": 0 }
+//                     "annotation_kind": "distance", "annotation_index": 0 }
 // get_annotation    { "reconstruction_label": "seoul_bull", "item": "edge #0" }
 ```
 
-The geometric annotations a reconstruction stores, read as the Scene tree's
-Annotations rows read them
-([scene-graph.md](scene-graph.md) § "Tree rows",
-[stored-annotations.md](../core/reconstruction/stored-annotations.md)). These
-are places a person marked in the photographs, held in the file's
-`annotations/` section; they are not the annotations of a tool, the hints
-each entry of `tools/list` carries (§ "The tool surface"). An annotation is
-named by `annotation_kind`, the subdirectory of that section its rows are
-numbered in (`edge`, the default and the one kind), and `annotation_index`,
-its row there. `get_annotation` takes `annotation_index` for a stored
-annotation or `item` for an annotation item on the bench, and a call naming
-neither is refused. An index past the rows is
-refused with the count, as is any index on a reconstruction that stores no
-annotation. Both tools read the version on screen and change nothing.
+The annotations a reconstruction stores, read as the Scene tree's Annotations
+rows and Annotation View read them ([scene-graph.md](scene-graph.md)
+§ "Tree rows", [annotation-view.md](annotation-view.md)): the measurements,
+each a stated length between two endpoints, whose one kind is the *distance*,
+and the geometric annotations
+([stored-annotations.md](../core/reconstruction/stored-annotations.md)), which
+mark a place in the photographs and state no quantity, whose one kind is the
+*edge*. They are not the annotations of a tool, the hints each entry of
+`tools/list` carries (§ "The tool surface").
+
+A stored annotation is named by `annotation_kind`, `distance` or `edge`, and
+`annotation_index`, its row within that kind. The kind is required wherever an
+index is given, since the index alone names a row of each: *get_annotation
+needs annotation_kind.* An index past the rows is refused with the count, *dino
+stores 2 edge annotations, so there is no annotation_index 2*, as is any index
+where there is none of the kind. `get_annotation` takes `item` instead for an
+annotation item on the bench, and a call naming neither is refused. Both tools
+read the version on screen and change nothing.
 
 `list_annotations` answers the reconstruction's `reconstruction_label`, its
-`annotation_counts` (as `get_scene` gives them, one count per kind) and one
-entry per annotation, empty for a reconstruction that stores none:
+`world_space_unit`, its `annotation_counts` (as `get_scene` gives them, one
+count per kind) and `annotations`, one entry per annotation, the distances
+first and then the edges, each in stored order, empty for a reconstruction
+that stores none.
+
+**Every annotation is one document shape**, whatever its kind:
 
 ```jsonc
 { "annotation_kind": "edge", "annotation_index": 0,
   "label": "ridge",
-  "row_text": "Edge #0  ridge  3 vertices in 2 images",
+  "row_text": "Edge #0  ridge  3 vertices in 2 images",  // the Scene tree row
   "vertex_count": 3,
-  "camera_image_count": 2 }       // the different images its vertices are in
+  "camera_image_count": 2,        // the different images its vertices are in
+  "vertices": [ { "vertex": 0,    // its index in the annotation
+                  "camera_image": 3, "camera_image_name": "IMG_0004.jpg",
+                  "pixel": [120.5, 250.25] }, ... ] }  // x, y in that image, top-left origin
 ```
 
-`get_annotation` gives the same fields and, for an edge, `vertices`, one entry
-per vertex in the edge's order:
+A distance's two endpoints are its `vertices`, so an agent finds where any
+annotation is in one field, and the index of an entry there is the `vertex`
+that `select_annotation` takes and the `selection` block reports. Beside the
+common fields a distance has its own:
 
 ```jsonc
-{ "vertex": 2,                          // its index in the edge
+{ "annotation_kind": "distance", "annotation_index": 0,
+  "label": "ear to ear",
+  "row_text": "Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%",
+  "vertex_count": 2, "camera_image_count": 2,
+  "stated_distance": 12.0, "unit": "cm",
+  "result": { "state": "with_unit", "reconstructed_distance": 11.94,
+              "error": -0.06, "error_percent": -0.5, "implied_scale": 1.005 },
+  "vertices": [ { "vertex": 0, "endpoint": "a", "camera_image": 3,
+                  "camera_image_name": "IMG_0004.jpg",
+                  "pixel": [412.3, 230.5], "resolved": true }, ... ] }
+```
+
+A distance always has two entries in `vertices`, and `vertex_count` 2: entry 0
+is endpoint `a` and entry 1 endpoint `b`, and one that is not placed is null.
+`camera_image_count` counts the images of the placed ones.
+
+`result.state` is one of `with_unit` (the file declares a `world_space_unit`:
+the reconstructed distance and the error in the distance's own unit, the
+error as a percentage, and `implied_scale`, stated over reconstructed),
+`scene_units` (it declares none: `scene_distance`, and `unit_per_scene_unit`,
+the length of one scene unit in the distance's unit), `at_infinity` and
+`refused`, each of the last two naming the `endpoint`, `not_placed`, naming
+the `endpoint` that is not placed, and `no_stated_distance`, for a
+distance that states none and whose endpoints are both finite: its
+`reconstructed_distance` in the file's `world_space_unit`, named by `unit`, or
+in scene units where `unit` is null. A distance that states none has
+a null `stated_distance` and keeps its `unit`. Every reading is in the
+file's own coordinates: a display transform never scales one.
+
+`get_annotation` gives the same document with more in each vertex.
+
+**A distance's vertex** has, in place of `resolved`, its `position_unit` (the
+file's `world_space_unit`, null where it declares none), its `resolution`
+(`chosen`, an index into
+`candidates`, and each candidate's `point`, `point_id`, `observation`,
+`patch_coords`, `position` or `direction`, `depth`, `standing`, `exclusion` and
+a ranked candidate's `cost` factors, as
+[measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
+names them) and its `refusal` (`sentence`, which names the remedy, and
+`short`, the words the row shows), one of the two null. The distance also has
+`median`, the header's comparison line (`count`,
+`median_unit_per_scene_unit`, `deviation_percent` and `text`), null with fewer
+than two distances that state a length and have a reading.
+
+**An edge's vertex** has its tangent and side flags:
+
+```jsonc
+{ "vertex": 2,
   "camera_image": 1, "camera_image_name": "IMG_0004.jpg",
-  "pixel": [120.5, 250.25],             // x, y in that image, top-left origin
+  "pixel": [120.5, 250.25],
   "tangent": [0.6000000238418579, 0.800000011920929],
   "surface_left": true, "surface_right": false }
 ```
@@ -1994,11 +1970,15 @@ and to the right of the edge there, left and right being a driver's when
 driving along the tangent on the image
 ([sfmr-file-format.md](../formats/sfmr-file-format.md#12-annotations-optional-version-21)).
 The pixel and the tangent are the file's `float32` values, so a tangent
-entered as `0.6` reads as the nearest `float32`. The reply holds what the file
-stores and no 3D position of a vertex.
+entered as `0.6` reads as the nearest `float32`. An edge's document holds what
+the file stores and no 3D position of a vertex.
 
 `get_annotation` with `item` reads an annotation item on the bench as the
-item holds it, with the steps on it that no commit has written:
+item holds it, with the steps on it that no commit has written, and a
+distance's readings live, as Annotation View's edited mode reads them
+([annotation-view.md](annotation-view.md) § "Live readings"). The document is
+a stored annotation's, with what says where the item is held in place of
+`annotation_index` and `row_text`:
 
 ```jsonc
 { "reconstruction_label": "seoul_bull",
@@ -2007,7 +1987,7 @@ item holds it, with the steps on it that no commit has written:
   "origin": { "annotation_index": 0 },  // the row its commit would replace,
                                         // or null where it would append one
   "label": "ridge",
-  "counts": { "vertices": 3, "camera_images": 2 },
+  "vertex_count": 3, "camera_image_count": 2,
   "vertices": [
     { "vertex": 0, /* a stored vertex's fields */
       "offered_tangent": { "tangent": [0.0, 1.0], "from": "next_vertex",
@@ -2018,13 +1998,13 @@ item holds it, with the steps on it that no commit has written:
   ] }
 ```
 
-Its first seven fields are the item's entry in `get_bench`. A vertex has the
-fields a stored edge's has; its `pixel` is the item's own `float64`, which a
-commit narrows to the file's `float32`. A label that names no item on the
-bench, a track or a measurement is refused saying which (*"distance #3 is a
-measurement, not an edge: the measurement tools take it."*).
+The first six fields after `reconstruction_label` head the item's entry in
+`get_bench` too. A `pixel` is the item's own `float64`, which a commit narrows
+to the file's `float32`. A distance item's `median` leaves the item's origin
+out. A label that names no item on the bench, or a track, is refused saying
+so (*"nose is a track, not an annotation."*).
 
-**The offered tangent.** Each vertex of an item also carries
+**The offered tangent.** Each vertex of an edge item also carries
 `offered_tangent`, what core's `offer_edge_vertex_tangent` answers for it
 ([editable-annotation.md](../core/bench/editable-annotation.md)): a tangent
 worked out from the vertex's neighbours in its own image, by their pixels.
@@ -2040,46 +2020,54 @@ caller takes it by passing it to `set_bench_edge_vertex_tangent`. A stored
 annotation's vertices carry no `offered_tangent`. The read is not refused on
 a view-only bench or while a task holds the node.
 
-A selected edge, which a click on an Annotations row and
-`select_annotation` set, is the `selection` block's `annotation`, whose
-`annotation_kind` is then `edge`
-(§ "The seven selection tools").
+The selected annotation, which a click on an Annotations row and
+`select_annotation` set, is the `selection` block's `annotation`
+(§ "The six selection tools").
 
 ### `put_annotation_on_bench` / `create_bench_edge` / `commit_bench_annotation` / `delete_annotation`
 
 ```jsonc
-// put_annotation_on_bench  { "reconstruction_label": "seoul_bull", "annotation_index": 0 }
+// put_annotation_on_bench  { "reconstruction_label": "seoul_bull",
+//                            "annotation_kind": "edge", "annotation_index": 0 }
 // create_bench_edge        { "reconstruction_label": "seoul_bull",
 //                            "camera_image": "IMG_0004.jpg", "pixel": [120.5, 250.25],
 //                            "tangent": [3, 4],
 //                            "surface_left": true, "surface_right": false }
 // commit_bench_annotation  { "reconstruction_label": "seoul_bull", "item": "edge #0" }
-// delete_annotation        { "reconstruction_label": "seoul_bull", "annotation_index": 0 }
+// delete_annotation        { "reconstruction_label": "seoul_bull",
+//                            "annotation_kind": "distance", "annotation_index": 0 }
 ```
 
-The four tools that put an edge on the bench, write an annotation item into
-the reconstruction and delete a stored annotation
-([bench.md](bench.md) § "Annotation items"). Each takes
+The tools that put a stored annotation on the bench, write an annotation item
+into the reconstruction and delete a stored annotation, each for a distance and
+for an edge alike, and the one that starts a new edge
+([bench.md](bench.md) § "Annotation items", § "Measurement items");
+`create_bench_distance`, which starts a new distance, is in § "The bench
+family". Each takes
 `reconstruction_label`, and the two that name a stored annotation take
-`annotation_kind` (`edge`, the default) and `annotation_index`. Each answers
+`annotation_kind` and `annotation_index`, both required. Each answers
 as an edit does: the version at the cursor with its `label`, `changed`
 (whether a version was pushed) and `report`, the Action Log row it wrote.
 `discard_bench_item` takes an annotation item off the bench, and
 `focus_bench_item`, `unfocus_bench_item`, `rename_bench_item` and
 `clear_bench` treat it as any other item (§ "The bench family").
 
-An item's vertices and its label are changed by the eight step tools of
-§ "The edge item's step tools". An edge started with `create_bench_edge` has
+An edge item's vertices and its label are changed by the eight step tools of
+§ "The edge item's step tools", and a distance item's label, stated distance
+and endpoints by those of § "The bench family". An edge started with `create_bench_edge` has
 one vertex, which a commit refuses, since a stored edge has at least two;
 `add_bench_edge_vertex` adds the second.
 
 `put_annotation_on_bench` is an Annotations row's double-click without the
-raise of Annotation View (`AppState::put_annotation_on_bench`): the annotation
-selected, put on the bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
+raise of Annotation View, or the framing of a distance
+(`AppState::put_annotation_on_bench`): the annotation
+selected, put on the bench as `edge #0` or `distance #0` and focused, in one version, `Put edge #0 on the bench`,
 or its item focused with no version where it is on the bench already. The
 reply adds `item`, the item's label, and where the item was there already
 (`changed: false`) its `report` says so: *Put edge #0 on the bench: no effect,
-it is on the bench already as edge #0, now the focused item*. It is allowed on
+it is on the bench already as edge #0, now the focused item*, as
+`create_bench_track`'s does, since its `label` is then the label of a version an
+earlier step pushed. It is allowed on
 a view-only bench and refused while a background task holds the node.
 
 `create_bench_edge` starts a new edge (`AppState::start_edge`): an annotation
@@ -2116,7 +2104,7 @@ height)` of the image, a tangent that is zero, and both flags false
 ([editable-annotation.md](../core/bench/editable-annotation.md)).
 
 The reply also carries `auto_commit`, `committed` and `commit_refused`, with
-the meanings the measurement tools give them (§ "The bench family"). A stored
+the meanings of § "The bench family". A stored
 edge has at least two vertices, so `committed` is always null here, and while
 Annotation View's Auto-Commit is ticked `commit_refused` is *Cannot commit edge
 from IMG_0004@121,250: a stored edge has at least 2 vertices, and this one has
@@ -2145,19 +2133,20 @@ A commit onto a row that already holds what the item holds pushes no version
 and answers `changed: false`. It is refused while a background task or a
 camera model proposal holds the node, on a view-only bench (in the sentence
 that ends *then commit the annotation again.*), for a label that names no
-item or an item of another kind, and in core's sentence after *Cannot commit
+item or a track, and in core's sentence after *Cannot commit
 edge #0:* for an edge with fewer than two vertices, a label the file does not
-store, and a vertex whose image is past the image set or whose pixel is outside
-its image. *Commit* in Annotation View is this step. While the panel's
+store, and a placed vertex whose image is past the image set or whose pixel is
+outside its image. A distance's endpoint not placed and a length not stated
+are written as absent. *Commit* in Annotation View is this step. While the panel's
 Auto-Commit is ticked, each step tool commits the item with its step
-(§ "The edge item's step tools"), so this tool is for an item that holds what
+(§ "The bench family"), so this tool is for an item that holds what
 its row does not. A caller that wants to build an edge on the bench and commit
-it once clears the setting first, with `set_measurement_auto_commit`.
+it once clears the setting first, with `set_annotation_auto_commit`.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
 (`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in
-seoul_bull`. Each row after it takes the index one lower, and the selected
-annotation and every annotation item's origin follow; an item whose origin
+seoul_bull`. Each row of its kind after it takes the index one lower, and the
+selected annotation and every annotation item's origin follow; an item whose origin
 was the deleted row stays on the bench, and its commit appends the annotation
 again. It is allowed on a view-only bench and refused while a background task
 or a camera model proposal holds the node.
@@ -2183,11 +2172,12 @@ or a camera model proposal holds the node.
 // set_bench_annotation_label     { "reconstruction_label": "seoul_bull", "label": "left rim" }
 ```
 
-The eight tools that edit an annotation item on the bench, each one of core's
+The eight tools that edit an edge item on the bench, each one of core's
 steps on an editable edge
 ([editable-annotation.md](../core/bench/editable-annotation.md)) made through
-`AppState::step_bench_annotation` ([bench.md](bench.md) § "Annotation
-items"). With `create_bench_edge` and `commit_bench_annotation` they build an
+`AppState::step_bench_edge`, or, for the label, which
+is a distance's too, `AppState::set_bench_annotation_label` ([bench.md](bench.md)
+§ "Annotation items"). With `create_bench_edge` and `commit_bench_annotation` they build an
 edge of two or more vertices from nothing and write it, and with
 `put_annotation_on_bench` they edit a stored one.
 
@@ -2275,8 +2265,8 @@ is refused.
 **Refusals.** Every one of the eight is refused while a background task holds
 the node and on a view-only bench (in the sentence that ends *then edit the
 annotation again.*), for a label that names no item (*Nothing on the bench is
-called nope.*) and for a track or a measurement item (*"distance #3 is a
-measurement, not an edge: the measurement tools take it."*). A camera model proposal does not refuse a
+called nope.*) and for a track or a distance item (*"distance #3 is a
+distance, not an edge."*; a distance's label is set as an edge's is). A camera model proposal does not refuse a
 step; it refuses the commit, which leaves the step on the bench. A
 `camera_image` that names no image is refused as every tool that takes one
 refuses it, and an argument that is missing or of the wrong type by the
@@ -2306,14 +2296,14 @@ the step was, such as *Cannot move vertex 1 of edge #0:*:
 
 A refused call pushes no version.
 
-### `get_measurement_endpoint_views`
+### `get_distance_endpoint_views`
 
 ```jsonc
 { "reconstruction_label": "seoul_bull", "item": "distance #0", "endpoint": "a" }
 ```
 
 The offers of Annotation View's *Switch image…* popup for one endpoint of a
-measurement item, the focused item where `item` names none
+distance item, the focused item where `item` names none
 ([annotation-view.md](annotation-view.md) § "Switching an endpoint's
 image"): core's `endpoint_views` at the endpoint's image and pixel
 ([measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
@@ -2337,7 +2327,7 @@ it would be refused there, and `resolves_elsewhere` says it is not the view's
 own point. Refused, in the popup button's words, where the endpoint is not
 placed or the resolver refuses it. It changes nothing, so it is not refused on
 a view-only bench or while a task holds the node. Passing a view's
-`camera_image` and `pixel` to `set_bench_measurement_endpoint` makes the
+`camera_image` and `pixel` to `set_bench_distance_endpoint` makes the
 switch.
 
 ### `get_point_reference_pixel`
@@ -2349,7 +2339,7 @@ switch.
 A 3D point's **reference pixel**: the image and keypoint of its reference
 observation (`tracks/reference_observations`), which *Set Endpoint A Here* and
 *Set Endpoint B Here* in the 3D view's point menu set an endpoint of the
-focused measurement item to where the right-click that opened the menu was
+focused distance item to where the right-click that opened the menu was
 not on the point's drawn patch ([annotation-view.md](annotation-view.md) §
 "The spot under the pointer"), so an agent can place an endpoint from a point
 as the menu does there. The tool has no pointer, so it never gives the spot on
@@ -2367,24 +2357,9 @@ The reply:
 Refused, in the menu entries' words, for a point with no patch frame, with no
 reference observation, or at infinity. It changes nothing, so it is not refused
 on a view-only bench or while a task holds the node. Passing `camera_image`
-and `pixel` to `set_bench_measurement_endpoint` places the endpoint there, as
-the menu entry does, and passing them to `create_bench_measurement` starts a
+and `pixel` to `set_bench_distance_endpoint` places the endpoint there, as
+the menu entry does, and passing them to `create_bench_distance` starts a
 measurement there, as *New Measurement from Here* in the same menu does.
-
-### `delete_measurement`
-
-```jsonc
-{ "reconstruction_label": "dino", "measurement_index": 2 }
-```
-
-Delete one stored measurement, as *Delete* in its Scene tree row's menu does
-(`AppState::delete_measurement`): a direct edit of the reconstruction, not a
-bench step, so it answers as an edit answers, with the version it pushed
-(`Deleted distance #2 in dino`). Each row after it takes the index one lower,
-and the selected measurement and every measurement item's origin follow
-([bench.md](bench.md) § "Measurement items"). Refused while a background task
-or a camera model proposal holds the node, and for an index past the rows with
-the count.
 
 ### `set_reconstruction_display`
 
@@ -2521,8 +2496,8 @@ By these measurements its scale is off by +2.00% (×1.020).`); `statistics` (`co
 and `total`, `median`, `mean`, `sample_std` and `sample_std_percent`,
 `median_absolute_deviation`, `min`, `max`, `max_abs_deviation_percent` and
 `disagrees`), with `disagreement_percent`, the bar `disagrees` is measured
-against; `factors`, one per usable measurement with its `measurement_kind`,
-`measurement_index`, `label`, `stated_distance` and `stated_unit`, the stated
+against; `factors`, one per usable measurement with its `annotation_kind`,
+`annotation_index`, `label`, `stated_distance` and `stated_unit`, the stated
 distance in the unit (`stated_in_unit`), `scene_distance`, `factor` and the
 signed `deviation_percent`; and `excluded`, each measurement that gives no
 factor with its `reason` sentence. Where the measurements give no scale in the
@@ -7021,7 +6996,7 @@ op. The run's values are kept with the version it made
 
 ### The bench family
 
-Fifty-one tools that read and work the **bench** beside a node
+Forty-eight tools that read and work the **bench** beside a node
 ([bench.md](bench.md)): the place where a track or an annotation is held and
 judged before it is written into the reconstruction. Every one of them is one `AppState` call from
 `crate::bench` -- the same call a Track View gesture or the Image
@@ -7040,48 +7015,45 @@ means. What this surface adds is the three things every tool family here adds.
 **An item is named by its label**, exactly as a node is by
 `reconstruction_label`. The bench tools take `item`, whatever the item's kind:
 `get_bench`, `focus_bench_item`, `rename_bench_item` and `discard_bench_item`
-work on a measurement item and on an annotation item as on a track. The track tools take `track`, and
+work on an annotation item, a distance or an edge, as on a track. The track tools take `track`, and
 **a call that names no track acts on the focused item**, which is what a
 gesture in Track View's Edited mode means when it names no item. A label that
-names nothing on the bench is refused naming it, and a track tool given a
-measurement item is refused saying so (*"distance #3 is a measurement, not a
-track."*), as is one given an annotation item (*"edge #0 is an annotation, not
-a track."*).
+names nothing on the bench is refused naming it, and a tool given an item of
+another kind is refused saying what it is (*"distance #3 is a distance, not a
+track."*, *"edge #0 is an edge, not a distance."*).
 
-**Eleven tools are an annotation item's**: `put_annotation_on_bench`,
-`create_bench_edge` and `commit_bench_annotation`
+**Three tools are an annotation item's, of either kind**:
+`put_annotation_on_bench` and `commit_bench_annotation`
 (§ "`put_annotation_on_bench` / `create_bench_edge` /
-`commit_bench_annotation` / `delete_annotation`"), and the eight that edit an
-item, `add_bench_edge_vertex`, `set_bench_edge_vertex`,
-`set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
-`set_bench_edge_sides`, `reverse_bench_edge`, `remove_bench_edge_vertex` and
-`set_bench_annotation_label` (§ "The edge item's step tools"). `get_bench` lists an
-annotation item with `kind: "annotation"`, its `annotation_kind`, its
+`commit_bench_annotation` / `delete_annotation`"), and
+`set_bench_annotation_label`, which takes `reconstruction_label`, `item` (the
+focused item where it names none) and `label`, and is Annotation View's label
+field: one version, `Set the label of distance #2 to "paw width"`. Its reply
+names the `item` and carries `annotation_label` and `vertex_count`. `get_bench`
+lists an annotation item with `kind: "annotation"`, its `annotation_kind`, its
 `origin` (`{ "annotation_index": n }` or null), its `label` and `counts`, its
-`vertices` and the `camera_images` they are in, and `get_annotation` with
+`vertices` and the `camera_images` they are in, with `placed_endpoints` for a
+distance, how many of its two endpoints are placed, and `get_annotation` with
 `item` reads it whole.
 
-**Six tools are a measurement item's.** `put_measurement_on_bench` takes
-`reconstruction_label`, `measurement_kind` and `measurement_index` and is a
-Measurements row's double-click without the raise and the framing
-(`AppState::put_measurement_on_bench`): the measurement selected, put on the
-bench as `distance #2` and focused, in one version, or its item focused with
-no version where it is on the bench already. The reply names the `item`, and
-where the item was there already (`changed: false`) it carries a `report`
-saying so, *Put distance #2 on the bench: no effect, it is on the bench
-already as distance #2, now the focused item*, as `create_bench_track`'s does,
-since its `label` is then the label of a version an earlier step pushed.
-`create_bench_measurement` takes `reconstruction_label`, `camera_image` (an
+**Eight tools are an edge item's**: `create_bench_edge`, which starts one, and
+the seven that edit it, `add_bench_edge_vertex`, `set_bench_edge_vertex`,
+`set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
+`set_bench_edge_sides`, `reverse_bench_edge` and `remove_bench_edge_vertex`
+(§ "The edge item's step tools").
+
+**Three tools are a distance item's**, beside the read
+`get_distance_endpoint_views`. `create_bench_distance` takes `reconstruction_label`, `camera_image` (an
 index or a name) and `pixel`, and is *New Measurement from Here* without the
-raise (`AppState::start_measurement`): a new measurement item with endpoint A
+raise (`AppState::start_measurement`): a new distance item with endpoint A
 at that pixel and nothing else, labelled by where it starts, `distance from
 IMG_0042@142,198` (the image stem and the rounded pixel, with the bench's
 collision suffix), put on the bench and focused in one version, `Put distance
 from IMG_0042@142,198 on the bench`. Its own label is `measurement N`, the
-first `N` from 1 that no stored distance measurement and no measurement item
+first `N` from 1 that no stored distance and no distance item
 on the bench holds. It has no origin, so its commit appends a row, with
 endpoint B and the stated distance absent until
-`set_bench_measurement_endpoint` and `set_bench_measurement_distance` give
+`set_bench_distance_endpoint` and `set_bench_stated_distance` give
 them. An agent starts one
 from a 3D point, as the 3D view's point menu does, by passing the
 `camera_image` and `pixel` `get_point_reference_pixel` gives. It is refused
@@ -7089,10 +7061,7 @@ while a background task holds the node, on a view-only bench (in the sentence
 that ends *then start the measurement again.*), and for a pixel
 outside `[0, width) x [0, height)` of the image, in the commit's sentence. The
 reply names the `item` and carries `camera_image` and `pixel`.
-`set_bench_measurement_label` takes `reconstruction_label`, `item` (the
-focused item where it names none) and `label`, and is Annotation View's label
-field: one bench version, `Set the label of distance #2 to "paw width"`. The
-reply names the `item` and carries `measurement_label`. `set_bench_measurement_distance` takes
+`set_bench_stated_distance` takes
 `reconstruction_label`, `item` and `distance`, a string such as `"12in"` or
 `"30.48 cm"` or a JSON number, and is the stated distance field: the text is
 read by core's `parse_stated_distance`, a bare number in the reconstruction's
@@ -7101,69 +7070,56 @@ version, `Set the stated distance of distance #2 to 4.2 cm`. The reply names
 the `item` and carries `stated_distance` and `unit`. Each answers `changed:
 false` with the no-effect row as its `report` where the item holds that value
 already, and is refused while a background task holds the node and on a
-view-only bench; the label is refused too where it breaks the file's rule for
-one ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)),
-and the distance for text that does not read, an unknown unit, and a value that
-is not finite and strictly positive, in core's sentence
+view-only bench; the distance is refused too for text that does not read, an
+unknown unit, and a value that is not finite and strictly positive, in core's sentence
 ([annotation-view.md](annotation-view.md) § "The label and the stated
-distance"). `set_bench_measurement_endpoint` takes `reconstruction_label`,
+distance"). `set_bench_distance_endpoint` takes `reconstruction_label`,
 `item` (the focused item where it names none), `endpoint` (`a` or `b`),
 `camera_image` (an index or a name) and `pixel`, and moves that endpoint there
 in one bench version: `Moved endpoint A of distance #2 to IMG_0004.jpg (412.3,
 230.5)`, or `Set endpoint B of distance #2 to ...` for an endpoint not placed.
 Any pixel inside the image is taken, not only one
-`get_measurement_endpoint_views` offers, and no tool sets an endpoint's point,
+`get_distance_endpoint_views` offers, and no tool sets an endpoint's point,
 texel or 3D position, which follow from the image and pixel. It answers
 `changed: false` where the endpoint is there already, and is refused while a
 background task holds the node, on a view-only bench, and for a pixel outside
 `[0, width) x [0, height)` of the image, in the commit's sentence
 ([annotation-view.md](annotation-view.md) § "Switching an endpoint's image").
 The reply names the `item` and carries `endpoint`, `camera_image` and `pixel`.
-`commit_bench_measurement` takes `reconstruction_label` and `item`, the focused
-item where it names none, and is Annotation View's *Commit*
-(`AppState::commit_bench_measurement`): the row its origin names replaced, or a
-row appended where it names none, as one `Edit` version; a row that already
-holds the item answers `changed: false`. The reply carries `measurement`, the
-row written as `measurement_kind`, `measurement_index` and `replaced`. Each is
-refused in the panel's words ([bench.md](bench.md) § "Measurement items"); on a
-view-only bench the put is allowed and the commit refused. `get_bench` lists a
-measurement item with `kind: "measurement"`, its `measurement_kind`, its
-`origin` (`{ "measurement_index": n }` or null), its `label` and
-`counts.endpoints`, and `get_measurement` with `item` reads it whole.
+Each is
+refused in the panel's words ([bench.md](bench.md) § "Measurement items").
 
-**The four steps follow Annotation View's Auto-Commit**
+**Every step on an annotation item follows Annotation View's Auto-Commit**
 ([annotation-view.md](annotation-view.md) § "Auto-Commit"), which is ticked
-at launch. While it is ticked, `create_bench_measurement` and the three
-`set_bench_measurement_*` tools commit the item with the step, in the same
-version, as `commit_bench_measurement` would: one `Edit` version labelled with
+at launch. While it is ticked, `create_bench_distance`,
+`set_bench_stated_distance`, `set_bench_distance_endpoint`,
+`set_bench_annotation_label` and the steps of an edge commit the item with the
+step, in the same version, as `commit_bench_annotation` would: one `Edit`
+version labelled with
 both, `Set the label of distance #2 to "paw width" and committed distance #2
 in dino`, or `Put distance from IMG_0042@142,198 on the bench and added
 distance #5 in dino`, so one `undo` takes back both. While it is clear they
 are bench versions that leave the reconstruction alone until
-`commit_bench_measurement`. The setting covers an annotation item too, whose
-tools follow it in the same way (§ "The edge item's step tools"). Each reply
-carries `auto_commit`, the setting;
+`commit_bench_annotation`. Each reply carries `auto_commit`, the setting;
 `committed`, the row the item was committed under, as
-`commit_bench_measurement`'s `measurement` names it (`measurement_kind`,
-`measurement_index`, `replaced`), or `null` where the setting is clear or the
+`commit_bench_annotation`'s `annotation` names it (`annotation_kind`,
+`annotation_index`, `replaced`), or `null` where the setting is clear or the
 step changed nothing; and, where the commit was refused and the step stands on
 the bench alone, `commit_refused`, the sentence. A step after which the row
 already holds the item answers `committed` with that row and no second
 version. The commit is refused while a camera model proposal is open on the
-node, which none of the four ends, unlike `commit_bench_measurement`.
+node, which none of the steps ends, unlike `commit_bench_annotation`.
 
-`get_measurement_auto_commit` reads the setting and `set_measurement_auto_commit
+`get_annotation_auto_commit` reads the setting and `set_annotation_auto_commit
 { "enabled": false }` sets it, as `get_timing_detail` and `set_timing_detail`
 do the Action Log's checkbox (§ "`get_timing_detail`, `set_timing_detail`").
-Both answer `{ "measurement_auto_commit": { "enabled": true } }`, and the set
+Both answer `{ "annotation_auto_commit": { "enabled": true } }`, and the set
 adds `committed`. Setting it is the checkbox's call
-(`AppState::set_measurement_auto_commit`): one `Display` row, `Auto-Commit on`
+(`AppState::set_annotation_auto_commit`): one `Display` row, `Auto-Commit on`
 or `Auto-Commit off`, only when the value changes; and a tick commits the
 focused annotation item at once where it holds what its row does
 not and its commit is not refused, writing that commit's own `Edit` row.
-`committed` names the row written, in the shape of the item's kind
-(`measurement_kind` and `measurement_index`, or `annotation_kind` and
-`annotation_index`, with `replaced`), or is `null` where nothing was committed.
+`committed` names the row written, or is `null` where nothing was committed.
 The setting lives for
 the session.
 
@@ -7801,7 +7757,7 @@ walk is accepted with `sight_bench_observation`**, passing `walked_to` as the
 the observation and drops the measurements read at the seed. No tool of its own
 carries it, because what it writes is exactly what that tool writes.
 
-**Eight of the fifty-one are the patch a track is**, and they are the
+**Eight of the forty-eight are the patch a track is**, and they are the
 wire's half of the handles the two panels offer
 ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "The bench
 layer"). **Each is named for the part it acts on** -- the patch, one sighting,
@@ -7913,7 +7869,7 @@ creates one, which is what it must do; otherwise the second commit would delete
 what the first wrote. The copy is the focused item and the reply names it, as a
 split's does.
 
-**One of the fifty-one reports the index files**, the node's SIFT index and
+**One of the forty-eight reports the index files**, the node's SIFT index and
 its cluster patches, which are the node's rather than any track's: `get_bench`, under
 `index_files`. No tool builds, opens or closes either
 file: every step and reply that needs one finds it in the workspace
@@ -8626,7 +8582,7 @@ above, and `window_min_size` in `ui_basic`). The fixture seeds
 where a test hands no host over.
 
 - **Every command against that scene**: the JSON shape, the ids, and the
-  `selection` block each of the seven selection tools returns.
+  `selection` block each of the six selection tools returns.
 - **A camera's per-image values**: `get_camera_intrinsics`' `per_image_statistics`
   is `null` for a camera that varies nothing and otherwise the statistics of
   each varied parameter in its stored unit, with the panel's unit and scale,
@@ -9136,7 +9092,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and fifty-one tools**, thirty-five of them reads, six of the
+- **The catalog is one hundred and forty-four tools**, thirty-three of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

@@ -45,6 +45,8 @@ use super::{
     JsonReply, Outcome, PinRows, ResizeTarget, ThresholdChange, ToolError, TranslateTarget,
     ViewpointSel,
 };
+use crate::bench::annotation::AnnotationItem;
+use crate::bench::another_kind_of_item;
 use crate::bench::{PatchEdit, Seed, ViewOnlyStep};
 use crate::scene::ReconId;
 use crate::state::AppState;
@@ -63,45 +65,27 @@ pub(super) fn get_bench(state: &mut AppState, label: &str) -> JsonReply {
         .entries()
         .iter()
         .map(|entry| {
-            let measurement = match &entry.item {
-                sfmtool_core::bench::BenchItem::Track(track) => {
-                    let (kept, out) = track.verdict_counts();
-                    return json!({
-                        "item": entry.label,
-                        "kind": "track",
-                        "focused": focused == Some(entry.label.as_str()),
-                        "stage": track.stage_kind().to_string(),
-                        "origin": origin(track),
-                        "evaluation": evaluation(state, id, &entry.label),
-                        "counts": {
-                            "observations": track.observations.len(),
-                            "in": kept,
-                            "out": out,
-                        },
-                    });
-                }
-                sfmtool_core::bench::BenchItem::Measurement(measurement) => measurement,
-                // An annotation item: its kind, the row its origin names at
-                // the cursor, its label and its vertex count. get_annotation
-                // with item reads it whole.
-                sfmtool_core::bench::BenchItem::Annotation(annotation) => {
-                    return super::annotations::bench_entry(state, id, &entry.label, annotation);
+            let track = match &entry.item {
+                sfmtool_core::bench::BenchItem::Track(track) => track,
+                other => {
+                    let node = state.node(id).expect("its bench was just read");
+                    let item = AnnotationItem::of(other).expect("not a track");
+                    return super::annotations::bench_entry(state, node, &entry.label, item);
                 }
             };
-            // A measurement item: its kind, the row its origin names at the
-            // cursor (null where its commit would append one), and how many
-            // endpoints are placed. get_measurement with item reads it whole.
-            let row = state
-                .node(id)
-                .and_then(|node| state.resolved_measurement_origin(node, measurement));
+            let (kept, out) = track.verdict_counts();
             json!({
                 "item": entry.label,
-                "kind": "measurement",
+                "kind": "track",
                 "focused": focused == Some(entry.label.as_str()),
-                "measurement_kind": measurement.kind().name(),
-                "origin": row.map(|index| json!({ "measurement_index": index })),
-                "label": measurement.label,
-                "counts": { "endpoints": measurement.placed_endpoints() },
+                "stage": track.stage_kind().to_string(),
+                "origin": origin(track),
+                "evaluation": evaluation(state, id, &entry.label),
+                "counts": {
+                    "observations": track.observations.len(),
+                    "in": kept,
+                    "out": out,
+                },
             })
         })
         .collect();
@@ -163,17 +147,11 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
         .ok_or_else(|| ToolError::new(crate::state::NOT_LOADED))?;
     let track = match bench.get(&item) {
         Some(sfmtool_core::bench::BenchItem::Track(track)) => track,
-        Some(sfmtool_core::bench::BenchItem::Measurement(_)) => {
-            return Err(ToolError::new(format!(
-                "{} Read it with get_measurement and item.",
-                crate::bench::measurement::not_a_track(&item)
-            )))
-        }
-        Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
+        Some(other) => {
             return Err(ToolError::new(format!(
                 "{} Read it with get_annotation and item.",
-                crate::bench::measurement::an_edge_not_a_track(&item)
-            )))
+                another_kind_of_item(&item, other, "a track")
+            )));
         }
         None => return Err(no_such_item(bench, &item)),
     };
@@ -1659,11 +1637,11 @@ fn no_focused_item(state: &AppState, id: ReconId) -> ToolError {
 
 /// The refusal a label that names nothing gets, in the bench's own words.
 ///
-/// A label that names a measurement item is not "nothing": a track tool given
+/// A label that names an annotation item is not "nothing": a track tool given
 /// one says what it is, as the panel's steps do.
 fn no_such_item(bench: &Bench, item: &str) -> ToolError {
-    if bench.measurement(item).is_some() {
-        return ToolError::new(crate::bench::measurement::not_a_track(item));
+    if let Some(other) = bench.get(item) {
+        return ToolError::new(another_kind_of_item(item, other, "a track"));
     }
     let labels: Vec<String> = bench.labels().map(|label| format!("{label:?}")).collect();
     let on_it = if labels.is_empty() {

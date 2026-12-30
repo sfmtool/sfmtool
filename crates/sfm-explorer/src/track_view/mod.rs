@@ -261,8 +261,8 @@ pub(crate) fn nothing_to_edit() -> String {
     )
 }
 
-/// The Scene tree's groups that hold the bench's tracks, by their row text. A
-/// measurement item is in the third, Bench Measurements, and is edited in
+/// The Scene tree's groups that hold the bench's tracks, by their row text. An
+/// annotation item is in the third, Bench Annotations, and is edited in
 /// Annotation View.
 const BENCH_TRACK_GROUPS: &str = "Bench Points and Bench Clusters groups";
 

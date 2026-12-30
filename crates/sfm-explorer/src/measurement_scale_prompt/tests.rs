@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The Scale to Median Measurement dialog and its gate, on the fixture in
-//! `crate::measurements::fixture`: five distance measurements, three of which
+//! `crate::annotations::distance::fixture`: five distance measurements, three of which
 //! give a factor (1.02 m, 1.02 m and 1.2 m per scene unit), one with an
 //! endpoint refused and one with an endpoint at infinity.
 
@@ -10,7 +10,7 @@ use eframe::egui;
 use sfmtool_core::{LengthUnit, SfmrReconstruction};
 
 use super::*;
-use crate::measurements::fixture::{keeping, measured_reconstruction, measured_state};
+use crate::annotations::distance::fixture::{keeping, measured_reconstruction, measured_state};
 use crate::scene::SceneNode;
 use crate::state::AppState;
 

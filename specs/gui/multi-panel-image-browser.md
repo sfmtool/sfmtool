@@ -1527,7 +1527,7 @@ step through `AppState::set_endpoint`, a refusal being one failed row
 Where the right-click was on a mark of the focused edge item, `Remove Vertex N`
 follows after a separator, naming the vertex by its index. It removes that
 vertex from the item, one bench step (`Removed vertex 1 of edge #2`), through
-`AppState::edit_annotation`. It is absent anywhere else, an arrow's tip
+`AppState::edit_edge`. It is absent anywhere else, an arrow's tip
 included, and goes from an open menu when the item no longer has that vertex at
 that pixel. It is greyed with the reason as hover text where the step would be
 refused: in core's sentence for the edge's only vertex, while a background task

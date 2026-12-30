@@ -14,7 +14,7 @@
 //! What a place adds is the spot the menu stands on and where it records the
 //! entries it laid out. The 3D view names the texel of the point's patch
 //! under the pointer where the point is drawn as its surfel; a Track Table row
-//! names the point's centre ([`crate::measurements::PointSpot`] with no
+//! names the point's centre ([`crate::annotations::distance::PointSpot`] with no
 //! texel), as the 3D view does for a point drawn as a dot. And a place says
 //! whether the menu was opened at a pixel ([`PointMenuInputs::at_pixel`]):
 //! the 3D view's was, where the point is drawn, and offers the measurement
@@ -27,8 +27,8 @@
 
 use eframe::egui;
 
-use crate::bench::measurement::{EndpointTarget, MeasurementStart};
-use crate::measurements::{EndpointSide, PointSpot};
+use crate::annotations::distance::{EndpointSide, PointSpot};
+use crate::bench::annotation::distance::{EndpointTarget, MeasurementStart};
 use crate::scene::SceneNode;
 use crate::state::edits::{
     PointGesture, RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL,
@@ -64,14 +64,14 @@ pub(crate) struct PointMenuInputs<'a> {
 /// `All Observations` and `Consensus` ([`retriangulate_submenu`]), then, opened
 /// at a pixel ([`PointMenuInputs::at_pixel`]) and after a separator, `New
 /// Measurement from Here`, which starts a measurement at the pixel that shows
-/// the spot ([`crate::measurements::spot_pixel`]), and, with a measurement
+/// the spot ([`crate::annotations::distance::spot_pixel`]), and, with a measurement
 /// item focused, `Set Endpoint A Here` and `Set Endpoint B Here`, which set
 /// that endpoint to it; and last, after a separator, `Save Patch...`, which
 /// writes the point as a patch file through the save dialog.
 ///
 /// The measurement entries are greyed with the reason where a step on the
 /// bench they edit is refused, the point has no reference pixel
-/// ([`crate::measurements::reference_pixel`]), or, for the endpoint entries,
+/// ([`crate::annotations::distance::reference_pixel`]), or, for the endpoint entries,
 /// the point is on a node other than the item's. `Save Patch...` is greyed
 /// with the reason where the point has no patch to save
 /// ([`crate::save_patch::save_patch_refusal`]). `Edit on Bench` is greyed
@@ -119,7 +119,7 @@ pub(crate) fn show(
         ui.separator();
         if entry(
             ui,
-            crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL,
+            crate::bench::annotation::distance::NEW_MEASUREMENT_HERE_LABEL,
             start_refusal.as_deref(),
             "Start a distance measurement with endpoint A at the spot on this point's \
              patch that was right-clicked, as the image its patch is rendered from shows \
@@ -138,7 +138,7 @@ pub(crate) fn show(
                 );
                 if entry(
                     ui,
-                    crate::bench::measurement::set_endpoint_here_label(side),
+                    crate::bench::annotation::distance::set_endpoint_here_label(side),
                     refusal.as_deref(),
                     &hint,
                     record,

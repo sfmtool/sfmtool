@@ -442,7 +442,7 @@ pub(crate) struct SceneNode {
 type MeasurementReadingsCache = std::sync::Mutex<
     Option<(
         crate::document::VersionSerial,
-        Arc<crate::measurements::MeasurementReadings>,
+        Arc<crate::annotations::distance::MeasurementReadings>,
     )>,
 >;
 
@@ -451,7 +451,7 @@ type ItemReadingCache = std::sync::Mutex<
     Option<(
         Arc<sfmtool_core::bench::EditableMeasurement>,
         crate::document::VersionSerial,
-        Arc<crate::measurements::ItemReading>,
+        Arc<crate::annotations::distance::ItemReading>,
     )>,
 >;
 
@@ -486,7 +486,9 @@ impl SceneNode {
     /// measurement's endpoints resolved against it, computed the first time a
     /// version is asked for and kept after that, so the Scene tree's rows,
     /// Annotation View and the wire share one resolution per version.
-    pub(crate) fn measurement_readings(&self) -> Arc<crate::measurements::MeasurementReadings> {
+    pub(crate) fn measurement_readings(
+        &self,
+    ) -> Arc<crate::annotations::distance::MeasurementReadings> {
         let serial = self.history.current_version().document_serial;
         let mut cache = self
             .measurement_readings
@@ -497,13 +499,15 @@ impl SceneNode {
                 return Arc::clone(readings);
             }
         }
-        let readings = Arc::new(crate::measurements::MeasurementReadings::of(self.edited()));
+        let readings = Arc::new(crate::annotations::distance::MeasurementReadings::of(
+            self.edited(),
+        ));
         *cache = Some((serial, Arc::clone(&readings)));
         readings
     }
 
     /// The live readings of measurement item `item` against the version this
-    /// node shows ([`crate::measurements::item_reading`]), resolved when the
+    /// node shows ([`crate::annotations::distance::item_reading`]), resolved when the
     /// item value or the version's document serial differs from the last ones
     /// asked for and kept after that, so Annotation View's edited mode and
     /// every view drawing the focused item share one resolution. A step on the
@@ -512,7 +516,7 @@ impl SceneNode {
     pub(crate) fn item_reading(
         &self,
         item: &Arc<sfmtool_core::bench::EditableMeasurement>,
-    ) -> Arc<crate::measurements::ItemReading> {
+    ) -> Arc<crate::annotations::distance::ItemReading> {
         let serial = self.history.current_version().document_serial;
         let mut cache = self
             .item_reading
@@ -526,7 +530,10 @@ impl SceneNode {
         #[cfg(test)]
         self.item_resolutions
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let reading = Arc::new(crate::measurements::item_reading(self.edited(), item));
+        let reading = Arc::new(crate::annotations::distance::item_reading(
+            self.edited(),
+            item,
+        ));
         *cache = Some((Arc::clone(item), serial, Arc::clone(&reading)));
         reading
     }

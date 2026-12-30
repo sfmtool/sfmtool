@@ -257,7 +257,6 @@ fn refused_call_with(
     }
 }
 
-mod annotation_steps;
 mod annotations;
 mod bench;
 mod catalog;
@@ -269,7 +268,6 @@ mod find_points;
 mod input;
 mod layout;
 mod logged;
-mod measurements;
 mod names;
 mod op_values;
 mod read;

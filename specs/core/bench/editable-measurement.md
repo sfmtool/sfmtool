@@ -293,7 +293,7 @@ the bench's collision suffix, ` (2)`, where another item holds that
 `set_measurement_endpoint` asks of one, through the same check, so an image
 past the image set and a pixel outside the image are refused in the commit's
 sentence. SfM Explorer's *New Measurement from Here* and its wire tool
-`create_bench_measurement` make it.
+`create_bench_distance` make it.
 
 ```rust
 use sfmtool_core::bench::{start_measurement, Bench, MeasurementEndpoint};
@@ -326,7 +326,7 @@ with an optional decimal point, and an optional exponent, then optionally a
 space and one of the format's unit names (`mm`, `cm`, `m`, `in`, `ft`).
 Surrounding space is ignored. A bare number is in `bare_unit`, which the caller
 chooses: Annotation View's stated distance field, and the wire's
-`set_bench_measurement_distance` with it, pass the reconstruction's
+`set_bench_stated_distance` with it, pass the reconstruction's
 `world_space_unit`, or metres where it has none. Text that is not
 such a number (`inf` and `nan` among it), a suffix that names no unit, and a
 value that is not finite and strictly positive are each refused with a

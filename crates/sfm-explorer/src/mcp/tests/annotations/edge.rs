@@ -1,21 +1,20 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The step tools of an annotation item on the fixture in
-//! `crate::annotations::fixture`: an edge built from nothing, committed, read
+//! The step tools of an edge item on the fixture in
+//! `crate::annotations::edge::fixture`: an edge built from nothing, committed, read
 //! back, edited and committed again; each step as one bench version that an
 //! undo takes back, and with Auto-Commit ticked as one version with its
 //! commit; the offered tangent, read and taken by a vertex added with none;
 //! and the refusals.
 
-use super::*;
-use crate::annotations::fixture::SLANTED;
-use crate::bench::annotation::AnnotationStep;
+use super::super::*;
+use crate::annotations::edge::fixture::SLANTED;
 
 /// The fixture's edges on a reconstruction with embedded patches, whose bench
 /// takes every step, labelled `edged`. Its images are 1920 x 1080.
 fn editable() -> (AppState, crate::scene::ReconId, Viewer3D) {
-    let (state, id) = crate::annotations::fixture::editable_edged_state();
+    let (state, id) = crate::annotations::edge::fixture::editable_edged_state();
     (state, id, Viewer3D::new())
 }
 
@@ -71,7 +70,7 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
     let cleared = call(
         &mut state,
         &mut viewer,
-        "set_measurement_auto_commit",
+        "set_annotation_auto_commit",
         json!({ "enabled": false }),
     );
     assert_eq!(cleared["committed"], Value::Null);
@@ -159,7 +158,7 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "annotation_index": 3 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 3 }),
     );
     assert_eq!(read["label"], "rim");
     assert_eq!(read["row_text"], "Edge #3  rim  3 vertices in 2 images");
@@ -183,7 +182,7 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "annotation_index": 3 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 3 }),
     );
     assert_eq!(put["item"], "edge #3");
     assert_eq!(put["changed"], true);
@@ -230,7 +229,7 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "annotation_index": 3 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 3 }),
     );
     assert_eq!(read["row_text"], "Edge #3  rim  2 vertices in 2 images");
     // Reversed: each tangent negated and each pair of flags exchanged.
@@ -242,7 +241,10 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
         ]
     );
     let listed = step(&mut state, &mut viewer, "list_annotations", json!({}));
-    assert_eq!(listed["annotation_counts"], json!({ "edge": 4 }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "distance": 0, "edge": 4 })
+    );
 }
 
 /// With Auto-Commit cleared, each step on an item is one bench version
@@ -253,12 +255,12 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
 #[test]
 fn each_step_is_a_bench_version_that_an_undo_takes_back() {
     let (mut state, id, mut viewer) = editable();
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     step(
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "annotation_index": 1 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 1 }),
     );
 
     // Each call twice: the first pushes a version under the label given, the
@@ -335,7 +337,7 @@ fn each_step_is_a_bench_version_that_an_undo_takes_back() {
         &mut state,
         &mut viewer,
         "get_annotation",
-        json!({ "annotation_index": 1 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 1 }),
     );
     assert_eq!(row["label"], "sill");
     assert_eq!(
@@ -367,12 +369,12 @@ fn each_step_is_a_bench_version_that_an_undo_takes_back() {
 /// its step was committed under, appended by the second vertex and replaced
 /// from then on; a step that changes nothing names no row; a removal that
 /// leaves one vertex says why it is not committed; and with the box cleared
-/// and ticked again, `set_measurement_auto_commit` names the row it wrote.
+/// and ticked again, `set_annotation_auto_commit` names the row it wrote.
 #[test]
 fn the_edge_tools_follow_auto_commit() {
     let (mut state, id, mut viewer) = editable();
     let stored = |state: &AppState| {
-        crate::annotations::edge_rows(state.node(id).unwrap().edited().annotations())
+        crate::annotations::edge::edge_rows(state.node(id).unwrap().edited().annotations())
     };
     let made = step(
         &mut state,
@@ -471,18 +473,19 @@ fn the_edge_tools_follow_auto_commit() {
 
     let mut set = |state: &mut AppState, enabled: bool| {
         let arguments = json!({ "enabled": enabled });
-        call(state, &mut viewer, "set_measurement_auto_commit", arguments)
+        call(state, &mut viewer, "set_annotation_auto_commit", arguments)
     };
     set(&mut state, false);
     // The tick commits no edge of one vertex.
     assert_eq!(set(&mut state, true)["committed"], Value::Null);
     set(&mut state, false);
     state.undo(id).expect("the cut is taken back");
-    let relabel = AnnotationStep::SetLabel("gutter".into());
-    state.step_bench_annotation(id, &item, &relabel).unwrap();
+    state
+        .set_bench_annotation_label(id, &item, "gutter")
+        .unwrap();
     assert_eq!(stored(&state)[3].label, "rim");
     let ticked = set(&mut state, true);
-    assert_eq!(ticked["measurement_auto_commit"]["enabled"], true);
+    assert_eq!(ticked["annotation_auto_commit"]["enabled"], true);
     assert_eq!(ticked["committed"], row(true), "{ticked}");
     assert_eq!(stored(&state)[3].label, "gutter");
 }
@@ -496,7 +499,7 @@ fn the_edge_tools_follow_auto_commit() {
 fn a_vertex_added_with_no_tangent_takes_the_offer_or_is_refused() {
     let (mut state, id, mut viewer) = editable();
     // Auto-Commit cleared: each version's label is the step's alone.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     let made = step(
         &mut state,
         &mut viewer,
@@ -656,7 +659,7 @@ fn the_step_tools_refuse_what_they_cannot_do() {
         &mut state,
         &mut viewer,
         "put_annotation_on_bench",
-        json!({ "annotation_index": 0 }),
+        json!({ "annotation_kind": "edge", "annotation_index": 0 }),
     );
     let versions = version_count(&state, id);
 
@@ -971,13 +974,13 @@ fn the_step_tools_refuse_what_they_cannot_do() {
     assert_eq!(version_count(&state, id), versions);
 
     // An item of another kind, and the only vertex of an edge.
-    let measurement = step(
+    let distance = step(
         &mut state,
         &mut viewer,
-        "create_bench_measurement",
+        "create_bench_distance",
         json!({ "camera_image": 0, "pixel": [10.0, 20.0] }),
     );
-    let measurement = measurement["item"].as_str().unwrap().to_string();
+    let distance = distance["item"].as_str().unwrap().to_string();
     let track = step(
         &mut state,
         &mut viewer,
@@ -986,16 +989,12 @@ fn the_step_tools_refuse_what_they_cannot_do() {
     );
     let track = track["item"].as_str().unwrap().to_string();
     for (other, sentence) in [
-        (
-            measurement,
-            "is a measurement, not an edge: the measurement tools take it.",
-        ),
-        (track, "is a track, not an annotation."),
+        (distance, "is a distance, not an edge."),
+        (track, "is a track, not an edge."),
     ] {
         for (tool, arguments) in [
             ("reverse_bench_edge", json!({})),
             ("remove_bench_edge_vertex", json!({ "vertex": 0 })),
-            ("set_bench_annotation_label", json!({ "label": "rim" })),
             (
                 "add_bench_edge_vertex",
                 json!({ "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0] }),

@@ -908,10 +908,10 @@ fn a_chip_draws_the_items_patch_or_an_empty_frame() {
 /// the greyed box names no group a measurement item is in.
 #[test]
 fn a_focused_measurement_is_neither_counted_nor_offered() {
-    use crate::measurements::MeasurementRef;
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    use crate::annotations::distance::DistanceRef;
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state.deselect_point();
     let (mut panel, ctx) = settled(&mut state);
@@ -954,7 +954,7 @@ fn a_focused_measurement_is_neither_counted_nor_offered() {
 #[test]
 fn an_annotation_items_chip_says_its_kind_and_vertex_count() {
     use sfmtool_core::bench::EdgeSides;
-    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     state
         .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .expect("the put runs");

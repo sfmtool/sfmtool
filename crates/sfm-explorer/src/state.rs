@@ -6,6 +6,7 @@
 use egui_dock::DockState;
 
 use crate::action_log::{ActionLog, Kind};
+use crate::annotations::distance::DistanceRef;
 use crate::annotations::{AnnotationRef, EdgeRef};
 use crate::bench::annotation::VertexOwner;
 use crate::click::Click;
@@ -13,7 +14,6 @@ use crate::dock::Tab;
 use crate::goto_point::{self, GotoPointDialog};
 use crate::image_detail::{Look, ViewGeometry};
 use crate::layout::Layout;
-use crate::measurements::MeasurementRef;
 use crate::scene::{node_by_id, unique_label, CameraRef, ImageRef, PointRef, ReconId, SceneNode};
 use crate::scene_renderer::{
     DEFAULT_FRUSTUM_SIZE_MULTIPLIER, DEFAULT_LENGTH_SCALE_MULTIPLIER,
@@ -596,7 +596,7 @@ pub(crate) struct AppState {
     /// else, and kept on its row across a version that still holds the row
     /// ([`AppState::follow_annotation_step`],
     /// [`AppState::prune_selected_annotation`]).
-    /// [`AppState::selected_measurement`] and [`AppState::selected_edge`] read
+    /// [`AppState::selected_distance`] and [`AppState::selected_edge`] read
     /// it as the kind they name.
     pub(crate) selected_annotation: Option<AnnotationRef>,
 
@@ -769,12 +769,12 @@ pub(crate) struct AppState {
 
     /// Whether each step on an annotation item is
     /// committed with it, as one version: Annotation View's **Auto-Commit**
-    /// checkbox, and the wire's `set_measurement_auto_commit`. On at launch,
+    /// checkbox, and the wire's `set_annotation_auto_commit`. On at launch,
     /// and kept for the session only, as the other panels' checkboxes are.
     /// Changed through
-    /// [`AppState::set_measurement_auto_commit`], which writes its row and
+    /// [`AppState::set_annotation_auto_commit`], which writes its row and
     /// commits what a tick finds uncommitted.
-    pub(crate) measurement_auto_commit: bool,
+    pub(crate) annotation_auto_commit: bool,
 
     /// On-screen splat radius (pixels) for points at infinity. A direction has
     /// no distance, so infinity points are sized in pixels rather than scene
@@ -1249,7 +1249,7 @@ impl AppState {
             show_points_at_infinity: true,
             show_target_indicator: false,
             show_all_measurements: false,
-            measurement_auto_commit: true,
+            annotation_auto_commit: true,
             infinity_point_px: 3.0,
             show_controls_help: true,
             show_fps: true,
@@ -1764,9 +1764,9 @@ impl AppState {
 
     /// The selected stored measurement, or `None` where no annotation is
     /// selected or the selected one is not a measurement.
-    pub(crate) fn selected_measurement(&self) -> Option<MeasurementRef> {
+    pub(crate) fn selected_distance(&self) -> Option<DistanceRef> {
         match self.selected_annotation? {
-            AnnotationRef::Measurement(measurement) => Some(measurement),
+            AnnotationRef::Distance(measurement) => Some(measurement),
             AnnotationRef::Edge(_) => None,
         }
     }
@@ -1776,20 +1776,8 @@ impl AppState {
     pub(crate) fn selected_edge(&self) -> Option<EdgeRef> {
         match self.selected_annotation? {
             AnnotationRef::Edge(edge) => Some(edge),
-            AnnotationRef::Measurement(_) => None,
+            AnnotationRef::Distance(_) => None,
         }
-    }
-
-    /// The focused annotation item's origin followed to the cursor, or `None`
-    /// when no annotation item is focused, it has no origin, or its row is
-    /// gone.
-    ///
-    /// While an annotation item is focused, the selected annotation is this
-    /// or none.
-    pub(crate) fn focused_annotation_origin(&self) -> Option<AnnotationRef> {
-        self.focused_measurement_origin()
-            .map(AnnotationRef::Measurement)
-            .or_else(|| self.focused_edge_origin().map(AnnotationRef::Edge))
     }
 
     /// Whether the focused item is an annotation, of either kind: an item that
@@ -1818,12 +1806,12 @@ impl AppState {
     /// node shows, or `None` where that version has no such row.
     pub(crate) fn distance_row(
         &self,
-        measurement: MeasurementRef,
-    ) -> Option<crate::measurements::DistanceRow> {
+        measurement: DistanceRef,
+    ) -> Option<crate::annotations::distance::DistanceRow> {
         let node = self.node(measurement.recon)?;
-        match measurement.kind {
-            crate::measurements::MeasurementKind::Distance => {
-                crate::measurements::distance_rows(node.edited().measurements())
+        match measurement.kind() {
+            sfmtool_core::bench::MeasurementKind::Distance => {
+                crate::annotations::distance::distance_rows(node.edited().measurements())
                     .into_iter()
                     .nth(measurement.index())
             }
@@ -1836,13 +1824,7 @@ impl AppState {
         let annotation = annotation.into();
         self.node(annotation.recon()).is_some_and(|node| {
             let edited = node.edited();
-            let count = match annotation {
-                AnnotationRef::Measurement(measurement) => {
-                    measurement.kind.count(edited.measurements())
-                }
-                AnnotationRef::Edge(edge) => edge.kind().count(edited.annotations()),
-            };
-            annotation.index() < count
+            annotation.index() < annotation.kind().count(edited)
         })
     }
 
@@ -1884,11 +1866,8 @@ impl AppState {
         );
         // A run for each kind, so that selecting one kind after the other
         // leaves a row for each.
-        let run = match annotation {
-            AnnotationRef::Measurement(_) => "measurement",
-            AnnotationRef::Edge(_) => "annotation",
-        };
-        self.action_log.record_run(Kind::Selection, run, text);
+        self.action_log
+            .record_run(Kind::Selection, annotation.kind().name(), text);
     }
 
     /// Drop the annotation selection alone, and with it a vertex selected in
@@ -1902,12 +1881,10 @@ impl AppState {
             return;
         };
         self.settle_selected_vertex();
-        let what = match annotation {
-            AnnotationRef::Measurement(_) => "measurement",
-            AnnotationRef::Edge(edge) => edge.kind().name(),
-        };
-        self.action_log
-            .record(Kind::Selection, format!("Deselected {what}"));
+        self.action_log.record(
+            Kind::Selection,
+            format!("Deselected {}", annotation.kind().name()),
+        );
     }
 
     /// A click on a stored annotation (G1): a click selects it
@@ -1948,10 +1925,10 @@ impl AppState {
             return;
         };
         let moved = match annotation {
-            AnnotationRef::Measurement(MeasurementRef { kind, index, .. }) => {
+            AnnotationRef::Distance(row) => {
                 history.measurement_map_of(step).map(|map| match undo {
-                    true => map.inverse(kind, index),
-                    false => map.forward(kind, index),
+                    true => map.inverse(row.kind(), row.index),
+                    false => map.forward(row.kind(), row.index),
                 })
             }
             AnnotationRef::Edge(edge) => history.annotation_map_of(step).map(|map| match undo {

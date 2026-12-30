@@ -21,9 +21,8 @@
 //!   ▾ 👁 Points (1,204,551)      ∞
 //!       Style  Dots  Patches       ← the point style selector, only with patch data
 //!       selected: pt3d_a1b2c3_88231   ← the selection row only
-//!   ▾   Measurements (2)       ← stored measurements, when there are any
-//!         Distance #0  12 cm  → 11.94 cm  −0.5%
-//!   ▾   Annotations (1)        ← stored annotations, when there are any
+//!   ▾   Annotations (2)        ← stored annotations, when there are any
+//!         Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
 //!         Edge #0  ridge  3 vertices in 2 images
 //!   ▾   Index Files  1 of 2 current
 //!         SIFT Index       1.2M descriptors   ← current / none
@@ -43,13 +42,12 @@
 //! the dock reads back. The rest is one module per kind of thing a row is made
 //! of:
 //!
-//! - [`mod@annotations`] — the Annotations group, one row per stored edge.
+//! - [`mod@annotations`] — the Annotations group, one row per stored
+//!   annotation, the distances and then the edges.
 //! - [`mod@cameras`] — the Camera Intrinsics and Camera Images groups, and the
 //!   virtualized image list, whose rows open the image menu
 //!   ([`crate::image_menu`]) that the Image Browser strip opens too.
 //! - [`mod@colour_model`] — the Colour Model row.
-//! - [`mod@measurements`] — the Measurements group, one row per stored
-//!   measurement.
 //! - [`mod@menus`] — the context menus of the other row kinds.
 //! - [`mod@widgets`] — the eye and glyph toggles every row is built from, and
 //!   the two spellings of a count.
@@ -72,24 +70,21 @@ use crate::action_log::{
     interactive_text, point_style_text, visibility_text, ActionLog, Kind, Layer,
 };
 use crate::align::AlignOptions;
-use crate::annotations::{AnnotationRef, EdgeRef};
+use crate::annotations::AnnotationRef;
 use crate::click::Click;
 use crate::index_files::IndexFileState;
-use crate::measurements::MeasurementRef;
 use crate::scene::{point_id, CameraRef, ImageRef, PointRef, PointStyle, ReconId, SceneNode};
 use crate::state::AppState;
 
 mod annotations;
 mod cameras;
 mod colour_model;
-mod measurements;
 mod menus;
 mod widgets;
 
 use annotations::show_annotations_group;
 use cameras::{show_camera_images_group, show_camera_intrinsics_group};
 use colour_model::show_colour_model_row;
-use measurements::show_measurements_group;
 use menus::node_context_menu;
 pub(crate) use menus::SWITCH_CAMERA_MODEL;
 use widgets::{counts_text, eye_toggle, glyph_toggle, point_style_selector, with_thousands};
@@ -311,32 +306,25 @@ pub(crate) struct SceneGraphResponse {
     /// [`SceneGraphPanel::take_colour_model_open`], which `app.rs` drains once
     /// the dock is back in the state; the dock applies nothing of it.
     pub(crate) open_colour_model: Option<ReconId>,
-    /// `Clear the Bench` chosen on either bench group's header row.
+    /// `Clear the Bench` chosen on any bench group's header row.
     pub(crate) clear_bench: Option<ReconId>,
     /// An entry of the image menu chosen on an image row: the image and the
     /// entry. The dock carries it out after the frame, through the same path
     /// as the Image Browser strip's menu (`crate::image_menu`).
     pub(crate) image_menu: Option<(ImageRef, crate::image_menu::ImageMenuAction)>,
-    /// A Measurements row was double-clicked, or *Edit on Bench* chosen in its
-    /// menu: put the measurement on the bench and focus it, raise Annotation
-    /// View and frame the measurement in the 3D view
-    /// (`app::apply_measurement_open`). The raise is a layout operation, so
-    /// the panel also keeps the request for
-    /// [`SceneGraphPanel::take_measurement_open`], which `app.rs` drains once
-    /// the dock is back in the state.
-    pub(crate) open_measurement: Option<MeasurementRef>,
-    /// *Delete* chosen in a Measurements row's menu.
-    pub(crate) delete_measurement: Option<MeasurementRef>,
-    /// A Measurements row or an Annotations row was clicked: select that
-    /// annotation and nothing else.
+    /// An Annotations row was clicked: select that annotation and nothing
+    /// else.
     pub(crate) select_annotation: Option<AnnotationRef>,
     /// An Annotations row was double-clicked, or *Edit on Bench* chosen in its
-    /// menu: put the annotation on the bench, focus it and raise Annotation
-    /// View on it. Taken by `app.rs` through
-    /// [`SceneGraphPanel::take_annotation_open`].
-    pub(crate) open_annotation: Option<EdgeRef>,
+    /// menu: put the annotation on the bench and focus it, raise Annotation
+    /// View and frame a distance in the 3D view
+    /// (`app::apply_annotation_open`). The raise is a layout operation, so
+    /// the panel also keeps the request for
+    /// [`SceneGraphPanel::take_annotation_open`], which `app.rs` drains once
+    /// the dock is back in the state.
+    pub(crate) open_annotation: Option<AnnotationRef>,
     /// *Delete* chosen in an Annotations row's menu.
-    pub(crate) delete_annotation: Option<EdgeRef>,
+    pub(crate) delete_annotation: Option<AnnotationRef>,
 }
 
 /// Scene Graph panel state.
@@ -365,14 +353,10 @@ pub(crate) struct SceneGraphPanel {
     /// apply after the dock is back in the state. See
     /// [`SceneGraphPanel::take_switch_camera_model`].
     switch_camera_model: Option<CameraRef>,
-    /// A Measurements row's double-click, kept for `app.rs` to apply after
-    /// the dock is back in the state. See
-    /// [`SceneGraphPanel::take_measurement_open`].
-    measurement_open: Option<MeasurementRef>,
     /// An Annotations row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See
     /// [`SceneGraphPanel::take_annotation_open`].
-    annotation_open: Option<EdgeRef>,
+    annotation_open: Option<AnnotationRef>,
     /// The `selected:` row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See [`SceneGraphPanel::take_point_open`].
     point_open: Option<PointRef>,
@@ -409,21 +393,12 @@ impl SceneGraphPanel {
         self.switch_camera_model.take()
     }
 
-    /// Take the Measurements row double-click the last frame reported, if
-    /// any.
-    ///
-    /// Drained by `app.rs` once the dock is back in the state, for the reason
-    /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
-    pub(crate) fn take_measurement_open(&mut self) -> Option<MeasurementRef> {
-        self.measurement_open.take()
-    }
-
     /// Take the Annotations row double-click the last frame reported, or its
     /// menu's *Edit on Bench*, if any.
     ///
     /// Drained by `app.rs` once the dock is back in the state, for the reason
     /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
-    pub(crate) fn take_annotation_open(&mut self) -> Option<EdgeRef> {
+    pub(crate) fn take_annotation_open(&mut self) -> Option<AnnotationRef> {
         self.annotation_open.take()
     }
 
@@ -525,8 +500,7 @@ impl SceneGraphPanel {
         let selected_image = state.selected_image;
         let selected_camera = state.selected_camera;
         let selected_point = state.selected_point;
-        let selected_measurement = state.selected_measurement();
-        let selected_edge = state.selected_edge();
+        let selected_annotation = state.selected_annotation;
         let hovered_image = state.hovered_image;
         let focused_item = state.focused_item().copied();
         // Auto-scroll fires on a selection change from *another* panel; a click
@@ -568,8 +542,7 @@ impl SceneGraphPanel {
                         selected_image,
                         selected_camera,
                         selected_point,
-                        selected_measurement,
-                        selected_edge,
+                        selected_annotation,
                         hovered_image,
                         selection_moved,
                     };
@@ -582,9 +555,6 @@ impl SceneGraphPanel {
         }
         if let Some(camera) = out.response.switch_camera_model {
             self.switch_camera_model = Some(camera);
-        }
-        if let Some(measurement) = out.response.open_measurement {
-            self.measurement_open = Some(measurement);
         }
         if let Some(annotation) = out.response.open_annotation {
             self.annotation_open = Some(annotation);
@@ -748,8 +718,7 @@ struct NodeContext {
     /// and "the camera the image you picked was taken through".
     selected_camera: Option<CameraRef>,
     selected_point: Option<PointRef>,
-    selected_measurement: Option<MeasurementRef>,
-    selected_edge: Option<EdgeRef>,
+    selected_annotation: Option<AnnotationRef>,
     hovered_image: Option<ImageRef>,
     selection_moved: bool,
 }
@@ -771,7 +740,6 @@ fn show_node(ui: &mut egui::Ui, node: &mut SceneNode, ctx: &NodeContext, out: &m
         show_colour_model_row(ui, node, out);
         show_camera_images_group(ui, node, ctx, out);
         show_points_group(ui, node, ctx, out);
-        show_measurements_group(ui, node, ctx, out);
         show_annotations_group(ui, node, ctx, out);
         show_bench_groups(ui, node, out);
         show_index_files_group(ui, node, out);
@@ -1200,27 +1168,26 @@ fn show_node_header(
     });
 }
 
-/// The entry on either bench group's header that takes every item off the
+/// The entry on any bench group's header that takes every item off the
 /// bench ([`crate::state::AppState::clear_bench`]).
 pub(crate) const CLEAR_THE_BENCH_LABEL: &str = "Clear the Bench";
 
-/// The bench, as four groups: `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`,
-/// `[▸] Bench Measurements (1)` and `[▸] Bench Annotations (1)`.
+/// The bench, as three groups: `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`
+/// and `[▸] Bench Annotations (2)`.
 ///
 /// Tracks are split by stage because the stages are two different things -- a
 /// track-stage item stands at a position and a cluster-stage one is a set of
 /// image patches with no geometry behind them (`specs/gui/bench.md`) -- and one
 /// mixed list said which only in a row's hover text. An item that is taken up
-/// or down moves between the two. Measurements and annotations are two more
-/// kinds of item, and each has a group of its own.
+/// or down moves between the two. The annotations of either kind, distances and
+/// edges, share the third.
 ///
 /// A group with nothing in it is not drawn, which is what the one bench group
-/// did when the bench was empty. The four are one bench all the same: the
+/// did when the bench was empty. The three are one bench all the same: the
 /// focused item is drawn selected in whichever group holds it.
 fn show_bench_groups(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     show_bench_stage_group(ui, node, out, BenchGroup::Points);
     show_bench_stage_group(ui, node, out, BenchGroup::Clusters);
-    show_bench_stage_group(ui, node, out, BenchGroup::Measurements);
     show_bench_stage_group(ui, node, out, BenchGroup::Annotations);
 }
 
@@ -1231,9 +1198,7 @@ enum BenchGroup {
     Points,
     /// Cluster-stage tracks.
     Clusters,
-    /// Measurements.
-    Measurements,
-    /// Annotations.
+    /// Annotations of either kind.
     Annotations,
 }
 
@@ -1243,7 +1208,6 @@ impl BenchGroup {
         match self {
             BenchGroup::Points => "Bench Points",
             BenchGroup::Clusters => "Bench Clusters",
-            BenchGroup::Measurements => "Bench Measurements",
             BenchGroup::Annotations => "Bench Annotations",
         }
     }
@@ -1253,7 +1217,6 @@ impl BenchGroup {
         match self {
             BenchGroup::Points => "bench_points",
             BenchGroup::Clusters => "bench_clusters",
-            BenchGroup::Measurements => "bench_measurements",
             BenchGroup::Annotations => "bench_annotations",
         }
     }
@@ -1265,8 +1228,7 @@ impl BenchGroup {
             (BenchGroup::Clusters, BenchItem::Track(track)) => {
                 track.stage_kind() == StageKind::Cluster
             }
-            (BenchGroup::Measurements, BenchItem::Measurement(_)) => true,
-            (BenchGroup::Annotations, BenchItem::Annotation(_)) => true,
+            (BenchGroup::Annotations, BenchItem::Measurement(_) | BenchItem::Annotation(_)) => true,
             _ => false,
         }
     }
@@ -1297,7 +1259,7 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
                 .map(|(endpoint, side)| match endpoint {
                     Some(e) => format!(
                         "endpoint {side} in {}",
-                        crate::measurements::image_name(node.recon(), e.image)
+                        crate::annotations::distance::image_name(node.recon(), e.image)
                     ),
                     None => format!("endpoint {side} not placed"),
                 })
@@ -1319,7 +1281,7 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
                     entry.label,
                     annotation.kind(),
                     annotation.label,
-                    crate::annotations::count_text(images),
+                    crate::annotations::edge::count_text(images),
                 ),
             )
         }

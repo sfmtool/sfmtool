@@ -13,9 +13,10 @@
 use sfmtool_core::bench::EdgeSides;
 
 use super::*;
-use crate::annotations::fixture::{editable_edged_state, measured_and_edged_state};
+use crate::annotations::distance::DistanceRef;
+use crate::annotations::edge::fixture::{editable_edged_state, measured_and_edged_state};
 use crate::annotations::EdgeRef;
-use crate::measurements::MeasurementRef;
+use crate::bench::annotation::tests::Edit;
 
 /// Edge 2 of the fixture on the bench, `eave`: vertices at `x` 15 and 16 of
 /// image 0 and 17 of image 2, each at `y = 20`.
@@ -32,7 +33,7 @@ fn state_with_the_eave(selected: usize) -> (AppState, ReconId) {
 /// The `x` of the selected vertex, which names it whatever its index.
 fn selected_x(state: &AppState, id: ReconId) -> Option<f64> {
     let label = state.focused_edge_label(id)?;
-    let item = state.bench_annotation(id, label)?;
+    let item = state.bench_edge(id, label)?;
     let vertex = state.selected_item_vertex(id)?;
     Some(item.as_edge()?.vertices[vertex].pixel[0])
 }
@@ -41,8 +42,8 @@ fn last_row(state: &AppState) -> String {
     state.action_log.entries().last().unwrap().text.clone()
 }
 
-fn add_at(vertex: usize) -> AnnotationStep {
-    AnnotationStep::AddVertex {
+fn add_at(vertex: usize) -> EdgeStep {
+    EdgeStep::AddVertex {
         vertex: Some(vertex),
         image: 0,
         pixel: [40.0, 20.0],
@@ -89,20 +90,20 @@ fn the_selected_vertex_follows_the_steps_and_their_undo_and_redo() {
         right: false,
     };
     let steps = [
-        (add_at(1), Some(2)),
-        (add_at(2), Some(1)),
-        (AnnotationStep::RemoveVertex { vertex: 0 }, Some(0)),
-        (AnnotationStep::RemoveVertex { vertex: 2 }, Some(1)),
-        (AnnotationStep::RemoveVertex { vertex: 1 }, None),
-        (AnnotationStep::Reverse, Some(1)),
-        (AnnotationStep::SetSides(left), Some(1)),
-        (AnnotationStep::SetLabel("rim".into()), Some(1)),
+        (Edit::Step(add_at(1)), Some(2)),
+        (Edit::Step(add_at(2)), Some(1)),
+        (Edit::Step(EdgeStep::RemoveVertex { vertex: 0 }), Some(0)),
+        (Edit::Step(EdgeStep::RemoveVertex { vertex: 2 }), Some(1)),
+        (Edit::Step(EdgeStep::RemoveVertex { vertex: 1 }), None),
+        (Edit::Step(EdgeStep::Reverse), Some(1)),
+        (Edit::Step(EdgeStep::SetSides(left)), Some(1)),
+        (Edit::Label("rim"), Some(1)),
     ];
     for auto_commit in [true, false] {
         for (step, index) in &steps {
             let (mut state, id) = state_with_the_eave(1);
-            state.set_measurement_auto_commit(auto_commit);
-            state.step_bench_annotation(id, EAVE, step).unwrap();
+            state.set_annotation_auto_commit(auto_commit);
+            step.make(&mut state, id, EAVE).unwrap();
             assert_eq!(state.selected_item_vertex(id), *index, "{step:?}");
             let x = index.map(|_| 16.0);
             assert_eq!(selected_x(&state, id), x, "{step:?}");
@@ -114,20 +115,18 @@ fn the_selected_vertex_follows_the_steps_and_their_undo_and_redo() {
     }
     // Reversed, vertex 0 is at the other end, and back again by an undo.
     let (mut state, id) = state_with_the_eave(0);
-    state
-        .step_bench_annotation(id, EAVE, &AnnotationStep::Reverse)
-        .unwrap();
+    state.step_bench_edge(id, EAVE, &EdgeStep::Reverse).unwrap();
     assert_eq!(state.selected_item_vertex(id), Some(2));
     state.undo(id).unwrap();
     assert_eq!(state.selected_item_vertex(id), Some(0));
     // An undo of a move of the vertex itself keeps it.
-    let step = AnnotationStep::MoveVertex {
+    let step = EdgeStep::MoveVertex {
         vertex: 0,
         image: 0,
         pixel: [30.0, 20.0],
         tangent: None,
     };
-    state.step_bench_annotation(id, EAVE, &step).unwrap();
+    state.step_bench_edge(id, EAVE, &step).unwrap();
     assert_eq!(selected_x(&state, id), Some(30.0));
     state.undo(id).unwrap();
     assert_eq!(selected_x(&state, id), Some(15.0));
@@ -138,7 +137,7 @@ fn the_selected_vertex_follows_the_steps_and_their_undo_and_redo() {
 #[test]
 fn a_vertex_the_version_does_not_hold_is_deselected() {
     let (mut state, id) = state_with_the_eave(1);
-    state.step_bench_annotation(id, EAVE, &add_at(3)).unwrap();
+    state.step_bench_edge(id, EAVE, &add_at(3)).unwrap();
     state.click_item_vertex(id, 3, Click::Select);
     state.undo(id).unwrap();
     assert_eq!(state.selected_item_vertex(id), None);
@@ -146,20 +145,18 @@ fn a_vertex_the_version_does_not_hold_is_deselected() {
     let (mut state, id) = state_with_the_eave(1);
     let start = state.node(id).unwrap().history.current_version().serial;
     for _ in 0..2 {
-        state
-            .step_bench_annotation(id, EAVE, &AnnotationStep::Reverse)
-            .unwrap();
+        state.step_bench_edge(id, EAVE, &EdgeStep::Reverse).unwrap();
     }
     state.jump_to_version(id, start).unwrap();
     assert_eq!(selected_x(&state, id), Some(16.0), "the same vertices");
-    let moved = AnnotationStep::MoveVertex {
+    let moved = EdgeStep::MoveVertex {
         vertex: 0,
         image: 2,
         pixel: [30.0, 20.0],
         tangent: None,
     };
-    for step in [AnnotationStep::Reverse, moved] {
-        state.step_bench_annotation(id, EAVE, &step).unwrap();
+    for step in [EdgeStep::Reverse, moved] {
+        state.step_bench_edge(id, EAVE, &step).unwrap();
     }
     state.jump_to_version(id, start).unwrap();
     assert_eq!(state.selected_item_vertex(id), None, "other vertices");
@@ -204,9 +201,9 @@ fn another_image_and_another_focus_clear_the_selected_vertex() {
     state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     assert_eq!(state.selected_vertex, None);
     state.click_item_vertex(id, 1, Click::Select);
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     state
-        .step_bench_annotation(id, EAVE, &AnnotationStep::RemoveVertex { vertex: 0 })
+        .step_bench_edge(id, EAVE, &EdgeStep::RemoveVertex { vertex: 0 })
         .unwrap();
     assert_eq!(
         state.selected_item_vertex(id),
@@ -233,15 +230,15 @@ fn another_image_and_another_focus_clear_the_selected_vertex() {
 fn one_of_each(id: ReconId) -> [(AnnotationRef, usize, usize); 2] {
     [
         (EdgeRef::new(id, 1).into(), 1, 2),
-        (MeasurementRef::distance(id, 4).into(), 0, 1),
+        (DistanceRef::new(id, 4).into(), 0, 1),
     ]
 }
 
 /// Put `annotation` on the bench and focus its item.
 fn edit(state: &mut AppState, annotation: AnnotationRef) {
     match annotation {
-        AnnotationRef::Measurement(measurement) => {
-            state.put_measurement_on_bench(measurement).unwrap();
+        AnnotationRef::Distance(measurement) => {
+            state.put_annotation_on_bench(measurement).unwrap();
         }
         AnnotationRef::Edge(edge) => {
             state.put_annotation_on_bench(edge).unwrap();
@@ -298,10 +295,8 @@ fn the_selected_vertex_goes_to_the_item_and_back() {
 #[test]
 fn an_edited_items_vertex_is_not_the_rows() {
     let (mut state, id) = state_with_the_eave(1);
-    state.set_measurement_auto_commit(false);
-    state
-        .step_bench_annotation(id, EAVE, &AnnotationStep::Reverse)
-        .unwrap();
+    state.set_annotation_auto_commit(false);
+    state.step_bench_edge(id, EAVE, &EdgeStep::Reverse).unwrap();
     assert_eq!(state.selected_item_vertex(id), Some(1));
     state.unfocus_bench_item();
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
@@ -316,7 +311,7 @@ fn a_stored_edges_vertex_follows_the_versions() {
     let ridge = EdgeRef::new(id, 0);
     state.put_annotation_on_bench(ridge).unwrap();
     state
-        .step_bench_annotation(id, "edge #0", &AnnotationStep::Reverse)
+        .step_bench_edge(id, "edge #0", &EdgeStep::Reverse)
         .unwrap();
     state.discard_bench_item(id, "edge #0").unwrap();
     state.click_vertex(ridge, 0, Click::Select);
@@ -346,7 +341,7 @@ fn a_stored_edges_vertex_follows_the_versions() {
 #[test]
 fn a_distance_items_endpoint_is_kept_through_its_commit() {
     let (mut state, id) = measured_and_edged_state();
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     let started = state
         .start_measurement(ImageRef::new(id, 0), [100.0, 50.0])
         .unwrap();
@@ -356,7 +351,7 @@ fn a_distance_items_endpoint_is_kept_through_its_commit() {
     assert_eq!(state.selected_item_vertex(id), Some(1), "it has no place");
     assert_eq!(state.selected_image, image);
 
-    state.commit_bench_measurement(id, &started.label).unwrap();
+    state.commit_bench_annotation(id, &started.label).unwrap();
     let row = state
         .selected_annotation
         .expect("the row it was written to");
@@ -373,9 +368,9 @@ fn a_distance_items_endpoint_is_kept_through_its_commit() {
 /// other ones at each index.
 fn state_with_a_shifted_eave() -> (AppState, ReconId) {
     let (mut state, id) = state_with_the_eave(1);
-    state.set_measurement_auto_commit(false);
-    for step in [AnnotationStep::RemoveVertex { vertex: 0 }, add_at(2)] {
-        state.step_bench_annotation(id, EAVE, &step).unwrap();
+    state.set_annotation_auto_commit(false);
+    for step in [EdgeStep::RemoveVertex { vertex: 0 }, add_at(2)] {
+        state.step_bench_edge(id, EAVE, &step).unwrap();
     }
     (state, id)
 }
@@ -385,7 +380,7 @@ fn stored_x(state: &AppState, id: ReconId) -> Option<f32> {
     assert_eq!(state.focused_item, None);
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
     let vertex = state.selected_annotation_vertex()?;
-    let rows = annotations::edge_rows(state.node(id)?.edited().annotations());
+    let rows = edge::edge_rows(state.node(id)?.edited().annotations());
     Some(rows[2].vertices[vertex].xy[0])
 }
 
@@ -416,14 +411,14 @@ fn a_commit_of_several_steps_moves_no_selection_to_another_vertex() {
 fn an_auto_commit_of_earlier_steps_moves_no_selection_to_another_vertex() {
     let (mut state, id) = state_with_a_shifted_eave();
     state.unfocus_bench_item();
-    state.set_measurement_auto_commit(true);
-    let moved = AnnotationStep::MoveVertex {
+    state.set_annotation_auto_commit(true);
+    let moved = EdgeStep::MoveVertex {
         vertex: 2,
         image: 0,
         pixel: [50.0, 20.0],
         tangent: None,
     };
-    state.step_bench_annotation(id, EAVE, &moved).unwrap();
+    state.step_bench_edge(id, EAVE, &moved).unwrap();
     let row = EdgeRef::new(id, 2);
     for (vertex, x, undone) in [(0, 16.0, Some(16.0)), (2, 50.0, None)] {
         state.click_vertex(row, vertex, Click::Select);
@@ -454,13 +449,13 @@ fn a_redone_discard_moves_no_selection_to_another_vertex() {
 #[test]
 fn a_committed_reversal_keeps_the_selected_vertex() {
     for (steps, vertex) in [
-        (vec![AnnotationStep::Reverse], 2),
-        (vec![AnnotationStep::Reverse, add_at(1)], 3),
+        (vec![EdgeStep::Reverse], 2),
+        (vec![EdgeStep::Reverse, add_at(1)], 3),
     ] {
         let (mut state, id) = state_with_the_eave(1);
-        state.set_measurement_auto_commit(false);
+        state.set_annotation_auto_commit(false);
         for step in &steps {
-            state.step_bench_annotation(id, EAVE, step).unwrap();
+            state.step_bench_edge(id, EAVE, step).unwrap();
         }
         state.commit_bench_annotation(id, EAVE).unwrap();
         state.unfocus_bench_item();
@@ -480,7 +475,7 @@ fn a_committed_reversal_keeps_the_selected_vertex() {
 fn a_vertex_that_two_could_be_is_deselected() {
     let (mut state, id) = state_with_the_eave(1);
     for _ in 0..2 {
-        state.step_bench_annotation(id, EAVE, &add_at(1)).unwrap();
+        state.step_bench_edge(id, EAVE, &add_at(1)).unwrap();
     }
     state.click_item_vertex(id, 1, Click::Select);
     state.undo(id).unwrap();
@@ -488,19 +483,19 @@ fn a_vertex_that_two_could_be_is_deselected() {
 
     let (mut state, id) = state_with_the_eave(1);
     let first = state
-        .bench_annotation(id, EAVE)
+        .bench_edge(id, EAVE)
         .unwrap()
         .as_edge()
         .unwrap()
         .vertices[0];
-    let twin = AnnotationStep::AddVertex {
+    let twin = EdgeStep::AddVertex {
         vertex: None,
         image: 1,
         pixel: first.pixel,
         tangent: Some(first.tangent.map(f64::from)),
         sides: Some(first.sides),
     };
-    state.step_bench_annotation(id, EAVE, &twin).unwrap();
+    state.step_bench_edge(id, EAVE, &twin).unwrap();
     state.delete_image(ImageRef::new(id, 0)).unwrap();
     state.click_item_vertex(id, 1, Click::Select);
     assert_eq!(selected_x(&state, id), Some(15.0), "test setup");

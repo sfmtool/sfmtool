@@ -1,14 +1,14 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The measurements a reconstruction stores, as the viewer reads them: the
-//! selection that names one, the readings every panel shares, and the text
+//! The distances a reconstruction stores, as the viewer reads them: the
+//! reference that names one, the readings every panel shares, and the text
 //! the Scene tree's rows, Annotation View and the wire print.
 //!
-//! A measurement is named by a [`MeasurementRef`]: its node, its kind and its
-//! row within that kind's section of the file. The one kind is distance
-//! ([`MeasurementKind::Distance`]). Each endpoint of a distance measurement is
-//! resolved against the version on screen by core's
+//! A distance is the one kind of annotation that states a quantity, so it is
+//! the one kind of measurement, and its rows are in the file's `measurements/`
+//! section. A [`DistanceRef`] names one by its node and its row there. Each
+//! endpoint of a distance is resolved against the version on screen by core's
 //! `resolve_distance_measurements`, once per version: [`readings`] keeps the
 //! result on the node, keyed by the version's document serial, since every
 //! row, the panel and the wire read the same results and a version never
@@ -21,6 +21,7 @@
 
 use std::sync::Arc;
 
+use sfmtool_core::bench::MeasurementKind;
 use sfmtool_core::reconstruction::measurement_endpoint::{
     resolve_distance_measurements, texel_pixel, EndpointRefusal, EndpointResolution,
     MeasurementEndpointOptions, ResolvedDistanceMeasurement,
@@ -34,32 +35,26 @@ pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;
 
-/// The kind of a stored measurement: core's, which names the subsection of the
-/// file's `measurements/` section its rows are in (`title()` for a row, a
-/// header and the Action Log; `name()` in a sentence and on the wire).
-pub(crate) use sfmtool_core::bench::MeasurementKind;
-
-/// One measurement of one loaded reconstruction: its node, its kind, and its
-/// row within that kind's rows.
-///
-/// The kind is part of the reference because each kind's rows are numbered
-/// within their own subsection of the file, and a later kind would otherwise
-/// reuse the same indexes.
+/// One distance of one loaded reconstruction: its node, and its row within the
+/// distances' rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct MeasurementRef {
+pub(crate) struct DistanceRef {
     pub(crate) recon: ReconId,
-    pub(crate) kind: MeasurementKind,
     pub(crate) index: u32,
 }
 
-impl MeasurementRef {
-    /// The distance measurement at row `index` of `recon`.
-    pub(crate) fn distance(recon: ReconId, index: usize) -> Self {
+impl DistanceRef {
+    /// The distance at row `index` of `recon`.
+    pub(crate) fn new(recon: ReconId, index: usize) -> Self {
         Self {
             recon,
-            kind: MeasurementKind::Distance,
             index: index as u32,
         }
+    }
+
+    /// Its kind in the file's `measurements/` section.
+    pub(crate) fn kind(self) -> MeasurementKind {
+        MeasurementKind::Distance
     }
 
     /// The row within its kind's rows.
@@ -70,13 +65,13 @@ impl MeasurementRef {
     /// `Distance #2`: the kind and the row, as the Scene tree's row and the
     /// panel's header name it.
     pub(crate) fn title(self) -> String {
-        format!("{} #{}", self.kind.title(), self.index)
+        format!("{} #{}", self.kind().title(), self.index)
     }
 
     /// `distance #2`, the same in the middle of a sentence, and the label a
     /// measurement put on the bench from this row is minted from.
     pub(crate) fn lower_title(self) -> String {
-        sfmtool_core::bench::measurement_title(self.kind, self.index)
+        sfmtool_core::bench::measurement_title(self.kind(), self.index)
     }
 }
 
@@ -200,11 +195,6 @@ pub(crate) fn distance_rows(measurements: &MeasurementsData) -> Vec<DistanceRow>
             }),
         })
         .collect()
-}
-
-/// How many measurements of every kind `measurements` holds.
-pub(crate) fn measurement_count(measurements: &MeasurementsData) -> usize {
-    measurements.distance_measurement_count()
 }
 
 /// What one version reads its measurements as: each distance measurement's
@@ -450,7 +440,7 @@ pub(crate) fn reading_text(
 /// −0.5%`, the label left out where it is empty and the stated distance where
 /// there is none.
 pub(crate) fn row_text(
-    measurement: MeasurementRef,
+    measurement: DistanceRef,
     row: &DistanceRow,
     resolved: &ResolvedDistanceMeasurement,
     world_space_unit: Option<&str>,
@@ -828,7 +818,7 @@ pub(crate) fn texel_under_ray(
 /// What a Scene tree double-click on the measurement's row frames.
 pub(crate) fn world_endpoints(
     scene: &[SceneNode],
-    measurement: MeasurementRef,
+    measurement: DistanceRef,
 ) -> Vec<nalgebra::Point3<f64>> {
     let Some(node) = crate::scene::node_by_id(scene, measurement.recon) else {
         return Vec::new();

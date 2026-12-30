@@ -35,12 +35,10 @@ impl Command {
             Command::GetColourRecords { .. } => "get_colour_records",
             Command::GetColourResiduals { .. } => "get_colour_residuals",
             Command::GetPoint { .. } => "get_point",
-            Command::ListMeasurements { .. } => "list_measurements",
             Command::GetMeasurementScale { .. } => "get_measurement_scale",
             Command::ListAnnotations { .. } => "list_annotations",
             Command::GetAnnotation { .. } => "get_annotation",
-            Command::GetMeasurement { .. } => "get_measurement",
-            Command::GetMeasurementEndpointViews { .. } => "get_measurement_endpoint_views",
+            Command::GetDistanceEndpointViews { .. } => "get_distance_endpoint_views",
             Command::GetPointReferencePixel { .. } => "get_point_reference_pixel",
             Command::FindPoints { .. } => "find_points",
             Command::GetActionLog { .. } => "get_action_log",
@@ -50,7 +48,6 @@ impl Command {
             Command::SelectCameraImage { .. } => "select_camera_image",
             Command::SelectCameraIntrinsics { .. } => "select_camera_intrinsics",
             Command::SelectPoint { .. } => "select_point",
-            Command::SelectMeasurement { .. } => "select_measurement",
             Command::SelectAnnotation { .. } => "select_annotation",
             Command::ClearSelection { .. } => "clear_selection",
             Command::SetReconstructionDisplay { .. } => "set_reconstruction_display",
@@ -137,7 +134,6 @@ impl Command {
             Command::SplitBenchTrack { .. } => "split_bench_track",
             Command::SelectBenchObservations { .. } => "select_bench_observations",
             Command::CommitBenchTrack { .. } => "commit_bench_track",
-            Command::PutMeasurementOnBench { .. } => "put_measurement_on_bench",
             Command::PutAnnotationOnBench { .. } => "put_annotation_on_bench",
             Command::CreateBenchEdge { .. } => "create_bench_edge",
             Command::CommitBenchAnnotation { .. } => "commit_bench_annotation",
@@ -150,14 +146,11 @@ impl Command {
             Command::RemoveBenchEdgeVertex { .. } => "remove_bench_edge_vertex",
             Command::SetBenchAnnotationLabel { .. } => "set_bench_annotation_label",
             Command::DeleteAnnotation { .. } => "delete_annotation",
-            Command::CreateBenchMeasurement { .. } => "create_bench_measurement",
-            Command::GetMeasurementAutoCommit => "get_measurement_auto_commit",
-            Command::SetMeasurementAutoCommit { .. } => "set_measurement_auto_commit",
-            Command::CommitBenchMeasurement { .. } => "commit_bench_measurement",
-            Command::SetBenchMeasurementLabel { .. } => "set_bench_measurement_label",
-            Command::SetBenchMeasurementDistance { .. } => "set_bench_measurement_distance",
-            Command::SetBenchMeasurementEndpoint { .. } => "set_bench_measurement_endpoint",
-            Command::DeleteMeasurement { .. } => "delete_measurement",
+            Command::CreateBenchDistance { .. } => "create_bench_distance",
+            Command::GetAnnotationAutoCommit => "get_annotation_auto_commit",
+            Command::SetAnnotationAutoCommit { .. } => "set_annotation_auto_commit",
+            Command::SetBenchStatedDistance { .. } => "set_bench_stated_distance",
+            Command::SetBenchDistanceEndpoint { .. } => "set_bench_distance_endpoint",
             Command::FitBenchTrack { .. } => "fit_bench_track",
             Command::FitBenchTrackNormal { .. } => "fit_bench_track_normal",
             Command::SetBenchTrackStage { .. } => "set_bench_track_stage",
@@ -298,17 +291,8 @@ impl Command {
                 reconstruction_label,
                 ..
             }
-            // The two measurement edits push a version of the value. They move
+            // The two annotation edits push a version of the value. They move
             // nothing a held camera stands on, so they are not `edits`.
-            | Command::CommitBenchMeasurement {
-                reconstruction_label,
-                ..
-            }
-            | Command::DeleteMeasurement {
-                reconstruction_label,
-                ..
-            }
-            // The two annotation edits, for the same reason.
             | Command::CommitBenchAnnotation {
                 reconstruction_label,
                 ..
@@ -455,12 +439,10 @@ impl Command {
             | Command::GetColourRecords { .. }
             | Command::GetColourResiduals { .. }
             | Command::GetPoint { .. }
-            | Command::ListMeasurements { .. }
             | Command::GetMeasurementScale { .. }
             | Command::ListAnnotations { .. }
             | Command::GetAnnotation { .. }
-            | Command::GetMeasurement { .. }
-            | Command::GetMeasurementEndpointViews { .. }
+            | Command::GetDistanceEndpointViews { .. }
             | Command::GetPointReferencePixel { .. }
             | Command::FindPoints { .. }
             | Command::GetActionLog { .. }
@@ -470,7 +452,7 @@ impl Command {
             | Command::GetViewer3dDisplay
             | Command::GetTrackTableQuery
             | Command::GetTimingDetail
-            | Command::GetMeasurementAutoCommit
+            | Command::GetAnnotationAutoCommit
             | Command::GetReconstructionHistory { .. }
             | Command::GetFillSurfaceGapsReport { .. }
             | Command::GetOpValues { .. }
@@ -512,8 +494,6 @@ impl Command {
             // The two bench steps whose row is an `Edit`, because each is one
             // (`specs/gui/edits/commit-track.md`, `specs/gui/annotation-view.md`).
             | Command::CommitBenchTrack { .. }
-            | Command::CommitBenchMeasurement { .. }
-            | Command::DeleteMeasurement { .. }
             | Command::CommitBenchAnnotation { .. }
             | Command::DeleteAnnotation { .. }
             | Command::CancelBackgroundTasks { .. } => Kind::Edit,
@@ -528,8 +508,7 @@ impl Command {
             // Its refusals are the bench's; a run that commits writes its row
             // as an `Edit` itself.
             | Command::FindNearbyTracks { .. }
-            | Command::PutMeasurementOnBench { .. }
-            | Command::CreateBenchMeasurement { .. }
+            | Command::CreateBenchDistance { .. }
             | Command::PutAnnotationOnBench { .. }
             | Command::CreateBenchEdge { .. }
             | Command::AddBenchEdgeVertex { .. }
@@ -540,9 +519,8 @@ impl Command {
             | Command::ReverseBenchEdge { .. }
             | Command::RemoveBenchEdgeVertex { .. }
             | Command::SetBenchAnnotationLabel { .. }
-            | Command::SetBenchMeasurementLabel { .. }
-            | Command::SetBenchMeasurementDistance { .. }
-            | Command::SetBenchMeasurementEndpoint { .. }
+            | Command::SetBenchStatedDistance { .. }
+            | Command::SetBenchDistanceEndpoint { .. }
             | Command::RenameBenchItem { .. }
             | Command::DiscardBenchItem { .. }
             | Command::DuplicateBenchItem { .. }
@@ -570,7 +548,6 @@ impl Command {
             | Command::SelectCameraImage { .. }
             | Command::SelectCameraIntrinsics { .. }
             | Command::SelectPoint { .. }
-            | Command::SelectMeasurement { .. }
             | Command::SelectAnnotation { .. }
             | Command::SelectBenchObservations { .. }
             // Not bench steps: the focused item is beside the selection and
@@ -597,7 +574,7 @@ impl Command {
             | Command::SetTimingDetail { .. }
             // The checkbox's own row is a `Display` row, as Detailed timing's
             // is; a commit its tick makes writes its own `Edit` row.
-            | Command::SetMeasurementAutoCommit { .. } => Kind::Display,
+            | Command::SetAnnotationAutoCommit { .. } => Kind::Display,
             // A proposal is viewer state, as a camera held in hand is; its
             // rows are `View` rows until Apply writes an `Edit`.
             Command::SetView { .. }
@@ -701,51 +678,30 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             offset.saturating_add(*limit)
         ),
         Command::GetPoint { point } => format!("get_point {}", point_text(point)),
-        Command::ListMeasurements {
-            reconstruction_label,
-        } => format!("list_measurements {}", named(reconstruction_label)),
-        Command::GetMeasurement {
-            reconstruction_label,
-            measurement_kind,
-            measurement_index,
-            item,
-        } => match (item, measurement_index) {
-            (Some(item), _) => format!(
-                "get_measurement {} item {item}",
-                named(reconstruction_label)
-            ),
-            (None, index) => format!(
-                "get_measurement {} {} #{}",
-                named(reconstruction_label),
-                measurement_kind.name(),
-                index.map_or_else(|| "?".to_string(), |i| i.to_string())
-            ),
-        },
         Command::ListAnnotations {
             reconstruction_label,
         } => format!("list_annotations {}", named(reconstruction_label)),
         Command::GetAnnotation {
             reconstruction_label,
-            annotation_kind,
-            annotation_index,
+            stored,
             item,
-        } => match (item, annotation_index) {
+        } => match (item, stored) {
             (Some(item), _) => {
                 format!("get_annotation {} item {item}", named(reconstruction_label))
             }
-            (None, index) => format!(
-                "get_annotation {} {} #{}",
+            (None, Some((kind, index))) => format!(
+                "get_annotation {} {} #{index}",
                 named(reconstruction_label),
-                annotation_kind.name(),
-                index.map_or_else(|| "?".to_string(), |i| i.to_string())
+                kind.name(),
             ),
+            (None, None) => format!("get_annotation {}", named(reconstruction_label)),
         },
-        Command::GetMeasurementEndpointViews {
+        Command::GetDistanceEndpointViews {
             reconstruction_label,
             item,
             endpoint,
         } => format!(
-            "get_measurement_endpoint_views {reconstruction_label} {} endpoint {}",
+            "get_distance_endpoint_views {reconstruction_label} {} endpoint {}",
             item.as_deref().unwrap_or("(focused item)"),
             endpoint.letter()
         ),
@@ -780,7 +736,7 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
         Command::GetViewer3dDisplay => "get_viewer_3d_display".to_string(),
         Command::GetTrackTableQuery => "get_track_table_query".to_string(),
         Command::GetTimingDetail => "get_timing_detail".to_string(),
-        Command::GetMeasurementAutoCommit => "get_measurement_auto_commit".to_string(),
+        Command::GetAnnotationAutoCommit => "get_annotation_auto_commit".to_string(),
         Command::GetReconstructionHistory {
             reconstruction_label,
         } => format!("get_reconstruction_history {reconstruction_label}"),

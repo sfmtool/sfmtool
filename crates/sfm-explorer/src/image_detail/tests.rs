@@ -5891,8 +5891,8 @@ fn the_coarsest_level_drawn_while_the_mipmap_is_made_takes_clicks_as_the_photogr
 #[test]
 fn the_set_endpoint_entries_follow_the_focused_measurement_item() {
     use super::overlay::set_endpoint_here_entry;
-    use crate::bench::measurement::set_endpoint_here_label;
-    use crate::measurements::EndpointSide;
+    use crate::annotations::distance::EndpointSide;
+    use crate::bench::annotation::distance::set_endpoint_here_label;
     let labels = EndpointSide::BOTH.map(set_endpoint_here_label);
     let after_bench = |texts: &[String]| -> Vec<String> {
         let from = texts
@@ -5939,8 +5939,8 @@ fn new_measurement_from_here_follows_the_bench_entries() {
     let view_only =
         crate::bench::view_only_sentence("bull", crate::bench::ViewOnlyStep::NewMeasurement);
     use super::overlay::new_measurement_entry;
-    use crate::bench::measurement::{set_endpoint_here_label, NEW_MEASUREMENT_HERE_LABEL};
-    use crate::measurements::EndpointSide;
+    use crate::annotations::distance::EndpointSide;
+    use crate::bench::annotation::distance::{set_endpoint_here_label, NEW_MEASUREMENT_HERE_LABEL};
     let order = |texts: &[String]| -> Vec<String> {
         texts
             .iter()

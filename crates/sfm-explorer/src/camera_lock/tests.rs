@@ -849,7 +849,7 @@ fn the_readout_measures_through_the_image_s_lens_corrections() {
 
 /// Framing a measurement's endpoints moves nothing while a camera is held for
 /// Move Camera (rule G4): every viewport motion would move the held camera,
-/// and a double-click on a Measurements row is not a request to move it.
+/// and a double-click on a distance's row is not a request to move it.
 #[test]
 fn framing_keeping_orientation_moves_nothing_while_a_camera_is_held() {
     let (mut state, mut viewer, _id) = plain();

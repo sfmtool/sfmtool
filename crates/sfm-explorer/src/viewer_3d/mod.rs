@@ -496,10 +496,10 @@ pub(crate) struct Viewer3D {
     /// The focused measurement item, as the point menu's *Set Endpoint A Here*
     /// and *Set Endpoint B Here* see it, set by the dock each frame; `None` with
     /// no measurement item focused, which leaves the two entries out.
-    pub(crate) endpoint_target: Option<crate::bench::measurement::EndpointTarget>,
+    pub(crate) endpoint_target: Option<crate::bench::annotation::distance::EndpointTarget>,
     /// Why the point menu's *New Measurement from Here* is refused on each
     /// node where it is, set by the dock each frame.
-    pub(crate) measurement_start: crate::bench::measurement::MeasurementStart,
+    pub(crate) measurement_start: crate::bench::annotation::distance::MeasurementStart,
     /// How many times its stored size a surfel is drawn at, `2^patch_size_log2`
     /// from the HUD, or `None` while the HUD's patch opacity is 0, where every
     /// node draws its points as dots. Set by the dock each frame; what the
@@ -627,7 +627,7 @@ enum MenuTarget {
     Patch(ReconId),
     /// A 3D point the pick reported under the cursor, with the texel of its
     /// drawn square the cursor was over.
-    Point(crate::measurements::PointSpot),
+    Point(crate::annotations::distance::PointSpot),
     /// An image whose frustum the pick reported under the cursor.
     Image(ImageRef),
 }
@@ -831,10 +831,11 @@ impl Viewer3D {
                 // may have moved since, and the entries are chosen later
                 // still.
                 let texel = self.texel_under_pointer(scene, point, ray);
-                self.menu_target = Some(MenuTarget::Point(crate::measurements::PointSpot {
-                    point,
-                    texel,
-                }));
+                self.menu_target =
+                    Some(MenuTarget::Point(crate::annotations::distance::PointSpot {
+                        point,
+                        texel,
+                    }));
                 self.menu_at = pos;
                 open = true;
             } else if let Some(crate::scene_renderer::PickTarget::Image(image)) = pick {
@@ -1007,7 +1008,7 @@ impl Viewer3D {
     /// drawn as its surfel: the viewport's `ray` through the pointer, taken
     /// back through the node's display transform, met with the surfel's square
     /// at [`Self::surfel_scale`], or in the Patches style with the measured
-    /// surface drawn there ([`crate::measurements::texel_under_ray`]).
+    /// surface drawn there ([`crate::annotations::distance::texel_under_ray`]).
     ///
     /// `None` where the point is drawn as a dot (the node's style is Dots, it
     /// has no patch bitmaps to draw surfels with, its points are hidden, the
@@ -1055,7 +1056,7 @@ impl Viewer3D {
                 sfmtool_core::reconstruction::PatchSurfaceHeights::from_codes(&codes, r)
             });
         let into_recon = node.transform().inverse().ok()?;
-        crate::measurements::texel_under_ray(
+        crate::annotations::distance::texel_under_ray(
             &patch_frame,
             surface.as_ref(),
             into_recon.apply_to_point(&origin),
@@ -1103,7 +1104,7 @@ impl Viewer3D {
         &mut self,
         response: &egui::Response,
         open: bool,
-        spot: crate::measurements::PointSpot,
+        spot: crate::annotations::distance::PointSpot,
         busy: Option<&str>,
         scene: &[SceneNode],
     ) -> bool {

@@ -27,11 +27,11 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
+use crate::annotations::distance::{self, DistanceRef, EndpointSide};
 use crate::annotations::EdgeRef;
 use crate::bench::annotation::{SelectedVertex, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
-use crate::measurements::{self, EndpointSide, MeasurementRef};
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 
@@ -82,7 +82,7 @@ const ARROW_LENGTH: f32 = 14.0;
 /// node's bench, named by its label there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DrawnId {
-    Stored(MeasurementRef),
+    Stored(DistanceRef),
     Item { node: ReconId, label: String },
 }
 
@@ -186,7 +186,7 @@ impl MeasurementLayer {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MeasurementLayerKey {
     show_all: bool,
-    selected: Option<MeasurementRef>,
+    selected: Option<DistanceRef>,
     selected_vertex: Option<SelectedVertex>,
     item: Option<ItemKey>,
     /// Every visible node and the focused item's, in scene order.
@@ -284,13 +284,13 @@ impl AppState {
     /// measurements* `show_all` ([`MeasurementLayerKey`]).
     pub(crate) fn measurement_layer_key(&self, show_all: bool) -> MeasurementLayerKey {
         let item = self.focused_item().and_then(|focused| {
-            let label = self.focused_measurement_label(focused.node)?;
+            let label = self.focused_distance_label(focused.node)?;
             Some(ItemKey {
                 node: focused.node,
                 label: label.to_string(),
-                item: Arc::clone(self.bench_measurement(focused.node, label)?),
+                item: Arc::clone(self.bench_distance(focused.node, label)?),
                 editable: self
-                    .bench_edit_refusal(focused.node, ViewOnlyStep::MeasurementEdit)
+                    .bench_edit_refusal(focused.node, ViewOnlyStep::AnnotationEdit)
                     .is_none(),
             })
         });
@@ -316,7 +316,7 @@ impl AppState {
             .collect();
         MeasurementLayerKey {
             show_all,
-            selected: self.selected_measurement(),
+            selected: self.selected_distance(),
             selected_vertex: self.selected_vertex_and_owner(),
             item,
             nodes,
@@ -330,7 +330,7 @@ impl AppState {
     /// stored measurement of every visible reconstruction with `show_all` on,
     /// and the focused measurement item, which the bench layers draw whatever
     /// the node's eye says. A stored measurement's endpoints are read from the
-    /// node's cached readings ([`measurements::readings`]) and an item's live
+    /// node's cached readings ([`distance::readings`]) and an item's live
     /// ([`crate::scene::SceneNode::item_reading`], shared with Annotation
     /// View), each finite position put through the
     /// node's display transform.
@@ -340,23 +340,21 @@ impl AppState {
         let mut selected = Vec::new();
         for node in &self.scene {
             // A node that draws nothing here is not resolved for it.
-            let selected_here = self
-                .selected_measurement()
-                .is_some_and(|m| m.recon == node.id);
+            let selected_here = self.selected_distance().is_some_and(|m| m.recon == node.id);
             if !crate::scene::is_visible(node, self.solo) || !(show_all || selected_here) {
                 continue;
             }
-            let rows = measurements::distance_rows(node.edited().measurements());
+            let rows = distance::distance_rows(node.edited().measurements());
             if rows.is_empty() {
                 continue;
             }
-            let readings = measurements::readings(node);
+            let readings = distance::readings(node);
             let unit = node.recon().metadata.world_space_unit.as_deref();
             let color = node.tint.rgb().unwrap_or(STORED_RGB);
             let color = Color32::from_rgb(color[0], color[1], color[2]);
             for (index, row) in rows.iter().enumerate() {
-                let measurement = MeasurementRef::distance(node.id, index);
-                let is_selected = self.selected_measurement() == Some(measurement);
+                let measurement = DistanceRef::new(node.id, index);
+                let is_selected = self.selected_distance() == Some(measurement);
                 if !is_selected && !show_all {
                     continue;
                 }
@@ -372,7 +370,7 @@ impl AppState {
                             side,
                             image: endpoint.image,
                             pixel: endpoint.pixel,
-                            place: place(node, Some(measurements::endpoint(resolved, side))),
+                            place: place(node, Some(distance::endpoint(resolved, side))),
                         })
                     })
                     .collect();
@@ -386,7 +384,7 @@ impl AppState {
                     node: node.id,
                     role,
                     title: measurement.title(),
-                    hover: measurements::row_text(measurement, row, resolved, unit),
+                    hover: distance::row_text(measurement, row, resolved, unit),
                     endpoints,
                     color,
                     width,
@@ -414,8 +412,8 @@ impl AppState {
     /// with no measurement item focused.
     fn drawn_item(&self) -> Option<DrawnMeasurement> {
         let id = self.focused_item()?.node;
-        let label = self.focused_measurement_label(id)?;
-        let item = self.bench_measurement(id, label)?;
+        let label = self.focused_distance_label(id)?;
+        let item = self.bench_distance(id, label)?;
         let node = self.node(id)?;
         let distance = item.as_distance()?;
         let reading = node.item_reading(item);
@@ -445,7 +443,7 @@ impl AppState {
             width: ITEM_LINE_WIDTH,
             selected_vertex: self.selected_item_vertex(id),
             handles: self
-                .bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit)
+                .bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
                 .is_none(),
         })
     }
@@ -477,18 +475,18 @@ fn item_hover(
     node: &crate::scene::SceneNode,
     label: &str,
     item: &sfmtool_core::bench::EditableMeasurement,
-    reading: &measurements::ItemReading,
+    reading: &distance::ItemReading,
 ) -> String {
     let unit = node.recon().metadata.world_space_unit.as_deref();
-    let row = measurements::item_row(item);
+    let row = distance::item_row(item);
     if row.endpoints.iter().all(Option::is_some) {
-        let result = measurements::distance_result(&row, &reading.resolved, unit);
+        let result = distance::distance_result(&row, &reading.resolved, unit);
         let stated = row
             .stated_text()
             .map_or_else(String::new, |stated| format!("  {stated}"));
         return format!(
             "{label}{stated}  {}",
-            measurements::reading_text(&row, &reading.resolved, result)
+            distance::reading_text(&row, &reading.resolved, result)
         );
     }
     let endpoints = row.endpoints;
@@ -498,7 +496,7 @@ fn item_hover(
             Some(e) => format!(
                 "endpoint {} in {}",
                 side.letter(),
-                measurements::image_name(node.recon(), e.image)
+                distance::image_name(node.recon(), e.image)
             ),
             None => format!("endpoint {} not placed", side.letter()),
         })
@@ -983,7 +981,7 @@ pub(crate) enum MeasurementGesture {
     LookThrough(DrawnId, EndpointSide),
     /// A released drag of the focused item's handle in Image Detail: the
     /// *Set an endpoint's image and pixel* step.
-    SetEndpoint(crate::bench::measurement::EndpointSet),
+    SetEndpoint(crate::bench::annotation::distance::EndpointSet),
     /// A click on a stored edge's line: select the edge.
     SelectEdge(EdgeRef, Click),
     /// A click on a vertex's mark of a stored edge, or on a vertex's mark or
@@ -1001,7 +999,7 @@ pub(crate) enum MeasurementGesture {
         node: ReconId,
         /// The item, by its label on the bench.
         item: String,
-        step: crate::bench::annotation::AnnotationStep,
+        step: crate::bench::annotation::EdgeStep,
     },
 }
 

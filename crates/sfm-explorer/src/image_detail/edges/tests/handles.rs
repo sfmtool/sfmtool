@@ -18,7 +18,7 @@ use crate::image_detail::{BenchMenu, ImageDetail};
 /// and at (200, 100) with (0, 1) and one on the left; Auto-Commit clear.
 fn state_with_the_sill() -> (AppState, ReconId) {
     let (mut state, id) = state_with_edges();
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
     (state, id)
 }
@@ -41,7 +41,7 @@ fn state_with_an_item(vertices: &[([f32; 2], [f32; 2])]) -> (AppState, ReconId) 
 fn held(state: &AppState, id: ReconId, index: usize) -> sfmtool_core::bench::EditableEdgeVertex {
     let label = state.focused_edge_label(id).unwrap();
     state
-        .bench_annotation(id, label)
+        .bench_edge(id, label)
         .unwrap()
         .as_edge()
         .unwrap()
@@ -50,12 +50,12 @@ fn held(state: &AppState, id: ReconId, index: usize) -> sfmtool_core::bench::Edi
 
 /// The one step the drag's responses ask for on the item `edge #0`, made on
 /// `state` as the dock makes it.
-fn make(state: &mut AppState, asked: Vec<MeasurementGesture>) -> AnnotationStep {
+fn make(state: &mut AppState, asked: Vec<MeasurementGesture>) -> EdgeStep {
     let [MeasurementGesture::EditEdge { node, item, step }] = asked.as_slice() else {
         panic!("one step asked for: {asked:?}");
     };
     assert_eq!(item, "edge #0");
-    state.edit_annotation(*node, item, step);
+    state.edit_edge(*node, item, step);
     step.clone()
 }
 
@@ -405,14 +405,14 @@ fn a_tip_released_inside_the_mark_as_drawn_turns_nothing() {
 /// Put a vertex after the item's first, in the same image, which then has the index
 /// the vertex after it had.
 fn add_a_second_vertex(state: &mut AppState, id: ReconId) {
-    let step = AnnotationStep::AddVertex {
+    let step = EdgeStep::AddVertex {
         vertex: Some(1),
         image: 0,
         pixel: [50.0, 50.0],
         tangent: Some([1.0, 0.0]),
         sides: None,
     };
-    state.step_bench_annotation(id, "edge #0", &step).unwrap();
+    state.step_bench_edge(id, "edge #0", &step).unwrap();
 }
 
 /// A step made elsewhere while the button is down, which leaves another vertex
@@ -559,7 +559,7 @@ fn the_tooltip_is_back_once_another_photograph_is_drawn() {
     let at = placement(&state, &ImageDetail::new());
     let mark = at.to_panel([100.0, 100.0]);
     // Measurement 1's endpoint B is on a feature of image 1.
-    let measured = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let measured = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let distance = measured.image_set.measurements.distance.as_ref().unwrap();
     let feature = [0, 1].map(|c| f64::from(distance.endpoints_xy[[1, 1, c]]));
     let feature = at.to_panel(feature);
@@ -690,14 +690,14 @@ fn removing_the_only_vertex_is_refused_in_cores_sentence() {
     let (mut state, id) = state_with_an_item(&[([300.0, 200.0], [1.0, 0.0]); 2]);
     assert_eq!(BenchMenu::default().remove_vertex, None);
     assert_eq!(state.remove_vertex_refusal(id, "edge #0"), None);
-    let step = AnnotationStep::RemoveVertex { vertex: 0 };
-    state.edit_annotation(id, "edge #0", &step);
+    let step = EdgeStep::RemoveVertex { vertex: 0 };
+    state.edit_edge(id, "edge #0", &step);
     let why = state.remove_vertex_refusal(id, "edge #0").unwrap();
     assert_eq!(
         why,
         "Cannot remove vertex 0 of edge #0: this is the edge's only vertex, and an edge on the \
          bench keeps at least one."
     );
-    state.edit_annotation(id, "edge #0", &step);
+    state.edit_edge(id, "edge #0", &step);
     assert_eq!(state.action_log.entries().last().unwrap().text, why);
 }

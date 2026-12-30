@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Headless frames of Image Detail drawing stored edges and an edge item over
-//! image 0 of the measured fixture ([`crate::measurements::fixture`]): the
+//! image 0 of the measured fixture ([`crate::annotations::distance::fixture`]): the
 //! marks and lines, the arrows and ticks at explicit positions, what the two
 //! options draw, the presses, the hover, and when the layer is built.
 //!
@@ -17,9 +17,9 @@ use super::super::measurements::tests::{
     click, drag, frame, gestures, placement, pyramid, settled,
 };
 use super::*;
+use crate::annotations::distance::DistanceRef;
 use crate::click::Click;
 use crate::measurement_marks::MeasurementGesture;
-use crate::measurements::MeasurementRef;
 
 mod handles;
 
@@ -74,7 +74,7 @@ fn state_with_edges() -> (AppState, ReconId) {
 }
 
 fn state_storing(rows: &[EdgeAnnotationRow]) -> (AppState, ReconId) {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(rows));
     let mut state = AppState::new();
     let id = state.append_node(crate::scene::SceneNode::from_path(
@@ -396,15 +396,15 @@ fn a_stored_edge_takes_its_press() {
     let moved = vec![egui::Event::PointerMoved(line)];
     frame(&mut detail, &ctx, &state, &photograph, moved);
     let hovered = frame(&mut detail, &ctx, &state, &photograph, Vec::new());
-    let rows = annotations::edge_rows(state.scene[0].edited().annotations());
-    let text = annotations::row_text(edge, &rows[1]);
+    let rows = edge::edge_rows(state.scene[0].edited().annotations());
+    let text = edge::row_text(edge, &rows[1]);
     assert!(hovered.texts.contains(&text), "{:?}", hovered.texts);
     assert_eq!(hovered.cursor, egui::CursorIcon::PointingHand);
 }
 
 /// The pixel of the feature measurement 0's endpoint A is on.
 fn on_feature() -> [f32; 2] {
-    let measured = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let measured = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let distance = measured.image_set.measurements.distance.as_ref().unwrap();
     [
         distance.endpoints_xy[[0, 0, 0]],
@@ -642,7 +642,7 @@ fn the_items_mark_is_a_handle_and_leaves_a_right_click_to_the_photograph() {
 /// and a measurement before an edge.
 #[test]
 fn a_mark_is_tried_before_a_line_of_either_kind() {
-    let measured = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let measured = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let distance = measured.image_set.measurements.distance.as_ref().unwrap();
     let end = |side: usize| {
         [
@@ -660,7 +660,7 @@ fn a_mark_is_tried_before_a_line_of_either_kind() {
         ],
         label: "sill".into(),
     }]);
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    state.select_annotation(DistanceRef::new(id, 0));
     state.feature_display.show_all_edges = true;
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -698,14 +698,14 @@ fn the_layer_is_built_only_when_what_it_reads_changes() {
     let edge = EdgeRef::new(id, 0);
     state.select_annotation(edge);
     updated(&state, true, 3, "the selection");
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     state.put_annotation_on_bench(edge).unwrap();
     updated(&state, true, 4, "the focused item");
-    let step = crate::bench::annotation::AnnotationStep::SetSides(EdgeSides {
+    let step = crate::bench::annotation::EdgeStep::SetSides(EdgeSides {
         left: true,
         right: true,
     });
-    state.step_bench_annotation(id, "edge #0", &step).unwrap();
+    state.step_bench_edge(id, "edge #0", &step).unwrap();
     updated(&state, true, 5, "a step on the item");
     state.commit_bench_annotation(id, "edge #0").unwrap();
     updated(&state, true, 6, "the commit");

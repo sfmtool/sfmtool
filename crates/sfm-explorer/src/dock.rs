@@ -1002,7 +1002,7 @@ impl TabContext<'_> {
                 &endpoint_target,
             ) {
                 self.state
-                    .set_endpoint(&crate::bench::measurement::EndpointSet {
+                    .set_endpoint(&crate::bench::annotation::distance::EndpointSet {
                         node: target.node,
                         item: target.item.clone(),
                         side,
@@ -1014,9 +1014,9 @@ impl TabContext<'_> {
             // Vertex in the menu, each one step on it.
             let removal = detail_response
                 .remove_vertex
-                .map(|vertex| crate::bench::annotation::AnnotationStep::RemoveVertex { vertex });
+                .map(|vertex| crate::bench::annotation::EdgeStep::RemoveVertex { vertex });
             if let (Some(sides), Some(step)) = (&edge_sides, sides_step.or(removal)) {
-                self.state.edit_annotation(id, &sides.item, &step);
+                self.state.edit_edge(id, &sides.item, &step);
             }
             // Create Track Here, from the menu entry or a Control+Shift click:
             // the run starts on a worker, and its refusal, in front of the
@@ -1194,16 +1194,11 @@ impl TabContext<'_> {
         // A tick commits what the focused item holds uncommitted, in its own
         // row, or nothing where that commit is refused.
         if let Some(on) = response.set_auto_commit {
-            if let Some(Err(why)) = self.state.set_measurement_auto_commit(on) {
+            if let Some(Err(why)) = self.state.set_annotation_auto_commit(on) {
                 self.state.action_log.fail(Kind::Edit, why);
             }
         }
         if let Some((id, label)) = response.commit {
-            if let Err(why) = self.state.commit_bench_measurement(id, &label) {
-                self.state.action_log.fail(Kind::Edit, why);
-            }
-        }
-        if let Some((id, label)) = response.commit_annotation {
             if let Err(why) = self.state.commit_bench_annotation(id, &label) {
                 self.state.action_log.fail(Kind::Edit, why);
             }
@@ -1219,16 +1214,12 @@ impl TabContext<'_> {
             }
         }
         if let Some((id, label, to)) = response.set_label {
-            if let Err(why) = self.state.set_bench_measurement_label(id, &label, &to) {
+            if let Err(why) = self.state.set_bench_annotation_label(id, &label, &to) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
-        if let Some((id, label, to)) = response.set_annotation_label {
-            let step = crate::bench::annotation::AnnotationStep::SetLabel(to);
-            self.state.edit_annotation(id, &label, &step);
-        }
         if let Some((id, label, text)) = response.set_distance {
-            if let Err(why) = self.state.set_bench_measurement_distance(id, &label, &text) {
+            if let Err(why) = self.state.set_bench_stated_distance(id, &label, &text) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
@@ -1241,13 +1232,13 @@ impl TabContext<'_> {
             self.state.action_log.fail(Kind::Bench, why);
         }
         if let Some(switch) = response.switch_endpoint {
-            if let Err(why) = self.state.set_bench_measurement_endpoint(
+            if let Err(why) = self.state.set_bench_distance_endpoint(
                 switch.node,
                 &switch.item,
                 switch.side,
                 switch.image,
                 switch.pixel,
-                crate::bench::measurement::EndpointMove::Switch,
+                crate::bench::annotation::distance::EndpointMove::Switch,
             ) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
@@ -1286,7 +1277,7 @@ impl TabContext<'_> {
         &mut self,
         ui: &egui::Ui,
         id: crate::measurement_marks::DrawnId,
-        side: crate::measurements::EndpointSide,
+        side: crate::annotations::distance::EndpointSide,
     ) {
         let target = match id {
             crate::measurement_marks::DrawnId::Item { node, .. } => {
@@ -1331,7 +1322,7 @@ impl TabContext<'_> {
     /// vertex's mark or arrow tip selects the vertex, a Ctrl-click on the one
     /// selected clears it (`AppState::click_item_vertex`), a double-click
     /// selects it and enters camera view, leaving the item focused, and a
-    /// released drag is one step on the item (`AppState::edit_annotation`).
+    /// released drag is one step on the item (`AppState::edit_edge`).
     pub(crate) fn apply_measurement_gesture(
         &mut self,
         ui: &egui::Ui,
@@ -1371,7 +1362,7 @@ impl TabContext<'_> {
                 self.look_through_toward(ui, vertex.image, Some(pixel));
             }
             MeasurementGesture::EditEdge { node, item, step } => {
-                self.state.edit_annotation(node, &item, &step);
+                self.state.edit_edge(node, &item, &step);
             }
         }
     }
@@ -1782,11 +1773,6 @@ impl TabContext<'_> {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
-        if let Some(measurement) = response.delete_measurement {
-            if let Err(why) = self.state.delete_measurement(measurement) {
-                self.state.action_log.fail(Kind::Edit, why);
-            }
-        }
         if let Some(annotation) = response.delete_annotation {
             if let Err(why) = self.state.delete_annotation(annotation) {
                 self.state.action_log.fail(Kind::Edit, why);
@@ -1928,7 +1914,7 @@ pub(crate) fn show_overlay_toolbar(
     )>,
     proposal: Option<&crate::camera_model_proposal::CameraModelProposal>,
     edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
-) -> Option<crate::bench::annotation::AnnotationStep> {
+) -> Option<crate::bench::annotation::EdgeStep> {
     // The row wraps, but a group of controls kept together (the size checkbox
     // and its two values, say) can still be wider than a very narrow panel —
     // and egui grows a `Ui`'s `max_rect` to include any widget that overflowed
@@ -1974,7 +1960,7 @@ fn show_overlay_toolbar_row(
     )>,
     proposal: Option<&crate::camera_model_proposal::CameraModelProposal>,
     edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
-) -> Option<crate::bench::annotation::AnnotationStep> {
+) -> Option<crate::bench::annotation::EdgeStep> {
     let mut step = None;
     ui.horizontal_wrapped(|ui| {
         let row_width = ui.available_width();

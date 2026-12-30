@@ -2461,9 +2461,9 @@ impl RowsView<'_> {
                 at_pixel: false,
                 busy: busy.as_deref(),
                 endpoint_target: None,
-                measurement_start: &crate::bench::measurement::MeasurementStart::default(),
+                measurement_start: &crate::bench::annotation::distance::MeasurementStart::default(),
             };
-            let spot = crate::measurements::PointSpot { point, texel: None };
+            let spot = crate::annotations::distance::PointSpot { point, texel: None };
             crate::point_menu::show(ui, spot, &self.state.scene, &inputs, &mut |_text, _rect| {
                 #[cfg(test)]
                 entries.push((_text, _rect));

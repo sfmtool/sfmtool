@@ -10,12 +10,12 @@ use sfmtool_core::bench::{EditableAnnotation, ItemId, ItemKind};
 use sfmtool_core::EdgeVertex;
 
 use crate::action_log::Kind;
-use crate::annotations::{self, AnnotationRef, EdgeRef};
-use crate::bench::annotation::AnnotationStep;
+use crate::annotations::distance::{EndpointSide, RowEndpoint};
+use crate::annotations::{edge, AnnotationRef};
+use crate::bench::annotation::{AnnotationItem, EdgeStep};
 use crate::bench::FocusedItem;
 use crate::click::Click;
-use crate::measurements::{EndpointSide, RowEndpoint};
-use crate::scene::{ImageRef, ReconId};
+use crate::scene::{ImageRef, ReconId, SceneNode};
 use crate::state::AppState;
 
 #[cfg(test)]
@@ -62,6 +62,14 @@ enum Vertices {
 }
 
 impl Vertices {
+    /// The vertices of an annotation item.
+    fn of(item: AnnotationItem<'_>) -> Option<Self> {
+        match item {
+            AnnotationItem::Distance(item) => Some(Self::Distance(item.as_distance()?.endpoints)),
+            AnnotationItem::Edge(item) => Some(Self::of_edge_item(item)),
+        }
+    }
+
     /// The vertices of an annotation item that is an edge.
     fn of_edge_item(item: &EditableAnnotation) -> Self {
         let vertices = item.as_edge().map_or(&[][..], |edge| &edge.vertices);
@@ -123,7 +131,7 @@ impl Vertices {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum VertexMove<'a> {
     /// This step was made on it.
-    Step(&'a AnnotationStep),
+    Step(&'a EdgeStep),
     /// This image was deleted, and with it the vertices of an edge in it.
     ImageDeleted(u32),
     /// One version lies between them, as after an undo or a redo. It is one
@@ -163,31 +171,33 @@ impl HeldVertex {
         self.selected.of == VertexOwner::Item(item)
     }
 
-    /// Whether it is a vertex of the stored edge `row`, which has the vertices
-    /// `item` holds, so that a step on the item committed to the row is one on
-    /// what holds the vertex.
-    pub(super) fn is_of_row(&self, row: EdgeRef, item: &EditableAnnotation) -> bool {
-        self.selected.of == VertexOwner::Stored(row.into())
-            && self.vertices == Vertices::of_edge_item(item)
+    /// Whether it is a vertex of the stored row the item `item` of `node` came
+    /// from, which has the vertices `item` holds, so that a step on the item
+    /// committed to the row is one on what holds the vertex.
+    pub(super) fn is_of_row_behind(&self, node: &SceneNode, item: AnnotationItem<'_>) -> bool {
+        let (VertexOwner::Stored(row), Some(vertices)) = (self.selected.of, Vertices::of(item))
+        else {
+            return false;
+        };
+        item.origin_in(node) == Some(row) && self.vertices == vertices
     }
 }
 
 /// Where a step that changes the item puts the vertex at index `vertex` of an
 /// edge of `count` vertices, or `None` where the step removes it.
-fn after_step(step: &AnnotationStep, count: usize, vertex: usize) -> Option<usize> {
+fn after_step(step: &EdgeStep, count: usize, vertex: usize) -> Option<usize> {
     match step {
-        AnnotationStep::AddVertex { vertex: added, .. } => {
+        EdgeStep::AddVertex { vertex: added, .. } => {
             Some(vertex + usize::from(added.unwrap_or(count) <= vertex))
         }
-        AnnotationStep::RemoveVertex { vertex: removed } => {
+        EdgeStep::RemoveVertex { vertex: removed } => {
             (*removed != vertex).then(|| vertex - usize::from(*removed < vertex))
         }
-        AnnotationStep::Reverse => Some(count - 1 - vertex),
-        AnnotationStep::MoveVertex { .. }
-        | AnnotationStep::SetVertexTangent { .. }
-        | AnnotationStep::SetVertexSides { .. }
-        | AnnotationStep::SetSides(_)
-        | AnnotationStep::SetLabel(_) => Some(vertex),
+        EdgeStep::Reverse => Some(count - 1 - vertex),
+        EdgeStep::MoveVertex { .. }
+        | EdgeStep::SetVertexTangent { .. }
+        | EdgeStep::SetVertexSides { .. }
+        | EdgeStep::SetSides(_) => Some(vertex),
     }
 }
 
@@ -281,25 +291,19 @@ impl AppState {
     /// hold it.
     fn vertices_of(&self, of: VertexOwner) -> Option<Vertices> {
         match of {
-            VertexOwner::Stored(AnnotationRef::Measurement(measurement)) => {
+            VertexOwner::Stored(AnnotationRef::Distance(measurement)) => {
                 let row = self.distance_row(measurement)?;
                 let endpoints = EndpointSide::BOTH.map(|side| row.endpoint(side));
                 Some(Vertices::Distance(endpoints))
             }
             VertexOwner::Stored(AnnotationRef::Edge(edge)) => {
                 let stored = self.node(edge.recon)?.edited().annotations();
-                let row = annotations::edge_rows(stored)
-                    .into_iter()
-                    .nth(edge.index())?;
+                let row = edge::edge_rows(stored).into_iter().nth(edge.index())?;
                 Some(Vertices::Edge(row.vertices))
             }
             VertexOwner::Item(item) => {
                 let bench = self.bench(item.node)?;
-                let label = bench.label_of(item.item)?;
-                if let Some(measurement) = bench.measurement(label) {
-                    return Some(Vertices::Distance(measurement.as_distance()?.endpoints));
-                }
-                bench.annotation(label).map(|a| Vertices::of_edge_item(a))
+                Vertices::of(AnnotationItem::of(bench.get(bench.label_of(item.item)?)?)?)
             }
         }
     }
@@ -308,7 +312,7 @@ impl AppState {
     /// other vertices than it does: what a commit would write to it, which may
     /// be several steps. Empty for a distance and for an item.
     fn items_ahead_of(&self, of: VertexOwner) -> Vec<ItemId> {
-        let VertexOwner::Stored(AnnotationRef::Edge(edge)) = of else {
+        let VertexOwner::Stored(of_row @ AnnotationRef::Edge(edge)) = of else {
             return Vec::new();
         };
         let (Some(node), Some(row)) = (self.node(edge.recon), self.vertices_of(of)) else {
@@ -320,7 +324,7 @@ impl AppState {
             .iter()
             .filter_map(|entry| {
                 let item = entry.item.as_annotation()?;
-                let ahead = self.resolved_annotation_origin(node, item) == Some(edge.index)
+                let ahead = AnnotationItem::Edge(item).origin_in(node) == Some(of_row)
                     && Vertices::of_edge_item(item) != row;
                 ahead.then_some(entry.id)
             })
@@ -458,7 +462,7 @@ impl AppState {
         };
         self.selected_vertex = None;
         let distance = match selected.of {
-            VertexOwner::Stored(annotation) => matches!(annotation, AnnotationRef::Measurement(_)),
+            VertexOwner::Stored(annotation) => matches!(annotation, AnnotationRef::Distance(_)),
             VertexOwner::Item(_) => self.focused_item_kind() == Some(ItemKind::Measurement),
         };
         let text = if distance {

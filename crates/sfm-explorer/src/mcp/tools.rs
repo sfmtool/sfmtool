@@ -74,7 +74,6 @@ pub(crate) enum ToolCategory {
     SceneAndSelection,
     FilesAndVersions,
     CameraImagesIntrinsicsAndPoints,
-    Measurements,
     Annotations,
     Editing,
     Bench,
@@ -88,11 +87,10 @@ pub(crate) enum ToolCategory {
 impl ToolCategory {
     /// Every category, in the order they are listed.
     #[cfg(test)]
-    pub(crate) const ALL: [ToolCategory; 12] = [
+    pub(crate) const ALL: [ToolCategory; 11] = [
         ToolCategory::SceneAndSelection,
         ToolCategory::FilesAndVersions,
         ToolCategory::CameraImagesIntrinsicsAndPoints,
-        ToolCategory::Measurements,
         ToolCategory::Annotations,
         ToolCategory::Editing,
         ToolCategory::Bench,
@@ -109,7 +107,6 @@ impl ToolCategory {
             ToolCategory::SceneAndSelection => "Scene and selection",
             ToolCategory::FilesAndVersions => "Files and versions",
             ToolCategory::CameraImagesIntrinsicsAndPoints => "Camera images, intrinsics and points",
-            ToolCategory::Measurements => "Measurements",
             ToolCategory::Annotations => "Annotations",
             ToolCategory::Editing => "Editing a reconstruction",
             ToolCategory::Bench => "The bench",
@@ -284,33 +281,20 @@ pub(crate) fn parse(
         "select_point" => Command::SelectPoint {
             point: args.point("point")?,
         },
-        "list_measurements" => Command::ListMeasurements {
-            reconstruction_label: args.optional_string("reconstruction_label")?,
-        },
         "list_annotations" => Command::ListAnnotations {
             reconstruction_label: args.optional_string("reconstruction_label")?,
         },
         "get_annotation" => Command::GetAnnotation {
             reconstruction_label: args.optional_string("reconstruction_label")?,
-            annotation_kind: args.annotation_kind()?,
-            annotation_index: args.optional_usize("annotation_index")?,
+            stored: match args.optional_usize("annotation_index")? {
+                Some(index) => Some((args.annotation_kind()?, index)),
+                None => None,
+            },
             item: args.optional_string("item")?,
         },
         "get_measurement_scale" => Command::GetMeasurementScale {
             reconstruction_label: args.optional_string("reconstruction_label")?,
             unit: args.length_unit()?,
-        },
-        "get_measurement" => Command::GetMeasurement {
-            reconstruction_label: args.optional_string("reconstruction_label")?,
-            measurement_kind: args.measurement_kind()?,
-            measurement_index: args.optional_usize("measurement_index")?,
-            item: args.optional_string("item")?,
-        },
-        "select_measurement" => Command::SelectMeasurement {
-            reconstruction_label: args.optional_string("reconstruction_label")?,
-            measurement_kind: args.measurement_kind()?,
-            measurement_index: args.required_usize("measurement_index")?,
-            vertex: args.optional_usize("vertex")?,
         },
         "select_annotation" => Command::SelectAnnotation {
             reconstruction_label: args.optional_string("reconstruction_label")?,
@@ -318,7 +302,7 @@ pub(crate) fn parse(
             annotation_index: args.required_usize("annotation_index")?,
             vertex: args.optional_usize("vertex")?,
         },
-        "get_measurement_endpoint_views" => Command::GetMeasurementEndpointViews {
+        "get_distance_endpoint_views" => Command::GetDistanceEndpointViews {
             reconstruction_label: args.required_string("reconstruction_label")?,
             item: args.optional_string("item")?,
             endpoint: args.endpoint_side(&args.required_string("endpoint")?)?,
@@ -327,7 +311,7 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,
         },
-        "set_bench_measurement_endpoint" => Command::SetBenchMeasurementEndpoint {
+        "set_bench_distance_endpoint" => Command::SetBenchDistanceEndpoint {
             reconstruction_label: args.required_string("reconstruction_label")?,
             item: args.optional_string("item")?,
             endpoint: args.endpoint_side(&args.required_string("endpoint")?)?,
@@ -534,11 +518,6 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,
         },
-        "delete_measurement" => Command::DeleteMeasurement {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-            measurement_kind: args.measurement_kind()?,
-            measurement_index: args.required_usize("measurement_index")?,
-        },
         "delete_annotation" => Command::DeleteAnnotation {
             reconstruction_label: args.required_string("reconstruction_label")?,
             annotation_kind: args.annotation_kind()?,
@@ -614,31 +593,17 @@ pub(crate) fn parse(
             item: args.optional_string("item")?,
             label: args.required_string("label")?,
         },
-        "put_measurement_on_bench" => Command::PutMeasurementOnBench {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-            measurement_kind: args.measurement_kind()?,
-            measurement_index: args.required_usize("measurement_index")?,
-        },
-        "create_bench_measurement" => Command::CreateBenchMeasurement {
+        "create_bench_distance" => Command::CreateBenchDistance {
             reconstruction_label: args.required_string("reconstruction_label")?,
             camera_image: args.camera_image("camera_image")?,
             pixel: args.required_pixel_f64("pixel")?,
         },
-        "get_measurement_auto_commit" => Command::GetMeasurementAutoCommit,
+        "get_annotation_auto_commit" => Command::GetAnnotationAutoCommit,
         // Required rather than a toggle, as `set_timing_detail` takes it.
-        "set_measurement_auto_commit" => Command::SetMeasurementAutoCommit {
+        "set_annotation_auto_commit" => Command::SetAnnotationAutoCommit {
             enabled: args.required_bool("enabled")?,
         },
-        "commit_bench_measurement" => Command::CommitBenchMeasurement {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-            item: args.optional_string("item")?,
-        },
-        "set_bench_measurement_label" => Command::SetBenchMeasurementLabel {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-            item: args.optional_string("item")?,
-            label: args.required_string("label")?,
-        },
-        "set_bench_measurement_distance" => Command::SetBenchMeasurementDistance {
+        "set_bench_stated_distance" => Command::SetBenchStatedDistance {
             reconstruction_label: args.required_string("reconstruction_label")?,
             item: args.optional_string("item")?,
             distance: args.distance_text("distance")?,
@@ -1682,8 +1647,11 @@ impl Args<'_> {
     }
 
     /// The endpoint `name` spells on the wire, `a` or `b`.
-    fn endpoint_side(&self, name: &str) -> Result<crate::measurements::EndpointSide, ToolError> {
-        crate::measurements::EndpointSide::from_wire_name(name).ok_or_else(|| {
+    fn endpoint_side(
+        &self,
+        name: &str,
+    ) -> Result<crate::annotations::distance::EndpointSide, ToolError> {
+        crate::annotations::distance::EndpointSide::from_wire_name(name).ok_or_else(|| {
             self.error(format!(
                 "does not know the endpoint {name:?} — expected a or b."
             ))
@@ -1705,30 +1673,15 @@ impl Args<'_> {
         }
     }
 
-    /// The `measurement_kind` a measurement tool names, `distance` when it
-    /// names none.
-    fn measurement_kind(&self) -> Result<crate::measurements::MeasurementKind, ToolError> {
-        match self.optional_string("measurement_kind")? {
-            None => Ok(crate::measurements::MeasurementKind::Distance),
-            Some(name) => crate::measurements::MeasurementKind::from_name(&name).ok_or_else(|| {
-                self.error(format!(
-                    "does not know the measurement_kind {name:?} — expected distance."
-                ))
-            }),
-        }
-    }
-
-    /// The `annotation_kind` an annotation tool names, `edge` when it names
-    /// none.
+    /// The `annotation_kind` a stored annotation is named with. Required: an
+    /// index counts within its kind, so without one it names nothing.
     fn annotation_kind(&self) -> Result<crate::annotations::AnnotationKind, ToolError> {
-        match self.optional_string("annotation_kind")? {
-            None => Ok(crate::annotations::AnnotationKind::Edge),
-            Some(name) => crate::annotations::AnnotationKind::from_name(&name).ok_or_else(|| {
-                self.error(format!(
-                    "does not know the annotation_kind {name:?} — expected edge."
-                ))
-            }),
-        }
+        let name = self.required_string("annotation_kind")?;
+        crate::annotations::AnnotationKind::from_name(&name).ok_or_else(|| {
+            self.error(format!(
+                "does not know the annotation_kind {name:?} — expected distance or edge."
+            ))
+        })
     }
 
     pub(super) fn optional_bool(&self, key: &str) -> Result<Option<bool>, ToolError> {

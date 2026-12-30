@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Headless frames of Image Detail drawing the fixture's measurements
-//! ([`crate::measurements::fixture`]) over image 0: marks at the endpoint
+//! ([`crate::annotations::distance::fixture`]) over image 0: marks at the endpoint
 //! pixels, the warning colour of a refused endpoint, the hover, a click and a
 //! double-click, a press on a mark owning it (G7), the focused item's handle
 //! drag, and the off-screen indicator.
@@ -14,9 +14,9 @@ use crate::test_support::HeldPhotograph;
 use eframe::egui;
 use sfmtool_core::camera::image::ImageU8;
 
+use crate::annotations::distance::{DistanceRef, EndpointSide};
 use crate::click::Click;
 use crate::measurement_marks::{DrawnId, MeasurementGesture};
-use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::state::{AppState, IntrinsicsDisplaySettings};
 
 use super::super::{BenchMenu, ImageDetail, ImageDetailResponse};
@@ -165,7 +165,7 @@ fn at_pixel(
     index: usize,
     side: EndpointSide,
 ) -> egui::Pos2 {
-    let m = MeasurementRef::distance(state.scene[0].id, index);
+    let m = DistanceRef::new(state.scene[0].id, index);
     let [x, y] = state.distance_row(m).unwrap().pixel(side);
     let at = placement(state, detail);
     at.image_rect.min + egui::vec2(x as f32, y as f32) * at.scale
@@ -465,7 +465,7 @@ fn screen(
 /// in another image draws no mark there.
 #[test]
 fn marks_are_at_the_endpoint_pixels_in_the_image_shown() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state.feature_display.show_all_measurements = true;
     let photograph = pyramid();
     let (detail, ctx) = settled(&state, &photograph);
@@ -473,7 +473,7 @@ fn marks_are_at_the_endpoint_pixels_in_the_image_shown() {
     let layer = detail.measurements.layer();
     let of = |index: usize| {
         screen
-            .of(layer, &DrawnId::Stored(MeasurementRef::distance(id, index)))
+            .of(layer, &DrawnId::Stored(DistanceRef::new(id, index)))
             .unwrap_or_else(|| panic!("measurement {index} is not drawn"))
     };
     let both = of(0);
@@ -509,8 +509,8 @@ fn marks_are_at_the_endpoint_pixels_in_the_image_shown() {
 /// select the measurement.
 #[test]
 fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
-    let m = MeasurementRef::distance(id, 0);
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
+    let m = DistanceRef::new(id, 0);
     state.select_annotation(m);
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -628,10 +628,10 @@ pub(in crate::image_detail) fn drag(
 /// it asks for is one version; the photograph does not pan under it.
 #[test]
 fn a_handle_drag_sets_the_endpoint_in_one_version() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
-    let m = MeasurementRef::distance(id, 0);
-    state.put_measurement_on_bench(m).unwrap();
-    let label = state.focused_measurement_label(id).unwrap().to_string();
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
+    let m = DistanceRef::new(id, 0);
+    state.put_annotation_on_bench(m).unwrap();
+    let label = state.focused_distance_label(id).unwrap().to_string();
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let a = at_pixel(&state, &detail, 0, EndpointSide::A);
@@ -675,7 +675,7 @@ fn a_handle_drag_sets_the_endpoint_in_one_version() {
 /// for nothing, and still pans nothing, the press being the mark's.
 #[test]
 fn a_view_only_bench_draws_no_handles() {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let count = recon.point_set.tracks.len();
     recon.point_set.observations = sfmtool_core::ObservationSource::SiftFiles {
         feature_indexes: vec![0; count],
@@ -689,7 +689,7 @@ fn a_view_only_bench_draws_no_handles() {
     ));
     assert!(state.bench_is_view_only(id));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -722,8 +722,8 @@ fn a_view_only_bench_draws_no_handles() {
 /// in view there is none.
 #[test]
 fn the_indicator_points_to_an_endpoint_outside_the_view_and_centres_it() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
+    state.select_annotation(DistanceRef::new(id, 0));
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     assert!(screen(&detail, &ctx, &state).indicator.is_none(), "in view");
@@ -769,9 +769,9 @@ fn the_indicator_points_to_an_endpoint_outside_the_view_and_centres_it() {
 /// release asks for no step, and the photograph does not pan.
 #[test]
 fn escape_abandons_a_handle_drag() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
@@ -836,9 +836,9 @@ fn escape_abandons_a_handle_drag() {
 /// the mark goes back and the release sets no endpoint, in either image.
 #[test]
 fn selecting_another_image_abandons_a_handle_drag() {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let a = at_pixel(&state, &ImageDetail::new(), 0, EndpointSide::A);
     let by = egui::vec2(42.0, 21.0);
@@ -848,9 +848,9 @@ fn selecting_another_image_abandons_a_handle_drag() {
 /// A state with measurement 1 on the bench, and where its handle A is: B is in
 /// image 1, so deleting image 0 leaves the item with a mark in image 0.
 fn state_with_a_handle() -> (AppState, egui::Pos2) {
-    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let a = at_pixel(&state, &ImageDetail::new(), 1, EndpointSide::A);
     (state, a)
@@ -915,7 +915,7 @@ pub(in crate::image_detail) fn circle_centres(frame: &Frame) -> Vec<egui::Pos2> 
 /// position.
 #[test]
 fn a_measurement_with_mismatched_columns_and_a_nan_pixel_draws() {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut recon = crate::annotations::distance::fixture::measured_reconstruction(Some("m"));
     let m = recon.image_set.measurements.distance.as_mut().unwrap();
     m.image_indexes = m.image_indexes.slice(ndarray::s![..4, ..]).to_owned();
     m.units = m.units.slice(ndarray::s![..4]).to_owned();
@@ -926,7 +926,7 @@ fn a_measurement_with_mismatched_columns_and_a_nan_pixel_draws() {
         recon,
     ));
     state.feature_display.show_all_measurements = true;
-    state.select_annotation(MeasurementRef::distance(id, 0));
+    state.select_annotation(DistanceRef::new(id, 0));
     let photograph = pyramid();
     let (mut detail, ctx) = settled(&state, &photograph);
     let shown = frame(&mut detail, &ctx, &state, &photograph, Vec::new());
@@ -936,7 +936,7 @@ fn a_measurement_with_mismatched_columns_and_a_nan_pixel_draws() {
         !screen.measurements.is_empty(),
         "the other measurements are drawn"
     );
-    let nan_row = DrawnId::Stored(MeasurementRef::distance(id, 0));
+    let nan_row = DrawnId::Stored(DistanceRef::new(id, 0));
     let nan = screen
         .of(detail.measurements.layer(), &nan_row)
         .expect("its other endpoint is in the image");

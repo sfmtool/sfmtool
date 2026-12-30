@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A measurement on the bench, on the fixture in
-//! [`crate::measurements::fixture`]: putting it on and focusing it, following
+//! [`crate::annotations::distance::fixture`]: putting it on and focusing it, following
 //! its origin across the edits that renumber rows, the commit, the direct
 //! delete, and the selection rules a focused measurement keeps.
 
@@ -11,9 +11,10 @@ use std::sync::Arc;
 use sfmtool_core::bench::{BenchItem, EditableMeasurement, EditableMeasurementBody, ItemKind};
 use sfmtool_core::LengthUnit;
 
+use crate::annotations::distance::fixture::{measured_reconstruction, measured_state};
+use crate::annotations::distance::{DistanceRef, EndpointSide};
+use crate::bench::annotation::AnnotationItem;
 use crate::bench::ViewOnlyStep;
-use crate::measurements::fixture::{measured_reconstruction, measured_state};
-use crate::measurements::{EndpointSide, MeasurementRef};
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -22,13 +23,14 @@ fn version_count(state: &AppState, id: ReconId) -> usize {
 }
 
 fn item(state: &AppState, id: ReconId, label: &str) -> Arc<EditableMeasurement> {
-    Arc::clone(state.bench_measurement(id, label).expect("on the bench"))
+    Arc::clone(state.bench_distance(id, label).expect("on the bench"))
 }
 
 /// The row an item's origin names at the cursor.
 fn origin_row(state: &AppState, id: ReconId, label: &str) -> Option<u32> {
     let node = state.node(id).unwrap();
-    state.resolved_measurement_origin(node, &item(state, id, label))
+    let row = AnnotationItem::Distance(&item(state, id, label)).origin_in(node)?;
+    Some(row.index() as u32)
 }
 
 /// Install `edit` of the item `label` as a bench step, as the later steps'
@@ -59,7 +61,8 @@ fn set_stated(item: &mut EditableMeasurement, stated: f64, unit: LengthUnit) {
 }
 
 fn stated_of(state: &AppState, id: ReconId, row: usize) -> f64 {
-    crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements())[row]
+    crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().measurements())
+        [row]
         .stated
         .expect("a stated distance")
 }
@@ -72,7 +75,7 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
     state.select_point(PointRef::new(id, 1));
     let before = version_count(&state, id);
     let put = state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     assert_eq!(put.label, "distance #1");
     assert!(put.made);
@@ -80,17 +83,16 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
     let held = item(&state, id, "distance #1");
     assert_eq!(held.label, "nose to tail");
     let d = held.as_distance().unwrap();
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     let row = &rows[1];
     assert_eq!((d.distance, d.unit), (row.stated, LengthUnit::Metre));
     assert_eq!(d.endpoints, row.endpoints);
-    assert_eq!(state.focused_measurement_label(id), Some("distance #1"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #1"));
     assert_eq!(state.focused_track_label(id), None);
     assert_eq!(state.focused_item_kind(), Some(ItemKind::Measurement));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 1))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     assert_eq!(state.selected_point, Some(PointRef::new(id, 1)));
     assert!(state
         .action_log
@@ -105,16 +107,16 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
 #[test]
 fn a_second_put_focuses_the_item_already_there() {
     let (mut state, id) = measured_state(Some("m"));
-    let measurement = MeasurementRef::distance(id, 0);
-    state.put_measurement_on_bench(measurement).unwrap();
+    let measurement = DistanceRef::new(id, 0);
+    state.put_annotation_on_bench(measurement).unwrap();
     state.unfocus_bench_item();
     let before = version_count(&state, id);
-    let again = state.put_measurement_on_bench(measurement).unwrap();
+    let again = state.put_annotation_on_bench(measurement).unwrap();
     assert_eq!(again.label, "distance #0");
     assert!(!again.made);
     assert_eq!(version_count(&state, id), before);
     assert_eq!(state.bench(id).unwrap().len(), 1);
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #0"));
 }
 
 /// While a measurement is focused, a point selection on its node keeps it
@@ -123,24 +125,21 @@ fn a_second_put_focuses_the_item_already_there() {
 fn a_focused_measurement_keeps_the_point_selection_and_leaves_with_another_row() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state.select_point(PointRef::new(id, 2));
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
-    state.select_annotation(MeasurementRef::distance(id, 0));
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
-    state.select_annotation(MeasurementRef::distance(id, 3));
+    assert_eq!(state.focused_distance_label(id), Some("distance #0"));
+    state.select_annotation(DistanceRef::new(id, 0));
+    assert_eq!(state.focused_distance_label(id), Some("distance #0"));
+    state.select_annotation(DistanceRef::new(id, 3));
     assert_eq!(state.focused_item(), None);
     // Unfocusing a measurement leaves the point selection alone.
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state.unfocus_bench_item();
     assert_eq!(state.selected_point, Some(PointRef::new(id, 2)));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 0))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 0)));
 }
 
 /// Track View's box is the track's and Annotation View's the measurement's:
@@ -153,12 +152,12 @@ fn each_panel_s_label_is_its_own_kind_s() {
         .unwrap();
     let track = state.focused_item_label(id).unwrap().to_string();
     assert_eq!(state.focused_track_label(id), Some(track.as_str()));
-    assert_eq!(state.focused_measurement_label(id), None);
+    assert_eq!(state.focused_distance_label(id), None);
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     assert_eq!(state.focused_track_label(id), None);
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #0"));
     // A tick of Track View's box with no point selected goes back to the
     // track, and Annotation View's with no annotation selected
     // to the measurement.
@@ -180,17 +179,17 @@ fn the_edit_box_puts_focuses_and_unfocuses() {
     let (mut state, id) = measured_state(Some("m"));
     assert_eq!(
         state.set_annotation_editing(id, true),
-        Err(super::nothing_to_edit())
+        Err(crate::bench::annotation::nothing_to_edit())
     );
-    state.select_annotation(MeasurementRef::distance(id, 2));
+    state.select_annotation(DistanceRef::new(id, 2));
     state.set_annotation_editing(id, true).unwrap();
-    assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #2"));
     state.set_annotation_editing(id, false).unwrap();
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench(id).unwrap().len(), 1);
     state.selected_annotation = None;
     state.set_annotation_editing(id, true).unwrap();
-    assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #2"));
 }
 
 /// Deleting an earlier measurement moves the origin down a row; deleting the
@@ -199,16 +198,11 @@ fn the_edit_box_puts_focuses_and_unfocuses() {
 fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 3))
+        .put_annotation_on_bench(DistanceRef::new(id, 3))
         .unwrap();
-    state
-        .delete_measurement(MeasurementRef::distance(id, 1))
-        .unwrap();
+    state.delete_annotation(DistanceRef::new(id, 1)).unwrap();
     assert_eq!(origin_row(&state, id, "distance #3"), Some(2));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 2))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
     assert!(state
         .action_log
         .entries()
@@ -217,24 +211,21 @@ fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
     state.undo(id).unwrap();
     assert_eq!(origin_row(&state, id, "distance #3"), Some(3));
     state.redo(id).unwrap();
-    state
-        .delete_measurement(MeasurementRef::distance(id, 2))
-        .unwrap();
+    state.delete_annotation(DistanceRef::new(id, 2)).unwrap();
     assert_eq!(origin_row(&state, id, "distance #3"), None);
-    assert_eq!(state.selected_measurement(), None);
-    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
+    assert_eq!(state.selected_distance(), None);
+    let committed = state.commit_bench_annotation(id, "distance #3").unwrap();
     assert!(committed.changed);
     assert!(!committed.replaced);
-    assert_eq!(committed.measurement, MeasurementRef::distance(id, 3));
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    assert_eq!(committed.annotation, DistanceRef::new(id, 3).into());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[3].label, "to the sky");
     // The commit seats the item on the row it added and selects it.
     assert_eq!(origin_row(&state, id, "distance #3"), Some(3));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 3))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 3)));
 }
 
 /// Deleting an image that drops an earlier measurement moves the origin with
@@ -245,10 +236,10 @@ fn the_origin_and_the_endpoints_follow_an_image_delete() {
     let (mut state, id) = measured_state(Some("m"));
     // Row 2 is in image 0 alone; row 4 has endpoint A in image 1.
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 4))
+        .put_annotation_on_bench(DistanceRef::new(id, 4))
         .unwrap();
     state.delete_image(ImageRef::new(id, 1)).unwrap();
     // Rows 1 and 4 had an endpoint in image 1, so row 2 is now row 1.
@@ -270,25 +261,22 @@ fn the_origin_and_the_endpoints_follow_an_image_delete() {
 fn a_commit_replaces_the_row_and_an_undo_restores_it() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     edit_item(&mut state, id, "distance #1", |m| {
         set_stated(m, 3.5, LengthUnit::Metre)
     });
     let base_before = Arc::clone(&state.node(id).unwrap().edited().base);
-    let committed = state.commit_bench_measurement(id, "distance #1").unwrap();
+    let committed = state.commit_bench_annotation(id, "distance #1").unwrap();
     assert!(committed.changed);
     assert!(committed.replaced);
-    assert_eq!(committed.measurement, MeasurementRef::distance(id, 1));
+    assert_eq!(committed.annotation, DistanceRef::new(id, 1).into());
     let node = state.node(id).unwrap();
     assert!(Arc::ptr_eq(&node.edited().base, &base_before));
     assert!(node.history.is_dirty());
     assert_eq!(stated_of(&state, id, 1), 3.5);
-    assert_eq!(state.focused_measurement_label(id), Some("distance #1"));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 1))
-    );
+    assert_eq!(state.focused_distance_label(id), Some("distance #1"));
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     assert!(state
         .action_log
         .entries()
@@ -307,17 +295,14 @@ fn a_commit_replaces_the_row_and_an_undo_restores_it() {
 fn a_commit_that_changes_nothing_pushes_no_version() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state.selected_annotation = None;
     let before = version_count(&state, id);
-    let committed = state.commit_bench_measurement(id, "distance #0").unwrap();
+    let committed = state.commit_bench_annotation(id, "distance #0").unwrap();
     assert!(!committed.changed);
     assert_eq!(version_count(&state, id), before);
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 0))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 0)));
     assert!(state
         .action_log
         .entries()
@@ -331,18 +316,18 @@ fn a_commit_that_changes_nothing_pushes_no_version() {
 fn the_commit_refusal_is_the_button_s() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
-    assert_eq!(state.measurement_commit_refusal(id, "distance #0"), None);
+    assert_eq!(state.annotation_commit_refusal(id, "distance #0"), None);
     edit_item(&mut state, id, "distance #0", |m| {
         let EditableMeasurementBody::Distance(d) = &mut m.body;
         d.endpoints[1] = None;
     });
-    assert_eq!(state.measurement_commit_refusal(id, "distance #0"), None);
+    assert_eq!(state.annotation_commit_refusal(id, "distance #0"), None);
     edit_item(&mut state, id, "distance #0", |m| m.label = " ".into());
-    let greyed = state.measurement_commit_refusal(id, "distance #0");
+    let greyed = state.annotation_commit_refusal(id, "distance #0");
     let refused = state
-        .commit_bench_measurement(id, "distance #0")
+        .commit_bench_annotation(id, "distance #0")
         .unwrap_err();
     assert_eq!(greyed, Some(refused.clone()));
     assert_eq!(
@@ -354,8 +339,8 @@ fn the_commit_refusal_is_the_button_s() {
         .unwrap();
     let track = state.focused_track_label(id).unwrap().to_string();
     assert_eq!(
-        state.commit_bench_measurement(id, &track),
-        Err(super::not_a_measurement(&track))
+        state.commit_bench_annotation(id, &track),
+        Err(format!("{track} is a track, not an annotation."))
     );
 }
 
@@ -377,27 +362,27 @@ fn a_view_only_bench_takes_a_measurement_and_refuses_its_commit() {
         recon,
     ));
     let sentence = state
-        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementCommit)
+        .bench_view_only_refusal(id, ViewOnlyStep::AnnotationCommit)
         .expect("view-only");
     assert!(
-        sentence.ends_with(", then commit the measurement again."),
+        sentence.ends_with(", then commit the annotation again."),
         "{sentence}"
     );
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     assert_eq!(
-        state.commit_bench_measurement(id, "distance #0"),
+        state.commit_bench_annotation(id, "distance #0"),
         Err(sentence.clone())
     );
     assert_eq!(
-        state.measurement_commit_refusal(id, "distance #0"),
+        state.annotation_commit_refusal(id, "distance #0"),
         Some(sentence)
     );
     state
         .rename_bench_item(id, "distance #0", "ear width")
         .unwrap();
-    assert_eq!(state.focused_measurement_label(id), Some("ear width"));
+    assert_eq!(state.focused_distance_label(id), Some("ear width"));
     state.discard_bench_item(id, "ear width").unwrap();
     assert!(state.bench(id).unwrap().is_empty());
     assert_eq!(state.focused_item(), None);
@@ -408,7 +393,7 @@ fn a_view_only_bench_takes_a_measurement_and_refuses_its_commit() {
 fn an_item_endpoint_click_selects_its_image_and_the_endpoint() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     state.select_item_vertex(id, EndpointSide::B.index());
     assert_eq!(state.selected_image, Some(ImageRef::new(id, 1)));
@@ -416,7 +401,7 @@ fn an_item_endpoint_click_selects_its_image_and_the_endpoint() {
         state.selected_annotation_vertex(),
         Some(EndpointSide::B.index())
     );
-    assert_eq!(state.focused_measurement_label(id), Some("distance #1"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #1"));
 }
 
 /// An undo of a measurement delete puts the selection back on the measurement
@@ -425,47 +410,27 @@ fn an_item_endpoint_click_selects_its_image_and_the_endpoint() {
 #[test]
 fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
     let (mut state, id) = measured_state(Some("m"));
-    state.select_annotation(MeasurementRef::distance(id, 2));
-    state
-        .delete_measurement(MeasurementRef::distance(id, 1))
-        .unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 1))
-    );
+    state.select_annotation(DistanceRef::new(id, 2));
+    state.delete_annotation(DistanceRef::new(id, 1)).unwrap();
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     state.undo(id).unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 2))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
     state.redo(id).unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 1))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));
     // Undo the delete again, then delete image 1, which drops rows 1 and 4.
     state.undo(id).unwrap();
-    state.select_annotation(MeasurementRef::distance(id, 3));
+    state.select_annotation(DistanceRef::new(id, 3));
     state.delete_image(ImageRef::new(id, 1)).unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 2))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
     state.undo(id).unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 3))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 3)));
     state.redo(id).unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 2))
-    );
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
     // A selected row the redone step drops is cleared.
     state.undo(id).unwrap();
-    state.select_annotation(MeasurementRef::distance(id, 4));
+    state.select_annotation(DistanceRef::new(id, 4));
     state.redo(id).unwrap();
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.selected_distance(), None);
 }
 
 /// A double-click on a Bench row raises the item's panel beside the Scene
@@ -476,7 +441,7 @@ fn a_bench_row_s_double_click_never_covers_the_scene_tree() {
     use crate::dock::Tab;
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state
         .put_point_on_bench(PointRef::new(id, 0), None)
@@ -504,33 +469,25 @@ fn a_bench_row_s_double_click_never_covers_the_scene_tree() {
 fn undo_and_redo_reselect_a_focused_item_s_origin() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 3))
+        .put_annotation_on_bench(DistanceRef::new(id, 3))
         .unwrap();
-    state
-        .delete_measurement(MeasurementRef::distance(id, 3))
-        .unwrap();
-    assert_eq!(state.selected_measurement(), None);
+    state.delete_annotation(DistanceRef::new(id, 3)).unwrap();
+    assert_eq!(state.selected_distance(), None);
     state.undo(id).unwrap();
-    assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 3))
-    );
+    assert_eq!(state.focused_distance_label(id), Some("distance #3"));
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 3)));
 
     // The delete again, then a commit that appends the row as row 4.
     state.redo(id).unwrap();
-    assert_eq!(state.selected_measurement(), None);
-    let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
-    assert_eq!(committed.measurement, MeasurementRef::distance(id, 4));
+    assert_eq!(state.selected_distance(), None);
+    let committed = state.commit_bench_annotation(id, "distance #3").unwrap();
+    assert_eq!(committed.annotation, DistanceRef::new(id, 4).into());
     state.undo(id).unwrap();
     // The version before the commit holds four rows, so nothing is selected.
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.selected_distance(), None);
     state.redo(id).unwrap();
-    assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 4))
-    );
+    assert_eq!(state.focused_distance_label(id), Some("distance #3"));
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 4)));
 }
 
 /// A selection the person cleared while a measurement item stays focused
@@ -540,20 +497,15 @@ fn undo_and_redo_reselect_a_focused_item_s_origin() {
 fn a_cleared_selection_stays_cleared_across_an_undo() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 3))
+        .put_annotation_on_bench(DistanceRef::new(id, 3))
         .unwrap();
-    state
-        .delete_measurement(MeasurementRef::distance(id, 0))
-        .unwrap();
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 2))
-    );
+    state.delete_annotation(DistanceRef::new(id, 0)).unwrap();
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
     state.clear_selection();
-    assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #3"));
     state.undo(id).unwrap();
-    assert_eq!(state.selected_measurement(), None);
-    assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
+    assert_eq!(state.selected_distance(), None);
+    assert_eq!(state.focused_distance_label(id), Some("distance #3"));
 }
 
 // ---- Setting the label and the stated distance ----------------------------
@@ -594,9 +546,9 @@ fn view_only_state() -> (AppState, ReconId) {
 fn setting_the_label_is_one_bench_step_and_undoes() {
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     let before = version_count(&state, id);
     let document = state
@@ -608,7 +560,7 @@ fn setting_the_label_is_one_bench_step_and_undoes() {
     let item_id = state.focused_item().unwrap().item;
     assert!(
         state
-            .set_bench_measurement_label(id, "distance #2", "paw width")
+            .set_bench_annotation_label(id, "distance #2", "paw width")
             .unwrap()
             .changed
     );
@@ -622,7 +574,9 @@ fn setting_the_label_is_one_bench_step_and_undoes() {
     assert!(!node.history.is_dirty());
     assert_eq!(item(&state, id, "distance #2").label, "paw width");
     assert_eq!(state.focused_item().unwrap().item, item_id);
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(rows[2].label, "bare pixel", "the stored row changed");
     assert!(last_row(&state)
         .0
@@ -637,12 +591,12 @@ fn setting_the_label_is_one_bench_step_and_undoes() {
 fn setting_the_label_it_has_is_no_step() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let before = version_count(&state, id);
     assert!(
         !state
-            .set_bench_measurement_label(id, "distance #0", "ear to ear")
+            .set_bench_annotation_label(id, "distance #0", "ear to ear")
             .unwrap()
             .changed
     );
@@ -666,13 +620,13 @@ fn setting_the_label_it_has_is_no_step() {
 fn setting_the_stated_distance_reads_the_unit_and_is_one_bench_step() {
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     let before = version_count(&state, id);
     let set = state
-        .set_bench_measurement_distance(id, "distance #2", "4.2 cm")
+        .set_bench_stated_distance(id, "distance #2", "4.2 cm")
         .unwrap();
     assert!(set.changed);
     assert_eq!(set.distance, (4.2, LengthUnit::Centimetre));
@@ -688,7 +642,7 @@ fn setting_the_stated_distance_reads_the_unit_and_is_one_bench_step() {
     assert_eq!(stated_of(&state, id, 2), 1.0, "the stored row changed");
     // A bare number is in the file's unit, metres here.
     let set = state
-        .set_bench_measurement_distance(id, "distance #2", "0.25")
+        .set_bench_stated_distance(id, "distance #2", "0.25")
         .unwrap();
     assert_eq!(set.distance, (0.25, LengthUnit::Metre));
     state.undo(id).unwrap();
@@ -702,9 +656,11 @@ fn setting_the_stated_distance_reads_the_unit_and_is_one_bench_step() {
         Some((1.0, LengthUnit::Metre))
     );
     state.redo(id).unwrap();
-    let committed = state.commit_bench_measurement(id, "distance #2").unwrap();
+    let committed = state.commit_bench_annotation(id, "distance #2").unwrap();
     assert!(committed.changed);
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(
         (rows[2].stated.map(|d| d as f32), rows[2].unit),
         (Some(4.2), LengthUnit::Centimetre)
@@ -718,23 +674,23 @@ fn setting_the_stated_distance_reads_the_unit_and_is_one_bench_step() {
 fn a_bare_number_takes_the_file_s_unit_or_metres() {
     let (mut state, id) = measured_state(None);
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     let set = state
-        .set_bench_measurement_distance(id, "distance #2", "3")
+        .set_bench_stated_distance(id, "distance #2", "3")
         .unwrap();
     assert_eq!(set.distance, (3.0, LengthUnit::Metre));
     let (mut state, id) = measured_state(Some("ft"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     let set = state
-        .set_bench_measurement_distance(id, "distance #2", "3")
+        .set_bench_stated_distance(id, "distance #2", "3")
         .unwrap();
     assert_eq!(set.distance, (3.0, LengthUnit::Foot));
     let before = version_count(&state, id);
     let again = state
-        .set_bench_measurement_distance(id, "distance #2", "3.0ft")
+        .set_bench_stated_distance(id, "distance #2", "3.0ft")
         .unwrap();
     assert!(!again.changed);
     assert_eq!(version_count(&state, id), before);
@@ -750,12 +706,12 @@ fn a_bare_number_takes_the_file_s_unit_or_metres() {
 fn a_stated_distance_that_does_not_read_is_refused_in_core_s_words() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let before = version_count(&state, id);
     assert_eq!(
         state
-            .set_bench_measurement_distance(id, "distance #0", "-2cm")
+            .set_bench_stated_distance(id, "distance #0", "-2cm")
             .map(|_| ()),
         Err(
             "Cannot set the stated distance of distance #0: the stated distance is -2, which \
@@ -765,7 +721,7 @@ fn a_stated_distance_that_does_not_read_is_refused_in_core_s_words() {
     );
     assert_eq!(
         state
-            .set_bench_measurement_distance(id, "distance #0", "12yd")
+            .set_bench_stated_distance(id, "distance #0", "12yd")
             .map(|_| ()),
         Err(
             "Cannot set the stated distance of distance #0: \"yd\" is not a unit: the units \
@@ -774,7 +730,7 @@ fn a_stated_distance_that_does_not_read_is_refused_in_core_s_words() {
         )
     );
     assert!(state
-        .set_bench_measurement_distance(id, "distance #0", "twelve")
+        .set_bench_stated_distance(id, "distance #0", "twelve")
         .unwrap_err()
         .contains("\"twelve\" is not a distance"));
     assert_eq!(version_count(&state, id), before);
@@ -792,7 +748,7 @@ fn both_steps_are_refused_while_busy_on_a_view_only_bench_and_for_a_track() {
     use crate::background::{Finished, Operation};
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     state
         .start_background_task(
@@ -804,12 +760,12 @@ fn both_steps_are_refused_while_busy_on_a_view_only_bench_and_for_a_track() {
     let busy = state.busy_refusal(id).expect("the task holds the node");
     let before = version_count(&state, id);
     assert_eq!(
-        state.set_bench_measurement_label(id, "distance #0", "x"),
+        state.set_bench_annotation_label(id, "distance #0", "x"),
         Err(busy.clone())
     );
     assert_eq!(
         state
-            .set_bench_measurement_distance(id, "distance #0", "1m")
+            .set_bench_stated_distance(id, "distance #0", "1m")
             .map(|_| ()),
         Err(busy)
     );
@@ -817,22 +773,22 @@ fn both_steps_are_refused_while_busy_on_a_view_only_bench_and_for_a_track() {
 
     let (mut state, id) = view_only_state();
     let sentence = state
-        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementEdit)
+        .bench_view_only_refusal(id, ViewOnlyStep::AnnotationEdit)
         .expect("view-only");
     assert!(
-        sentence.ends_with(", then edit the measurement again."),
+        sentence.ends_with(", then edit the annotation again."),
         "{sentence}"
     );
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     assert_eq!(
-        state.set_bench_measurement_label(id, "distance #0", "x"),
+        state.set_bench_annotation_label(id, "distance #0", "x"),
         Err(sentence.clone())
     );
     assert_eq!(
         state
-            .set_bench_measurement_distance(id, "distance #0", "1m")
+            .set_bench_stated_distance(id, "distance #0", "1m")
             .map(|_| ()),
         Err(sentence)
     );
@@ -844,8 +800,8 @@ fn both_steps_are_refused_while_busy_on_a_view_only_bench_and_for_a_track() {
         .unwrap();
     let track = state.focused_track_label(id).unwrap().to_string();
     assert_eq!(
-        state.set_bench_measurement_label(id, &track, "x"),
-        Err(super::not_a_measurement(&track))
+        state.set_bench_annotation_label(id, &track, "x"),
+        Err(format!("{track} is a track, not an annotation."))
     );
 }
 
@@ -882,12 +838,12 @@ fn offers_of_a(
 /// undone and redone. The same switch again is no step.
 #[test]
 fn switching_an_endpoint_is_one_bench_step_and_undoes() {
-    use crate::bench::measurement::EndpointMove;
+    use crate::bench::annotation::distance::EndpointMove;
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let before = version_count(&state, id);
     let was = endpoints_of(&state, id, "distance #1");
@@ -897,7 +853,7 @@ fn switching_an_endpoint_is_one_bench_step_and_undoes() {
     assert_eq!((view.point, view.image), (1, 1));
 
     let moved = state
-        .set_bench_measurement_endpoint(
+        .set_bench_distance_endpoint(
             id,
             "distance #1",
             EndpointSide::A,
@@ -917,20 +873,20 @@ fn switching_an_endpoint_is_one_bench_step_and_undoes() {
     let now = endpoints_of(&state, id, "distance #1");
     assert_eq!(now[0].map(|e| (e.image, e.pixel)), Some((1, view.pixel)));
     assert_eq!(now[1], was[1]);
-    let rows = crate::measurements::distance_rows(node.edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(node.edited().measurements());
     assert_eq!(
         rows[1].endpoints.map(|e| e.map(|e| e.image)),
         [Some(0), Some(1)],
         "the stored row changed"
     );
     let reading =
-        crate::measurements::item_reading(node.edited(), &item(&state, id, "distance #1"));
+        crate::annotations::distance::item_reading(node.edited(), &item(&state, id, "distance #1"));
     let a = reading.endpoints[0].as_ref().unwrap().as_ref().unwrap();
     assert_eq!(a.chosen().point, 1);
     for c in a.chosen().patch_coords {
         assert!(c.abs() < 1e-4, "the texel moved: {c}");
     }
-    assert_eq!(state.focused_measurement_label(id), Some("distance #1"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #1"));
 
     state.undo(id).unwrap();
     assert_eq!(endpoints_of(&state, id, "distance #1"), was);
@@ -938,7 +894,7 @@ fn switching_an_endpoint_is_one_bench_step_and_undoes() {
     assert_eq!(endpoints_of(&state, id, "distance #1")[0].unwrap().image, 1);
 
     let again = state
-        .set_bench_measurement_endpoint(
+        .set_bench_distance_endpoint(
             id,
             "distance #1",
             EndpointSide::A,
@@ -965,16 +921,16 @@ fn switching_an_endpoint_is_one_bench_step_and_undoes() {
 /// image, are refused and push nothing.
 #[test]
 fn setting_an_endpoint_names_the_pixel_and_refuses_one_outside_the_image() {
-    use crate::bench::measurement::EndpointMove;
+    use crate::bench::annotation::distance::EndpointMove;
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     assert!(
         state
-            .set_bench_measurement_endpoint(
+            .set_bench_distance_endpoint(
                 id,
                 "distance #1",
                 EndpointSide::A,
@@ -995,7 +951,7 @@ fn setting_an_endpoint_names_the_pixel_and_refuses_one_outside_the_image() {
     });
     let before = version_count(&state, id);
     assert_eq!(
-        state.set_bench_measurement_endpoint(
+        state.set_bench_distance_endpoint(
             id,
             "distance #1",
             EndpointSide::B,
@@ -1010,7 +966,7 @@ fn setting_an_endpoint_names_the_pixel_and_refuses_one_outside_the_image() {
         )
     );
     assert_eq!(
-        state.set_bench_measurement_endpoint(
+        state.set_bench_distance_endpoint(
             id,
             "distance #1",
             EndpointSide::A,
@@ -1027,7 +983,7 @@ fn setting_an_endpoint_names_the_pixel_and_refuses_one_outside_the_image() {
     assert_eq!(version_count(&state, id), before);
     assert!(
         state
-            .set_bench_measurement_endpoint(
+            .set_bench_distance_endpoint(
                 id,
                 "distance #1",
                 EndpointSide::B,
@@ -1049,10 +1005,10 @@ fn setting_an_endpoint_names_the_pixel_and_refuses_one_outside_the_image() {
 #[test]
 fn moving_an_endpoint_is_refused_while_busy_and_on_a_view_only_bench() {
     use crate::background::{Finished, Operation};
-    use crate::bench::measurement::EndpointMove;
+    use crate::bench::annotation::distance::EndpointMove;
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     let view = offers_of_a(&state, id).remove(0);
     state
@@ -1064,7 +1020,7 @@ fn moving_an_endpoint_is_refused_while_busy_and_on_a_view_only_bench() {
         .expect("nothing else is running");
     let busy = state.busy_refusal(id).expect("the task holds the node");
     let switch = |state: &mut AppState, id| {
-        state.set_bench_measurement_endpoint(
+        state.set_bench_distance_endpoint(
             id,
             "distance #1",
             EndpointSide::A,
@@ -1077,14 +1033,14 @@ fn moving_an_endpoint_is_refused_while_busy_and_on_a_view_only_bench() {
 
     let (mut state, id) = view_only_state();
     let sentence = state
-        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementEdit)
+        .bench_view_only_refusal(id, ViewOnlyStep::AnnotationEdit)
         .expect("view-only");
     assert!(
-        sentence.ends_with(", then edit the measurement again."),
+        sentence.ends_with(", then edit the annotation again."),
         "{sentence}"
     );
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 1))
+        .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
     assert_eq!(switch(&mut state, id), Err(sentence));
     assert_eq!(endpoints_of(&state, id, "distance #1")[0].unwrap().image, 0);
@@ -1112,19 +1068,19 @@ fn keypoint_of(state: &AppState, id: ReconId, point: u32, k: usize) -> [f64; 2] 
 /// failed row in the entry's sentence, with no step.
 #[test]
 fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
-    use crate::measurements::fixture::referenced_state;
+    use crate::annotations::distance::fixture::referenced_state;
     use crate::state::edits::PointGesture;
     let (mut state, id) = referenced_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let from = crate::dock::Tab::Viewer3D;
     let before = version_count(&state, id);
     state.apply_point_gesture(
         PointGesture::SetEndpointHere(
-            crate::measurements::PointSpot::centre(PointRef::new(id, 0)),
+            crate::annotations::distance::PointSpot::centre(PointRef::new(id, 0)),
             EndpointSide::B,
         ),
         from,
@@ -1145,7 +1101,7 @@ fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
         "{label}"
     );
     assert_eq!(state.selected_point, Some(PointRef::new(id, 0)));
-    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
+    assert_eq!(state.focused_distance_label(id), Some("distance #0"));
     assert!(
         !state.node(id).unwrap().history.is_dirty(),
         "a bench step dirtied the node"
@@ -1157,7 +1113,7 @@ fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
     });
     state.apply_point_gesture(
         PointGesture::SetEndpointHere(
-            crate::measurements::PointSpot::centre(PointRef::new(id, 2)),
+            crate::annotations::distance::PointSpot::centre(PointRef::new(id, 2)),
             EndpointSide::A,
         ),
         from,
@@ -1179,7 +1135,7 @@ fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
     let before = version_count(&state, id);
     state.apply_point_gesture(
         PointGesture::SetEndpointHere(
-            crate::measurements::PointSpot::centre(PointRef::new(id, 1)),
+            crate::annotations::distance::PointSpot::centre(PointRef::new(id, 1)),
             EndpointSide::A,
         ),
         from,
@@ -1188,7 +1144,7 @@ fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
     assert_eq!(
         last_row(&state),
         (
-            crate::measurements::NO_REFERENCE_FOR_PIXEL.to_string(),
+            crate::annotations::distance::NO_REFERENCE_FOR_PIXEL.to_string(),
             true
         )
     );
@@ -1200,8 +1156,8 @@ fn the_point_menu_sets_an_endpoint_to_the_point_s_reference_pixel() {
 /// node and a view-only bench.
 #[test]
 fn the_endpoint_target_is_the_focused_measurement_with_its_refusals() {
+    use crate::annotations::distance::fixture::referenced_reconstruction;
     use crate::background::{Finished, Operation};
-    use crate::measurements::fixture::referenced_reconstruction;
     let (mut state, id) = measured_state(Some("m"));
     assert_eq!(state.endpoint_target(), None);
     let other = state.append_node(SceneNode::from_path(
@@ -1209,7 +1165,7 @@ fn the_endpoint_target_is_the_focused_measurement_with_its_refusals() {
         referenced_reconstruction(Some("m")),
     ));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     let target = state.endpoint_target().expect("a measurement is focused");
     assert_eq!((target.node, target.item.as_str()), (id, "distance #0"));
@@ -1227,7 +1183,7 @@ fn the_endpoint_target_is_the_focused_measurement_with_its_refusals() {
     assert_eq!(
         target.at_point(
             &state.scene,
-            crate::measurements::PointSpot::centre(PointRef::new(other, 0))
+            crate::annotations::distance::PointSpot::centre(PointRef::new(other, 0))
         ),
         Err(target.refusal_on(other).unwrap())
     );
@@ -1243,14 +1199,14 @@ fn the_endpoint_target_is_the_focused_measurement_with_its_refusals() {
 
     let (mut state, id) = view_only_state();
     let sentence = state
-        .bench_view_only_refusal(id, ViewOnlyStep::MeasurementEdit)
+        .bench_view_only_refusal(id, ViewOnlyStep::AnnotationEdit)
         .expect("view-only");
     assert!(
-        sentence.ends_with(", then edit the measurement again."),
+        sentence.ends_with(", then edit the annotation again."),
         "{sentence}"
     );
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(DistanceRef::new(id, 0))
         .unwrap();
     assert_eq!(
         state.endpoint_target().unwrap().refusal_on(id),
@@ -1303,8 +1259,8 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
     use crate::dock::Tab;
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
-    state.select_annotation(MeasurementRef::distance(id, 1));
+    state.annotation_auto_commit = false;
+    state.select_annotation(DistanceRef::new(id, 1));
     state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.start_measurement_here(ImageRef::new(id, 1), [141.6, 198.4], Tab::ImageDetail);
@@ -1327,8 +1283,8 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
         "{}",
         row.text
     );
-    assert_eq!(state.focused_measurement_label(id), Some(label));
-    assert_eq!(state.selected_measurement(), None);
+    assert_eq!(state.focused_distance_label(id), Some(label));
+    assert_eq!(state.selected_distance(), None);
     assert_eq!(state.selected_recon, Some(id));
     let held = item(&state, id, label);
     assert_eq!(held.origin, None);
@@ -1349,16 +1305,16 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
         .unwrap();
     state.start_measurement_here(ImageRef::new(id, 1), [142.4, 197.6], Tab::ImageDetail);
     let second = format!("{label} (2)");
-    assert_eq!(state.focused_measurement_label(id), Some(second.as_str()));
+    assert_eq!(state.focused_distance_label(id), Some(second.as_str()));
     assert_eq!(
         version_label(&state, id),
         format!("Put {second} on the bench")
     );
 
     state.undo(id).unwrap();
-    assert!(state.bench_measurement(id, &second).is_none());
+    assert!(state.bench_distance(id, &second).is_none());
     assert_eq!(state.focused_item(), None);
-    assert!(state.bench_measurement(id, label).is_some());
+    assert!(state.bench_distance(id, label).is_some());
 }
 
 /// The raise is beside the panel the gesture was made in (G9): with
@@ -1369,20 +1325,20 @@ fn new_measurement_never_covers_the_panel_it_was_chosen_in() {
     use crate::dock::Tab;
     use crate::state::edits::PointGesture;
     for from in [Tab::ImageDetail, Tab::Viewer3D] {
-        let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+        let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
         docked_behind(&mut state, Tab::AnnotationView, from);
         match from {
             Tab::ImageDetail => {
                 state.start_measurement_here(ImageRef::new(id, 0), [10.0, 10.0], from)
             }
             _ => state.apply_point_gesture(
-                PointGesture::NewMeasurementHere(crate::measurements::PointSpot::centre(
+                PointGesture::NewMeasurementHere(crate::annotations::distance::PointSpot::centre(
                     PointRef::new(id, 0),
                 )),
                 from,
             ),
         }
-        assert!(state.focused_measurement_label(id).is_some(), "{from:?}");
+        assert!(state.focused_distance_label(id).is_some(), "{from:?}");
         assert!(state.panel_is_in_front(from), "{from:?}");
         assert!(!state.panel_is_in_front(Tab::AnnotationView), "{from:?}");
     }
@@ -1394,16 +1350,16 @@ fn new_measurement_never_covers_the_panel_it_was_chosen_in() {
 /// sentence, with no version and nothing raised.
 #[test]
 fn new_measurement_from_a_point_starts_at_its_reference_pixel() {
+    use crate::annotations::distance::fixture::referenced_state;
     use crate::dock::Tab;
-    use crate::measurements::fixture::referenced_state;
     use crate::state::edits::PointGesture;
     let (mut state, id) = referenced_state(Some("m"));
     state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.apply_point_gesture(
-        PointGesture::NewMeasurementHere(crate::measurements::PointSpot::centre(PointRef::new(
-            id, 0,
-        ))),
+        PointGesture::NewMeasurementHere(crate::annotations::distance::PointSpot::centre(
+            PointRef::new(id, 0),
+        )),
         Tab::Viewer3D,
     );
     assert_eq!(version_count(&state, id), before + 1);
@@ -1415,7 +1371,7 @@ fn new_measurement_from_a_point_starts_at_its_reference_pixel() {
         pixel[0].round() as i64,
         pixel[1].round() as i64
     );
-    assert_eq!(state.focused_measurement_label(id), Some(label.as_str()));
+    assert_eq!(state.focused_distance_label(id), Some(label.as_str()));
     let held = endpoints_of(&state, id, &label);
     assert_eq!(held[0].map(|e| (e.image, e.pixel)), Some((1, pixel)));
     assert_eq!(held[1], None);
@@ -1424,16 +1380,16 @@ fn new_measurement_from_a_point_starts_at_its_reference_pixel() {
     state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.apply_point_gesture(
-        PointGesture::NewMeasurementHere(crate::measurements::PointSpot::centre(PointRef::new(
-            id, 1,
-        ))),
+        PointGesture::NewMeasurementHere(crate::annotations::distance::PointSpot::centre(
+            PointRef::new(id, 1),
+        )),
         Tab::Viewer3D,
     );
     assert_eq!(version_count(&state, id), before);
     assert_eq!(
         last_row(&state),
         (
-            crate::measurements::NO_REFERENCE_FOR_PIXEL.to_string(),
+            crate::annotations::distance::NO_REFERENCE_FOR_PIXEL.to_string(),
             true
         )
     );
@@ -1463,9 +1419,9 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
     assert_eq!(
         state.measurement_start().at_point(
             &state.scene,
-            crate::measurements::PointSpot::centre(PointRef::new(id, 1))
+            crate::annotations::distance::PointSpot::centre(PointRef::new(id, 1))
         ),
-        Err(crate::measurements::NO_REFERENCE_FOR_PIXEL.to_string())
+        Err(crate::annotations::distance::NO_REFERENCE_FOR_PIXEL.to_string())
     );
     state
         .start_background_task(
@@ -1483,7 +1439,7 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
     assert_eq!(
         state.measurement_start().at_point(
             &state.scene,
-            crate::measurements::PointSpot::centre(PointRef::new(id, 1))
+            crate::annotations::distance::PointSpot::centre(PointRef::new(id, 1))
         ),
         Err(busy)
     );
@@ -1504,7 +1460,7 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
     assert_eq!(
         state.measurement_start().at_point(
             &state.scene,
-            crate::measurements::PointSpot::centre(PointRef::new(id, 0))
+            crate::annotations::distance::PointSpot::centre(PointRef::new(id, 0))
         ),
         Err(sentence)
     );
@@ -1518,20 +1474,24 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
 /// is refused.
 #[test]
 fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
-    use crate::bench::measurement::EndpointSet;
+    use crate::bench::annotation::distance::EndpointSet;
     let (mut state, id) = measured_state(Some("m"));
     // Auto-Commit cleared: each step stays on the bench until a commit.
-    state.measurement_auto_commit = false;
+    state.annotation_auto_commit = false;
     let label = state
         .start_measurement(ImageRef::new(id, 0), [100.0, 50.0])
         .unwrap()
         .label;
-    let stored =
-        crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements()).len();
-    assert_eq!(state.measurement_commit_refusal(id, &label), None);
-    let bare = state.commit_bench_measurement(id, &label).unwrap();
-    assert_eq!(bare.measurement, MeasurementRef::distance(id, stored));
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let stored = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    )
+    .len();
+    assert_eq!(state.annotation_commit_refusal(id, &label), None);
+    let bare = state.commit_bench_annotation(id, &label).unwrap();
+    assert_eq!(bare.annotation, DistanceRef::new(id, stored).into());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(rows[stored].endpoint(EndpointSide::B), None);
     assert_eq!(rows[stored].stated, None);
     assert_eq!(rows[stored].label, "measurement 1");
@@ -1550,7 +1510,7 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
     ] {
         assert_eq!(
             state
-                .set_bench_measurement_label(id, &label, bad)
+                .set_bench_annotation_label(id, &label, bad)
                 .unwrap_err(),
             format!("Cannot set the label of {label}: {why}.")
         );
@@ -1568,44 +1528,48 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
         version_label(&state, id),
         format!("Set endpoint B of {label} to image_001.jpg (300.0, 200.5)")
     );
-    assert_eq!(state.measurement_commit_refusal(id, &label), None);
+    assert_eq!(state.annotation_commit_refusal(id, &label), None);
     state
-        .set_bench_measurement_distance(id, &label, "42 cm")
+        .set_bench_stated_distance(id, &label, "42 cm")
         .unwrap();
     state
-        .set_bench_measurement_label(id, &label, "door width")
+        .set_bench_annotation_label(id, &label, "door width")
         .unwrap();
-    assert_eq!(state.measurement_commit_refusal(id, &label), None);
+    assert_eq!(state.annotation_commit_refusal(id, &label), None);
     let before = version_count(&state, id);
-    let committed = state.commit_bench_measurement(id, &label).unwrap();
+    let committed = state.commit_bench_annotation(id, &label).unwrap();
     assert!(!committed.replaced);
-    assert_eq!(committed.measurement, MeasurementRef::distance(id, stored));
+    assert_eq!(committed.annotation, DistanceRef::new(id, stored).into());
     assert_eq!(version_count(&state, id), before + 1);
     let node_label = state.node(id).unwrap().label.clone();
     assert_eq!(
         version_label(&state, id),
         format!("Added distance #{stored} in {node_label}")
     );
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(rows.len(), stored + 1);
     assert_eq!(rows[stored].label, "door width");
     assert_eq!(rows[stored].stated, Some(42.0));
     assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, stored))
+        state.selected_distance(),
+        Some(DistanceRef::new(id, stored))
     );
     assert!(state.node(id).unwrap().history.is_dirty());
 
     state.undo(id).unwrap();
-    let rows = crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements());
+    let rows = crate::annotations::distance::distance_rows(
+        state.node(id).unwrap().edited().measurements(),
+    );
     assert_eq!(rows.len(), stored);
 }
 
 // ---- Auto-Commit -----------------------------------------------------------
 
 /// The stored distance rows of the version `id` stands at.
-fn stored_rows(state: &AppState, id: ReconId) -> Vec<crate::measurements::DistanceRow> {
-    crate::measurements::distance_rows(state.node(id).unwrap().edited().measurements())
+fn stored_rows(state: &AppState, id: ReconId) -> Vec<crate::annotations::distance::DistanceRow> {
+    crate::annotations::distance::distance_rows(state.node(id).unwrap().edited().measurements())
 }
 
 /// The newest Action Log row's kind.
@@ -1616,7 +1580,7 @@ fn last_kind(state: &AppState) -> crate::action_log::Kind {
 /// Auto-Commit is ticked at launch.
 #[test]
 fn auto_commit_is_ticked_at_launch() {
-    assert!(AppState::new().measurement_auto_commit);
+    assert!(AppState::new().annotation_auto_commit);
 }
 
 /// With Auto-Commit ticked, each step on a measurement item and its commit
@@ -1627,22 +1591,23 @@ fn auto_commit_is_ticked_at_launch() {
 #[test]
 fn with_auto_commit_each_step_and_its_commit_are_one_version() {
     use crate::action_log::Kind;
-    use crate::bench::measurement::{AutoCommit, EndpointMove, MeasurementCommitted};
+    use crate::bench::annotation::distance::EndpointMove;
+    use crate::bench::annotation::{AnnotationCommitted, AutoCommit};
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     let was = stored_rows(&state, id);
     let item_was = item(&state, id, "distance #2");
     let before = version_count(&state, id);
-    let committed = AutoCommit::Committed(MeasurementCommitted {
-        measurement: MeasurementRef::distance(id, 2),
+    let committed = AutoCommit::Committed(AnnotationCommitted {
+        annotation: DistanceRef::new(id, 2).into(),
         replaced: true,
         changed: true,
     });
 
     let step = state
-        .set_bench_measurement_label(id, "distance #2", "paw width")
+        .set_bench_annotation_label(id, "distance #2", "paw width")
         .unwrap();
     assert!(step.changed);
     assert_eq!(step.commit, committed);
@@ -1657,7 +1622,7 @@ fn with_auto_commit_each_step_and_its_commit_are_one_version() {
     assert_eq!(origin_row(&state, id, "distance #2"), Some(2));
 
     let set = state
-        .set_bench_measurement_distance(id, "distance #2", "42 cm")
+        .set_bench_stated_distance(id, "distance #2", "42 cm")
         .unwrap();
     assert_eq!(set.commit, committed);
     assert_eq!(
@@ -1668,7 +1633,7 @@ fn with_auto_commit_each_step_and_its_commit_are_one_version() {
     assert_eq!((row.stated, row.unit), (Some(42.0), LengthUnit::Centimetre));
 
     let moved = state
-        .set_bench_measurement_endpoint(
+        .set_bench_distance_endpoint(
             id,
             "distance #2",
             EndpointSide::B,
@@ -1683,11 +1648,8 @@ fn with_auto_commit_each_step_and_its_commit_are_one_version() {
         .endpoint(EndpointSide::B)
         .unwrap();
     assert_eq!((b.image, b.pixel), (1, [300.0, 200.5]));
-    assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, 2))
-    );
+    assert_eq!(state.focused_distance_label(id), Some("distance #2"));
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 2)));
 
     // One undo takes back the endpoint on the bench and in the row.
     state.undo(id).unwrap();
@@ -1719,7 +1681,7 @@ fn with_auto_commit_each_step_and_its_commit_are_one_version() {
 /// row.
 #[test]
 fn with_auto_commit_a_new_measurement_appends_its_row() {
-    use crate::bench::measurement::{AutoCommit, MeasurementCommitted};
+    use crate::bench::annotation::{AnnotationCommitted, AutoCommit};
     let (mut state, id) = measured_state(Some("m"));
     let stored = stored_rows(&state, id).len();
     let before = version_count(&state, id);
@@ -1729,7 +1691,7 @@ fn with_auto_commit_a_new_measurement_appends_its_row() {
         crate::dock::Tab::ImageDetail,
     );
     let label = "distance from image_000@100,50";
-    assert_eq!(state.focused_measurement_label(id), Some(label));
+    assert_eq!(state.focused_distance_label(id), Some(label));
     assert_eq!(version_count(&state, id), before + 1);
     assert_eq!(
         version_label(&state, id),
@@ -1740,16 +1702,14 @@ fn with_auto_commit_a_new_measurement_appends_its_row() {
     assert_eq!(rows[stored].label, "measurement 1");
     assert_eq!(rows[stored].endpoint(EndpointSide::B), None);
     assert_eq!(origin_row(&state, id, label), Some(stored as u32));
-    let row = MeasurementRef::distance(id, stored);
-    assert_eq!(state.selected_measurement(), Some(row));
+    let row = DistanceRef::new(id, stored);
+    assert_eq!(state.selected_distance(), Some(row));
 
-    let set = state
-        .set_bench_measurement_distance(id, label, "42 cm")
-        .unwrap();
+    let set = state.set_bench_stated_distance(id, label, "42 cm").unwrap();
     assert_eq!(
         set.commit,
-        AutoCommit::Committed(MeasurementCommitted {
-            measurement: row,
+        AutoCommit::Committed(AnnotationCommitted {
+            annotation: row.into(),
             replaced: true,
             changed: true,
         })
@@ -1759,15 +1719,15 @@ fn with_auto_commit_a_new_measurement_appends_its_row() {
     state.undo(id).unwrap();
     state.undo(id).unwrap();
     assert_eq!(stored_rows(&state, id).len(), stored);
-    assert!(state.bench_measurement(id, label).is_none());
+    assert!(state.bench_distance(id, label).is_none());
 
     let started = state
         .start_measurement(ImageRef::new(id, 0), [100.0, 50.0])
         .unwrap();
     assert_eq!(
         started.commit,
-        AutoCommit::Committed(MeasurementCommitted {
-            measurement: row,
+        AutoCommit::Committed(AnnotationCommitted {
+            annotation: row.into(),
             replaced: false,
             changed: true,
         })
@@ -1780,16 +1740,16 @@ fn with_auto_commit_a_new_measurement_appends_its_row() {
 #[test]
 fn with_auto_commit_cleared_a_step_stays_on_the_bench() {
     use crate::action_log::Kind;
-    use crate::bench::measurement::AutoCommit;
+    use crate::bench::annotation::distance::AutoCommit;
     let (mut state, id) = measured_state(Some("m"));
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     let was = stored_rows(&state, id);
     let started = state
         .start_measurement(ImageRef::new(id, 0), [100.0, 50.0])
         .unwrap();
     assert_eq!(started.commit, AutoCommit::NotAsked);
     let step = state
-        .set_bench_measurement_label(id, &started.label, "paw width")
+        .set_bench_annotation_label(id, &started.label, "paw width")
         .unwrap();
     assert_eq!(step.commit, AutoCommit::NotAsked);
     assert_eq!(
@@ -1799,7 +1759,7 @@ fn with_auto_commit_cleared_a_step_stays_on_the_bench() {
     assert_eq!(last_kind(&state), Kind::Bench);
     assert_eq!(stored_rows(&state, id), was);
     assert!(!state.node(id).unwrap().history.is_dirty());
-    assert!(state.measurement_uncommitted(id, &started.label));
+    assert!(state.annotation_uncommitted(id, &started.label));
 }
 
 /// Ticking Auto-Commit writes its row and commits what the focused item
@@ -1808,30 +1768,30 @@ fn with_auto_commit_cleared_a_step_stays_on_the_bench() {
 #[test]
 fn ticking_auto_commit_commits_what_the_item_holds() {
     use crate::action_log::Kind;
-    use crate::bench::measurement::{FocusedCommitted, MeasurementCommitted};
+    use crate::bench::annotation::AnnotationCommitted;
     let (mut state, id) = measured_state(Some("m"));
     let rows = state.action_log.entries().count();
-    assert_eq!(state.set_measurement_auto_commit(true), None);
+    assert_eq!(state.set_annotation_auto_commit(true), None);
     assert_eq!(state.action_log.entries().count(), rows);
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     assert_eq!(last_row(&state), ("Auto-Commit off".to_string(), false));
     assert_eq!(last_kind(&state), Kind::Display);
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     state
-        .set_bench_measurement_label(id, "distance #2", "paw width")
+        .set_bench_annotation_label(id, "distance #2", "paw width")
         .unwrap();
-    assert!(state.measurement_uncommitted(id, "distance #2"));
+    assert!(state.annotation_uncommitted(id, "distance #2"));
     let before = version_count(&state, id);
 
     assert_eq!(
-        state.set_measurement_auto_commit(true),
-        Some(Ok(FocusedCommitted::Measurement(MeasurementCommitted {
-            measurement: MeasurementRef::distance(id, 2),
+        state.set_annotation_auto_commit(true),
+        Some(Ok(AnnotationCommitted {
+            annotation: DistanceRef::new(id, 2).into(),
             replaced: true,
             changed: true,
-        })))
+        }))
     );
     assert_eq!(version_count(&state, id), before + 1);
     assert_eq!(
@@ -1839,16 +1799,16 @@ fn ticking_auto_commit_commits_what_the_item_holds() {
         "Committed distance #2 in measured"
     );
     assert_eq!(stored_rows(&state, id)[2].label, "paw width");
-    assert!(!state.measurement_uncommitted(id, "distance #2"));
+    assert!(!state.annotation_uncommitted(id, "distance #2"));
     assert!(state
         .action_log
         .entries()
         .any(|e| e.text == "Auto-Commit on" && e.kind == Kind::Display));
 
     // Ticked over an item its row holds, nothing is committed.
-    state.set_measurement_auto_commit(false);
+    state.set_annotation_auto_commit(false);
     let before = version_count(&state, id);
-    assert_eq!(state.set_measurement_auto_commit(true), None);
+    assert_eq!(state.set_annotation_auto_commit(true), None);
     assert_eq!(version_count(&state, id), before);
 }
 
@@ -1859,12 +1819,12 @@ fn ticking_auto_commit_commits_what_the_item_holds() {
 /// back to its row is pushed alone and names the row.
 #[test]
 fn a_refused_commit_leaves_the_step_on_the_bench() {
-    use crate::bench::measurement::AutoCommit;
+    use crate::bench::annotation::distance::AutoCommit;
     use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
     use crate::scene::CameraRef;
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     state
         .open_camera_model_proposal(CameraRef::new(id, 0), None)
@@ -1873,13 +1833,13 @@ fn a_refused_commit_leaves_the_step_on_the_bench() {
     // the proposal stays open and steps on the bench are allowed.
     state.settle_camera_model_proposal_job();
     assert_eq!(
-        state.bench_edit_refusal(id, ViewOnlyStep::MeasurementEdit),
+        state.bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit),
         None
     );
     let was = stored_rows(&state, id);
     let before = version_count(&state, id);
     let step = state
-        .set_bench_measurement_label(id, "distance #2", "paw width")
+        .set_bench_annotation_label(id, "distance #2", "paw width")
         .unwrap();
     assert_eq!(
         step.commit,
@@ -1892,9 +1852,9 @@ fn a_refused_commit_leaves_the_step_on_the_bench() {
     );
     assert_eq!(stored_rows(&state, id), was);
     assert_eq!(item(&state, id, "distance #2").label, "paw width");
-    assert!(state.measurement_uncommitted(id, "distance #2"));
+    assert!(state.annotation_uncommitted(id, "distance #2"));
     assert_eq!(
-        state.measurement_commit_refusal(id, "distance #2"),
+        state.annotation_commit_refusal(id, "distance #2"),
         Some(PROPOSAL_OPEN_HINT.to_string())
     );
 
@@ -1904,12 +1864,12 @@ fn a_refused_commit_leaves_the_step_on_the_bench() {
     let back = was[2].label.clone();
     let before = version_count(&state, id);
     let step = state
-        .set_bench_measurement_label(id, "distance #2", &back)
+        .set_bench_annotation_label(id, "distance #2", &back)
         .unwrap();
     assert_eq!(
         step.commit,
-        AutoCommit::Committed(crate::bench::measurement::MeasurementCommitted {
-            measurement: MeasurementRef::distance(id, 2),
+        AutoCommit::Committed(crate::bench::annotation::AnnotationCommitted {
+            annotation: DistanceRef::new(id, 2).into(),
             replaced: true,
             changed: false,
         })
@@ -1922,11 +1882,11 @@ fn a_refused_commit_leaves_the_step_on_the_bench() {
     assert_eq!(stored_rows(&state, id), was);
 
     let set = state
-        .set_bench_measurement_distance(id, "distance #2", "42 cm")
+        .set_bench_stated_distance(id, "distance #2", "42 cm")
         .unwrap();
     assert!(set.commit.committed().is_some());
     assert_eq!(stored_rows(&state, id)[2].label, back);
-    assert!(!state.measurement_uncommitted(id, "distance #2"));
+    assert!(!state.annotation_uncommitted(id, "distance #2"));
 }
 
 /// With Auto-Commit ticked, deleting an item's row leaves it with none, and
@@ -1936,27 +1896,22 @@ fn a_refused_commit_leaves_the_step_on_the_bench() {
 fn with_auto_commit_a_step_adds_a_deleted_row_back_and_a_discard_keeps_it() {
     let (mut state, id) = measured_state(Some("m"));
     state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 2))
+        .put_annotation_on_bench(DistanceRef::new(id, 2))
         .unwrap();
     state
-        .set_bench_measurement_label(id, "distance #2", "paw width")
+        .set_bench_annotation_label(id, "distance #2", "paw width")
         .unwrap();
-    state
-        .delete_measurement(MeasurementRef::distance(id, 2))
-        .unwrap();
+    state.delete_annotation(DistanceRef::new(id, 2)).unwrap();
     let count = stored_rows(&state, id).len();
     assert_eq!(origin_row(&state, id, "distance #2"), None);
-    assert!(state.measurement_uncommitted(id, "distance #2"));
+    assert!(state.annotation_uncommitted(id, "distance #2"));
     let step = state
-        .set_bench_measurement_distance(id, "distance #2", "42 cm")
+        .set_bench_stated_distance(id, "distance #2", "42 cm")
         .unwrap();
     let done = step.commit.committed().expect("committed");
     assert!(!done.replaced);
-    assert_eq!(done.measurement, MeasurementRef::distance(id, count));
-    assert_eq!(
-        state.selected_measurement(),
-        Some(MeasurementRef::distance(id, count))
-    );
+    assert_eq!(done.annotation, DistanceRef::new(id, count).into());
+    assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, count)));
     assert!(
         version_label(&state, id).ends_with(&format!("and added distance #{count} in measured"))
     );
@@ -1965,6 +1920,6 @@ fn with_auto_commit_a_step_adds_a_deleted_row_back_and_a_discard_keeps_it() {
     assert_eq!(rows[count].label, "paw width");
 
     state.discard_bench_item(id, "distance #2").unwrap();
-    assert!(state.bench_measurement(id, "distance #2").is_none());
+    assert!(state.bench_distance(id, "distance #2").is_none());
     assert_eq!(stored_rows(&state, id), rows);
 }

@@ -4,7 +4,7 @@
 //! The JSON the read tools emit, and the blocks the write tools echo back.
 //!
 //! Every shape an agent sees is built here, once. Several tools return the same
-//! block — all seven selection tools return [`selection`], `get_scene` and
+//! block — all six selection tools return [`selection`], `get_scene` and
 //! `open_reconstruction` both return a [`reconstruction`] entry — and a block
 //! that two tools rendered separately would eventually disagree with itself
 //! about a field name, which is the drift the wire vocabulary exists to
@@ -114,10 +114,8 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // The unit the *view* is in is the view block's, since the display
         // transform can draw this node at another scale.
         "world_space_unit": recon.metadata.world_space_unit,
-        // How many measurements of each kind the version on screen stores,
-        // which list_measurements lists.
-        "measurement_counts": super::measurements::counts(node.edited()),
-        // The same for the stored annotations, which list_annotations lists.
+        // How many annotations of each kind the version on screen stores,
+        // which list_annotations lists.
         "annotation_counts": super::annotations::counts(node.edited()),
         "transformed": node.has_transform(),
         // The display transform in force, always present and reading as the
@@ -212,7 +210,7 @@ fn tint_name(node: &SceneNode) -> Option<String> {
     }
 }
 
-/// The `selection` block, which all seven selection tools return and `get_scene`
+/// The `selection` block, which all six selection tools return and `get_scene`
 /// embeds.
 ///
 /// Each of the three finer selections is rendered whole rather than as a bare
@@ -245,7 +243,7 @@ pub(super) fn selection(state: &AppState) -> Value {
         // at that index within its kind's rows.
         "annotation": state.selected_annotation.map(|annotation| json!({
             "reconstruction_label": label_of(state, annotation.recon()),
-            "annotation_kind": annotation.kind_name(),
+            "annotation_kind": annotation.kind().name(),
             "annotation_index": annotation.index(),
         })),
         // The selected vertex of the focused annotation item, or of

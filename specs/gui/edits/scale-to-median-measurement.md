@@ -243,7 +243,7 @@ Everything that caches what the scale changes is keyed on what the version
 changes. The node's measurement readings and a measurement item's live readings
 are keyed by the document serial, so they are resolved again for the new
 version and found again for the old one after an undo. Annotation View, the
-Scene tree's Measurements rows and the wire read those. The 3D view's and Image
+Scene tree's rows of distances and the wire read those. The 3D view's and Image
 Detail's measurement layers are keyed by the document serial and the display
 transform, so they are built again. The GPU bundle sees a new base by pointer
 and re-uploads it, as after the bake. The panels' own caches (`forget_recon`)
@@ -326,7 +326,7 @@ on the entry put it up for a screenshot.
 ## Testing
 
 `sfm-explorer` lib tests, headless, on the measurement fixture
-([measurements/fixture.rs](../../../crates/sfm-explorer/src/measurements/fixture.rs)),
+([annotations/distance/fixture.rs](../../../crates/sfm-explorer/src/annotations/distance/fixture.rs)),
 whose three usable measurements imply 1.02 m, 1.02 m and 1.2 m per scene unit,
 with one endpoint refused and one at infinity:
 
@@ -369,7 +369,7 @@ with one endpoint refused and one at infinity:
   under `Bake Transform`, reporting the node it was opened on while another is
   selected; greyed with its reason as hover text with no measurement, with no
   usable measurement, on a busy node and under a camera model proposal.
-- **MCP** (`mcp/tests/measurements.rs`): the read's factor, statistics,
+- **MCP** (`mcp/tests/annotations/distance.rs`): the read's factor, statistics,
   factors and exclusions, its default unit, the write as one edit after which
   the read gives 1, and the refusal of a node with no measurement in the menu's
   words, with the read's `refusal` the same; and the write leaves the 3D

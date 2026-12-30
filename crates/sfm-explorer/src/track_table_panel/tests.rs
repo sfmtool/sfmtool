@@ -1364,11 +1364,11 @@ fn a_right_click_on_a_row_opens_the_point_menu_and_selects_nothing() {
 /// 3D view's menu offers them on: it has a reference pixel.
 #[test]
 fn the_row_menu_never_offers_the_measurement_entries() {
-    use crate::measurements::PointSpot;
+    use crate::annotations::distance::PointSpot;
     use crate::save_patch::SAVE_PATCH_LABEL;
     use crate::viewer_3d::{EDIT_ON_BENCH_LABEL, RETRIANGULATE_POINT_LABEL};
 
-    let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
+    let (mut state, id) = crate::annotations::distance::fixture::referenced_state(Some("m"));
     state.select_recon(id);
     let (ctx, mut panel) = shown(&mut state);
     let &(point, rect) = panel.drawn().first().expect("a row is drawn");
@@ -1399,7 +1399,7 @@ fn the_row_menu_never_offers_the_measurement_entries() {
     };
     frame_with(&ctx, &mut panel, &mut state, vec![escape]);
     state
-        .put_measurement_on_bench(crate::measurements::MeasurementRef::distance(id, 0))
+        .put_annotation_on_bench(crate::annotations::distance::DistanceRef::new(id, 0))
         .unwrap();
     assert!(
         state.endpoint_target().is_some(),
