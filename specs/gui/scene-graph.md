@@ -969,8 +969,8 @@ and its row within the edges; `AppState::selected_edge()` reads
 it as the selected edge, or none where a measurement is selected
 ([annotation-view.md](annotation-view.md) § "The selection"). A **click**
 on a row (G1) selects the edge and its reconstruction, and nothing
-more: no image of a vertex and no point. It replaces a selected measurement, so that measurement's row is drawn unselected and, with
-*Show all measurements* off, the views stop drawing its marks. The Action Log
+more: no image of a vertex and no point. It replaces a selected measurement,
+so that measurement's row is drawn unselected and, with *Show all measurements* off, the views stop drawing its marks. The Action Log
 takes one row, `Selected edge #1 in run_a`, and none for the measurement
 deselected. A focused track stays focused; a focused measurement item is
 unfocused, since no edge is its origin; and a focused edge item
@@ -1840,7 +1840,7 @@ when more than one is contributing:
 | **Image Browser** | Bound to the **selected** reconstruction; a small header names it, shown only once more than one file is loaded (with a single one it would be chrome in an already-short panel). Thumbnail cache guarded by the owning `ReconId` (fixing the count-only invalidation bug; index keys stay local since the strip only ever shows one reconstruction, so a recon switch drops the old textures instead of accumulating them). Animation and the color barcode are per-selected-recon. A thumbnail's right click opens the image menu for that image of the selected reconstruction. |
 | **Image Detail** | Selection-driven — works via `ImageRef` naturally. Its photograph tiles and overlay state are keyed by `ImageRef`. |
 | **Colour Model** | Follows the selected reconstruction ([colour-model-panel.md](colour-model-panel.md)). |
-| **Annotation View** | Follows the selected reconstruction and `AppState::selected_measurement()`, a `MeasurementRef` that names its node ([annotation-view.md](annotation-view.md)). |
+| **Annotation View** | Follows the selected reconstruction and `AppState::selected_annotation`, an `AnnotationRef` that names its node, and shows the focused annotation item while its *Edit* box is ticked ([annotation-view.md](annotation-view.md)). |
 | **Track View** | Selection-driven via `PointRef` in Viewed mode, and through the focused item, which names its node, in Edited mode. Its `pt3d_<hash>_<index>` IDs already embed the per-recon content hash, so displayed IDs are already unambiguous across files. Texture maps re-keyed by `ImageRef`. |
 
 Cross-panel selection semantics are otherwise untouched: clicking a frustum in

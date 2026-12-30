@@ -280,8 +280,9 @@ panels. Panels can be re-docked, reordered, and resized:
   copy-`pt3d_<hash>_<index>` and the Go to Point button that takes one back.
   With it ticked, the focused item and the steps that measure, fit and
   commit it.
-- **Annotation View** — Behind Track View. One stored measurement of the
-  selected reconstruction: each endpoint's photograph, pixel and crop, the
+- **Annotation View** — Behind Track View. One annotation of the selected
+  reconstruction, stored or on the bench. For an edge, a row per vertex; for a
+  distance measurement, each endpoint's photograph, pixel and crop, the
   point it resolves to, and the length the reconstruction gives it against the
   stated one ([annotation-view.md](annotation-view.md)).
 - **Image Browser** — Bottom strip (~20% height). Horizontally-scrollable

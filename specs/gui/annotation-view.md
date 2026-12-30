@@ -5,22 +5,22 @@ reconstruction. It has a **kind**, *distance* or *edge*, and **vertices**, the
 places marked ([GLOSSARY.md § "Annotations"](../GLOSSARY.md#annotations)). The
 **Annotation View** panel shows one, stored or on the bench.
 
-A measurement is an annotation whose kind states a real-world quantity. A distance measurement is a length, such as one taken with a tape
-measure, between its two vertices, the **endpoints**, each a pixel in one image. SfM Explorer
-shows these measurements so a person can see whether the reconstruction agrees
-with them. If the reconstruction has a physical unit, the question is how far
-off its distance is. If it has none, the question is what scale the
-measurement would give it. The Scene tree lists a reconstruction's
-measurements, one row each, and the panel shows one of
-them: where each endpoint sits in its photograph, which point of the
+A measurement is an annotation whose kind states a real-world quantity. A
+distance measurement is a length, such as one taken with a tape measure,
+between its two vertices, the **endpoints**, each a pixel in one image. SfM
+Explorer shows these measurements so a person can see whether the
+reconstruction agrees with them. If the reconstruction has a physical unit, the
+question is how far off its distance is. If it has none, the question is what
+scale the measurement would give it. The Scene tree lists a reconstruction's
+measurements, one row each, and the panel shows one of them: where each endpoint sits in its photograph, which point of the
 reconstruction it lands on and how that was decided, and what the
 reconstruction makes of the length between them. The 3D position of an
 endpoint comes from
 [core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md).
 
-An **edge** states no quantity and says only where something is: a polyline along an edge
-of the scene, each of its vertices a pixel in one image. The panel lists
-its vertices, and sets the label of, commits, renames or discards one that is
+An **edge** states no quantity and says only where something is: a polyline
+along an edge of the scene, each of its vertices a pixel in one image. The
+panel lists its vertices, and sets the label of, commits, renames or discards one that is
 on the bench (§ "The edge"). Image Detail draws the selected edge and the one
 being edited on the photograph, with the direction of the edge at each vertex
 and the sides that have a surface. On the one being edited a person drags a
@@ -357,10 +357,11 @@ The reference carries the kind because each kind's rows are numbered within
 their own subsection of the file, and a later kind would otherwise reuse the
 same indexes. A click on a Scene tree row or on a link in the panel's empty
 state goes through `AppState::click_annotation`, and a click on an endpoint
-block or a vertex row through `AppState::click_vertex`, the G1 path that tells a Ctrl-click
-from a click. Their click, and the `select_measurement` and `select_annotation`
-tools without and with their `vertex` argument, select through
-`AppState::select_annotation` and `AppState::select_vertex`, so the gestures and the wire cannot disagree:
+block or a vertex row through `AppState::click_vertex`, the G1 path that tells
+a Ctrl-click from a click. Their click, and the `select_measurement` and
+`select_annotation` tools without and with their `vertex` argument, select
+through `AppState::select_annotation` and `AppState::select_vertex`, so the
+gestures and the wire cannot disagree:
 
 ```rust
 // A row click.
@@ -1764,8 +1765,9 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
 - `get_measurement` gives one measurement whole: each endpoint's resolution
   with every candidate, or its refusal, the result, and the median line.
 - `select_measurement` selects a measurement as a row click does, and, naming
-  an `endpoint`, that endpoint as a click on its block does, including the
-  reveal. It deselects a selected annotation.
+  a `vertex` (0 or 1), that endpoint as a click on its block does, including
+  the reveal. `select_annotation` does the same for an edge and a vertex of
+  it. Each replaces the selected annotation, of either kind.
 - `put_measurement_on_bench` is a row's double-click without the raise and the
   framing, and where the item is on the bench already its reply's `report`
   says so and names it; `set_bench_measurement_label` and

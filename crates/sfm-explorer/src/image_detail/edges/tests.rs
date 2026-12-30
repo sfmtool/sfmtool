@@ -332,8 +332,9 @@ fn show_all_edges_draws_the_stored_edges_of_a_visible_node() {
 
 /// A press on a stored edge is the edge's (G7): a click on its mark asks to
 /// select that vertex and one on its line to select the edge, each leaving the
-/// points alone, a Ctrl-click carries its click, a double-click on a mark asks to look through that vertex's image
-/// and one on a line does not, and a drag from it pans nothing.
+/// points alone, a Ctrl-click carries its click, a double-click on a mark asks
+/// to look through that vertex's image and one on a line does not, and a drag
+/// from it pans nothing.
 #[test]
 fn a_stored_edge_takes_its_press() {
     let (mut state, id) = state_with_edges();

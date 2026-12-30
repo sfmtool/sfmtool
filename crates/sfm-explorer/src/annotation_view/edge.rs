@@ -259,7 +259,8 @@ impl AnnotationView {
     /// reveals its pixel, a double-click also looks through it (G1, G2, G5),
     /// and the pointer over it is a hover of the image. The selected vertex's
     /// row is drawn with the selection's fill and outline, as a selected
-    /// endpoint's block is. A row whose image the reconstruction does not have takes no gesture.
+    /// endpoint's block is. A row whose image the reconstruction does not have
+    /// takes no gesture.
     fn show_vertices(
         &mut self,
         ui: &mut egui::Ui,

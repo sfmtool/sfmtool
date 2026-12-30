@@ -11,7 +11,7 @@
 //! ```
 //!
 //! The rows sit directly under the group while the edge is the one kind. A
-//! row prints what the file stores: an annotation states no quantity, so
+//! row prints what the file stores: an edge states no quantity, so
 //! there is no reading beside it. An annotation item on the bench is a row of
 //! the Bench Annotations group, which `scene_graph` draws with the other
 //! Bench groups.

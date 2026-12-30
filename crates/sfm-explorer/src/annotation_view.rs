@@ -1672,9 +1672,10 @@ const MEASUREMENT_NOUN: &str = "measurement";
 ///
 /// A tick puts the selected annotation on the bench and focuses it, or focuses
 /// its item where it is on the bench already; with none selected it focuses
-/// the most recent annotation item, of either kind, and with none of those it is greyed naming the ways in. Only a tick that would put
-/// something on is greyed by a task holding the node, since focusing and
-/// unfocusing push no version.
+/// the most recent annotation item, of either kind, and with none of those it
+/// is greyed naming the ways in. Only a tick that would put something on is
+/// greyed by a task holding the node, since focusing and unfocusing push no
+/// version.
 fn show_edit_box(
     ui: &mut egui::Ui,
     state: &AppState,

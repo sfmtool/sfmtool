@@ -1980,8 +1980,8 @@ impl AppState {
         let carried = self.selected_image_name(id);
         // Whether the selected annotation is a focused annotation item's
         // origin before the move (both `None` where its row is gone counts):
-        // only then does the move keep it so. A selection the person cleared while the item stayed focused
-        // stays cleared.
+        // only then does the move keep it so. A selection the person cleared
+        // while the item stayed focused stays cleared.
         let tracks_origin = self.focused_item().is_some_and(|f| f.node == id)
             && self.focused_annotation_item()
             && self.selected_annotation == self.focused_annotation_origin();

@@ -131,8 +131,9 @@ pub(super) fn select(
             let count = state.vertex_count(annotation).unwrap_or(0);
             if vertex >= count {
                 return Err(ToolError::new(format!(
-                    "{} has {count} vertices, so there is no vertex {vertex}",
-                    annotation.lower_title()
+                    "{} has {count} {}, so there is no vertex {vertex}",
+                    annotation.lower_title(),
+                    if count == 1 { "vertex" } else { "vertices" }
                 )));
             }
             state.select_vertex(annotation, vertex);

@@ -405,8 +405,9 @@ fn clamp_note(clamped_from: Option<[f64; 2]>, landed: [f64; 2]) -> String {
     }
 }
 
-/// What Track View (a track) or Annotation View (an annotation) shows while its *Edit* box is ticked: one item on one node's
-/// bench, held in [`AppState::focused_item`].
+/// What Track View (a track) or Annotation View (an annotation) shows while its
+/// *Edit* box is ticked: one item on one node's bench, held in
+/// [`AppState::focused_item`].
 ///
 /// At most one in the viewer, and not part of any version: focusing and
 /// unfocusing push none, and an undo neither restores one nor is spent on one
@@ -727,8 +728,8 @@ impl AppState {
     /// with it: they are indexes into the item that was focused. So does the
     /// selected vertex, unless the change is between a stored annotation and
     /// the item that has it for its origin, and the two hold the same vertices
-    /// ([`AppState::follow_selected_vertex`]). A newly focused item moves to the front of
-    /// [`AppState::recent_items`].
+    /// ([`AppState::follow_selected_vertex`]). A newly focused item moves to the
+    /// front of [`AppState::recent_items`].
     pub(crate) fn set_focused_item(&mut self, next: Option<FocusedItem>) {
         if self.focused_item != next {
             let vertex = self.held_vertex();

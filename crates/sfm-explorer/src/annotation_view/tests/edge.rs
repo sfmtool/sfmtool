@@ -626,8 +626,8 @@ fn an_annotation_items_discard_and_rename_name_the_item() {
 }
 
 /// A click on a vertex row reports the edge, its vertex and the click, a
-/// double-click also reports the look through the vertex's image at its pixel, a Ctrl double-click
-/// does not, a secondary click reports nothing, and the pointer over a row
+/// double-click also reports the look through the vertex's image at its pixel,
+/// a Ctrl double-click does not, a secondary click reports nothing, and the pointer over a row
 /// hovers its image.
 #[test]
 fn a_vertex_rows_gestures_are_an_endpoint_blocks() {

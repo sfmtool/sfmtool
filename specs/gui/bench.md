@@ -1059,31 +1059,30 @@ item clears its selection with the focus.
 One vertex of an annotation can be selected, for both kinds by the same rules.
 It is a vertex of the focused annotation item, or, where none is focused, of the
 selected stored annotation. A distance's vertices are its two endpoints, A at
-index 0 and B at 1. Its mark is drawn larger in the views, Annotation View marks its
-row or block, and for a focused edge item Image Detail's side controls show and
-set its flags ([`annotation-view.md`](annotation-view.md) § "The side
+index 0 and B at 1. Its mark is drawn larger in the views, Annotation View
+marks its row or block, and for a focused edge item Image Detail's side
+controls show and set its flags ([`annotation-view.md`](annotation-view.md) § "The side
 controls"). It is held in `AppState::selected_vertex` as a `SelectedVertex`,
 which names the stored annotation, or the item by node and `ItemId`, beside the
 vertex's index.
 
 A click on the vertex's mark, or on the tip of its arrow for the focused edge
-item, or on
-its row or block in Annotation View, selects it with its image and reveals its pixel, and
-a Ctrl-click on the selected one deselects it alone (G1, G8;
+item, or on its row or block in Annotation View, selects it with its image and
+reveals its pixel, and a Ctrl-click on the selected one deselects it alone (G1, G8;
 `AppState::click_vertex` for a stored annotation, which it also selects, and
 `AppState::click_item_vertex` for the item). An endpoint with no place is selected
 without an image. A drag of a handle selects nothing.
 
 **Selecting is not a step.** It pushes no version, and a change writes one
 Action Log row of kind `Selection`, `Selected vertex 1 of edge #2` or `Selected
-endpoint A of distance #2 in dino`, folded into
-the row before it when that was also a selected vertex of the same kind.
+endpoint A of distance #2 in dino`, folded into the row before it when that was also a selected vertex of the same kind.
 
 **It goes between a stored annotation and its item.** Putting the selected
-annotation on the bench, focusing or unfocusing its item and discarding it keep a
-distance's endpoint always, and an edge's vertex where the row and the item hold the
-same vertices, clearing it where they do not. Selecting a vertex of the stored annotation the focused item came
-from selects the item's vertex at that index.
+annotation on the bench, focusing or unfocusing its item and discarding it keep
+a distance's endpoint always, and an edge's vertex where the row and the item
+hold the same vertices, clearing it where they do not. Selecting a vertex of the
+stored annotation the focused item came from selects the item's vertex at that
+index.
 
 **It stays on its vertex.** A distance's endpoint keeps its index through
 whatever changes the distance, a commit and its undo included. An edge's index

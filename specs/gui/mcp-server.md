@@ -1819,8 +1819,8 @@ selections:
   the selected point stays ([annotation-view.md](annotation-view.md)
   § "The selection"). While the item that came from that row is focused, the
   vertex selected is the item's at that index. A vertex the annotation, or
-  that item, does not have is refused with the count, `edge #0 has 3 vertices, so there is no
-  vertex 3`, and selects nothing. A camera image other than the vertex's clears
+  that item, does not have is refused with the count, `edge #0 has 3 vertices,
+  so there is no vertex 3`, and selects nothing. A camera image other than the vertex's clears
   the vertex.
 - `select_measurement` selects the measurement and its reconstruction and
   nothing else: no image and no point, and the views do not move.

@@ -284,7 +284,8 @@ if and only if the focused item is a track on the selected node's bench
 (`AppState::focused_track_label`, [`bench.md`](bench.md) § "The focused item").
 A focused annotation leaves it clear: Annotation View's own *Edit* box is
 ticked for that ([annotation-view.md](annotation-view.md) § "The Edit box"),
-and focusing an annotation unfocuses a track and the reverse, there being one focused item.
+and focusing an annotation unfocuses a track and the reverse, there being one
+focused item.
 Every way the focused item can change therefore moves the box on the next frame
 with no code keeping the two in step: a Scene tree double-click, a step that
 puts an item on the bench, a wire call, and an Undo or Redo that lands on a
