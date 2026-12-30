@@ -23,6 +23,7 @@ use nalgebra::{Matrix3, Matrix6, Point3, UnitQuaternion, Vector3, Vector6};
 
 use crate::geometry::damping::{length_floor, UNITLESS_FLOOR};
 use crate::geometry::polynomial::{polish_cubic_root, solve_cubic, solve_quadratic};
+use crate::geometry::pose_refine::step_pose;
 use crate::numeric::splitmix64;
 
 /// A world-to-camera pose: rotation and translation with `x_cam = R·X + t`.
@@ -600,9 +601,8 @@ fn angular_cost(
 }
 
 /// Gauss-Newton refinement of a pose minimizing `Σ sin²θ_i` over `inliers`
-/// (the residual is `(I − b·bᵀ)·d`, whose squared norm is `sin²θ`), with a
-/// local `SO(3) × R³` parameterization (left-composed rotation-vector
-/// increments).
+/// (the residual is `(I − b·bᵀ)·d`, whose squared norm is `sin²θ`), over the
+/// local `SO(3) × R³` parameters of [`step_pose`].
 ///
 /// The ridge of the normal equations is the floor of
 /// [`crate::geometry::damping`], so the refit gives the same pose in every
@@ -624,8 +624,7 @@ fn refine_pose(
         // The distance to the nearest point used, which a step is compared with.
         let mut nearest = f64::INFINITY;
         for &i in inliers {
-            let rot_x = rot * points[i].coords;
-            let gv = rot_x + t;
+            let gv = rot * points[i].coords + t;
             let ng = gv.norm();
             if at_centre(&gv, &t) {
                 continue;
@@ -637,8 +636,8 @@ fn refine_pose(
             let pb = Matrix3::identity() - b * b.transpose();
             let pd = Matrix3::identity() - d * d.transpose();
             let jr_g = pb * pd / ng;
-            // ∂g/∂δ (rotation) = −[rot·X]_× ; ∂g/∂t = I.
-            let jrot = jr_g * (-skew(&rot_x)); // 3×3, columns 0..3
+            // ∂g/∂δ (rotation) = −[g]_× ; ∂g/∂t = I.
+            let jrot = jr_g * (-skew(&gv)); // 3×3, columns 0..3
             let jt = jr_g; // 3×3, columns 3..6 (since ∂g/∂t = I)
             let resid = pb * d; // 3-vector
                                 // Stacked 3×6 Jacobian J = [jrot | jt]; accumulate H += Jᵀ·J and
@@ -678,8 +677,7 @@ fn refine_pose(
         let delta = -cholesky.solve(&g);
         let drot = Vector3::new(delta[0], delta[1], delta[2]);
         let dt = Vector3::new(delta[3], delta[4], delta[5]);
-        r = UnitQuaternion::from_scaled_axis(drot) * r;
-        t += dt;
+        (r, t) = step_pose(&r, &t, &delta);
         if drot.norm() < REFINE_STEP_EPS && dt.norm() < REFINE_STEP_EPS * nearest {
             break;
         }

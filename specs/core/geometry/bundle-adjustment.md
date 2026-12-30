@@ -1964,8 +1964,11 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   camera-frame point's range (the projection is homogeneous of degree zero, so
   its derivative scales as one over the range and a step that scales with it
   is equally accurate at every world scale) — composed with
-  `−[R·X]ₓ` (rotation), `I₃` (translation), and `R` (point) blocks,
-  exactly as in `pose_refine.rs` (including the fallback). An observation
+  `−[R·X]ₓ` (rotation), `I₃` (translation), and `R` (point) blocks. The
+  projection block is the one the pose refinements read (`project_with_jac` in
+  `pose_refine.rs`, including the fallback); their rotation block is another,
+  since [their step](absolute-pose.md#the-step-of-a-pose) turns the camera about
+  its own centre, where this solve's holds `t`. An observation
   whose point is behind the camera / outside the model domain contributes
   residual `(1e6, 0)` with a zero Jacobian row — penalized, never
   steering. The shared-parameter columns are analytic too: `(u − cx)/f`

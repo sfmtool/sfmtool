@@ -8,11 +8,12 @@
 //! run in parallel with the others. The design is
 //! `specs/core/geometry/image-pose-refinement.md`.
 //!
-//! The projection, its Jacobian and the loss are the bundle adjuster's: the
-//! camera's `ray_to_pixel_with_jacobian` (a central difference for models
-//! without one, through `project_with_jac`), the pose block
-//! `compose_pose_jacobian`, and the per-component soft-L1 `rho` with its
-//! second-order scaling `robust_scales`.
+//! The projection, its derivative by the camera-frame point and the loss are
+//! the bundle adjuster's: the camera's `ray_to_pixel_with_jacobian` (a central
+//! difference for models without one, through `project_with_jac`) and the
+//! per-component soft-L1 `rho` with its second-order scaling `robust_scales`.
+//! The step and its pose block are the pose refinements', `step_pose` and
+//! `compose_pose_jacobian`, which turn the camera about its own centre.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -24,7 +25,7 @@ use super::{
     DEFAULT_PASS_LOSS_SCALE_SIGMAS, INVALID_RESIDUAL,
 };
 use crate::geometry::damping::damp_pose;
-use crate::geometry::pose_refine::{compose_pose_jacobian, project_with_jac};
+use crate::geometry::pose_refine::{compose_pose_jacobian, project_with_jac, step_pose};
 use crate::geometry::pose_residual::{in_front, observed_ray};
 use crate::progress::Progress;
 use crate::CameraIntrinsics;
@@ -346,10 +347,11 @@ impl From<BaInputError> for ImagePoseRefinementError {
 /// not read: nothing but the poses moves.
 ///
 /// **The solves.** Each image's six pose parameters are solved by
-/// Levenberg–Marquardt over a local `SO(3) × ℝ³` step, with the bundle
-/// adjuster's projection and Jacobian and its per-component soft-L1 loss,
-/// first at each scale of `options.loss_scale_sigmas` times `sigma_px` in
-/// turn, each from where the one before ended. Then, up to
+/// Levenberg–Marquardt over a local `SO(3) × ℝ³` step that turns the camera
+/// about its own centre, with the bundle adjuster's projection and its
+/// per-component soft-L1 loss, first at each scale of
+/// `options.loss_scale_sigmas` times `sigma_px` in turn, each from where the
+/// one before ended. Then, up to
 /// `options.max_set_aside_rounds` times, an observation in the solve whose
 /// residual norm is over `options.set_aside_sigmas · σ` is set aside, one set
 /// aside under `options.readmit_sigmas · σ` is taken back, and the last
@@ -593,19 +595,23 @@ struct ImageProblem<'a> {
 }
 
 impl ImageProblem<'_> {
-    /// The camera-frame point of row `k` at the pose, and its rotated point
-    /// `R·x`.
-    fn camera_point(&self, k: usize, (q, t): &Pose) -> (Vector3<f64>, Vector3<f64>) {
+    /// The camera-frame point of row `k` at the pose, or its direction there
+    /// for a point at infinity.
+    fn camera_point(&self, k: usize, (q, t): &Pose) -> Vector3<f64> {
         let row = &self.rows[k];
         let rot = q * row.x;
-        (rot, if row.dir { rot } else { rot + t })
+        if row.dir {
+            rot
+        } else {
+            rot + t
+        }
     }
 
     /// Row `k`'s residual `(u − u_obs, v − v_obs)` at the pose, `None` where
     /// it has none: its point not in front by the rule of `pose_residual`,
     /// or outside the lens's domain.
     fn residual(&self, k: usize, pose: &Pose) -> Option<[f64; 2]> {
-        let (_, c) = self.camera_point(k, pose);
+        let c = self.camera_point(k, pose);
         if !(c.iter().all(|v| v.is_finite()) && in_front(self.camera, self.rays[k].as_ref(), &c)) {
             return None;
         }
@@ -680,7 +686,7 @@ fn solve(
         let mut jtj = Matrix6::<f64>::zeros();
         let mut jtr = Vector6::<f64>::zeros();
         for &k in &rows {
-            let (rot, c) = problem.camera_point(k, &pose);
+            let c = problem.camera_point(k, &pose);
             let projected = if c.iter().all(|v| v.is_finite())
                 && in_front(problem.camera, problem.rays[k].as_ref(), &c)
             {
@@ -697,7 +703,7 @@ fn solve(
                 }
                 None => ([INVALID_RESIDUAL, 0.0], [[0.0; 3]; 2]),
             };
-            let mut ji = compose_pose_jacobian(&jp, &rot);
+            let mut ji = compose_pose_jacobian(&jp, &c);
             if problem.rows[k].dir {
                 // A direction does not move with the translation.
                 for row in &mut ji {
@@ -732,12 +738,7 @@ fn solve(
                 lambda *= 4.0;
                 continue;
             };
-            let step_r =
-                UnitQuaternion::from_scaled_axis(Vector3::new(delta[0], delta[1], delta[2]));
-            let cand = (
-                step_r * pose.0,
-                pose.1 + Vector3::new(delta[3], delta[4], delta[5]),
-            );
+            let cand = step_pose(&pose.0, &pose.1, &delta);
             let cost = problem.cost(rows.iter().copied(), &cand, s2);
             work.evaluations += 1;
             if cost < prev {
