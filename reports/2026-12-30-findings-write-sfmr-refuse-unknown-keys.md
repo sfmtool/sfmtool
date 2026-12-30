@@ -46,6 +46,22 @@ refuse an unknown key of their dict, on the branch
 - **Effort:** Small for each writer.
 - **Risk:** Low: a caller that carries keys of its own in the dict is refused.
 
+**`EditedReconstruction` ignores a key of a point record that it does not know**
+
+- **Location:** `record_from_dict` in
+  [`edited.rs`](../crates/sfmtool-py/src/reconstruction/edited.rs), which
+  `replace_point`, `add_point` and `point_edit_hash` call.
+- **Problem:** It looks up the keys it knows, and only `position` and
+  `image_indexes` are required, so any other key misspelled is lost with no
+  error. Confirmed by running: a record of `point` with its `color` renamed
+  `colour` is taken by `replace_point`, and the point becomes black. The keys
+  of the record's `observation_readings` are checked.
+- **Proposed fix:** Call `refuse_unknown_keys` of
+  [`helpers.rs`](../crates/sfmtool-py/src/helpers.rs) with the keys that
+  `record_from_dict` reads, after checking that `record_to_dict` gives no other.
+- **Effort:** Small.
+- **Risk:** Low: a caller that carries keys of its own in the record is refused.
+
 **`sfm solve` and `sfm from-colmap-bin` record nothing about their inputs in the file**
 
 - **Location:** `_save_reconstructions` in

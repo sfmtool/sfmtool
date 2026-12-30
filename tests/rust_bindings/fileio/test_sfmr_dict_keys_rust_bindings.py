@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from sfmtool.fileio import read_sfmr, verify_sfmr, write_sfmr
-from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR, mixed_patch_surface
 from tests.rust_bindings.fileio.test_sfmr_io_rust_bindings import (
     _constraint_columns,
@@ -280,3 +280,10 @@ def test_a_clone_refuses_the_same_unknown_keys(full_data, tmp_path):
     for name in ("rig_frame_data", "observation_readings"):
         with pytest.raises(ValueError, match=f"{name} has unexpected key 'bogus'"):
             recon.clone_with_changes(**{name: dict(full_data[name], bogus=1)})
+
+    # So does an edit of the readings in a point's record.
+    edited = EditedReconstruction(recon)
+    record = edited.point(0)
+    record["observation_readings"]["bogus"] = 1
+    with pytest.raises(ValueError, match="readings has unexpected key 'bogus'"):
+        edited.replace_point(0, record)

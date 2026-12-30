@@ -5491,6 +5491,10 @@ The code that reads, writes and verifies `.sfmr` files is:
   `feature_options` are free, and are stored as given. `workspace_dir` and
   `content_hash` are taken and not read, and neither are `depth_statistics` and
   `observed_depth_histogram_counts` where the statistics are computed.
+  `SfmrReconstruction.clone_with_changes` refuses an unknown key of the
+  dicts it takes under these names in the same way, and
+  `EditedReconstruction` one of the `observation_readings` in a point
+  record.
 
 Every error of a reader and of `verify_sfmr` names the file once. A failed
 filesystem call is `SfmrError::IoPath`, a version no longer read is

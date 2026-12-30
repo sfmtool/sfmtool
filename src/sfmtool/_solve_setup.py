@@ -22,7 +22,6 @@ from .colmap.db_setup import (
 class SolveInputs(NamedTuple):
     db_path: Path
     image_dir: Path
-    image_paths: list[str | Path]
     has_rig: bool
     workspace_dir: Path
     features: dict
@@ -63,7 +62,7 @@ def prepare_solve_inputs(
     """
     require_new_colmap_dir(Path(colmap_dir))
     if matches_file is not None:
-        db_path, image_dir, image_paths, has_rig = _setup_for_sfm_from_matches(
+        db_path, image_dir, _image_paths, has_rig = _setup_for_sfm_from_matches(
             matches_file,
             colmap_dir,
             camera_model=camera_model,
@@ -97,6 +96,4 @@ def prepare_solve_inputs(
             camera_config_resolver=CameraConfigResolver(workspace_dir),
         )
 
-    return SolveInputs(
-        db_path, image_dir, image_paths, has_rig, workspace_dir, features
-    )
+    return SolveInputs(db_path, image_dir, has_rig, workspace_dir, features)
