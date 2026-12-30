@@ -1093,11 +1093,18 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
   of the vertex itself clears it. A move, a tangent, flags, a label and a commit
   keep it;
 - **an undo or a redo of one version**: the edges before and after are compared
-  (`selected_vertex::after_move`). An edge with as many vertices keeps the index,
-  or takes the mirrored one where one edge is the other reversed. Where the
-  counts differ, the vertices the two share at the start and at the end keep
-  their places, and a selected vertex between them is deselected. An undo that
-  puts a removed vertex back therefore does not select it;
+  (`selected_vertex::after_move`). Where the version is one step on the edge, an
+  edge with as many vertices keeps the index, or takes the mirrored one where one
+  edge is the other reversed. Where the counts differ, the index goes to the
+  vertex that equals the selected one, and the selection is cleared where none
+  does or where either edge has two that do. An undo that puts a removed vertex
+  back therefore does not select it. A version is one step on an item, and on a
+  stored edge unless it committed an item that held other vertices than the row:
+  that may be several steps, so only a vertex that equals the selected one, as it
+  is or turned by a reversal, keeps the selection. Where the move also changes
+  whether the vertex is the item's or the stored edge's, it is kept only where
+  the two hold the same vertices, as above. A vertex in another photograph is
+  never taken for the selected one, whatever its image index;
 - **a move of the cursor over several versions**: it is kept only where the edge
   has the same vertices at both ends of the move, and cleared otherwise;
 - **deleting an image**: the index leaves out the removed vertices before it, and
@@ -2814,7 +2821,11 @@ redo, with Auto-Commit ticked and clear, a jump over several versions, an image
 delete and its undo, and what clears it; and for both kinds a stored annotation's
 vertex selected with no item, the vertex going to the item and back, a stored
 edge's vertex through an undo and an image delete, and a distance item's endpoint
-kept through its commit and the undo of it. The test of an image sort in
+kept through its commit and the undo of it; and that no move of the cursor
+selects another vertex: the undo and redo of a commit of several steps, of a step
+auto-committed over earlier ones and of a commit that carries a reversal, the redo
+of a discard, and an undo that leaves two equal vertices or one in another
+photograph. The test of an image sort in
 `bench/annotation/tests.rs` covers the sort keeping it.
 `mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
 vertices in two images built from nothing, committed, read back, put on the

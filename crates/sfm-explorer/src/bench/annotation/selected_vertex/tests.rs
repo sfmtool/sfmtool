@@ -6,7 +6,8 @@
 //! and the delete of an image, and that another annotation or image and
 //! `clear_selection` clear it. Then the same rules for a stored annotation and
 //! for a distance: the vertex goes from a stored annotation to its item and
-//! back, and a distance's endpoint keeps its index. An image sort's test in
+//! back, and a distance's endpoint keeps its index. Then the versions that carry
+//! several steps, or do not say which vertex it is. An image sort's test in
 //! `bench/annotation/tests.rs` checks that the sort keeps it.
 
 use sfmtool_core::bench::EdgeSides;
@@ -365,4 +366,145 @@ fn a_distance_items_endpoint_is_kept_through_its_commit() {
     assert_eq!(state.selected_item_vertex(id), Some(1), "the Ctrl-click");
     state.undo(id).unwrap();
     assert_eq!(state.selected_item_vertex(id), Some(1), "the undo");
+}
+
+/// The eave with vertex 0 removed and one added at the end, 16, 17, 40, on the
+/// bench alone, so that the item and its row have as many vertices and hold
+/// other ones at each index.
+fn state_with_a_shifted_eave() -> (AppState, ReconId) {
+    let (mut state, id) = state_with_the_eave(1);
+    state.set_measurement_auto_commit(false);
+    for step in [AnnotationStep::RemoveVertex { vertex: 0 }, add_at(2)] {
+        state.step_bench_annotation(id, EAVE, &step).unwrap();
+    }
+    (state, id)
+}
+
+/// The `x` of the selected vertex of the stored eave.
+fn stored_x(state: &AppState, id: ReconId) -> Option<f32> {
+    assert_eq!(state.focused_item, None);
+    assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 2)));
+    let vertex = state.selected_annotation_vertex()?;
+    let rows = annotations::edge_rows(state.node(id)?.edited().annotations());
+    Some(rows[2].vertices[vertex].xy[0])
+}
+
+/// An undo and a redo of a commit of several steps keep the selection on the
+/// stored vertex that no step changed, wherever its index went, and clear it
+/// from one the other version does not hold, though the counts are equal.
+#[test]
+fn a_commit_of_several_steps_moves_no_selection_to_another_vertex() {
+    let (mut state, id) = state_with_a_shifted_eave();
+    state.commit_bench_annotation(id, EAVE).unwrap();
+    state.unfocus_bench_item();
+    let row = EdgeRef::new(id, 2);
+    state.click_vertex(row, 0, Click::Select);
+    assert_eq!(stored_x(&state, id), Some(16.0), "test setup");
+    state.undo(id).unwrap();
+    assert_eq!(stored_x(&state, id), Some(16.0), "the undo");
+    state.redo(id).unwrap();
+    assert_eq!(stored_x(&state, id), Some(16.0), "the redo");
+    state.click_vertex(row, 2, Click::Select);
+    assert_eq!(stored_x(&state, id), Some(40.0), "test setup");
+    state.undo(id).unwrap();
+    assert_eq!(stored_x(&state, id), None, "the added vertex");
+}
+
+/// The same for an auto-committed step on an unfocused item that already held
+/// steps of its own: the version it makes carries those too.
+#[test]
+fn an_auto_commit_of_earlier_steps_moves_no_selection_to_another_vertex() {
+    let (mut state, id) = state_with_a_shifted_eave();
+    state.unfocus_bench_item();
+    state.set_measurement_auto_commit(true);
+    let moved = AnnotationStep::MoveVertex {
+        vertex: 2,
+        image: 0,
+        pixel: [50.0, 20.0],
+        tangent: None,
+    };
+    state.step_bench_annotation(id, EAVE, &moved).unwrap();
+    let row = EdgeRef::new(id, 2);
+    for (vertex, x, undone) in [(0, 16.0, Some(16.0)), (2, 50.0, None)] {
+        state.click_vertex(row, vertex, Click::Select);
+        assert_eq!(stored_x(&state, id), Some(x), "test setup");
+        state.undo(id).unwrap();
+        assert_eq!(stored_x(&state, id), undone, "the undo, from {x}");
+        state.redo(id).unwrap();
+        assert_eq!(stored_x(&state, id), undone, "the redo, from {x}");
+    }
+}
+
+/// A redo that takes the item off the bench does not pass its selected vertex
+/// to the row's vertex at that index, which is another one.
+#[test]
+fn a_redone_discard_moves_no_selection_to_another_vertex() {
+    let (mut state, id) = state_with_a_shifted_eave();
+    state.discard_bench_item(id, EAVE).unwrap();
+    state.undo(id).unwrap();
+    state.focus_bench_item(id, EAVE).unwrap();
+    state.click_item_vertex(id, 0, Click::Select);
+    assert_eq!(selected_x(&state, id), Some(16.0), "test setup");
+    state.redo(id).unwrap();
+    assert_eq!(stored_x(&state, id), None);
+}
+
+/// A commit that carries a reversal keeps the selection on the turned vertex,
+/// with the other steps it carries or alone.
+#[test]
+fn a_committed_reversal_keeps_the_selected_vertex() {
+    for (steps, vertex) in [
+        (vec![AnnotationStep::Reverse], 2),
+        (vec![AnnotationStep::Reverse, add_at(1)], 3),
+    ] {
+        let (mut state, id) = state_with_the_eave(1);
+        state.set_measurement_auto_commit(false);
+        for step in &steps {
+            state.step_bench_annotation(id, EAVE, step).unwrap();
+        }
+        state.commit_bench_annotation(id, EAVE).unwrap();
+        state.unfocus_bench_item();
+        state.click_vertex(EdgeRef::new(id, 2), vertex, Click::Select);
+        assert_eq!(stored_x(&state, id), Some(15.0), "test setup");
+        state.undo(id).unwrap();
+        assert_eq!(state.selected_annotation_vertex(), Some(0), "{steps:?}");
+        state.redo(id).unwrap();
+        assert_eq!(state.selected_annotation_vertex(), Some(vertex));
+    }
+}
+
+/// Where a version does not say which vertex the selected one is, it is
+/// deselected: of two equal vertices one was removed, or the vertex at its
+/// place and image index is in another photograph.
+#[test]
+fn a_vertex_that_two_could_be_is_deselected() {
+    let (mut state, id) = state_with_the_eave(1);
+    for _ in 0..2 {
+        state.step_bench_annotation(id, EAVE, &add_at(1)).unwrap();
+    }
+    state.click_item_vertex(id, 1, Click::Select);
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_item_vertex(id), None, "two equal vertices");
+
+    let (mut state, id) = state_with_the_eave(1);
+    let first = state
+        .bench_annotation(id, EAVE)
+        .unwrap()
+        .as_edge()
+        .unwrap()
+        .vertices[0]
+        .clone();
+    let twin = AnnotationStep::AddVertex {
+        vertex: None,
+        image: 1,
+        pixel: first.pixel,
+        tangent: Some(first.tangent.map(f64::from)),
+        sides: Some(first.sides),
+    };
+    state.step_bench_annotation(id, EAVE, &twin).unwrap();
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    state.click_item_vertex(id, 1, Click::Select);
+    assert_eq!(selected_x(&state, id), Some(15.0), "test setup");
+    state.undo(id).unwrap();
+    assert_eq!(state.selected_item_vertex(id), None, "another photograph");
 }

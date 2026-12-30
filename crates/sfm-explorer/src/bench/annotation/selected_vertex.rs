@@ -6,7 +6,7 @@
 //! annotation under it changes. A distance's vertices are its two endpoints,
 //! 0 and 1 in stored order. See `specs/gui/bench.md` § "The selected vertex".
 
-use sfmtool_core::bench::{EditableAnnotation, ItemKind};
+use sfmtool_core::bench::{EditableAnnotation, ItemId, ItemKind};
 use sfmtool_core::EdgeVertex;
 
 use crate::action_log::Kind;
@@ -126,7 +126,10 @@ pub(crate) enum VertexMove<'a> {
     Step(&'a AnnotationStep),
     /// This image was deleted, and with it the vertices of an edge in it.
     ImageDeleted(u32),
-    /// One version lies between them, as after an undo or a redo.
+    /// One version lies between them, as after an undo or a redo. It is one
+    /// step on what holds the vertex, except where it committed an item that
+    /// held other vertices than its row
+    /// ([`AppState::follow_selected_vertex`] tells the two apart).
     OneVersion,
     /// Anything else, such as a jump over several versions, or a change from
     /// a stored annotation to the item put on the bench from it.
@@ -141,6 +144,11 @@ pub(crate) struct HeldVertex {
     vertices: Vertices,
     /// Whether the selected stored annotation was the focused item's origin.
     origin_selected: bool,
+    /// The name of the photograph the vertex is in, which an image index alone
+    /// does not say across a version that renumbers the images.
+    photograph: Option<String>,
+    /// [`AppState::items_ahead_of`] what the vertex is of.
+    ahead: Vec<ItemId>,
 }
 
 impl HeldVertex {
@@ -183,58 +191,58 @@ fn after_step(step: &AnnotationStep, count: usize, vertex: usize) -> Option<usiz
     }
 }
 
-/// `edge` traversed the other way, as core's `reverse_edge` makes it.
-fn reversed(edge: &[EdgeVertex]) -> Vec<EdgeVertex> {
-    edge.iter()
-        .rev()
-        .map(|v| EdgeVertex {
-            tangent_xy: v.tangent_xy.map(|t| -t),
-            surface_left: v.surface_right,
-            surface_right: v.surface_left,
-            ..*v
-        })
-        .collect()
+/// `vertex` as core's `reverse_edge` leaves it.
+fn turned(vertex: &EdgeVertex) -> EdgeVertex {
+    EdgeVertex {
+        tangent_xy: vertex.tangent_xy.map(|t| -t),
+        surface_left: vertex.surface_right,
+        surface_right: vertex.surface_left,
+        ..*vertex
+    }
+}
+
+/// The one vertex of `new` that equals the vertex at index `vertex` of `old`,
+/// as it is or [`turned`], or `None` where there is none, or where either edge
+/// has several, which do not say which of them it is.
+fn matching(old: &[EdgeVertex], new: &[EdgeVertex], vertex: usize) -> Option<usize> {
+    let (held, held_turned) = (&old[vertex], turned(&old[vertex]));
+    let only = |edge: &[EdgeVertex]| {
+        let mut equal = (0..edge.len()).filter(|&i| edge[i] == *held || edge[i] == held_turned);
+        equal.next().filter(|_| equal.next().is_none())
+    };
+    only(old).and(only(new))
 }
 
 /// Where the vertex at index `vertex` of the edge `old` is in `new`, the same
-/// edge with one version between them, or `None` where the two do not say.
+/// edge after or before one step on it, or `None` where the two do not say.
 ///
-/// That version is one step, so two edges of one length hold the same
-/// vertices in the same places, or in the opposite places where one is the
-/// other reversed; and where the lengths differ, the vertices that the two
-/// have in common at the start and at the end keep their places, and what lies
-/// between them was added or taken out.
-fn after_one_version(old: &[EdgeVertex], new: &[EdgeVertex], vertex: usize) -> Option<usize> {
-    let (from, to) = (old.len(), new.len());
-    if from == to {
-        let turned = reversed(old) == new;
-        return Some(if turned { from - 1 - vertex } else { vertex });
+/// A step that keeps the count keeps every vertex in its place, or reverses
+/// the edge; one that changes it leaves the other vertices as they were, so
+/// the vertex is the one that equals it ([`matching`]).
+fn across_one_step(old: &[EdgeVertex], new: &[EdgeVertex], vertex: usize) -> Option<usize> {
+    if old.len() != new.len() {
+        return matching(old, new, vertex);
     }
-    let same = |(a, b): &(&EdgeVertex, &EdgeVertex)| a == b;
-    let start = old.iter().zip(new).take_while(same).count();
-    let end = old[start..]
-        .iter()
-        .rev()
-        .zip(new[start..].iter().rev())
-        .take_while(same)
-        .count();
-    if vertex < start {
-        Some(vertex)
-    } else if vertex >= from - end {
-        Some(to - (from - vertex))
+    let reversed = old.iter().rev().map(turned).eq(new.iter().copied());
+    Some(if reversed {
+        old.len() - 1 - vertex
     } else {
-        None
-    }
+        vertex
+    })
 }
 
 /// Where the vertex at index `vertex` of `old` is in `new`, the same
 /// annotation after `change`, or `None` where it is gone or the two do not
 /// say. A distance's endpoints keep their indexes whatever happened.
+///
+/// `one_step` says whether a [`VertexMove::OneVersion`] is one step; a version
+/// that carries several says only where a vertex none of them changed is.
 fn after_move(
     old: &Vertices,
     new: &Vertices,
     vertex: usize,
     change: VertexMove<'_>,
+    one_step: bool,
 ) -> Option<usize> {
     let (old, new) = match (old, new) {
         (Vertices::Distance(_), Vertices::Distance(_)) => return Some(vertex),
@@ -251,7 +259,8 @@ fn after_move(
                     .count()
         }),
         _ if old == new => Some(vertex),
-        VertexMove::OneVersion => after_one_version(old, new, vertex),
+        VertexMove::OneVersion if one_step => across_one_step(old, new, vertex),
+        VertexMove::OneVersion => matching(old, new, vertex),
         VertexMove::Other => None,
     };
     to.filter(|&vertex| vertex < new.len())
@@ -293,6 +302,41 @@ impl AppState {
                 bench.annotation(label).map(|a| Vertices::of_edge_item(a))
             }
         }
+    }
+
+    /// The items on the bench that came from the stored edge `of` and hold
+    /// other vertices than it does: what a commit would write to it, which may
+    /// be several steps. Empty for a distance and for an item.
+    fn items_ahead_of(&self, of: VertexOwner) -> Vec<ItemId> {
+        let VertexOwner::Stored(AnnotationRef::Edge(edge)) = of else {
+            return Vec::new();
+        };
+        let (Some(node), Some(row)) = (self.node(edge.recon), self.vertices_of(of)) else {
+            return Vec::new();
+        };
+        let bench = node.history.current_bench();
+        bench
+            .entries()
+            .iter()
+            .filter_map(|entry| {
+                let item = entry.item.as_annotation()?;
+                let ahead = self.resolved_annotation_origin(node, item) == Some(edge.index)
+                    && Vertices::of_edge_item(item) != row;
+                ahead.then_some(entry.id)
+            })
+            .collect()
+    }
+
+    /// The name of the photograph vertex `vertex` of `vertices` is in.
+    fn vertex_photograph(
+        &self,
+        recon: ReconId,
+        vertices: &Vertices,
+        vertex: usize,
+    ) -> Option<String> {
+        let (image, _) = vertices.place(vertex)?;
+        let images = &self.node(recon)?.recon().image_set.images;
+        Some(images.get(image)?.name.clone())
     }
 
     /// The vertices one can be selected of by naming the stored annotation
@@ -472,6 +516,8 @@ impl AppState {
         let vertices = self.vertices_of(selected.of)?;
         (selected.vertex < vertices.count()).then(|| HeldVertex {
             selected,
+            photograph: self.vertex_photograph(selected.of.recon(), &vertices, selected.vertex),
+            ahead: self.items_ahead_of(selected.of),
             vertices,
             origin_selected: self.selected_annotation.is_some()
                 && self.selected_annotation == self.focused_annotation_origin(),
@@ -486,6 +532,12 @@ impl AppState {
     /// stored annotation to the item that has it for its origin, where that
     /// was focused, and back, where the item was unfocused. A vertex the two
     /// readings do not follow ([`VertexMove`]) is deselected.
+    ///
+    /// One version is one step on an item. On a stored edge it is one step
+    /// too, unless it committed an item that was ahead of the row, by any
+    /// number of steps; the items ahead of the row then differ between its two
+    /// sides. Between a stored annotation and an item it says nothing, since
+    /// the two may already have differed.
     pub(crate) fn follow_selected_vertex(
         &mut self,
         before: Option<HeldVertex>,
@@ -507,8 +559,25 @@ impl AppState {
             })
             .and_then(|of| {
                 let now = self.vertices_of(of)?;
-                let vertex = after_move(&before.vertices, &now, before.selected.vertex, change)?;
-                Some(SelectedVertex { of, vertex })
+                let was = before.selected;
+                let owner_kept = matches!(
+                    (was.of, of),
+                    (VertexOwner::Item(_), VertexOwner::Item(_))
+                        | (VertexOwner::Stored(_), VertexOwner::Stored(_))
+                );
+                let change = match change {
+                    VertexMove::OneVersion if !owner_kept => VertexMove::Other,
+                    change => change,
+                };
+                let one_step = before.ahead == self.items_ahead_of(of);
+                let vertex = after_move(&before.vertices, &now, was.vertex, change, one_step)?;
+                // One image index that names two photographs, across a version
+                // that renumbers them, is not one vertex.
+                let image = |vertices: &Vertices, vertex| vertices.place(vertex).map(|p| p.0);
+                let other_photograph = matches!(now, Vertices::Edge(_))
+                    && image(&before.vertices, was.vertex) == image(&now, vertex)
+                    && before.photograph != self.vertex_photograph(of.recon(), &now, vertex);
+                (!other_photograph).then_some(SelectedVertex { of, vertex })
             });
     }
 }
