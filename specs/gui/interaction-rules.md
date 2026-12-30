@@ -151,7 +151,10 @@ menu).
 **G10. A control is not a selection target.** A switch, a pin, a button, a
 field, a chip such as Track View's recent items, and a tool such as the eraser
 do what their label or their hover text says on a single click, which may
-push a version. G1 and G2 apply to the things the panels show, not to these.
+push a version. A tool that is on, such as the eraser brush or Image Detail's
+*Add vertices*, takes the unmodified left presses on the picture it works on,
+also over a mark or a handle that owns its press otherwise (G7). G1 and G2 apply
+to the things the panels show, not to these.
 
 **G11. In a list of states, a click moves to the state.** A row of the Edit
 History panel is a version of the document rather than a thing in it, so

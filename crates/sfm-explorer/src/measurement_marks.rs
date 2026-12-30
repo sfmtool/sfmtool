@@ -549,6 +549,27 @@ pub(crate) enum Target {
         /// The vertex whose mark or arrow tip it is, or `None` on a line.
         vertex: Option<VertexTarget>,
     },
+    /// The sign at a vertex of an edge drawn in Image Detail that says a
+    /// neighbouring vertex is in another image.
+    EdgeSign {
+        /// The stored edge, or `None` for the focused edge item.
+        edge: Option<EdgeRef>,
+        /// The neighbouring vertex, with its own image and pixel.
+        neighbour: VertexTarget,
+    },
+    /// The place in Image Detail of a vertex to be added, while *Add vertices*
+    /// is on.
+    NewVertex(NewVertexTarget),
+}
+
+/// Where a press adds a vertex in Image Detail.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct NewVertexTarget {
+    /// The vertex's pixel in the image pressed on.
+    pub(crate) pixel: [f64; 2],
+    /// From that pixel to the press, in panel points: nothing but for a press
+    /// beside the mark of a new edge's start, which takes the mark's pixel.
+    pub(crate) grab: Vec2,
 }
 
 /// A vertex of an edge drawn in Image Detail, as a press on it names it.
@@ -871,6 +892,11 @@ pub(crate) struct Press {
     pub(crate) click: Click,
 }
 
+/// Whether `modifiers` holds none of Alt, Ctrl, ⌘ and Shift.
+pub(crate) fn unmodified(modifiers: egui::Modifiers) -> bool {
+    !(modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.shift)
+}
+
 /// What [`follow`] made of one frame's pointer.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Followed {
@@ -917,8 +943,7 @@ pub(crate) fn follow(
         )
     });
     let other_button = crate::platform::other_mouse_button_down();
-    let plain =
-        !(modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.shift) && !other_button;
+    let plain = unmodified(modifiers) && !other_button;
     let click = Click::of(modifiers);
     if press.is_none()
         && pressed
@@ -926,9 +951,11 @@ pub(crate) fn follow(
         && (plain || (click.toggles() && !other_button))
     {
         if let Some(pos) = pointer.filter(|_| response.contains_pointer()) {
-            // The indicator is a control, not a measurement (G10), so a Ctrl
-            // press on it is left to what is under it.
-            let taken = hit(pos).filter(|target| plain || !matches!(target, Target::Indicator));
+            // The indicator and an edge's sign are controls, not annotations
+            // (G10), so a Ctrl press on one is left to what is under it.
+            let control =
+                |target: &Target| matches!(target, Target::Indicator | Target::EdgeSign { .. });
+            let taken = hit(pos).filter(|target| plain || !control(target));
             if let Some(target) = taken {
                 *press = Some(Press {
                     target,
@@ -986,7 +1013,8 @@ pub(crate) enum MeasurementGesture {
     SelectEdge(EdgeRef, Click),
     /// A click on a vertex's mark of a stored edge, or on a vertex's mark or
     /// arrow tip of the focused edge item (`None`): select the vertex, as a
-    /// click on its row in Annotation View does.
+    /// click on its row in Annotation View does. A click on the sign that
+    /// names a vertex in another image is one on that vertex.
     SelectVertex(Option<EdgeRef>, VertexTarget, Click),
     /// A double-click on an edge's mark, or on an arrow's tip of the focused
     /// item (`None`), which stays focused: select the vertex, and do what a
@@ -1033,7 +1061,13 @@ pub(crate) fn click_gesture(
         Target::Edge { edge, vertex: None } => {
             edge.map(|edge| MeasurementGesture::SelectEdge(edge, click))
         }
-        Target::Indicator => None,
+        // A control, so a Ctrl-click on it is a click (G10).
+        Target::EdgeSign { edge, neighbour } => Some(MeasurementGesture::SelectVertex(
+            *edge,
+            *neighbour,
+            Click::Select,
+        )),
+        Target::Indicator | Target::NewVertex(_) => None,
     }
 }
 
@@ -1061,6 +1095,9 @@ pub(crate) fn is_handle(layer: &MeasurementLayer, target: &Target) -> bool {
 pub(crate) fn hover_text<'a>(layer: &'a MeasurementLayer, target: &Target) -> Option<&'a str> {
     match target {
         Target::Mark(id, _) | Target::Line(id) => layer.find(id).map(|d| d.hover.as_str()),
-        Target::Indicator | Target::Edge { .. } => None,
+        Target::Indicator
+        | Target::Edge { .. }
+        | Target::EdgeSign { .. }
+        | Target::NewVertex(_) => None,
     }
 }

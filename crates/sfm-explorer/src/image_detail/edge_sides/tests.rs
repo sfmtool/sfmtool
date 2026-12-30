@@ -16,7 +16,7 @@ fn frame(
     ctx: &egui::Context,
     controls: &EdgeSidesControls,
     events: Vec<egui::Event>,
-) -> (Option<EdgeStep>, Vec<Control>, Vec<String>) {
+) -> (Option<EdgeToolbarGesture>, Vec<Control>, Vec<String>) {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -26,9 +26,9 @@ fn frame(
         events,
         ..Default::default()
     };
-    let mut step = None;
+    let mut gesture = None;
     let mut output = ctx.run_ui(input, |ui| {
-        ui.horizontal_wrapped(|ui| step = controls.show(ui).or(step.take()));
+        ui.horizontal_wrapped(|ui| gesture = controls.show(ui).or(gesture.take()));
     });
     output.textures_delta.clear();
     let texts = crate::test_support::output_texts(&output);
@@ -52,7 +52,7 @@ fn frame(
         })
         .collect();
     controls.sort_by(|a, b| a.centre.x.total_cmp(&b.centre.x));
-    (step, controls, texts)
+    (gesture, controls, texts)
 }
 
 #[derive(Debug)]
@@ -66,6 +66,20 @@ struct Control {
 /// The step a click on the control `label` asks for, and the text shown when
 /// the pointer rests on it.
 fn click(controls: &EdgeSidesControls, label: &str) -> (Option<EdgeStep>, Vec<String>) {
+    let (gesture, texts) = asked(controls, label);
+    let step = gesture.map(|gesture| match gesture {
+        EdgeToolbarGesture::Step { item, step } => {
+            assert_eq!(item, "edge #0");
+            step
+        }
+        other => panic!("not a step: {other:?}"),
+    });
+    (step, texts)
+}
+
+/// What a click on the control `label` asks for, and the text shown when the
+/// pointer rests on it.
+fn asked(controls: &EdgeSidesControls, label: &str) -> (Option<EdgeToolbarGesture>, Vec<String>) {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let (_, drawn, _) = frame(&ctx, controls, Vec::new());
@@ -82,8 +96,8 @@ fn click(controls: &EdgeSidesControls, label: &str) -> (Option<EdgeStep>, Vec<St
     for _ in 0..3 {
         texts = frame(&ctx, controls, Vec::new()).2;
     }
-    let (step, ..) = frame(&ctx, controls, vec![button(true), button(false)]);
-    (step, texts)
+    let (gesture, ..) = frame(&ctx, controls, vec![button(true), button(false)]);
+    (gesture, texts)
 }
 
 /// Each control's name, tick and greying, as one frame draws them.
@@ -153,7 +167,7 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
         sides: left_off,
     };
     assert_eq!(step, Some(want.clone()));
-    state.edit_edge(id, &controls.item, &want);
+    state.edit_edge(id, "edge #0", &want);
 
     // The right alone now: it cannot be cleared, and the left can be set.
     let controls = EdgeSidesControls::of(&state, id).unwrap();
@@ -188,7 +202,7 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     ] {
         let controls = EdgeSidesControls::of(&state, id).unwrap();
         let step = click(&controls, label).0.expect("a live toggle");
-        state.edit_edge(id, &controls.item, &step);
+        state.edit_edge(id, "edge #0", &step);
         let item = state.bench_edge(id, "edge #0").unwrap();
         assert_eq!(item.as_edge().unwrap().vertices[2].sides, want, "{label}");
     }
@@ -197,10 +211,66 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     let versions = state.node(id).unwrap().history.versions().len();
     let (step, _) = click(&controls, SIDES_TO_ALL_VERTICES_LABEL);
     assert_eq!(step, Some(EdgeStep::SetSides(left_off)));
-    state.edit_edge(id, &controls.item, &step.unwrap());
+    state.edit_edge(id, "edge #0", &step.unwrap());
     let item = state.bench_edge(id, "edge #0").unwrap();
     let vertices = &item.as_edge().unwrap().vertices;
     assert!(vertices.iter().all(|v| v.sides == left_off));
     let history = &state.node(id).unwrap().history;
     assert_eq!(history.versions().len(), versions + 1);
+}
+
+/// While vertices are added the controls are of the next vertex: they show
+/// both sides for a new edge, whose *Sides to All Vertices* is greyed, and the
+/// last vertex's for an edge, whichever vertex is selected; a click on one
+/// chooses the next vertex's flags and changes no vertex, and the button gives
+/// the edge's vertices the flags shown. *Add vertices* is greyed with the
+/// reason where no edge is focused.
+#[test]
+fn while_adding_the_side_controls_are_of_the_next_vertex() {
+    let (mut state, id) = editable_edged_state();
+    let toolbar = EdgeToolbar::of(&state, id);
+    assert!(toolbar
+        .add_refusal
+        .unwrap()
+        .starts_with("No edge is being edited."));
+    state.new_edge_here(crate::scene::ImageRef::new(id, 0), [40.0, 30.0]);
+    let toolbar = EdgeToolbar::of(&state, id);
+    assert_eq!((toolbar.adding, toolbar.add_refusal), (true, None));
+    let controls = toolbar.sides.unwrap();
+    assert_eq!(drawn(&controls), row((true, false), (true, false), true));
+    assert_eq!(asked(&controls, SIDES_TO_ALL_VERTICES_LABEL).0, None);
+    let sides = |left, right| EdgeSides { left, right };
+    assert_eq!(
+        asked(&controls, SURFACE_ON_LEFT_LABEL).0,
+        Some(EdgeToolbarGesture::NextVertexSides(sides(false, true)))
+    );
+
+    // `ridge`: a surface on the left at vertex 0, on both sides at its last.
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
+    state.click_item_vertex(id, 0, Click::Select);
+    let selected = EdgeSidesControls::of(&state, id).unwrap();
+    assert_eq!(drawn(&selected), row((true, true), (false, false), false));
+    assert_eq!(EdgeToolbar::of(&state, id).add_refusal, None);
+    state.set_adding_vertices(id, true);
+    let controls = EdgeSidesControls::of(&state, id).unwrap();
+    assert_eq!(drawn(&controls), row((true, false), (true, false), false));
+    let (gesture, texts) = asked(&controls, SURFACE_ON_RIGHT_LABEL);
+    assert_eq!(
+        gesture,
+        Some(EdgeToolbarGesture::NextVertexSides(sides(true, false)))
+    );
+    assert!(texts.iter().any(|t| t == NEXT_VERTEX_LABEL), "{texts:?}");
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("the next vertex to be added, vertex 3")),
+        "{texts:?}"
+    );
+    state.set_next_vertex_sides(sides(true, false));
+    let controls = EdgeSidesControls::of(&state, id).unwrap();
+    assert_eq!(drawn(&controls), row((true, true), (false, false), false));
+    assert_eq!(
+        click(&controls, SIDES_TO_ALL_VERTICES_LABEL).0,
+        Some(EdgeStep::SetSides(sides(true, false)))
+    );
 }

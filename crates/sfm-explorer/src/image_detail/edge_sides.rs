@@ -1,28 +1,35 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Image Detail's toolbar controls for the side flags of the focused edge
-//! item: *Surface on left* and *Surface on right*, which show and set the
-//! selected vertex's, and *Sides to All Vertices*, which gives every vertex
-//! the selected one's. See `specs/gui/annotation-view.md` § "The side
-//! controls".
+//! Image Detail's toolbar controls for edges: *Add vertices*, which makes a
+//! press in the photograph add a vertex, and the side flags, *Surface on left*
+//! and *Surface on right*, which show and set the selected vertex's or, while
+//! vertices are added, those of the vertex about to be added, and *Sides to
+//! All Vertices*, which gives every vertex the flags shown. See
+//! `specs/gui/annotation-view.md` § "The side controls" and § "Adding
+//! vertices".
 
 use eframe::egui;
 use sfmtool_core::bench::EdgeSides;
 
+use crate::bench::annotation::adding::ADD_VERTICES_LABEL;
 use crate::bench::annotation::EdgeStep;
 use crate::bench::ViewOnlyStep;
 use crate::scene::ReconId;
 use crate::state::AppState;
 
-/// The toggle of a surface on the left of the edge at the selected vertex.
+/// The toggle of a surface on the left of the edge at the vertex shown.
 pub(crate) const SURFACE_ON_LEFT_LABEL: &str = "Surface on left";
 
-/// The toggle of a surface on the right of the edge at the selected vertex.
+/// The toggle of a surface on the right of the edge at the vertex shown.
 pub(crate) const SURFACE_ON_RIGHT_LABEL: &str = "Surface on right";
 
-/// The button that gives every vertex of the edge the selected one's sides.
+/// The button that gives every vertex of the edge the sides shown.
 pub(crate) const SIDES_TO_ALL_VERTICES_LABEL: &str = "Sides to All Vertices";
+
+/// What the side controls are labelled with while they are of the vertex about
+/// to be added.
+const NEXT_VERTEX_LABEL: &str = "Next vertex:";
 
 #[cfg(test)]
 mod tests;
@@ -31,46 +38,150 @@ mod tests;
 const NO_VERTEX_SELECTED: &str = "No vertex of the edge is selected. Click a vertex's mark in the \
                                   photograph, or its row in Annotation View.";
 
-/// What the controls show and set: the focused edge item and its selected
-/// vertex, read for one frame.
+/// Why *Sides to All Vertices* is greyed before a new edge has a vertex.
+const NO_VERTEX_YET: &str = "The edge has no vertex yet.";
+
+/// What a click on one of the toolbar's controls for edges asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum EdgeToolbarGesture {
+    /// *Add vertices* turned on or off.
+    AddVertices(bool),
+    /// The side flags of the vertex about to be added.
+    NextVertexSides(EdgeSides),
+    /// A step on the edge item called `item`.
+    Step {
+        /// The item's label on the bench.
+        item: String,
+        /// The step.
+        step: EdgeStep,
+    },
+}
+
+/// The toolbar's controls for edges, read for one frame.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct EdgeToolbar {
+    /// Whether *Add vertices* is on.
+    adding: bool,
+    /// Why it is greyed. It is not while it is on, so that it can always be
+    /// turned off.
+    add_refusal: Option<String>,
+    /// The side controls, or `None` with no edge to show the sides of.
+    pub(crate) sides: Option<EdgeSidesControls>,
+}
+
+impl EdgeToolbar {
+    /// The controls of the panel showing node `id`.
+    pub(crate) fn of(state: &AppState, id: ReconId) -> Self {
+        let adding = state.adding_vertices_in(id).is_some();
+        Self {
+            adding,
+            add_refusal: state.add_vertices_refusal(id).filter(|_| !adding),
+            sides: EdgeSidesControls::of(state, id),
+        }
+    }
+
+    /// Draw *Add vertices*, and return what a click on it asks for.
+    pub(crate) fn show_add_vertices(&self, ui: &mut egui::Ui) -> Option<EdgeToolbarGesture> {
+        let mut on = self.adding;
+        let toggle = ui
+            .add_enabled(
+                self.add_refusal.is_none(),
+                egui::Checkbox::new(&mut on, ADD_VERTICES_LABEL),
+            )
+            .on_disabled_hover_text(self.add_refusal.as_deref().unwrap_or_default())
+            .on_hover_text(
+                "Add vertices at the end of the edge being edited with each press on the \
+                 photograph: a click, or a drag that gives the vertex its direction. To move the \
+                 photograph, drag with the middle button or with Shift held. Esc turns it off.",
+            );
+        toggle
+            .clicked()
+            .then_some(EdgeToolbarGesture::AddVertices(on))
+    }
+}
+
+/// Which vertex the side controls show and set.
+#[derive(Debug, Clone, PartialEq)]
+enum SidesOf {
+    /// None, since none is selected.
+    None,
+    /// The selected vertex, by its index.
+    Selected(usize),
+    /// The vertex about to be added, and its index.
+    Next(usize),
+}
+
+/// What the side controls show and set, read for one frame.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct EdgeSidesControls {
-    /// The item's label on its node's bench.
-    pub(crate) item: String,
-    /// The selected vertex and its flags, or `None` where none is selected.
-    vertex: Option<(usize, EdgeSides)>,
+    /// The item's label on its node's bench, or `None` for a new edge that has
+    /// no vertex yet.
+    item: Option<String>,
+    of: SidesOf,
+    /// The flags shown, or `None` where there is no vertex to show them of.
+    sides: Option<EdgeSides>,
     /// Why all three are greyed: a step on the item refused, or no vertex
     /// selected.
     refusal: Option<String>,
 }
 
 impl EdgeSidesControls {
-    /// The controls for the edge item focused on `id`'s bench, or `None`
-    /// where none is, which leaves them out of the toolbar.
+    /// The controls for the edge item focused on `id`'s bench, or for a new
+    /// edge being started there, or `None` where there is neither, which
+    /// leaves them out of the toolbar.
+    ///
+    /// While vertices are added they are of the vertex about to be added
+    /// rather than of the selected one.
     pub(crate) fn of(state: &AppState, id: ReconId) -> Option<Self> {
-        let item = state.focused_edge_label(id)?.to_string();
-        let vertex = state.selected_item_vertex(id).and_then(|index| {
-            let held = state.bench_edge(id, &item)?.as_edge()?;
-            Some((index, held.vertices.get(index)?.sides))
-        });
+        let item = state.focused_edge_label(id).map(str::to_string);
+        let edge = item
+            .as_deref()
+            .and_then(|label| state.bench_edge(id, label)?.as_edge());
+        let (of, sides, step) = if let Some(adding) = state.adding_vertices_in(id) {
+            let next = edge.map_or(0, |edge| edge.vertices.len());
+            let step = match edge {
+                Some(_) => ViewOnlyStep::AnnotationEdit,
+                None => ViewOnlyStep::NewEdge,
+            };
+            let sides = state.next_vertex_sides(adding);
+            (SidesOf::Next(next), Some(sides), step)
+        } else {
+            let edge = edge?;
+            let selected = state
+                .selected_item_vertex(id)
+                .and_then(|index| Some((index, edge.vertices.get(index)?.sides)));
+            match selected {
+                Some((index, sides)) => (
+                    SidesOf::Selected(index),
+                    Some(sides),
+                    ViewOnlyStep::AnnotationEdit,
+                ),
+                None => (SidesOf::None, None, ViewOnlyStep::AnnotationEdit),
+            }
+        };
+        let unselected = (of == SidesOf::None).then(|| NO_VERTEX_SELECTED.to_string());
         Some(Self {
-            refusal: state
-                .bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
-                .or_else(|| vertex.is_none().then(|| NO_VERTEX_SELECTED.to_string())),
             item,
-            vertex,
+            of,
+            sides,
+            refusal: state.bench_edit_refusal(id, step).or(unselected),
         })
     }
 
-    /// Draw the controls in the toolbar's row and return the step a
-    /// click on one asks for.
-    pub(crate) fn show(&self, ui: &mut egui::Ui) -> Option<EdgeStep> {
-        let mut step = None;
-        let sides = self.vertex.map(|(_, sides)| sides);
-        let name = self
-            .vertex
-            .map_or_else(String::new, |(index, _)| format!("vertex {index}"));
-        let one_alone = sides.is_some_and(|s| s.left != s.right);
+    /// Draw the controls in the toolbar's row and return what a click on one
+    /// asks for.
+    pub(crate) fn show(&self, ui: &mut egui::Ui) -> Option<EdgeToolbarGesture> {
+        let mut gesture = None;
+        let edge = self.item.as_deref().unwrap_or("the new edge");
+        let name = match self.of {
+            SidesOf::None => String::new(),
+            SidesOf::Selected(index) => format!("vertex {index}"),
+            SidesOf::Next(index) => format!("the next vertex to be added, vertex {index}"),
+        };
+        if matches!(self.of, SidesOf::Next(_)) {
+            ui.label(NEXT_VERTEX_LABEL);
+        }
+        let one_alone = self.sides.is_some_and(|s| s.left != s.right);
         for (label, other, side, left) in [
             (SURFACE_ON_LEFT_LABEL, SURFACE_ON_RIGHT_LABEL, "left", true),
             (
@@ -80,7 +191,9 @@ impl EdgeSidesControls {
                 false,
             ),
         ] {
-            let mut on = sides.is_some_and(|s| if left { s.left } else { s.right });
+            let mut on = self
+                .sides
+                .is_some_and(|s| if left { s.left } else { s.right });
             // The flag set alone cannot be cleared: the other is ticked first.
             // The step's refusal is about the vertex the click would leave,
             // and would read as false beside a ticked box.
@@ -95,32 +208,46 @@ impl EdgeSidesControls {
                 .add_enabled(refusal.is_none(), egui::Checkbox::new(&mut on, label))
                 .on_disabled_hover_text(refusal.unwrap_or_default())
                 .on_hover_text(format!(
-                    "Whether there is a surface on the {side} of {} at {name}, seen along its \
-                     arrow.",
-                    self.item
+                    "Whether there is a surface on the {side} of {edge} at {name}, seen along its \
+                     arrow."
                 ));
-            if let (true, Some((vertex, held))) = (toggle.clicked(), self.vertex) {
+            if let (true, Some(held)) = (toggle.clicked(), self.sides) {
                 let sides = if left {
                     EdgeSides { left: on, ..held }
                 } else {
                     EdgeSides { right: on, ..held }
                 };
-                step = Some(EdgeStep::SetVertexSides { vertex, sides });
+                gesture = match self.of {
+                    SidesOf::None => None,
+                    SidesOf::Next(_) => Some(EdgeToolbarGesture::NextVertexSides(sides)),
+                    SidesOf::Selected(vertex) => {
+                        self.step(EdgeStep::SetVertexSides { vertex, sides })
+                    }
+                };
             }
         }
+        let refusal = (self.refusal.as_deref()).or(self.item.is_none().then_some(NO_VERTEX_YET));
         let button = ui
             .add_enabled(
-                self.refusal.is_none(),
+                refusal.is_none(),
                 egui::Button::new(SIDES_TO_ALL_VERTICES_LABEL),
             )
-            .on_disabled_hover_text(self.refusal.as_deref().unwrap_or_default())
-            .on_hover_text(format!(
-                "Give every vertex of {} the sides {name} has.",
-                self.item
-            ));
+            .on_disabled_hover_text(refusal.unwrap_or_default())
+            .on_hover_text(match self.of {
+                SidesOf::Next(_) => format!("Give every vertex of {edge} the sides shown here."),
+                _ => format!("Give every vertex of {edge} the sides {name} has."),
+            });
         if button.clicked() {
-            step = sides.map(EdgeStep::SetSides);
+            gesture = self
+                .sides
+                .and_then(|sides| self.step(EdgeStep::SetSides(sides)));
         }
-        step
+        gesture
+    }
+
+    /// `step` on the item the controls are of.
+    fn step(&self, step: EdgeStep) -> Option<EdgeToolbarGesture> {
+        let item = self.item.clone()?;
+        Some(EdgeToolbarGesture::Step { item, step })
     }
 }

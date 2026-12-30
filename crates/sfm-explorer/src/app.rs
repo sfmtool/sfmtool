@@ -1165,6 +1165,7 @@ impl App {
         // first and the answer arrives on a later frame.
         let mut requests = UiRequests::default();
 
+        let keyboard_taken = self.egui_ctx.egui_wants_keyboard_input();
         let full_output = self.egui_ctx.run_ui(raw_input, |root_ui| {
             // Accumulate scroll events once per frame, with DM-aware suppression.
             let scroll_input = platform::ScrollInput::from_ctx(
@@ -1181,6 +1182,15 @@ impl App {
                     track_view,
                     intrinsics_detail,
                 };
+                // Before anything else reads Escape, which turns Image
+                // Detail's Add vertices off and does nothing else then.
+                parts.app_state.settle_adding_vertices();
+                parts.app_state.escape_adding_vertices(
+                    root_ui.ctx(),
+                    keyboard_taken,
+                    parts.image_detail,
+                    parts.viewer_3d,
+                );
                 menu::show(root_ui, &mut parts, &mut requests, &mut window_host);
                 menu::shortcuts(root_ui, &mut parts);
                 modals::show(root_ui, &mut parts, &mut requests);

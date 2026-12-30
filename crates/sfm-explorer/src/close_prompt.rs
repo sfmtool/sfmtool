@@ -57,6 +57,11 @@ impl ClosePrompt {
         }
     }
 
+    /// Whether the dialog is up.
+    pub(crate) fn is_open(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// Draw one frame, returning an answer on the frame one is given.
     ///
     /// `dirty` is what the sentence names, so the user is told which

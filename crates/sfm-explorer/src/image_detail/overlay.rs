@@ -150,6 +150,16 @@ pub(crate) fn new_measurement_entry(bench: BenchMenu<'_>) -> Result<(), String> 
     }
 }
 
+/// Whether the menu's *New Edge from Here* entry can run, and why not when it
+/// is greyed: what stops *New Measurement from Here*, the view-only sentence
+/// telling the person to start the edge again.
+pub(crate) fn new_edge_entry(bench: BenchMenu<'_>) -> Result<(), String> {
+    match bench_step_refusal(bench, ViewOnlyStep::NewEdge) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
 /// Why a bench step `step` offered by the menu is greyed: the node busy, then
 /// a view-only bench, in the sentence for `step`.
 fn bench_step_refusal(bench: BenchMenu<'_>, step: ViewOnlyStep) -> Option<String> {
@@ -689,12 +699,35 @@ impl ImageDetail {
                 }
             }
 
-            // ── The edge's entry ──
+            // ── The edge's entries ──
             //
-            // Only on a mark of the focused edge item: it acts on that
-            // vertex, and every other entry on the pixel under it.
+            // New Edge from Here is offered whatever is focused, as New
+            // Measurement from Here is. Nothing goes on the bench until the
+            // first vertex has a direction, which the press after it gives.
+            ui.separator();
+            let button = egui::Button::new(crate::bench::annotation::adding::NEW_EDGE_HERE_LABEL);
+            let clicked = match new_edge_entry(bench) {
+                Ok(()) => ui
+                    .add(button)
+                    .on_hover_text(
+                        "Start an edge with its first vertex at this pixel of this photograph, \
+                         and turn Add vertices on. Drag from the pixel to give the vertex its \
+                         direction.",
+                    )
+                    .clicked(),
+                Err(why) => {
+                    ui.add_enabled(false, button).on_disabled_hover_text(why);
+                    false
+                }
+            };
+            if clicked {
+                response.new_edge = pixel;
+                ui.close();
+            }
+            // Remove Vertex is there only on a mark of the focused edge item:
+            // it acts on that vertex, and every other entry on the pixel under
+            // it.
             if let Some(vertex) = vertex {
-                ui.separator();
                 let button = egui::Button::new(remove_vertex_label(vertex.index));
                 let clicked = match bench.remove_vertex {
                     None => ui

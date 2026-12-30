@@ -4020,6 +4020,80 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     assert_eq!(scene["selection"]["vertex"], Value::Null, "{scene}");
 }
 
+/// An edge of three vertices is drawn in Image Detail: *New Edge from Here*
+/// ticks *Add vertices*, a drag from the pixel right-clicked adds the first
+/// vertex, a click the second and a drag the third, and Escape clears the box.
+/// Each vertex is stored by Auto-Commit from the second on.
+#[test]
+fn an_edge_is_drawn_in_image_detail() {
+    let (_dir, path) = edged_copy();
+    let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
+    let deadline = Instant::now() + CONTENT_TIMEOUT;
+    let label = loop {
+        let scene = viewer.call("get_scene", json!({}));
+        let entry = &scene["structuredContent"]["scene"][0];
+        if entry["annotation_counts"]["edge"].as_u64() == Some(2) {
+            break entry["label"].as_str().expect("a label").to_string();
+        }
+        assert!(Instant::now() < deadline, "no edges appeared: {scene}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let start = [120.0, 200.0];
+    choose_in_image_detail(&viewer, &label, 3, start, "New Edge from Here");
+    let adding = |on: bool| {
+        viewer.wait_for(
+            json!({ "panel_name": "image_detail" }),
+            &format!("Add vertices never became {on}"),
+            |listing| {
+                find_widget(listing, "check_box", "Add vertices")
+                    .filter(|check| check["toggled"] == on)
+                    .map(|_| ())
+            },
+        )
+    };
+    adding(true);
+
+    // The hint's row moves the photograph, so its place is read again.
+    let drag = |from: [f64; 2], by: [f64; 2]| {
+        let at = DrawnPhotograph::wait_for(&viewer, 3).panel_px(from);
+        let path: Vec<[f64; 2]> = (0..5)
+            .map(|i| f64::from(i) / 4.0)
+            .map(|t| [0, 1].map(|k| at[k] + t * by[k]))
+            .collect();
+        viewer.ok(
+            "drag",
+            json!({ "panel_name": "image_detail", "path_px": path }),
+        );
+    };
+    let (second, third) = ([124.0, 200.0], [124.0, 203.0]);
+    drag(start, [0.0, -60.0]);
+    let at = DrawnPhotograph::wait_for(&viewer, 3).panel_px(second);
+    viewer.click(json!({ "panel_name": "image_detail", "at_px": at }));
+    drag(third, [-60.0, 0.0]);
+
+    let stored = viewer.ok(
+        "get_annotation",
+        json!({ "reconstruction_label": label, "annotation_kind": "edge", "annotation_index": 2 }),
+    );
+    let vertices = stored["vertices"].as_array().expect("vertices");
+    assert_eq!(vertices.len(), 3, "{stored}");
+    let want = [
+        (start, [0.0, -1.0]),
+        (second, [1.0, 0.0]),
+        (third, [-1.0, 0.0]),
+    ];
+    for (vertex, (pixel, tangent)) in vertices.iter().zip(want) {
+        assert_eq!(vertex["camera_image"], 3, "{stored}");
+        for k in 0..2 {
+            let n = |key: &str| vertex[key][k].as_f64().expect("a number");
+            assert!((n("pixel") - pixel[k]).abs() < 0.5, "{vertex}");
+            assert!((n("tangent") - tangent[k]).abs() < 0.2, "{vertex}");
+        }
+    }
+    viewer.ok("press_key", json!({ "key": "Escape" }));
+    adding(false);
+}
+
 /// The focused measurement item's endpoints are handles in Image Detail: a
 /// drag of endpoint A's mark moves it to the pixel under the release, as one
 /// version. Image Detail's *Show all measurements*, *Show all edges* and *Edge

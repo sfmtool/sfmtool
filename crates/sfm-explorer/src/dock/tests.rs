@@ -16,7 +16,7 @@ fn demo_node() -> SceneNode {
 /// The width the Image Detail panel is left believing it has, after its overlay
 /// toolbar has been drawn into a dock cell `cell_width` wide.
 fn available_after_toolbar(cell_width: f32, overlay_mode: OverlayMode) -> egui::Rect {
-    toolbar_in_cell(cell_width, overlay_mode, None).0
+    toolbar_in_cell(cell_width, overlay_mode, &Default::default()).0
 }
 
 /// Draw the overlay toolbar into a dock cell `cell_width` wide, in one frame,
@@ -24,7 +24,7 @@ fn available_after_toolbar(cell_width: f32, overlay_mode: OverlayMode) -> egui::
 fn toolbar_in_cell(
     cell_width: f32,
     overlay_mode: OverlayMode,
-    edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
+    edges: &crate::image_detail::EdgeToolbar,
 ) -> (egui::Rect, egui::FullOutput) {
     let node = demo_node();
     let camera_ref =
@@ -60,7 +60,7 @@ fn toolbar_in_cell(
             &mut detail,
             Some((camera_ref, camera)),
             None,
-            edge_sides,
+            edges,
         );
         available = cell_ui.available_rect_before_wrap();
     });
@@ -159,7 +159,7 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
     use egui::accesskit::Role;
     let cell_width = 360.0;
     for mode in OverlayMode::ALL {
-        let (available, output) = toolbar_in_cell(cell_width, mode, None);
+        let (available, output) = toolbar_in_cell(cell_width, mode, &Default::default());
         let controls = toolbar_controls(&output);
         let mut expected = vec![
             (Role::ComboBox, "Overlay:"),
@@ -169,6 +169,7 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
             ),
             (Role::CheckBox, "Show all edges"),
             (Role::CheckBox, "Edge vertex annotations"),
+            (Role::CheckBox, "Add vertices"),
             (Role::CheckBox, "Intrinsics"),
             (Role::Button, "⚙ Intrinsics settings"),
         ];
@@ -232,47 +233,66 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
 /// The three side controls are on one row at every panel width that holds
 /// them, the widths at which one of them was once left on another row among
 /// them; and in a panel narrower than the three together they wrap, each
-/// inside the panel.
+/// inside the panel. So they are while *Add vertices* is on, with the label
+/// that says they are of the next vertex on the row of the first.
 #[test]
 fn the_side_controls_wrap_as_one_group_unless_the_panel_is_narrower() {
     let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
     state
         .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
         .unwrap();
-    let sides = crate::image_detail::EdgeSidesControls::of(&state, id);
-    let drawn = |cell_width: f32| {
-        let (available, output) = toolbar_in_cell(cell_width, OverlayMode::None, sides.as_ref());
-        let controls = toolbar_controls(&output);
-        [
-            "Surface on left",
-            "Surface on right",
-            "Sides to All Vertices",
-        ]
-        .map(|name| {
-            let (_, _, rect) = controls
-                .iter()
-                .find(|(_, n, _)| n == name)
-                .unwrap_or_else(|| panic!("{cell_width}: no {name:?} in {controls:#?}"));
-            assert!(
-                rect.left() >= -0.5
-                    && rect.right() <= cell_width + 0.5
-                    && rect.bottom() <= available.top() + 0.5,
-                "{cell_width}: {name:?} at {rect:?}",
-            );
-            *rect
-        })
-    };
-    let one_row = |rects: [egui::Rect; 3]| {
-        let row = |r: egui::Rect| r.center().y.round() as i32;
-        row(rects[0]) == row(rects[1]) && row(rects[1]) == row(rects[2])
-    };
-    for cell_width in [450.0, 510.0, 814.0, 972.0, 1400.0] {
-        let rects = drawn(cell_width);
-        assert!(one_row(rects), "{cell_width}: {rects:?}");
-    }
-    for cell_width in [180.0, 300.0] {
-        let rects = drawn(cell_width);
-        assert!(!one_row(rects), "{cell_width}: {rects:?}");
+    for adding in [false, true] {
+        state.set_adding_vertices(id, adding);
+        let edges = crate::image_detail::EdgeToolbar::of(&state, id);
+        let drawn = |cell_width: f32| {
+            let (available, output) = toolbar_in_cell(cell_width, OverlayMode::None, &edges);
+            let controls = toolbar_controls(&output);
+            let rects = [
+                "Surface on left",
+                "Surface on right",
+                "Sides to All Vertices",
+            ]
+            .map(|name| {
+                let (_, _, rect) = controls
+                    .iter()
+                    .find(|(_, n, _)| n == name)
+                    .unwrap_or_else(|| panic!("{cell_width}: no {name:?} in {controls:#?}"));
+                assert!(
+                    rect.left() >= -0.5
+                        && rect.right() <= cell_width + 0.5
+                        && rect.bottom() <= available.top() + 0.5,
+                    "{cell_width}: {name:?} at {rect:?}",
+                );
+                *rect
+            });
+            let label = crate::test_support::output_text_rects(&output)
+                .into_iter()
+                .find(|t| t.text == "Next vertex:");
+            assert_eq!(label.is_some(), adding);
+            if let Some(label) = label {
+                assert!(
+                    cell_width < 300.0
+                        || (label.rect.right() <= rects[0].left()
+                            && (label.rect.center().y - rects[0].center().y).abs() < 3.0),
+                    "{cell_width}: {:?} is not beside {:?}",
+                    label.rect,
+                    rects[0]
+                );
+            }
+            rects
+        };
+        let one_row = |rects: [egui::Rect; 3]| {
+            let row = |r: egui::Rect| r.center().y.round() as i32;
+            row(rects[0]) == row(rects[1]) && row(rects[1]) == row(rects[2])
+        };
+        for cell_width in [480.0, 510.0, 814.0, 972.0, 1400.0] {
+            let rects = drawn(cell_width);
+            assert!(one_row(rects), "{cell_width}: {rects:?}");
+        }
+        for cell_width in [180.0, 300.0] {
+            let rects = drawn(cell_width);
+            assert!(!one_row(rects), "{cell_width}: {rects:?}");
+        }
     }
 }
 

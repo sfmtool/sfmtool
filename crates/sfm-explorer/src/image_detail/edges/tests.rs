@@ -22,6 +22,7 @@ use crate::click::Click;
 use crate::measurement_marks::MeasurementGesture;
 
 mod handles;
+mod signs;
 
 fn vertex(image: u32, xy: [f32; 2], tangent_xy: [f32; 2], sides: (bool, bool)) -> EdgeVertex {
     EdgeVertex {
@@ -40,7 +41,7 @@ fn vertex(image: u32, xy: [f32; 2], tangent_xy: [f32; 2], sides: (bool, bool)) -
 /// | 0 `sill` | image 0 at (100, 100) and (200, 100), image 1 at (150, 150), image 0 at (300, 400) and (400, 400) |
 /// | 1 `gutter` | image 0 at (500, 100) and (500, 300) |
 /// | 2 `far` | image 1 at (50, 50) and (60, 60) |
-fn state_with_edges() -> (AppState, ReconId) {
+pub(in crate::image_detail) fn state_with_edges() -> (AppState, ReconId) {
     let row = |label: &str, vertices| EdgeAnnotationRow {
         vertices,
         label: label.into(),
@@ -741,9 +742,11 @@ fn degenerate_vertices_do_not_panic() {
         tangent,
         left: true,
         right: true,
+        elsewhere: [None; 2],
     };
     let along = [1.0, 0.0];
     layer.push(
+        &[],
         DrawnEdge {
             stored: Some(EdgeRef::new(id, 0)),
             role: Role::Other,

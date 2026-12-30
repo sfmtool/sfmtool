@@ -67,6 +67,8 @@ struct Rig {
     ctx: egui::Context,
     state: AppState,
     gpu: Gpu,
+    /// Image Detail, which *Add vertices* asks for its press; never drawn.
+    detail: crate::image_detail::ImageDetail,
     /// The rect `show` allocated on the last frame.
     rect: egui::Rect,
 }
@@ -78,6 +80,7 @@ impl Rig {
             ctx: egui::Context::default(),
             state: two_nodes(),
             gpu: Gpu::default(),
+            detail: crate::image_detail::ImageDetail::new(),
             rect: egui::Rect::NOTHING,
         };
         rig.viewer.tool = Tool::EraserBrush;
@@ -112,7 +115,10 @@ impl Rig {
         let viewer = &mut self.viewer;
         let state = &mut self.state;
         let rect = &mut self.rect;
+        let detail = &self.detail;
         let mut output = self.ctx.run_ui(input, |ui| {
+            // As the app does before anything else reads the key.
+            state.escape_adding_vertices(ui.ctx(), false, detail, viewer);
             let scroll_input = ScrollInput::from_ctx(ui.ctx(), false);
             egui::CentralPanel::default().show(ui, |ui| {
                 viewer.show_tool_strip(ui, &mut state.action_log);
@@ -394,6 +400,54 @@ fn escape_cancels_a_stroke_and_the_drag_does_not_orbit() {
         "it orbited"
     );
     assert_eq!(rig.version_count(0), 1);
+}
+
+/// With *Add vertices* on in Image Detail beside the 3D view, Esc during a
+/// stroke, and in the frames after its release in which it waits for its last
+/// answers, is the stroke's: nothing is deleted and adding stays on. The next
+/// Esc turns adding off.
+#[test]
+fn escape_during_a_stroke_leaves_add_vertices_on() {
+    let escape = || egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for released in [false, true] {
+        let mut rig = Rig::new();
+        let first = rig.first();
+        // An edge is drawn on an `embedded_patches` value alone.
+        let base = &mut rig.state.scene[0].history.current_mut().base;
+        let recon = std::sync::Arc::make_mut(base);
+        let image_file_hashes = vec![[0u8; 16]; recon.image_set.images.len()];
+        recon.point_set.observations =
+            sfmtool_core::ObservationSource::EmbeddedPatches { image_file_hashes };
+        rig.state.show_panel(crate::dock::Tab::ImageDetail);
+        rig.state
+            .new_edge_here(ImageRef::new(first, 0), [40.0, 60.0]);
+        assert!(rig.state.adding_vertices.is_some(), "test setup");
+        let start = rig.rect.min + egui::vec2(100.0, 300.0);
+        let end = start + egui::vec2(100.0, 0.0);
+        rig.frame(vec![egui::Event::PointerMoved(start)], start);
+        rig.frame(vec![button(start, true, egui::Modifiers::NONE)], start);
+        rig.frame(vec![egui::Event::PointerMoved(end)], end);
+        if released {
+            rig.frame(vec![button(end, false, egui::Modifiers::NONE)], end);
+        } else {
+            rig.frames(3, end);
+        }
+        assert!(rig.viewer.brush_stroke.is_some(), "test setup");
+        rig.frame(vec![escape()], end);
+        rig.frame(vec![button(end, false, egui::Modifiers::NONE)], end);
+        rig.frames(4, end);
+        assert!(rig.viewer.brush_stroke.is_none());
+        assert!(rig.viewer.brush_gesture.is_none(), "released: {released}");
+        assert!(rig.state.adding_vertices.is_some(), "released: {released}");
+        rig.frame(vec![escape()], end);
+        assert!(rig.state.adding_vertices.is_none());
+    }
 }
 
 /// A selection change while the button is held cancels the stroke.

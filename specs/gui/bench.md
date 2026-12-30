@@ -2040,10 +2040,11 @@ set its flags, *Sides to All Vertices* sets the edge's, and *Remove Vertex* in
 the photograph's menu removes one ([`annotation-view.md`](annotation-view.md)
 § "Drawing edges" and § "The side controls"). Each goes through
 `AppState::edit_edge`, which makes the step the tool makes and logs a
-refusal as one failed row. Adding a vertex, starting an edge and reversing one
-are done over MCP
-([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),
-step 5 of its step plan, holds the gestures that add one).
+refusal as one failed row. *New Edge from Here* in that menu and *Add vertices*
+in the panel's toolbar start an edge and add vertices at its end
+(`AppState::place_vertex`; [`annotation-view.md`](annotation-view.md) § "Adding
+vertices"). Reversing an edge and inserting a vertex between two others are done
+over MCP.
 
 ---
 

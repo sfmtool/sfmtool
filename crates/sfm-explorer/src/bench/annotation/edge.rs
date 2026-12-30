@@ -12,10 +12,9 @@
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{
-    self, BenchItem, EdgeSides, EdgeTangentOffer, EdgeTangentSource, EditableAnnotation,
-};
+use sfmtool_core::bench::{self, BenchItem, EdgeSides, EdgeTangentSource, EditableAnnotation};
 
+use super::adding::add_with_offer;
 use super::{AnnotationItem, AutoCommit};
 use crate::action_log::Kind;
 use crate::bench::{another_kind_of_item, ViewOnlyStep};
@@ -163,7 +162,8 @@ impl AppState {
 
     /// Put a new edge on `image`'s node's bench with one vertex, at `pixel`
     /// of that image with the tangent `tangent` and the side flags `sides`,
-    /// and focus it: the wire's `create_bench_edge`.
+    /// and focus it: the first vertex drawn in Image Detail
+    /// ([`Self::place_vertex`]), and the wire's `create_bench_edge`.
     ///
     /// One version (`Put edge from IMG_0042@142,198 on the bench`), pushed as
     /// every step on an item is ([`Self::push_annotation_version`]), through
@@ -180,7 +180,6 @@ impl AppState {
     /// set, a pixel outside its image, a tangent that is zero or not finite,
     /// and a pair of flags with neither set. The item's label and what became
     /// of the commit come back.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn start_edge(
         &mut self,
         image: crate::scene::ImageRef,
@@ -210,7 +209,8 @@ impl AppState {
     }
 
     /// Make one editing step on the edge item `label` on `id`'s bench: a
-    /// gesture in Image Detail ([`Self::edit_edge`]), and the wire's
+    /// gesture in Image Detail ([`Self::edit_edge`], [`Self::place_vertex`]),
+    /// and the wire's
     /// `add_bench_edge_vertex`, `set_bench_edge_vertex`,
     /// `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
     /// `set_bench_edge_sides`, `reverse_bench_edge` and
@@ -291,29 +291,16 @@ impl AppState {
                             .map_err(refused)?
                     }
                     None => {
-                        // The offer is worked out for a vertex of an item, so
-                        // the vertex is placed first, with a tangent that is
-                        // replaced before anything holds the item.
-                        let placed = bench::add_edge_vertex(
-                            edited,
-                            &item,
-                            at,
-                            *image,
-                            *pixel,
-                            [1.0, 0.0],
-                            *sides,
-                        )
-                        .map_err(refused)?;
-                        let offer =
-                            bench::offer_edge_vertex_tangent(&placed, at).map_err(refused)?;
-                        let EdgeTangentOffer::Tangent { tangent, from } = offer else {
-                            return Err(format!(
+                        let added = add_with_offer(edited, &item, at, *image, *pixel, *sides)
+                            .map_err(refused)?;
+                        let (next, from) = added.map_err(|offer| {
+                            format!(
                                 "Cannot add a vertex to {label} with no tangent given: {}. Pass \
                                  tangent, the edge's direction at the vertex as [dx, dy] in its \
                                  image's pixel axes.",
                                 offer.reason().unwrap_or_default()
-                            ));
-                        };
+                            )
+                        })?;
                         done.tangent_from = Some(from);
                         text.push_str(match from {
                             EdgeTangentSource::NextVertex => {
@@ -326,8 +313,7 @@ impl AppState {
                                 ", its tangent worked out from the vertices before and after it"
                             }
                         });
-                        bench::set_edge_vertex_tangent(&placed, at, tangent.map(f64::from))
-                            .map_err(refused)?
+                        next
                     }
                 };
                 done.vertex = Some(at);

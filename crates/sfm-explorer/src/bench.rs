@@ -102,7 +102,6 @@ pub(crate) enum ViewOnlyStep {
     /// Starting a measurement at a pixel, which put nothing on the bench.
     NewMeasurement,
     /// Starting an edge at a pixel, which put nothing on the bench.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     NewEdge,
     /// An edit of an annotation item: its label, a distance's endpoint or
     /// stated distance, or an edge's vertices, tangents and side flags. The
@@ -730,7 +729,9 @@ impl AppState {
     /// with it: they are indexes into the item that was focused. So does the
     /// selected vertex, unless the change is between a stored annotation and
     /// the item that has it for its origin, and the two hold the same vertices
-    /// ([`AppState::follow_selected_vertex`]). A newly focused item moves to the
+    /// ([`AppState::follow_selected_vertex`]). Image Detail's *Add vertices*
+    /// goes off where it was adding to the item that was focused
+    /// ([`AppState::settle_adding_vertices`]). A newly focused item moves to the
     /// front of [`AppState::recent_items`].
     pub(crate) fn set_focused_item(&mut self, next: Option<FocusedItem>) {
         if self.focused_item != next {
@@ -738,6 +739,7 @@ impl AppState {
             self.focused_item = next;
             self.bench_rows = None;
             self.follow_selected_vertex(vertex, VertexMove::Other);
+            self.settle_adding_vertices();
         }
         if let Some(next) = next {
             self.recent_items.retain(|recent| *recent != next);
