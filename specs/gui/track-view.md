@@ -3755,8 +3755,9 @@ texels, so their geometry is checked without reading pixels off the screen.
     on screen, which is not; a scroll by hand that stands, over a put, a rename,
     a commit, its undo and *Edit* cleared too; a selection made while the panel
     is hidden; an image with no row, also once the track gains one; a click on a
-    row cut off (and in `tests/view_direction.rs` one on a mark whose row is off screen);
-    the sideways scroll kept; coasting ended; and two sightings in one image.
+    row cut off (and in `tests/view_direction.rs` one on a mark whose row is off
+    screen); the sideways scroll kept; coasting ended; and two sightings in one
+    image.
     [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs) picks a view
     in the Colour Model tab while Track View is behind another tab.
 - **Surface Tiling Mode**:
