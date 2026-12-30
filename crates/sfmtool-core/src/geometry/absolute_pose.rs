@@ -205,8 +205,8 @@ pub fn p3p_solve(bearings: &[Vector3<f64>; 3], points: &[Point3<f64>; 3]) -> Vec
 
 /// The unit [`p3p_solve`] states `points` in: the largest power of two at or
 /// below the largest coordinate difference between two of them, or zero for
-/// three coincident points. A power of two divides a coordinate without
-/// rounding it.
+/// three points that coincide or differ by a subnormal number. A power of two
+/// divides a coordinate without rounding it.
 fn triple_unit(points: &[Point3<f64>; 3]) -> f64 {
     const EXPONENT_BITS: u64 = 0x7ff0_0000_0000_0000;
     let largest = (points[0] - points[1])

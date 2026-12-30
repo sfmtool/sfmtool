@@ -660,7 +660,7 @@ fn a_refit_is_the_same_in_every_scene_unit() {
 fn a_point_on_the_camera_centre_has_no_direction_in_any_scene_unit() {
     let r = UnitQuaternion::identity();
     let t = Vector3::new(1.0, -2.0, 3.0);
-    // One unit in the last place off the centre, and a point 1e-6 off it.
+    // Two units in the last place off the centre, and a point 1e-6 off it.
     let on_centre = Point3::new(-1.0, 2.0, -3.0 * (1.0 + f64::EPSILON));
     let near = Point3::new(-1.0, 2.0, -3.0 - 1e-6);
     for power in UNIT_POWERS {
