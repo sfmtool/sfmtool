@@ -92,6 +92,7 @@ fn frame_showing(
     detail
         .edges
         .update(state, node.id, state.feature_display.show_all_edges);
+    detail.new_vertex = crate::image_detail::NewVertexTool::of(state, node.id);
     let mut intrinsics = IntrinsicsDisplaySettings::default();
     let view_only = state
         .bench_is_view_only(node.id)
@@ -107,9 +108,11 @@ fn frame_showing(
     let mut response = None;
     let mut output = ctx.run_ui(input, |ui| {
         // The dock applies the gesture of every pass of a frame.
-        let earlier = response
+        let (earlier, placed) = response
             .take()
-            .and_then(|r: ImageDetailResponse| r.measurement_gesture);
+            .map_or((None, None), |r: ImageDetailResponse| {
+                (r.measurement_gesture, r.place_vertex)
+            });
         let mut shown = detail.show(
             ui,
             node.edited(),
@@ -132,6 +135,7 @@ fn frame_showing(
             None,
         );
         shown.measurement_gesture = shown.measurement_gesture.or(earlier);
+        shown.place_vertex = shown.place_vertex.or(placed);
         response = Some(shown);
     });
     output.textures_delta.clear();
@@ -370,6 +374,7 @@ pub(in crate::image_detail) fn assert_a_gap_abandons_a_press(
                 run(&state, shot(0, Some(0)), &photograph, up);
             }
             assert_eq!(detail.measurement_press, None, "{case}");
+            assert!(asked.iter().all(|r| r.place_vertex.is_none()), "{case}");
             applied.extend(
                 gestures(asked)
                     .into_iter()

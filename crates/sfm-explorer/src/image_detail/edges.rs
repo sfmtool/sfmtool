@@ -11,14 +11,16 @@
 //! colours and drawing, and the press, are [`crate::measurement_marks`]'s,
 //! shared with the measurements. The focused item's marks and the tips of its
 //! arrows are handles: a drag of one moves the vertex or turns its tangent
-//! ([`EdgeLayer::drag_step`]). See `specs/gui/annotation-view.md`
-//! § "Drawing edges".
+//! ([`EdgeLayer::drag_step`]). A vertex whose neighbour in the edge is in
+//! another image has a sign, a click on which shows that image. See
+//! `specs/gui/annotation-view.md` § "Drawing edges".
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
-use sfmtool_core::bench::EditableAnnotation;
+use sfmtool_core::bench::{EdgeSides, EditableAnnotation};
+use sfmtool_core::SfmrImage;
 
 use crate::annotations::{edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::{EdgeStep, VertexOwner};
@@ -34,7 +36,7 @@ use crate::state::AppState;
 use super::measurements::Placement;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// Length of a tangent's arrow from its vertex to its tip, in panel points.
 /// It carries no value: every arrow has this length.
@@ -49,6 +51,18 @@ const HEAD_HALF_WIDTH: f32 = 4.5;
 /// Length of a flagged side's tick from the ring of its vertex's mark, in
 /// panel points, so that a larger mark hides none of it.
 const TICK_LENGTH: f32 = 10.0;
+
+/// How far beyond a vertex the sign of its next vertex in another image is,
+/// along the tangent, in panel points: past the arrow's tip and its reach.
+const NEXT_SIGN_DISTANCE: f32 = 44.0;
+
+/// How far behind a vertex the sign of the vertex before it is, in panel
+/// points: past the selected mark's ring.
+const PREVIOUS_SIGN_DISTANCE: f32 = 28.0;
+
+/// Half the side of a sign's ground, and how far from its centre the pointer
+/// takes it on each axis, in panel points.
+const SIGN_HALF_SIZE: f32 = 9.0;
 
 /// One edge the panel draws.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +86,42 @@ struct DrawnVertex {
     tangent: [f32; 2],
     left: bool,
     right: bool,
+    /// The vertex before it and the one after it, each where it is in another
+    /// image: what its signs name.
+    elsewhere: [Option<Neighbour>; 2],
+}
+
+/// A vertex next to a drawn one in the edge and in another image than it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Neighbour {
+    /// Its index in the edge.
+    index: usize,
+    image: u32,
+    pixel: [f64; 2],
+}
+
+/// The vertices before and after vertex `index` of an edge whose vertices are
+/// at `places`, each an image and a pixel, where they are in another image.
+fn elsewhere(places: &[(u32, [f64; 2])], index: usize) -> [Option<Neighbour>; 2] {
+    [index.checked_sub(1), index.checked_add(1)].map(|neighbour| {
+        let index_there = neighbour?;
+        let &(image, pixel) = places.get(index_there)?;
+        let shown = image != places[index].0 && pixel.iter().all(|v| v.is_finite());
+        shown.then_some(Neighbour {
+            index: index_there,
+            image,
+            pixel,
+        })
+    })
+}
+
+/// A sign at a drawn vertex: which neighbour it names, the one before the
+/// vertex or the one after it, and where it is in the panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Sign {
+    next: bool,
+    neighbour: Neighbour,
+    pos: Pos2,
 }
 
 impl DrawnVertex {
@@ -95,6 +145,53 @@ impl DrawnVertex {
             pixel: self.pixel,
             tip,
         }
+    }
+
+    /// Its signs, its mark's centre at `pos` in a panel body `panel`: the next
+    /// vertex's beyond its arrow and the previous one's behind it, each turned
+    /// about the vertex to where the whole of it is in the panel and off the
+    /// other, and none for a vertex out of the panel.
+    fn signs(&self, pos: Pos2, panel: egui::Rect) -> impl Iterator<Item = Sign> {
+        let along = self.along().unwrap_or(Vec2::X);
+        let mut taken: Option<Pos2> = None;
+        let place = move |toward: Vec2, distance: f32, taken: Option<Pos2>| {
+            let inside = panel.shrink(SIGN_HALF_SIZE);
+            // Each way round in steps of 22.5 degrees, the smaller turns first.
+            let turned = (0..16).map(|step: i32| {
+                let steps = if step % 2 == 0 {
+                    step / 2
+                } else {
+                    -(step + 1) / 2
+                };
+                let turn = egui::emath::Rot2::from_angle(steps as f32 * std::f32::consts::PI / 8.0);
+                pos + turn * toward * distance
+            });
+            let clear = |at: &Pos2| {
+                taken.is_none_or(|other| (other - *at).abs().max_elem() > 2.0 * SIGN_HALF_SIZE)
+            };
+            turned
+                .clone()
+                .find(|at| inside.contains(*at) && clear(at))
+                .or_else(|| turned.clone().find(clear))
+                .unwrap_or(pos + toward * distance)
+        };
+        let [previous, next] = self.elsewhere;
+        [
+            (true, next, along, NEXT_SIGN_DISTANCE),
+            (false, previous, -along, PREVIOUS_SIGN_DISTANCE),
+        ]
+        .into_iter()
+        .filter(move |_| panel.contains(pos))
+        .filter_map(move |(next, neighbour, toward, distance)| {
+            let neighbour = neighbour?;
+            let pos = place(toward, distance, taken);
+            taken = Some(pos);
+            Some(Sign {
+                next,
+                neighbour,
+                pos,
+            })
+        })
     }
 }
 
@@ -131,6 +228,8 @@ pub(crate) struct EdgeLayer {
     /// The selected vertex, whose mark is drawn larger, and the edge it is of
     /// as [`DrawnEdge::stored`] names it: `None` for the focused item.
     selected_vertex: Option<(Option<EdgeRef>, usize)>,
+    /// The names of the images the signs name.
+    names: HashMap<u32, String>,
 }
 
 /// The one of `vertices` nearest to a pointer within [`MARK_REACH`], each
@@ -153,13 +252,25 @@ fn nearest<'a>(
 }
 
 impl EdgeLayer {
-    /// Add `edge` with `vertices`, each with its image. A vertex whose pixel
-    /// is not finite, which only a value built by hand holds, is left out,
-    /// and so are its lines.
-    fn push(&mut self, edge: DrawnEdge, vertices: impl Iterator<Item = (u32, DrawnVertex)>) {
+    /// Add `edge` with `vertices`, each with its image, an image of
+    /// `images`. A vertex whose pixel is not finite, which only a value built
+    /// by hand holds, is left out, and so are its lines.
+    fn push(
+        &mut self,
+        images: &[SfmrImage],
+        edge: DrawnEdge,
+        vertices: impl Iterator<Item = (u32, DrawnVertex)>,
+    ) {
         let drawn = self.drawn.len();
         self.drawn.push(edge);
         for (image, vertex) in vertices {
+            for neighbour in vertex.elsewhere.iter().flatten() {
+                if let Some(shown) = images.get(neighbour.image as usize) {
+                    self.names
+                        .entry(neighbour.image)
+                        .or_insert_with(|| shown.name.clone());
+                }
+            }
             if !vertex.pixel.iter().all(|v| v.is_finite()) {
                 continue;
             }
@@ -183,6 +294,7 @@ impl EdgeLayer {
         let Some(node) = state.node(id) else {
             return layer;
         };
+        let images = &node.recon().image_set.images;
         let selected = state.selected_edge().filter(|a| a.recon == id);
         if crate::scene::is_visible(node, state.solo) && (show_all || selected.is_some()) {
             let [r, g, b] = node.tint.rgb().unwrap_or(STORED_RGB);
@@ -191,7 +303,11 @@ impl EdgeLayer {
             let mut add = |index: usize, role: Role, color: Color32, width: f32| {
                 let edge = EdgeRef::new(id, index);
                 let row = &rows[index];
+                let places: Vec<_> = (row.vertices.iter())
+                    .map(|v| (v.image, v.xy.map(f64::from)))
+                    .collect();
                 layer.push(
+                    images,
                     DrawnEdge {
                         stored: Some(edge),
                         role,
@@ -206,6 +322,7 @@ impl EdgeLayer {
                             tangent: v.tangent_xy,
                             left: v.surface_left,
                             right: v.surface_right,
+                            elsewhere: elsewhere(&places, index),
                         };
                         (v.image, vertex)
                     }),
@@ -229,7 +346,9 @@ impl EdgeLayer {
         }
         if let Some((label, item)) = focused_item(state, id) {
             let vertices = item.as_edge().map_or(&[][..], |edge| &edge.vertices);
+            let places: Vec<_> = vertices.iter().map(|v| (v.image, v.pixel)).collect();
             layer.push(
+                images,
                 DrawnEdge {
                     stored: None,
                     role: Role::Item,
@@ -248,6 +367,7 @@ impl EdgeLayer {
                         tangent: v.tangent,
                         left: v.sides.left,
                         right: v.sides.right,
+                        elsewhere: elsewhere(&places, index),
                     };
                     (v.image, vertex)
                 }),
@@ -323,6 +443,41 @@ impl EdgeLayer {
             edge: None,
             vertex: Some(vertex.target(at.image, true)),
         })
+    }
+
+    /// The sign a press at `pos` takes, the topmost edge's.
+    pub(super) fn sign_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
+        self.in_image(at).iter().rev().find_map(|edge| {
+            let stored = self.drawn[edge.drawn].stored;
+            let sign = edge
+                .vertices
+                .iter()
+                .flat_map(|v| v.signs(at.to_panel(v.pixel), at.panel_rect))
+                .filter(|sign| self.names.contains_key(&sign.neighbour.image))
+                .find(|sign| {
+                    let off = (pos - sign.pos).abs();
+                    off.x <= SIGN_HALF_SIZE && off.y <= SIGN_HALF_SIZE
+                })?;
+            Some(Target::EdgeSign {
+                edge: stored,
+                neighbour: VertexTarget {
+                    index: sign.neighbour.index,
+                    image: ImageRef::new(at.image.recon, sign.neighbour.image as usize),
+                    pixel: sign.neighbour.pixel,
+                    tip: false,
+                },
+            })
+        })
+    }
+
+    /// The hover text of a sign that names `neighbour`.
+    pub(super) fn sign_text(&self, neighbour: &VertexTarget) -> Option<String> {
+        let image = u32::try_from(neighbour.image.index()).ok()?;
+        Some(format!(
+            "The edge goes on in {}, at vertex {}. Click to show it.",
+            self.names.get(&image)?,
+            neighbour.index
+        ))
     }
 
     /// The focused item's vertices in the image at `at`: it is drawn last.
@@ -458,7 +613,8 @@ impl EdgeLayer {
     /// Draw the edges in the image at `at`: each edge's lines, then, with
     /// `vertex_annotations`, its vertices' arrows and ticks, then its marks.
     /// The focused item's arrows and ticks are drawn whatever
-    /// `vertex_annotations` says, since the arrows are handles, and the vertex
+    /// `vertex_annotations` says, since the arrows are handles, and so are the
+    /// signs of the vertices in other images, which are controls. The vertex
     /// `press` drags is drawn as a release would leave it. What is outside the
     /// panel is passed over.
     pub(super) fn draw(
@@ -495,7 +651,7 @@ impl EdgeLayer {
             if vertex_annotations || item {
                 for (vertex, pos) in in_view() {
                     if let Some(shapes) = VertexShapes::of(&vertex, pos, radius(&vertex)) {
-                        shapes.draw(painter, drawn);
+                        shapes.draw(painter, drawn.width, drawn.color);
                     }
                 }
             }
@@ -507,9 +663,74 @@ impl EdgeLayer {
                     drawn.width,
                     drawn.color,
                 );
+                for sign in vertex.signs(pos, at.panel_rect) {
+                    if self.names.contains_key(&sign.neighbour.image) {
+                        paint_sign(painter, sign.pos, drawn.color);
+                    }
+                }
             }
         }
     }
+}
+
+/// Paint the sign of a vertex in another image: two pictures, one over the
+/// other, on a dark ground. Nothing in it is a ring or an arrow, which the
+/// vertices are drawn with.
+fn paint_sign(painter: &egui::Painter, pos: Pos2, color: Color32) {
+    let square =
+        |centre: Pos2, half: f32| egui::Rect::from_center_size(centre, Vec2::splat(2.0 * half));
+    let stroke = Stroke::new(1.5, color);
+    painter.rect_filled(square(pos, SIGN_HALF_SIZE), 3.0, SIGN_GROUND);
+    let behind = square(pos + Vec2::new(-2.0, -2.0), 3.5);
+    painter.rect_stroke(behind, 0.0, stroke, egui::StrokeKind::Middle);
+    painter.rect_filled(square(pos + Vec2::new(2.0, 2.0), 4.0), 0.0, color);
+}
+
+/// The ground a sign is painted on.
+const SIGN_GROUND: Color32 = Color32::from_rgba_premultiplied(20, 20, 24, 215);
+
+/// A vertex to be added, as [`draw_new_vertex`] draws it in the panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct NewVertexDrawing {
+    /// Where its mark's centre is.
+    pub(super) pos: Pos2,
+    /// The last vertex's mark, where it is in the image shown, which the line
+    /// comes from.
+    pub(super) from: Option<Pos2>,
+    /// Its tangent, or `None` where it has none yet: no arrow is drawn, and
+    /// the ticks are at the left and the right of the panel, as for an edge
+    /// that runs up it.
+    pub(super) tangent: Option<[f32; 2]>,
+    /// The sides its ticks are drawn on.
+    pub(super) sides: EdgeSides,
+    /// How opaque it is.
+    pub(super) opacity: f32,
+}
+
+/// Draw a vertex to be added as it would be drawn once added to the focused
+/// item.
+pub(super) fn draw_new_vertex(painter: &egui::Painter, new: &NewVertexDrawing) {
+    let color =
+        crate::bench::verdict_color(sfmtool_core::bench::Verdict::In).gamma_multiply(new.opacity);
+    if let Some(from) = new.from {
+        measurement_marks::paint_line(painter, [from, new.pos], ITEM_LINE_WIDTH, color);
+    }
+    let vertex = DrawnVertex {
+        index: 0,
+        pixel: [0.0; 2],
+        tangent: new.tangent.unwrap_or([0.0, -1.0]),
+        left: new.sides.left,
+        right: new.sides.right,
+        elsewhere: [None; 2],
+    };
+    if let Some(shapes) = VertexShapes::of(&vertex, new.pos, MARK_RADIUS) {
+        if new.tangent.is_some() {
+            shapes.draw(painter, ITEM_LINE_WIDTH, color);
+        } else {
+            shapes.draw_ticks(painter, ITEM_LINE_WIDTH, color);
+        }
+    }
+    measurement_marks::paint_mark(painter, new.pos, MARK_RADIUS, ITEM_LINE_WIDTH, color);
 }
 
 /// A vertex's arrow and ticks, in panel points.
@@ -551,19 +772,22 @@ impl VertexShapes {
         })
     }
 
-    /// Draw them in `drawn`'s colour and width.
-    fn draw(&self, painter: &egui::Painter, drawn: &DrawnEdge) {
-        for line in [Some(self.shaft), self.left, self.right]
-            .into_iter()
-            .flatten()
-        {
-            measurement_marks::paint_line(painter, line, drawn.width, drawn.color);
-        }
+    /// Draw them, `width` wide and in `color`.
+    fn draw(&self, painter: &egui::Painter, width: f32, color: Color32) {
+        measurement_marks::paint_line(painter, self.shaft, width, color);
+        self.draw_ticks(painter, width, color);
         painter.add(egui::Shape::convex_polygon(
             self.head.to_vec(),
-            drawn.color,
+            color,
             Stroke::new(HALO_EXTRA_WIDTH / 2.0, HALO),
         ));
+    }
+
+    /// Draw the ticks alone.
+    fn draw_ticks(&self, painter: &egui::Painter, width: f32, color: Color32) {
+        for tick in [self.left, self.right].into_iter().flatten() {
+            measurement_marks::paint_line(painter, tick, width, color);
+        }
     }
 }
 

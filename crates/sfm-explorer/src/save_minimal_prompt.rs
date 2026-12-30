@@ -81,6 +81,11 @@ impl SaveMinimalPrompt {
         }
     }
 
+    /// Whether the dialog is up.
+    pub(crate) fn is_open(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// Draw one frame, returning the answer on the frame Save is pressed.
     ///
     /// Enter saves and Escape cancels, the vocabulary the viewer's other

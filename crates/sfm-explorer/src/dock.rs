@@ -17,7 +17,7 @@ use crate::background::Operation;
 use crate::colour_model_panel::{ColourModelPanel, ColourModelResponse};
 use crate::document::VersionSerial;
 use crate::image_browser::ImageBrowser;
-use crate::image_detail::ImageDetail;
+use crate::image_detail::{EdgeToolbarGesture, ImageDetail};
 use crate::image_menu::ImageMenuAction;
 use crate::intrinsics_detail::IntrinsicsDetail;
 use crate::platform;
@@ -846,22 +846,28 @@ impl TabContext<'_> {
                 &self.state.feature_display,
                 &self.state.intrinsics_display,
             );
-            // The side controls of the edge item focused on this node, where
-            // one is, read before the toolbar borrows the display settings.
-            let edge_sides = crate::image_detail::EdgeSidesControls::of(self.state, id);
-            let remove_vertex_refusal = edge_sides
-                .as_ref()
-                .and_then(|sides| self.state.remove_vertex_refusal(id, &sides.item));
+            // The controls for edges, read before the toolbar borrows the
+            // display settings, and what a press adds a vertex to while Add
+            // vertices is on.
+            let edge_toolbar = crate::image_detail::EdgeToolbar::of(self.state, id);
+            self.image_detail.new_vertex = crate::image_detail::NewVertexTool::of(self.state, id);
+            let edge_label = self.state.focused_edge_label(id).map(str::to_string);
+            let remove_vertex_refusal = edge_label
+                .as_deref()
+                .and_then(|label| self.state.remove_vertex_refusal(id, label));
             // Overlay toolbar at the top of the detail panel
-            let sides_step = show_overlay_toolbar(
+            let edge_gesture = show_overlay_toolbar(
                 ui,
                 &mut self.state.feature_display,
                 &mut self.state.intrinsics_display,
                 self.image_detail,
                 camera,
                 self.state.camera_model_proposal.as_ref(),
-                edge_sides.as_ref(),
+                &edge_toolbar,
             );
+            if let Some(tool) = &self.image_detail.new_vertex {
+                tool.show_hint(ui, selected_image.map(|image| ImageRef::new(id, image)));
+            }
 
             // Determine how many SIFT features to load based on overlay mode
             let read_count_for_image = |idx: usize| -> usize {
@@ -1010,13 +1016,31 @@ impl TabContext<'_> {
                         pixel: [f64::from(x), f64::from(y)],
                     });
             }
-            // The focused edge item's side controls in the toolbar and Remove
-            // Vertex in the menu, each one step on it.
-            let removal = detail_response
-                .remove_vertex
-                .map(|vertex| crate::bench::annotation::EdgeStep::RemoveVertex { vertex });
-            if let (Some(sides), Some(step)) = (&edge_sides, sides_step.or(removal)) {
-                self.state.edit_edge(id, &sides.item, &step);
+            // The controls for edges in the toolbar, and Remove Vertex in the
+            // menu, one step on the focused edge item.
+            match edge_gesture {
+                Some(EdgeToolbarGesture::AddVertices(on)) => self.state.set_adding_vertices(id, on),
+                Some(EdgeToolbarGesture::NextVertexSides(sides)) => {
+                    self.state.set_next_vertex_sides(sides)
+                }
+                Some(EdgeToolbarGesture::Step { item, step }) => {
+                    self.state.edit_edge(id, &item, &step)
+                }
+                None => {}
+            }
+            if let (Some(label), Some(vertex)) = (&edge_label, detail_response.remove_vertex) {
+                let step = crate::bench::annotation::EdgeStep::RemoveVertex { vertex };
+                self.state.edit_edge(id, label, &step);
+            }
+            // New Edge from Here, and a press while Add vertices is on: the
+            // first starts an edge that has no vertex yet, and the second adds
+            // one, a step each.
+            if let (Some([x, y]), Some(image)) = (detail_response.new_edge, selected_image) {
+                self.state
+                    .new_edge_here(ImageRef::new(id, image), [f64::from(x), f64::from(y)]);
+            }
+            if let Some(placement) = detail_response.place_vertex {
+                self.state.place_vertex(placement);
             }
             // Create Track Here, from the menu entry or a Control+Shift click:
             // the run starts on a worker, and its refusal, in front of the
@@ -1900,9 +1924,10 @@ impl TabContext<'_> {
 /// mode including `None`. In a panel narrower than the row the controls go on
 /// as many rows as they need, so every one of them is drawn.
 ///
-/// `edge_sides` are the side controls of the edge item focused on the node
-/// shown, drawn after *Edge vertex annotations* as a group of their own; the
-/// step a click on one asks for comes back, for the caller to make.
+/// `edges` are the controls for edges: *Add vertices*, drawn after *Edge vertex
+/// annotations* whatever is focused, and the side controls, drawn after it as a
+/// group of their own while there is an edge to show the sides of. What a click
+/// on one asks for comes back, for the caller to apply.
 pub(crate) fn show_overlay_toolbar(
     ui: &mut egui::Ui,
     settings: &mut FeatureDisplaySettings,
@@ -1913,8 +1938,8 @@ pub(crate) fn show_overlay_toolbar(
         &sfmtool_core::camera::CameraIntrinsics,
     )>,
     proposal: Option<&crate::camera_model_proposal::CameraModelProposal>,
-    edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
-) -> Option<crate::bench::annotation::EdgeStep> {
+    edges: &crate::image_detail::EdgeToolbar,
+) -> Option<EdgeToolbarGesture> {
     // The row wraps, but a group of controls kept together (the size checkbox
     // and its two values, say) can still be wider than a very narrow panel —
     // and egui grows a `Ui`'s `max_rect` to include any widget that overflowed
@@ -1930,15 +1955,15 @@ pub(crate) fn show_overlay_toolbar(
     // egui_dock wraps every tab body in.
     let offered = ui.available_rect_before_wrap();
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(offered));
-    let step = show_overlay_toolbar_row(
-        &mut row, settings, intrinsics, detail, camera, proposal, edge_sides,
+    let gesture = show_overlay_toolbar_row(
+        &mut row, settings, intrinsics, detail, camera, proposal, edges,
     );
     let height = row.min_rect().height();
     ui.advance_cursor_after_rect(egui::Rect::from_min_size(
         offered.min,
         egui::vec2(offered.width(), height),
     ));
-    step
+    gesture
 }
 
 /// The toolbar's checkbox that draws every stored edge in the image shown.
@@ -1959,9 +1984,9 @@ fn show_overlay_toolbar_row(
         &sfmtool_core::camera::CameraIntrinsics,
     )>,
     proposal: Option<&crate::camera_model_proposal::CameraModelProposal>,
-    edge_sides: Option<&crate::image_detail::EdgeSidesControls>,
-) -> Option<crate::bench::annotation::EdgeStep> {
-    let mut step = None;
+    edges: &crate::image_detail::EdgeToolbar,
+) -> Option<EdgeToolbarGesture> {
+    let mut gesture = None;
     ui.horizontal_wrapped(|ui| {
         let row_width = ui.available_width();
         // A wrapping layout would otherwise break a checkbox's text across two
@@ -2069,9 +2094,11 @@ fn show_overlay_toolbar_row(
              tick toward each side that has a surface. The edge being edited keeps its own \
              either way.",
         );
-        if let Some(edge_sides) = edge_sides {
-            ui.separator();
-            step = toolbar_group_within(ui, "edge_sides", row_width, |ui| edge_sides.show(ui));
+        ui.separator();
+        gesture = edges.show_add_vertices(ui);
+        if let Some(sides) = &edges.sides {
+            gesture = toolbar_group_within(ui, "edge_sides", row_width, |ui| sides.show(ui))
+                .or(gesture.take());
         }
 
         // The layer's own report, built here so that the popup's footer and the
@@ -2090,7 +2117,7 @@ fn show_overlay_toolbar_row(
         });
     });
     ui.separator();
-    step
+    gesture
 }
 
 /// Draw `add_contents` left to right as one piece of the wrapping toolbar row,

@@ -1065,6 +1065,14 @@ pub(crate) struct AppState {
     /// selects the item's node and origin.
     pub(crate) focused_item: Option<crate::bench::FocusedItem>,
 
+    /// That a press in Image Detail adds a vertex to an edge, and which edge,
+    /// while its *Add vertices* toggle is on.
+    ///
+    /// Session state beside the focused item, whose changes turn it off
+    /// ([`AppState::settle_adding_vertices`]); no part of any version. See
+    /// [`crate::bench::annotation::adding`].
+    pub(crate) adding_vertices: Option<crate::bench::annotation::adding::AddingVertices>,
+
     /// Every item focused this session, most recently focused first, each
     /// once, of every kind: what ticking Track View's *Edit* box with no point
     /// selected focuses the first track from
@@ -1303,6 +1311,7 @@ impl AppState {
             proposal_jobs: Default::default(),
             bench_rows: None,
             focused_item: None,
+            adding_vertices: None,
             recent_items: Vec::new(),
             surface_tiling: None,
             masked_plane_states: Default::default(),

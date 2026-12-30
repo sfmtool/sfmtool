@@ -26,16 +26,18 @@ mod edges;
 mod input;
 mod intrinsics;
 mod measurements;
+mod new_vertex;
 mod overlay;
 mod photograph_tiles;
 #[cfg(test)]
 mod tests;
 mod view;
 
-pub(crate) use edge_sides::EdgeSidesControls;
+pub(crate) use edge_sides::{EdgeToolbar, EdgeToolbarGesture};
 pub(crate) use intrinsics::{
     show_intrinsics_controls, CameraLayer, ChangeLayer, ImageIntrinsicsKey, LayerModel,
 };
+pub(crate) use new_vertex::NewVertexTool;
 pub(crate) use overlay::{BenchMenu, START_CLUSTER_LABEL};
 pub(crate) use photograph_tiles::DrawnTiles;
 #[cfg(feature = "mcp")]
@@ -328,6 +330,13 @@ pub(crate) struct ImageDetail {
     /// What the pointer is over among the measurements and the edges, for
     /// the hover text.
     measurement_hover: Option<crate::measurement_marks::Target>,
+    /// What a right-click where the pointer is opens the menu on:
+    /// `measurement_hover`, or, while that is the vertex *Add vertices* would
+    /// add, what is drawn under it.
+    menu_target: Option<crate::measurement_marks::Target>,
+    /// What a press adds a vertex to and how, while *Add vertices* is on, read
+    /// by the dock each frame.
+    pub(crate) new_vertex: Option<NewVertexTool>,
 }
 
 /// A feature to draw on the image detail panel.
@@ -458,6 +467,12 @@ pub(crate) struct ImageDetailResponse {
     /// or edge asked for, applied by the dock. The marks are on top, so a press
     /// they take selects no feature's point and pans nothing.
     pub(crate) measurement_gesture: Option<crate::measurement_marks::MeasurementGesture>,
+    /// The vertex a press asked for while *Add vertices* is on. Applied by the
+    /// dock through [`crate::state::AppState::place_vertex`].
+    pub(crate) place_vertex: Option<crate::bench::annotation::adding::VertexPlacement>,
+    /// The pixel the context menu's *New Edge from Here* was clicked for.
+    /// Applied by the dock, since it raises no panel.
+    pub(crate) new_edge: Option<[f32; 2]>,
     /// What the panel ended this frame looking at, or `None` on a frame that
     /// drew no image.
     ///
@@ -515,6 +530,8 @@ impl ImageDetail {
             measurement_press: None,
             last_drawn: None,
             measurement_hover: None,
+            menu_target: None,
+            new_vertex: None,
         }
     }
 
@@ -1041,6 +1058,8 @@ impl ImageDetail {
             select_bench_row: None,
             bench_edit: None,
             measurement_gesture: None,
+            place_vertex: None,
+            new_edge: None,
             view: None,
             tiles: None,
         };
@@ -1525,6 +1544,7 @@ impl ImageDetail {
             ui,
             &painter,
             &interact_response,
+            edited,
             &placed,
             feature_display.show_edge_vertex_annotations,
         );

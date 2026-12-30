@@ -7,7 +7,8 @@
 //! the direct delete of a stored one. Each does the same for a distance and
 //! for an edge, so each is one call here, which reads core's two item types
 //! through an [`AnnotationItem`]. What only one kind has is in [`distance`]
-//! and [`edge`], the vertex a click selected in [`selected_vertex`].
+//! and [`edge`], the vertices Image Detail adds to an edge in [`adding`], and
+//! the vertex a click selected in [`selected_vertex`].
 //!
 //! See `specs/gui/bench.md` § "Annotation items" and
 //! `specs/gui/annotation-view.md`. The items and their pure steps are core's
@@ -29,6 +30,7 @@ use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::version_before;
 use crate::state::AppState;
 
+pub(crate) mod adding;
 pub(crate) mod distance;
 pub(crate) mod edge;
 mod selected_vertex;

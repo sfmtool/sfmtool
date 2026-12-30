@@ -145,9 +145,14 @@ impl ImageDetail {
     ///
     /// Marks are tried before lines and the measurements, which are drawn on
     /// top, before the edges: a measurement's mark, an edge's, the tip of an
-    /// arrow of the focused edge item, a measurement's line, an edge's. So a
+    /// arrow of the focused edge item, the sign of a vertex in another image, a
+    /// measurement's line, an edge's. So a
     /// tip never covers a mark, and a mark at the tip leaves it as the
     /// photograph is zoomed in, since an arrow has one length on screen.
+    ///
+    /// While *Add vertices* is on, an unmodified press on the photograph is a
+    /// new vertex's, whatever is drawn under it
+    /// ([`ImageDetail::new_vertex_target`]).
     ///
     /// `taken` is a press something else already holds, the bench layer's
     /// handle or Create Track Here's chord. A click on a mark or a line is the
@@ -170,29 +175,64 @@ impl ImageDetail {
     ) -> bool {
         if taken && self.measurement_press.is_none() {
             self.measurement_hover = None;
+            self.menu_target = None;
             return false;
         }
         let screen = self.measurement_screen(painter, at);
-        let followed =
+        let drawn_at = |pos| {
+            let (layer, edges) = (self.measurements.layer(), self.edges.layer());
+            screen
+                .hit_mark(layer, pos)
+                .or_else(|| edges.mark_target(at, pos))
+                .or_else(|| edges.tip_target(at, pos))
+                .or_else(|| edges.sign_target(at, pos))
+                .or_else(|| screen.hit_line(layer, pos))
+                .or_else(|| edges.line_target(at, pos))
+        };
+        let adding = self
+            .new_vertex
+            .as_ref()
+            .filter(|_| measurement_marks::unmodified(ui.input(|i| i.modifiers)));
+        let began = self.measurement_press.is_none();
+        let mut followed =
             measurement_marks::follow(&mut self.measurement_press, ui, interact, |pos| {
-                let (layer, edges) = (self.measurements.layer(), self.edges.layer());
-                screen
-                    .hit_mark(layer, pos)
-                    .or_else(|| edges.mark_target(at, pos))
-                    .or_else(|| edges.tip_target(at, pos))
-                    .or_else(|| screen.hit_line(layer, pos))
-                    .or_else(|| edges.line_target(at, pos))
+                adding
+                    .and_then(|tool| tool.target(at, pos))
+                    .map(Target::NewVertex)
+                    .or_else(|| drawn_at(pos))
             });
+        self.menu_target = match &followed.hovered {
+            Some(Target::NewVertex(_)) => interact.hover_pos().and_then(drawn_at),
+            hovered => hovered.clone(),
+        };
+        let released = followed.released.as_mut().map(|(press, _)| press);
+        self.settle_new_vertex_press(ui, began, released);
         if let Some((press, double)) = &followed.released {
-            self.release_measurement_press(press, *double, &screen, at, response);
+            let presses = ui.input(|i| {
+                let pressed = |event: &&egui::Event| {
+                    matches!(
+                        event,
+                        egui::Event::PointerButton {
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            ..
+                        }
+                    )
+                };
+                i.events.iter().filter(pressed).count()
+            });
+            self.release_measurement_press(press, *double, presses, &screen, at, response);
         }
         let held = self.measurement_press.is_some();
         self.measurement_hover = followed.hovered.clone();
         if let Some(target) = &followed.hovered {
             let handle = measurement_marks::is_handle(self.measurements.layer(), target)
                 || self.edges.layer().is_handle(target);
-            ui.ctx()
-                .set_cursor_icon(measurement_marks::cursor(handle, held));
+            let cursor = match target {
+                Target::NewVertex(_) => egui::CursorIcon::Crosshair,
+                _ => measurement_marks::cursor(handle, held),
+            };
+            ui.ctx().set_cursor_icon(cursor);
         }
         followed.owns
     }
@@ -216,7 +256,7 @@ impl ImageDetail {
     /// the frame's press found it: what a right-click there opens the menu on.
     /// An arrow's tip is not a mark, and names none.
     pub(super) fn menu_vertex_under_pointer(&self) -> Option<VertexTarget> {
-        match self.measurement_hover {
+        match self.menu_target {
             Some(Target::Edge {
                 edge: None,
                 vertex: Some(vertex),
@@ -225,16 +265,30 @@ impl ImageDetail {
         }
     }
 
-    /// What a press that came up asks for.
+    /// What a press that came up asks for, in a frame with `presses_in_frame`
+    /// presses of the button in it.
     fn release_measurement_press(
         &mut self,
         press: &Press,
         double: bool,
+        presses_in_frame: usize,
         screen: &Screen,
         at: &Placement,
         response: &mut ImageDetailResponse,
     ) {
         if press.cancelled {
+            return;
+        }
+        if let Target::NewVertex(target) = &press.target {
+            // The second click of a double-click is no second vertex. A slow
+            // frame can hold both of its clicks, which are followed as one
+            // press.
+            if !double || presses_in_frame > 1 {
+                response.place_vertex = self
+                    .new_vertex
+                    .as_ref()
+                    .and_then(|tool| tool.placement(target, press, at));
+            }
             return;
         }
         if press.moved {
@@ -288,8 +342,9 @@ impl ImageDetail {
     /// Whether the panel paints no text beside the pointer: while a press on a
     /// mark or an arrow's tip is held, where it would cover the photograph
     /// about the place a handle is dragged to, until the press is abandoned,
-    /// and while the panel's context menu is open, which it would stick out
-    /// behind.
+    /// while *Add vertices* is on, where it would cover the vertex about to be
+    /// added, and while the panel's context menu is open, which it would stick
+    /// out behind.
     pub(super) fn hides_hover_text(&self, interact: &egui::Response) -> bool {
         let held = self.measurement_press.as_ref();
         let on_a_mark = held.filter(|press| !press.cancelled).is_some_and(|press| {
@@ -302,19 +357,22 @@ impl ImageDetail {
                     }
             )
         });
-        on_a_mark || crate::context_menu::is_open(interact)
+        on_a_mark || self.new_vertex.is_some() || crate::context_menu::is_open(interact)
     }
 
     /// Draw the edges and then the measurements over the photograph, a held
     /// handle at the pixel it would set, and the hovered one's text beside
     /// the pointer, unless [`ImageDetail::hides_hover_text`].
     /// `vertex_annotations` draws the stored edges' arrows and ticks; the
-    /// focused edge item's are drawn whatever it says.
+    /// focused edge item's are drawn whatever it says. While *Add vertices* is
+    /// on, the vertex a press would add is drawn over the edges
+    /// ([`ImageDetail::draw_new_vertex`]).
     pub(super) fn draw_measurements(
         &self,
         ui: &egui::Ui,
         painter: &egui::Painter,
         interact: &egui::Response,
+        edited: &sfmtool_core::EditedReconstruction,
         at: &Placement,
         vertex_annotations: bool,
     ) {
@@ -324,6 +382,7 @@ impl ImageDetail {
             vertex_annotations,
             self.measurement_press.as_ref(),
         );
+        self.draw_new_vertex(ui, painter, interact, edited, at);
         let mut screen = self.measurement_screen(painter, at);
         if let Some(press) = self
             .measurement_press
@@ -351,8 +410,13 @@ impl ImageDetail {
         let Some(pos) = interact.hover_pos() else {
             return;
         };
+        let sign_text;
         let text = match &self.measurement_hover {
             Some(Target::Edge { edge, .. }) => self.edges.layer().hover_text(*edge),
+            Some(Target::EdgeSign { neighbour, .. }) => {
+                sign_text = self.edges.layer().sign_text(neighbour);
+                sign_text.as_deref()
+            }
             Some(target) => measurement_marks::hover_text(self.measurements.layer(), target),
             None => None,
         };

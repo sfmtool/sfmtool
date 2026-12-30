@@ -496,6 +496,11 @@ impl BundleAdjustPrompt {
         self.pending.as_ref().map(|p| p.decision_steps)
     }
 
+    /// Whether the dialog is up.
+    pub(crate) fn is_open(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// Draw one frame, returning the answer on the frame `Run` is pressed.
     ///
     /// Enter runs and Escape cancels, which is the create-point prompt's

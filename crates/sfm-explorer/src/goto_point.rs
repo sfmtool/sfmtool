@@ -243,6 +243,11 @@ impl GotoPointDialog {
         self.focus_pending = true;
     }
 
+    /// Whether the dialog is up.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
     fn close(&mut self) {
         self.open = false;
         self.error = None;
