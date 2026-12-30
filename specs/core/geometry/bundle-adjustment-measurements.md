@@ -13,8 +13,9 @@ LU. Later sections measure the defaults of the passes and the decision steps
 that decide inclusion between solves, the callers moved to the passes, and
 the consensus start that holds the passes from a start placed through
 mismatches, the guard's sparing and the set-aside floor of growth's
-adjustments and of the passes' other callers, and the last section the
-poses the set-aside observations of an image agree on.
+adjustments and of the passes' other callers, the poses the set-aside
+observations of an image agree on, and, in the last section, the floor of the
+damping.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -3052,3 +3053,78 @@ pass reports are the same as with it off, which the passes' tests check
 bit for bit; so are the reconstruction-level adjustment's poses and points
 on the nine test-data files, stored and with 20% of the keypoints moved,
 where it listed 16 to 85 images and flagged none.
+
+## The damping's floor
+
+These runs compare the floors of
+[bundle-adjustment.md § The solve](bundle-adjustment.md#the-solve), stated by
+the scene, with one fixed floor of `10⁻¹²` for every entry, which the kernel
+had before, and with an arm that floors an inverse depth's entry by nothing.
+They were taken on 2026-12-29 through the reconstruction-level adjustment at
+its defaults, every camera's focal and distortion released, from the
+test-data solve files (Kerry Park's from its ground truth `_v02`) and from an
+early solve of another capture. *Cross* solves the free points in inverse
+depth, and *no-cross* carries them as positions. A start is named by its
+rotation, its shift as a share of the cameras' extent, and its seed; the
+keypoints of every start are moved by about 1 px, and those of the early
+solve, turned by 0.3°, by half that. *Stuck* is the images the passes list as
+stuck, and the errors are of the camera centres after a similarity to the
+ground truth, median and largest, in percent of the cameras' extent.
+
+**Units.** Crossing starts restated in units of 1, 2¹⁰ and 2⁻¹⁰. Each cell is
+the iterations, the median residual and the largest centre error.
+
+| Start | Fixed, 1 | Fixed, 2¹⁰ | Fixed, 2⁻¹⁰ | By the scene, all three |
+|---|---|---|---|---|
+| seattle 4°, 20%, seed 8 | 65, 0.92 px, 0.6% | 102, 0.92 px, 0.7% | 53, 0.92 px, 0.7% | 53, 0.92 px, 0.7% |
+| dino 4°, 20%, seed 1 | 480, 1.46 px, 11.5% | 362, 2.12 px, 17.9% | 480, 1.42 px, 17.6% | 461, 1.41 px, 10.3% |
+| seed 3 | 355, 1.47 px, 14.7% | 62, 1.96 px, 14.1% | 480, 1.46 px, 16.6% | 480, 1.45 px, 16.7% |
+| seed 4 | 164, 1.32 px, 1.0% | 239, 1.32 px, 1.0% | 105, 1.32 px, 1.0% | 105, 1.32 px, 1.0% |
+| seed 5 | 376, 1.34 px, 1.0% | 64, 9.25 px, 21.9% | 112, 1.34 px, 1.0% | 112, 1.34 px, 1.0% |
+| seed 6 | 143, 1.33 px, 0.9% | 182, 1.52 px, 9.1% | 231, 1.33 px, 0.9% | 229 to 232, 1.33 px, 0.9% |
+| seed 7 | 273, 1.32 px, 1.0% | 62, 2.20 px, 13.9% | 241, 1.34 px, 7.6% | 269, 1.34 px, 7.2% |
+| early solve, seed 3 | 180, 1.35 px | 62, 1.44 px | 180, 1.35 px | 180, 1.35 px |
+
+With the fixed floor the dino file from seed 5 ends at 1.34 px in one unit and
+at 9.25 px in another. With the floors stated by the scene, four of the eight
+starts end bit-identical in the three units. The other four differ
+in their last bits, and only seed 6 turns that into a different end, by
+0.0001 px. Three of them, seattle and the dino seeds 6 and 7, reach the LU
+fallback of the reduced system, whose row pivoting reads the unit: in the
+seattle start the iterations are bit-identical up to the first fallback, and
+the next cost differs in its 13th digit. The fourth, the dino seed 4, reaches
+no fallback, and is bit-identical up to the pass that resects stuck images,
+whose three-point resection compares lengths with fixed numbers. The ground truths, the solve files and the early
+solve, adjusted as they stand, are bit-identical in the three units and between
+the two floors.
+
+**No floor for an inverse depth.** Over eight seeds at 4° and 20%, crossing,
+six of the eight dino starts stopped after about 60 iterations at 1.6 to 9.2 px
+(1.47 px or less with either floor) and one seattle start was refused. In the
+seattle start a point one image observes has an entry of 5·10⁻²⁷ and a gradient
+of −4·10⁻¹², both rounding, beside direction entries of 1.3·10⁵; every step
+sends its inverse depth from 0.4 to more than 10¹¹ and is rejected, up to
+`λ = 4·10³`, where the ladder ends the solve.
+
+**Seeds.** The two floors at unit 1 from eight seeds of each start. Each cell
+is the iterations summed over the seeds, the median over them of the median
+residual, and the images stuck in all.
+
+| Starts | Fixed, cross | By the scene, cross | Fixed, no-cross | By the scene, no-cross |
+|---|---|---|---|---|
+| bull 1°, 5% | 443, 0.813 px, 0 | 443, 0.813 px, 0 | 460, 0.807 px, 0 | 460, 0.807 px, 0 |
+| bull 4°, 20% | 2057, 1.101 px, 0 | 1978, 1.092 px, 0 | 1228, 0.842 px, 3 | 1228, 0.842 px, 3 |
+| seattle 1°, 5% | 437, 0.942 px, 0 | 416, 0.942 px, 0 | 470, 0.936 px, 0 | 470, 0.936 px, 0 |
+| seattle 4°, 20% | 457, 0.945 px, 0 | 453, 0.945 px, 0 | 1505, 0.934 px, 0 | 1489, 0.934 px, 0 |
+| Kerry Park 1°, 5% | 613, 1.085 px, 0 | 597, 1.085 px, 0 | 640, 1.081 px, 0 | 640, 1.081 px, 0 |
+| Kerry Park 4°, 20% | 290, 1.081 px, 0 | 290, 1.081 px, 0 | 1714, 1.081 px, 1 | 1679, 1.081 px, 1 |
+| dino 1°, 5% | 350, 1.339 px, 0 | 350, 1.339 px, 0 | 556, 1.339 px, 0 | 556, 1.339 px, 0 |
+| dino 4°, 20% | 2050, 1.336 px, 16 | 1919, 1.339 px, 16 | 1841, 1.336 px, 4 | 1841, 1.336 px, 4 |
+| early solve, 0.3° | 1666, 1.321 px, 10 | 1666, 1.321 px, 10 | 1666, 1.321 px, 10 | 1666, 1.321 px, 10 |
+
+A single rough start says little about a floor, since a change of its centres
+in the ninth digit moves the end of a solve. The dino start of seed 7 ends with
+two images stuck where the fixed floor left none. From centres multiplied by
+`1 + ε`, for eight `ε` between `−10⁻⁸` and `3·10⁻⁸`, the fixed floor leaves 2 to
+11 images stuck at 1.34 to 1.46 px, and the floors stated by the scene leave 2
+at 1.34 px every time.

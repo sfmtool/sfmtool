@@ -23,6 +23,7 @@ use super::{
     check_inputs, normalized_dir, rho, robust_scales, BaCameras, BaInputError,
     DEFAULT_PASS_LOSS_SCALE_SIGMAS, INVALID_RESIDUAL,
 };
+use crate::geometry::damping::damp_pose;
 use crate::geometry::pose_refine::{compose_pose_jacobian, project_with_jac};
 use crate::geometry::pose_residual::{in_front, observed_ray};
 use crate::progress::Progress;
@@ -726,10 +727,7 @@ fn solve(
             if cancelled() {
                 return (pose, SolveEnd::Cancelled, rows.len());
             }
-            let mut damped = jtj;
-            for d in 0..6 {
-                damped[(d, d)] += lambda * jtj[(d, d)].max(1e-12);
-            }
+            let damped = damp_pose(&jtj, lambda);
             let Some(delta) = damped.cholesky().map(|ch| ch.solve(&(-jtr))) else {
                 lambda *= 4.0;
                 continue;

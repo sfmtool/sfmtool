@@ -31,6 +31,7 @@ use nalgebra::{Matrix6, Point3, UnitQuaternion, Vector3, Vector6};
 use crate::camera::report::angle_between;
 use crate::camera::CameraIntrinsics;
 use crate::geometry::absolute_pose::p3p_solve;
+use crate::geometry::damping::damp_pose;
 use crate::geometry::pose_refine::{compose_pose_jacobian, project_with_jac, INVALID_RESIDUAL};
 use crate::geometry::pose_residual::{in_front, residual_norm};
 use crate::numeric::{quantile, splitmix64};
@@ -401,11 +402,8 @@ fn refit(camera: &CameraIntrinsics, ppr: f64, pairs: &[Pair], idx: &[usize], pos
         }
         let mut improved = false;
         for _ in 0..12 {
-            let mut damped = jtj;
-            for d in 0..6 {
-                damped[(d, d)] += lambda * jtj[(d, d)].max(1e-12);
-            }
-            let Some(delta) = damped.lu().solve(&(-jtr)) else {
+            let damped = damp_pose(&jtj, lambda);
+            let Some(delta) = damped.cholesky().map(|ch| ch.solve(&(-jtr))) else {
                 lambda *= 4.0;
                 continue;
             };
@@ -433,3 +431,6 @@ fn refit(camera: &CameraIntrinsics, ppr: f64, pairs: &[Pair], idx: &[usize], pos
     }
     (rotation, translation)
 }
+
+#[cfg(test)]
+mod tests;
