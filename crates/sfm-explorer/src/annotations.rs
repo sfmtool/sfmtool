@@ -79,7 +79,8 @@ impl AnnotationRef {
         }
     }
 
-    /// `distance` or `edge`: its kind in a sentence and on the wire.
+    /// `distance` or `edge`: its kind on the wire.
+    #[cfg(feature = "mcp")]
     pub(crate) fn kind_name(self) -> &'static str {
         match self {
             Self::Measurement(measurement) => measurement.kind.name(),
