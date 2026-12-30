@@ -362,6 +362,71 @@ pub(crate) fn get_optional_item<'py>(
     })
 }
 
+/// Refuse the keys of `dict` that are not among `keys` with a `ValueError`
+/// naming them, `what` the dict is and `keys`. A missing key is the lookup's to
+/// report.
+pub(crate) fn refuse_unknown_keys(
+    dict: &Bound<'_, PyDict>,
+    what: &str,
+    keys: &[&str],
+) -> PyResult<()> {
+    let unknown: Vec<String> = dict
+        .keys()
+        .iter()
+        .filter(|key| {
+            !key.extract::<String>()
+                .is_ok_and(|k| keys.contains(&k.as_str()))
+        })
+        .map(|key| format!("{key:?}"))
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let noun = if unknown.len() == 1 { "key" } else { "keys" };
+    Err(value_err(format!(
+        "{what} has unexpected {noun} {}; its keys are {keys:?}",
+        unknown.join(", ")
+    )))
+}
+
+/// The keys a dict that [`py_to_serde`] reads into a struct may hold: the
+/// struct's fields, which `serde` reads while it skips any other key.
+pub(crate) struct DictKeys {
+    /// The dict's own keys.
+    pub(crate) keys: &'static [&'static str],
+    /// The keys whose value is itself such a dict, or a list of them, with the
+    /// keys of that dict. A key not named here has a value with keys of its
+    /// own choosing, or none.
+    pub(crate) nested: &'static [(&'static str, &'static DictKeys)],
+}
+
+/// [`refuse_unknown_keys`] of `value` and of every dict in it that `keys`
+/// describes. A value that is no dict is left for [`py_to_serde`] to report.
+pub(crate) fn refuse_unknown_nested_keys(
+    value: &Bound<'_, PyAny>,
+    what: &str,
+    keys: &DictKeys,
+) -> PyResult<()> {
+    let Ok(dict) = value.cast::<PyDict>() else {
+        return Ok(());
+    };
+    refuse_unknown_keys(dict, what, keys.keys)?;
+    for (key, inner) in keys.nested {
+        let Some(value) = dict.get_item(key)? else {
+            continue;
+        };
+        let what = format!("{what}['{key}']");
+        if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+            for (i, item) in value.try_iter()?.enumerate() {
+                refuse_unknown_nested_keys(&item?, &format!("{what}[{i}]"), inner)?;
+            }
+        } else {
+            refuse_unknown_nested_keys(&value, &what, inner)?;
+        }
+    }
+    Ok(())
+}
+
 /// Convert `Vec<[u8; 16]>` to a Python `list[bytes]` of 16-byte elements.
 pub(crate) fn u128_bytes_to_py<'py>(
     py: Python<'py>,
@@ -501,9 +566,54 @@ pub(crate) fn rig_frame_data_to_py(py: Python<'_>, rf: &RigFrameData) -> PyResul
     Ok(dict.into())
 }
 
+/// The keys of a `rig_frame_data` dict, as [`rig_frame_data_to_py`] makes it,
+/// and of the metadata dicts in it.
+const RIG_FRAME_DATA_KEYS: DictKeys = DictKeys {
+    keys: &[
+        "rigs_metadata",
+        "sensor_camera_indexes",
+        "sensor_quaternions_wxyz",
+        "sensor_translations_xyz",
+        "frames_metadata",
+        "rig_indexes",
+        "image_sensor_indexes",
+        "image_frame_indexes",
+    ],
+    nested: &[
+        (
+            "rigs_metadata",
+            &DictKeys {
+                keys: &["rig_count", "sensor_count", "rigs"],
+                nested: &[(
+                    "rigs",
+                    &DictKeys {
+                        keys: &[
+                            "name",
+                            "sensor_count",
+                            "sensor_offset",
+                            "ref_sensor_name",
+                            "sensor_names",
+                        ],
+                        nested: &[],
+                    },
+                )],
+            },
+        ),
+        (
+            "frames_metadata",
+            &DictKeys {
+                keys: &["frame_count"],
+                nested: &[],
+            },
+        ),
+    ],
+};
+
 /// Extract optional rig/frame data from a Python dict.
 ///
 /// Returns `None` if the dict does not contain `"rig_frame_data"` or it is `None`.
+/// A key of it, or of a metadata dict in it, that is not one of
+/// [`RIG_FRAME_DATA_KEYS`] is a `ValueError`.
 pub(crate) fn extract_rig_frame_data(
     py: Python<'_>,
     data: &Bound<'_, PyDict>,
@@ -515,6 +625,7 @@ pub(crate) fn extract_rig_frame_data(
     let rf_dict = rf_obj
         .cast::<PyDict>()
         .map_err(|_| pyo3::exceptions::PyTypeError::new_err("rig_frame_data must be a dict"))?;
+    refuse_unknown_nested_keys(&rf_obj, "rig_frame_data", &RIG_FRAME_DATA_KEYS)?;
 
     let rigs_metadata: RigsMetadata = py_to_serde(py, &get_item(rf_dict, "rigs_metadata")?)?;
 

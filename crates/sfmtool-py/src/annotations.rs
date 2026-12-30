@@ -17,7 +17,9 @@ use pyo3::types::PyDict;
 
 use sfmtool_sfmr_format::{AnnotationsData, DistanceAnnotationsData, EdgeAnnotationsData};
 
-use crate::helpers::{dtype_name, extract_labels, get_item, get_optional_item, type_name};
+use crate::helpers::{
+    dtype_name, extract_labels, get_item, get_optional_item, refuse_unknown_keys, type_name,
+};
 
 /// The keys of the kinds of annotation, as the `.sfmr` file names their
 /// subdirectories of `annotations/`.
@@ -67,22 +69,6 @@ where
             ))
         })?;
     Ok(array.as_array().as_standard_layout().into_owned())
-}
-
-/// Refuse a key of the dict of `kind` that is none of its columns.
-fn check_column_keys(d: &Bound<'_, PyDict>, kind: &str, columns: &[&str]) -> PyResult<()> {
-    for key in d.keys() {
-        let valid = key
-            .extract::<String>()
-            .ok()
-            .is_some_and(|k| columns.contains(&k.as_str()));
-        if !valid {
-            return Err(PyValueError::new_err(format!(
-                "annotations['{kind}'] has unexpected key {key:?}; expected keys are {columns:?}"
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// Convert `DistanceAnnotationsData` into a Python dict of fresh numpy arrays
@@ -171,7 +157,7 @@ fn distance_annotations_from_py(value: &Bound<'_, PyAny>) -> PyResult<DistanceAn
         extract_array::<f32, ndarray::Ix3>(d, kind, "endpoints_xy", "a 3D float32 array")?;
 
     let labels = extract_labels(d, "annotations['distance']")?;
-    check_column_keys(d, kind, &DISTANCE_COLUMN_KEYS)?;
+    refuse_unknown_keys(d, "annotations['distance']", &DISTANCE_COLUMN_KEYS)?;
 
     Ok(DistanceAnnotationsData {
         distances,
@@ -207,7 +193,7 @@ fn edge_annotations_from_py(value: &Bound<'_, PyAny>) -> PyResult<EdgeAnnotation
     )?;
 
     let labels = extract_labels(d, "annotations['edge']")?;
-    check_column_keys(d, "edge", &EDGE_COLUMN_KEYS)?;
+    refuse_unknown_keys(d, "annotations['edge']", &EDGE_COLUMN_KEYS)?;
 
     Ok(EdgeAnnotationsData {
         vertex_counts,

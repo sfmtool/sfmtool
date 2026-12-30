@@ -90,7 +90,6 @@ def run_global_sfm(
         # pycolmap's version; `tool_options["algorithm"]` says it was global.
         tool_name="colmap",
         tool_options=tool_options,
-        input_image_count=len(image_paths),
         explicit_output=explicit_output,
         sfmr_dir=sfmr_dir,
         detect_infinity=detect_infinity,
