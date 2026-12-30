@@ -248,6 +248,44 @@ fn the_neck_cut_of_a_main_piece_without_the_centre_keeps_its_largest_part() {
     assert_eq!(kept_at(&closed, &everywhere, R), None);
 }
 
+/// A large main piece joined to a small part around the centre by a link one
+/// texel wide: the cut keeps the large part, not the centre's. Where that part
+/// surrounds the centre it is the surface, with the centre texels as an
+/// island; where it lies to one side there is none, also where the centre
+/// lies on the link itself, which no square of the opening fits in.
+#[test]
+fn a_main_piece_joined_to_the_centre_by_a_thin_link_is_kept_without_the_centres_part() {
+    let everywhere = vec![true; R * R];
+    let island = block(11, 13, 11, 13);
+    let part = block(10, 14, 10, 14);
+    let frame: Vec<bool> = block(5, 19, 5, 19).iter().map(|b| !b).collect();
+    let around = or(&or(&frame, &part), &block(14, 19, 12, 13));
+    // The link's texel beside the frame stays: it is within reach of it.
+    assert_eq!(
+        kept(&around, &everywhere),
+        or(&or(&frame, &island), &block(18, 19, 12, 13))
+    );
+    let body = block(0, 8, 0, R);
+    let beside = or(&or(&body, &part), &block(8, 10, 12, 13));
+    assert_eq!(kept_at(&beside, &everywhere, R), None);
+    let on_the_link = or(&body, &block(8, 16, 12, 13));
+    assert_eq!(kept_at(&on_the_link, &everywhere, R), None);
+}
+
+/// Of two equal parts of the main piece joined by a link one texel wide, the
+/// cut keeps the one that holds the centre, though the other comes first in
+/// texel order.
+#[test]
+fn the_neck_cut_keeps_the_centres_part_of_two_equal_ones() {
+    let part = block(10, 14, 10, 14);
+    let other = block(10, 14, 2, 6);
+    let main = or(&or(&part, &other), &block(12, 13, 6, 10));
+    assert_eq!(
+        kept(&main, &vec![true; R * R]),
+        or(&part, &block(12, 13, 9, 10))
+    );
+}
+
 /// A kept piece with no height of its own, which only a piece apart from the
 /// centre can be, keeps the candidate surface's heights; a kept texel beside
 /// a held one is filled from it.

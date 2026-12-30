@@ -198,9 +198,9 @@ pub(crate) enum NoSurface {
     CentreExcluded,
     /// No texel is included.
     NothingIncluded,
-    /// The largest piece of the texels kept by membership lies to one side
-    /// of the patch centre: it neither holds a centre texel nor surrounds
-    /// the centre.
+    /// The largest piece of the texels kept by membership, once its thin
+    /// links are cut, lies to one side of the patch centre: it neither holds a
+    /// centre texel nor surrounds the centre.
     CentreNotSurrounded,
     /// The masked fit ended with too few member cells, so its plane is not
     /// one the cells were fitted to, and none is read.

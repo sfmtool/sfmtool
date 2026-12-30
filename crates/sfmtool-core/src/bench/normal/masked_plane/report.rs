@@ -270,9 +270,10 @@ pub enum MaskedPlaneSurface {
     NoCentreTexel,
     /// The surface has no included texel.
     NoIncludedTexel,
-    /// The largest piece of the texels the views agree on lies to one side of
-    /// the patch centre: it neither holds a centre texel nor surrounds the
-    /// centre, so it says nothing of the surface at the point.
+    /// The largest piece of the texels the views agree on, once its thin
+    /// links are cut, lies to one side of the patch centre: it neither holds a
+    /// centre texel nor surrounds the centre, so it says nothing of the surface
+    /// at the point.
     CentreNotSurrounded,
     /// The masked fit ended with too few member cells
     /// ([`MaskedPlaneOutcome::TooFewCells`]), so its plane was not fitted to

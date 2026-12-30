@@ -1503,20 +1503,26 @@ there, in the frame the texels are read in:
 5. **Necks.** Links narrower than `R / NECK_SQUARE_FRACTION` texels (at
    least 2; a link one texel wide at `R = 24`) are cut from the main piece by
    an opening by reconstruction: the union of the squares of that side that
-   lie inside the piece, one part of that union, and every texel of the piece
-   within half that side of the part by 4-steps through the piece, which
-   keeps the rim and the corners. The part is the one that holds a centre
-   texel where the main piece holds one, and the largest one, by the rule of
-   step 4, where it does not. The width is a share of the patch, so the cut
-   is the same at every `R`. Where the main piece holds a centre texel and no
-   such square does, or no such square lies inside the piece, nothing is cut.
-6. **The centre.** Where the main piece holds a centre texel, every measured
+   lie inside the piece, the largest part of that union, and every texel of
+   the piece within half that side of the part by 4-steps through the piece,
+   which keeps the rim and the corners. The largest part is chosen by the rule
+   of step 4, a tie going to the one that holds a centre texel. The width is a
+   share of the patch, so the cut is the same at every `R`. The centre has no
+   say here but in a tie: a small part around the centre that only a thin link
+   joins to the rest is cut away, and so is the centre where it lies on such a
+   link and no square inside the piece holds a centre texel. Kept for the
+   centre's sake, either would put a few texels, or a surface that reaches the
+   point only through a link the step otherwise cuts, in place of the piece
+   the views agree on. Where no such square lies inside the piece at all,
+   nothing is cut: the piece is thin everywhere, and there is no wider part to
+   cut it from.
+6. **The centre.** Where the neck cut leaves a centre texel, every measured
    centre texel is kept, also where it meets the rest only at a corner or by
    a link one texel wide, so that the stored centre texels keep the heights
-   whose mean is `0`. Where the main piece holds none, what the neck cut left
-   of it must surround the patch centre: the directions from the centre to
-   its texel centres leave no gap of half a turn or more, a gap of exactly
-   half a turn being too wide. Then the patch lies on a surface measured all
+   whose mean is `0`. Where it leaves none, whether or not the main piece held
+   one, what it leaves must surround the patch centre: the directions from the
+   centre to its texel centres leave no gap of half a turn or more, a gap of
+   exactly half a turn being too wide. Then the patch lies on a surface measured all
    around the point, and the measured centre texels are kept as an
    **island**, since the format needs an included centre texel and the height
    at the centre is `0`. Otherwise the views agree only on something to one
@@ -2237,7 +2243,12 @@ exactly half a turn, while one more texel past the half turn gives one; of two
 equal pieces the one that holds the centre is kept, one texel more on the
 other gives no surface and one fewer drops it; the neck cut of a main piece
 without the centre keeps its largest part, and one that closes around the
-centre only by a link one texel wide gives no surface; a kept piece with no
+centre only by a link one texel wide gives no surface; a large main piece
+joined to a small part around the centre by a link one texel wide is kept with
+the centre texels as an island where it surrounds the centre, and gives no
+surface where it lies to one side, also with the centre on the link itself; of
+two equal parts joined by such a link the one that holds the centre is kept; a
+kept piece with no
 held height keeps the candidate's; an enclosed hole of 4 texels is filled
 while one of 5, or one on the square's edge, is not; a measured centre
 texel that meets the rest only at a corner, or by a spur one texel wide, is

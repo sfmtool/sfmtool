@@ -16,7 +16,7 @@
 //! by the colour test instead, and a texel is a member where it flags fewer
 //! than half of them. The largest piece of the members is then
 //! kept, with links one texel wide cut and small enclosed holes filled.
-//! Where that piece does not hold the centre it must surround it, and the
+//! Where what is left does not hold the centre it must surround it, and the
 //! measured centre texels are kept beside it as an island; where it lies to
 //! one side of the centre the point has no measured surface.
 //!
@@ -697,9 +697,9 @@ fn fill_kept(held: Vec<f64>, kept: &[bool], candidate: &[f64], r: usize) -> Vec<
 /// 2. **The main piece** ([`main_piece`]): the largest 4-component of the
 ///    anchored members.
 /// 3. **Necks** ([`cut_necks`]).
-/// 4. **The centre.** A main piece that holds no centre texel must surround
-///    the patch centre after the cut ([`surrounds_centre`]), or there is no
-///    surface. Every measured centre texel is kept, with such a piece as an
+/// 4. **The centre.** Where the cut leaves no centre texel, what it leaves
+///    must surround the patch centre ([`surrounds_centre`]), or there is no
+///    surface. Every measured centre texel is kept, in that case as an
 ///    island.
 /// 5. **Small holes.** An excluded region that touches no edge of the square
 ///    and holds no centre texel is included where it holds at most
@@ -740,7 +740,7 @@ fn keep(
         .collect();
     let main = main_piece(&anchored, centre, r);
     let mut kept = cut_necks(&main, centre, r);
-    let island = !centre.iter().any(|&i| main[i]);
+    let island = !centre.iter().any(|&i| kept[i]);
     if island && !surrounds_centre(&kept, r) {
         return None;
     }
@@ -821,27 +821,13 @@ fn surrounds_centre(piece: &[bool], r: usize) -> bool {
             .all(|a| at.iter().any(|b| a[0] * b[1] - a[1] * b[0] > 0))
 }
 
-/// The 4-component of `mask` that holds a centre texel.
-fn component_of(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
-    let label = components(mask, r);
-    let labels: Vec<usize> = centre
-        .iter()
-        .filter(|&&i| mask[i])
-        .map(|&i| label[i])
-        .collect();
-    label
-        .iter()
-        .map(|l| *l != 0 && labels.contains(l))
-        .collect()
-}
-
 /// Opening by reconstruction: the union of the `s × s` squares that lie
 /// inside `mask` (`s` the patch side over [`NECK_SQUARE_FRACTION`], at least
-/// 2), its piece that holds a centre texel, and every texel of `mask` within
+/// 2), its largest piece ([`main_piece`]), and every texel of `mask` within
 /// `⌊s / 2⌋` steps of that piece through `mask`, so the rim and corners stay
-/// and a link narrower than `s` texels is cut. Where `mask` holds no centre
-/// texel, the largest piece of the union ([`main_piece`]) stands in for the
-/// one that does. Where there is no such piece, `mask` as it is.
+/// and a link narrower than `s` texels is cut. The centre has no say but in a
+/// tie, so the cut can leave no centre texel of a `mask` that holds one. Where
+/// no such square lies inside `mask`, `mask` as it is.
 fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
     let s = ((r as f64 / NECK_SQUARE_FRACTION).round() as usize).max(2);
     if s > r {
@@ -860,11 +846,7 @@ fn cut_necks(mask: &[bool], centre: &[usize], r: usize) -> Vec<bool> {
             }
         }
     }
-    let core = if centre.iter().any(|&i| mask[i]) {
-        component_of(&opened, centre, r)
-    } else {
-        main_piece(&opened, centre, r)
-    };
+    let core = main_piece(&opened, centre, r);
     if !core.iter().any(|&b| b) {
         return mask.to_vec();
     }
