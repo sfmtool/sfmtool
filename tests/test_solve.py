@@ -43,7 +43,8 @@ def sift_workspace_once(tmp_path_factory) -> Path:
     of 1500 makes the solves from exhaustive matches faster and no less stable:
     in repeated runs the incremental mapper always registered 7 of the 17
     images (8 at the default cap), the global one all 17, and `--range 1-8` 7
-    or 8 of its 8. A cap of 500 is too low: `--range 5-12` gives no model.
+    or 8 of its 8. A cap of 500 is too low: the incremental mapper registers only
+    2 of the 17 images from the exhaustive matches.
     """
     return _extracted_workspace(
         tmp_path_factory.mktemp("sift_workspace"), "--max-features", "1500"
