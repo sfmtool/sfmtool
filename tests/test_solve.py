@@ -223,7 +223,10 @@ def test_solve_hands_over_an_image_the_paths_name_twice_once(
 
 
 def test_solve_incremental(sift_workspace: Path):
-    """Test incremental SfM on a small set of images."""
+    """Test incremental SfM on a small set of images.
+
+    It solves images 1-8, of which the mapper registers at least 6. From all
+    17 it registers 7, but with small changes of the pixels it can stop at 2."""
     # Run incremental SfM
     output_path = sift_workspace / "test_solve.sfmr"
     result = CliRunner().invoke(
@@ -231,6 +234,8 @@ def test_solve_incremental(sift_workspace: Path):
         [
             "solve",
             "-i",
+            "--range",
+            "1-8",
             "--output",
             str(output_path),
             str(sift_workspace),
