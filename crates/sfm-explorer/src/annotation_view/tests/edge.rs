@@ -12,7 +12,9 @@ use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
 
 use super::super::edge::ANNOTATION_RENAME_NAME;
 use super::super::*;
-use crate::annotations::edge::fixture::{edges, editable_edged_state, measured_and_edged_state};
+use crate::annotations::edge::fixture::{
+    cliff_state, edges, editable_edged_state, measured_and_edged_state,
+};
 use crate::annotations::EdgeRef;
 use crate::bench::annotation::EdgeStep;
 use crate::test_support::FormDriver;
@@ -227,6 +229,113 @@ fn a_selected_edge_draws_its_header_and_a_row_per_vertex() {
         "{:?}",
         driver.form.texts
     );
+}
+
+/// The texts a row draws under its flagged sides, top to bottom.
+fn reading_of(driver: &Driver, index: usize) -> Vec<String> {
+    let button = driver
+        .form
+        .widgets
+        .iter()
+        .find(|widget| widget.name.starts_with(&format!("Vertex {index}  ")))
+        .expect("the row's button");
+    let lines: Vec<&str> = button.name.split("  ").collect();
+    let sides = lines.iter().position(|l| l.starts_with("surface on"));
+    lines[sides.expect("the sides' line") + 1..]
+        .iter()
+        .map(|l| l.to_string())
+        .collect()
+}
+
+/// Each row gives its vertex's position under its flags, the patch that is on
+/// and how far past its border, and with both sides flagged what the other
+/// side has; or why there is no position and what would answer without the
+/// flags. The hover text gives both sides.
+#[test]
+fn a_vertex_row_gives_its_position_and_what_each_side_has() {
+    let (mut state, id) = cliff_state();
+    state.select_annotation(edge(id, 0));
+    let mut driver = Driver::new(&state, SIZE);
+    let point = |p: usize| crate::scene::point_id(&state.scene[0], p);
+    let [zero, one, two] = [0, 1, 2].map(point);
+    let past = "0.050 patch widths past the patch's border";
+
+    let first = reading_of(&driver, 0);
+    assert!(first[0].starts_with("Position: (0.2200, "), "{first:?}");
+    assert!(first[0].ends_with(" m"), "{first:?}");
+    assert_eq!(first[1..], [format!("From {zero}, {past}")]);
+    let second = reading_of(&driver, 1);
+    assert!(second[0].contains(", -1.000) m"), "{second:?}");
+    assert_eq!(
+        second[1..],
+        [
+            format!("From {one} on the right"),
+            format!("Left: 1.01 m away, {zero}"),
+        ]
+    );
+    assert_eq!(
+        reading_of(&driver, 2),
+        [
+            "No position: no patch on the left reaches the pixel".to_string(),
+            format!("Without the side flags: {two}, on the right"),
+        ]
+    );
+    assert_eq!(
+        reading_of(&driver, 3)[1..],
+        [
+            format!("From {two} on the right, {past}"),
+            "Left: no patch reaches the pixel".to_string(),
+        ]
+    );
+    // The last line of a row is inside the row.
+    let mut panel = AnnotationView::new();
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+        ..Default::default()
+    };
+    let texts = crate::test_support::painted_text_rects(&egui::Context::default(), input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| panel.show(ui, &state));
+    });
+    let last = texts.iter().find(|t| t.text.starts_with("Left: 1.01 m"));
+    let (last, (_, row)) = (last.expect("the other side's line"), panel.vertex_rows()[1]);
+    assert!(row.contains_rect(last.rect), "{:?} in {row:?}", last.rect);
+
+    let over = driver.row(1).center();
+    let whole = "The vertex's position is the one on the right";
+    assert!(!driver.form.paints(whole));
+    driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
+    driver.frame(&state, Vec::new());
+    driver.frame(&state, Vec::new());
+    for text in [whole, "from ", "which holds the pixel", past] {
+        assert!(
+            driver.form.paints(text),
+            "{text:?} in {:?}",
+            driver.form.texts
+        );
+    }
+}
+
+/// An item's rows read the vertices as the item holds them: a step that
+/// changes a vertex's flags changes what its row gives.
+#[test]
+fn an_items_row_reads_the_vertex_the_item_holds() {
+    let (mut state, id) = cliff_state();
+    state.annotation_auto_commit = false;
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    let mut driver = Driver::new(&state, SIZE);
+    assert!(reading_of(&driver, 0)[0].starts_with("Position: (0.2200, "));
+    let step = EdgeStep::SetVertexSides {
+        vertex: 0,
+        sides: EdgeSides {
+            left: false,
+            right: true,
+        },
+    };
+    state.step_bench_edge(id, "edge #0", &step).unwrap();
+    driver.frame(&state, Vec::new());
+    let reading = reading_of(&driver, 0);
+    let one = crate::scene::point_id(&state.scene[0], 1);
+    assert_eq!(reading[1..], [format!("From {one}")]);
 }
 
 /// A focused annotation item draws the toolbar, where it came from, its own

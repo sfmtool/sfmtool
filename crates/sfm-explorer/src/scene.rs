@@ -34,6 +34,7 @@ use std::sync::Arc;
 use egui::ecolor::linear_f32_from_gamma_u8;
 use sfmtool_core::{EditedReconstruction, Se3Transform, SfmrReconstruction};
 
+use crate::annotations::edge::reading::VertexReading;
 use crate::display_thumbnails::DisplayThumbnails;
 use crate::document::History;
 
@@ -429,6 +430,13 @@ pub(crate) struct SceneNode {
     /// ([`SceneNode::item_reading`]), which Annotation View and the drawing of
     /// the focused item share.
     item_reading: ItemReadingCache,
+    /// The readings of every stored edge's vertices, of the last version they
+    /// were asked for, keyed as [`Self::measurement_readings`] is
+    /// ([`SceneNode::edge_readings`]).
+    edge_readings: EdgeReadingsCache,
+    /// The readings of the last edge item they were asked for, keyed as
+    /// [`Self::item_reading`] is ([`SceneNode::edge_item_readings`]).
+    edge_item_readings: EdgeItemReadingsCache,
     /// Why each op asked about cannot run on the version this node shows
     /// ([`crate::state::edits::op_refusal`]).
     pub(crate) op_refusals: crate::state::edits::OpRefusals,
@@ -455,6 +463,19 @@ type ItemReadingCache = std::sync::Mutex<
     )>,
 >;
 
+/// [`SceneNode`]'s cache of the readings of one version's stored edges.
+type EdgeReadingsCache =
+    std::sync::Mutex<Option<(crate::document::VersionSerial, Arc<Vec<Vec<VertexReading>>>)>>;
+
+/// [`SceneNode`]'s cache of the readings of one edge item's vertices.
+type EdgeItemReadingsCache = std::sync::Mutex<
+    Option<(
+        Arc<sfmtool_core::bench::EditableAnnotation>,
+        crate::document::VersionSerial,
+        Arc<Vec<VertexReading>>,
+    )>,
+>;
+
 impl SceneNode {
     /// A node for `recon`, labeled `label` and sourced from `path`.
     fn new(label: String, path: Option<PathBuf>, recon: SfmrReconstruction) -> Self {
@@ -476,6 +497,8 @@ impl SceneNode {
             display_thumbnails,
             measurement_readings: std::sync::Mutex::new(None),
             item_reading: std::sync::Mutex::new(None),
+            edge_readings: std::sync::Mutex::new(None),
+            edge_item_readings: std::sync::Mutex::new(None),
             op_refusals: Default::default(),
             #[cfg(test)]
             item_resolutions: std::sync::atomic::AtomicUsize::new(0),
@@ -536,6 +559,52 @@ impl SceneNode {
         ));
         *cache = Some((Arc::clone(item), serial, Arc::clone(&reading)));
         reading
+    }
+
+    /// What each vertex of each stored edge of the version this node shows
+    /// reads, computed the first time a version is asked for and kept after
+    /// that, so Annotation View and the wire share one resolution per version.
+    pub(crate) fn edge_readings(&self) -> Arc<Vec<Vec<VertexReading>>> {
+        let serial = self.history.current_version().document_serial;
+        let mut cache = self
+            .edge_readings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, readings)) = cache.as_ref() {
+            if *at == serial {
+                return Arc::clone(readings);
+            }
+        }
+        let readings = Arc::new(crate::annotations::edge::reading::stored_readings(
+            self.edited(),
+        ));
+        *cache = Some((serial, Arc::clone(&readings)));
+        readings
+    }
+
+    /// What each vertex of the edge item `item` reads against the version this
+    /// node shows, read again when the item or the version's document differs
+    /// from the last asked for, as [`Self::item_reading`] is.
+    pub(crate) fn edge_item_readings(
+        &self,
+        item: &Arc<sfmtool_core::bench::EditableAnnotation>,
+    ) -> Arc<Vec<VertexReading>> {
+        let serial = self.history.current_version().document_serial;
+        let mut cache = self
+            .edge_item_readings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((held, at, readings)) = cache.as_ref() {
+            if Arc::ptr_eq(held, item) && *at == serial {
+                return Arc::clone(readings);
+            }
+        }
+        let readings = Arc::new(crate::annotations::edge::reading::item_readings(
+            self.edited(),
+            item,
+        ));
+        *cache = Some((Arc::clone(item), serial, Arc::clone(&readings)));
+        readings
     }
 
     /// How many times [`SceneNode::item_reading`] has resolved an item.

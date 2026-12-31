@@ -149,22 +149,8 @@ fn fields(
         out.insert("endpoint".into(), json!(side.wire_name()));
         match detail {
             Detail::Listed => {
-                out.insert("resolved".into(), json!(read.resolution.is_ok()));
-                out.insert(
-                    "past_border_patch_widths".into(),
-                    json!(read
-                        .resolution
-                        .as_ref()
-                        .ok()
-                        .map(|r| r.chosen().past_border_patch_widths)),
-                );
-                let from = read.resolution.as_ref().ok();
-                out.insert(
-                    "extrapolated_from".into(),
-                    json!(from
-                        .and_then(|r| r.chosen().extrapolated_from)
-                        .map(ExtrapolatedFrom::name)),
-                );
+                let chosen = read.resolution.as_ref().ok().map(|r| r.chosen());
+                insert_listed_position(&mut out, chosen);
             }
             Detail::Whole => insert_resolution(&mut out, node, read.resolution),
         }
@@ -544,6 +530,26 @@ fn result(result: DistanceResult) -> Value {
     }
 }
 
+/// Insert what a listing gives of a vertex's position, of either kind of
+/// annotation: whether it has one, and how far past what its patch was
+/// extrapolated to it. `chosen` is the candidate it is read from.
+pub(super) fn insert_listed_position(
+    vertex: &mut Map<String, Value>,
+    chosen: Option<&EndpointCandidate>,
+) {
+    vertex.insert("resolved".into(), json!(chosen.is_some()));
+    vertex.insert(
+        "past_border_patch_widths".into(),
+        json!(chosen.map(|c| c.past_border_patch_widths)),
+    );
+    vertex.insert(
+        "extrapolated_from".into(),
+        json!(chosen
+            .and_then(|c| c.extrapolated_from)
+            .map(ExtrapolatedFrom::name)),
+    );
+}
+
 /// Insert what an endpoint resolves to: its `resolution` with every candidate
 /// or its `refusal`, the other `null`, and the unit its positions are in.
 fn insert_resolution(
@@ -564,7 +570,7 @@ fn insert_resolution(
 }
 
 /// A resolution: the chosen candidate's index and every candidate.
-fn resolution_json(node: &SceneNode, resolution: &EndpointResolution) -> Value {
+pub(super) fn resolution_json(node: &SceneNode, resolution: &EndpointResolution) -> Value {
     json!({
         "chosen": resolution.chosen,
         "candidates": resolution
@@ -620,7 +626,7 @@ fn candidate_json(node: &SceneNode, candidate: &EndpointCandidate) -> Value {
 
 /// A refusal: its sentence, which names the remedy, its short form, and, where
 /// no square reaches the pixel, the observation whose square ends nearest it.
-fn refusal_json(refusal: &EndpointRefusal) -> Value {
+pub(super) fn refusal_json(refusal: &EndpointRefusal) -> Value {
     let nearest = match refusal {
         EndpointRefusal::NoSquareInReach { nearest, .. } => nearest.map(|n| {
             json!({

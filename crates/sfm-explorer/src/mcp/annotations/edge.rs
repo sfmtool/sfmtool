@@ -7,21 +7,27 @@
 //! every annotation has ([`super::document`]).
 //!
 //! A vertex is its image, its pixel, its tangent and its two side flags, as
-//! the file stores them or the item holds them, with no 3D position. One thing
-//! is derived, for a vertex of an item only: the tangent core's
+//! the file stores them or the item holds them, and the 3D position read under
+//! those flags ([`crate::annotations::edge::reading`]), the same one Annotation
+//! View shows. A vertex of an item also has the tangent core's
 //! `offer_edge_vertex_tangent` offers for it ([`offered_tangent`]).
 
 use serde_json::{json, Map, Value};
 use sfmtool_core::bench::{
     offer_edge_vertex_tangent, EdgeSides, EdgeTangentOffer, EditableAnnotation,
 };
+use sfmtool_core::reconstruction::measurement_endpoint::{
+    EdgeSide, EdgeVertexRefusal, EdgeVertexResolution,
+};
 use sfmtool_core::EdgeAnnotationRow;
 
 use super::super::{resolve_camera_image, resolve_reconstruction, CameraImageSel, JsonReply};
+use super::distance::{insert_listed_position, refusal_json, resolution_json};
 use super::{
     edited_with, insert_annotation, insert_auto_commit, item_target, vertex_place, Detail, Fields,
     StoredFields,
 };
+use crate::annotations::edge::reading::{self, VertexReading};
 use crate::annotations::{edge, EdgeRef};
 use crate::bench::annotation::EdgeStep;
 use crate::scene::SceneNode;
@@ -29,10 +35,11 @@ use crate::state::AppState;
 
 /// Every stored edge of `node`, as `list_annotations` lists it.
 pub(super) fn listed(node: &SceneNode) -> Vec<StoredFields> {
+    let readings = node.edge_readings();
     edge::edge_rows(node.edited().annotations())
         .into_iter()
         .enumerate()
-        .map(|(index, row)| row_fields(node, index, row, Detail::Listed))
+        .map(|(index, row)| row_fields(node, index, row, &readings[index], Detail::Listed))
         .collect()
 }
 
@@ -42,25 +49,41 @@ pub(super) fn stored(node: &SceneNode, index: usize) -> StoredFields {
         .into_iter()
         .nth(index)
         .expect("resolved against the rows");
-    row_fields(node, index, row, Detail::Whole)
+    row_fields(
+        node,
+        index,
+        row,
+        &node.edge_readings()[index],
+        Detail::Whole,
+    )
 }
 
-/// One stored edge: its row's text, and each vertex with its tangent and side
-/// flags where it is asked for whole.
+/// One stored edge: its row's text, and each vertex with whether it has a
+/// position, or, where it is asked for whole, with its tangent, its side flags
+/// and its reading ([`insert_reading`]).
 fn row_fields(
     node: &SceneNode,
     index: usize,
     row: EdgeAnnotationRow,
+    readings: &[VertexReading],
     detail: Detail,
 ) -> StoredFields {
     let vertices = row
         .vertices
         .iter()
+        .zip(readings)
         .enumerate()
-        .map(|(vertex, v)| {
+        .map(|(vertex, (v, reading))| {
             let mut out = vertex_place(node, vertex, v.image, json!(v.xy));
-            if detail == Detail::Whole {
-                insert_direction(&mut out, v.tangent_xy, v.surface_left, v.surface_right);
+            match detail {
+                Detail::Listed => {
+                    let chosen = reading.as_ref().ok().map(EdgeVertexResolution::chosen);
+                    insert_listed_position(&mut out, chosen);
+                }
+                Detail::Whole => {
+                    insert_direction(&mut out, v.tangent_xy, v.surface_left, v.surface_right);
+                    insert_reading(&mut out, node, reading);
+                }
             }
             Value::Object(out)
         })
@@ -80,6 +103,7 @@ fn row_fields(
 /// vertices as the item holds them ([`item_vertex`]). A pixel is the item's
 /// own `float64`, which a commit narrows to the file's `float32`.
 pub(super) fn item(node: &SceneNode, item: &EditableAnnotation) -> Fields {
+    let readings = reading::item_readings(node.edited(), item);
     Fields {
         label: item.label.clone(),
         images: item
@@ -88,7 +112,7 @@ pub(super) fn item(node: &SceneNode, item: &EditableAnnotation) -> Fields {
             .flat_map(|edge| edge.vertices.iter().map(|v| v.image))
             .collect(),
         vertices: (0..item.vertex_count())
-            .filter_map(|vertex| item_vertex(node, item, vertex))
+            .filter_map(|vertex| item_vertex(node, item, &readings, vertex))
             .collect(),
         own: Map::new(),
     }
@@ -101,13 +125,83 @@ fn insert_direction(vertex: &mut Map<String, Value>, tangent: [f32; 2], left: bo
     vertex.insert("surface_right".into(), json!(right));
 }
 
+/// Insert what a vertex reads under its side flags: its `resolution` or its
+/// `refusal`, the other `null`, and the unit its positions are in, as an
+/// endpoint's are ([`super::distance`]).
+///
+/// The resolution has `chosen_side`, the side the vertex's position is on;
+/// `left` and `right`, each `null` where it is not flagged and otherwise that
+/// side's own `resolution` (an endpoint's) or `refusal`; and
+/// `distance_between_sides`. The refusal has its sentence, its short form,
+/// each flagged side's refusal, and `unrestricted`, what the endpoint rule
+/// answers with no flags, with the `side` of its pick.
+fn insert_reading(vertex: &mut Map<String, Value>, node: &SceneNode, reading: &VertexReading) {
+    let (resolution, refusal) = match reading {
+        Ok(resolution) => {
+            let side = |side| {
+                resolution.side(side).map(|read| match read {
+                    Ok(read) => json!({
+                        "resolution": resolution_json(node, read),
+                        "refusal": null,
+                    }),
+                    Err(refusal) => json!({
+                        "resolution": null,
+                        "refusal": refusal_json(refusal),
+                    }),
+                })
+            };
+            let resolution = json!({
+                "chosen_side": resolution.chosen_side().name(),
+                "left": side(EdgeSide::Left),
+                "right": side(EdgeSide::Right),
+                "distance_between_sides": resolution.distance_between_sides(),
+            });
+            (Some(resolution), None)
+        }
+        Err(refusal) => (None, Some(vertex_refusal_json(node, refusal))),
+    };
+    vertex.insert(
+        "position_unit".into(),
+        json!(node.recon().metadata.world_space_unit),
+    );
+    vertex.insert("resolution".into(), json!(resolution));
+    vertex.insert("refusal".into(), json!(refusal));
+}
+
+/// Why a vertex has no position ([`insert_reading`]).
+fn vertex_refusal_json(node: &SceneNode, refusal: &EdgeVertexRefusal) -> Value {
+    let refused = match refusal {
+        EdgeVertexRefusal::NoPatchOnFlaggedSides(refused) => Some(refused),
+        _ => None,
+    };
+    let side = |side| Some(refusal_json(refused?.side(side)?));
+    let unrestricted = refused.and_then(|refused| refused.unrestricted.as_ref().ok());
+    json!({
+        "sentence": refusal.to_string(),
+        "short": reading::refusal_short(refusal),
+        "left": side(EdgeSide::Left),
+        "right": side(EdgeSide::Right),
+        "unrestricted": unrestricted.map(|u| json!({
+            "side": u.side.map(EdgeSide::name),
+            "resolution": resolution_json(node, &u.resolution),
+        })),
+    })
+}
+
 /// Vertex `vertex` of an edge item as `get_annotation` and the step tools give
 /// it: a stored vertex's fields, and `offered_tangent`
-/// ([`offered_tangent`]). `None` for an index past the vertices.
-fn item_vertex(node: &SceneNode, item: &EditableAnnotation, vertex: usize) -> Option<Value> {
+/// ([`offered_tangent`]). `readings` are the item's. `None` for an index past
+/// the vertices.
+fn item_vertex(
+    node: &SceneNode,
+    item: &EditableAnnotation,
+    readings: &[VertexReading],
+    vertex: usize,
+) -> Option<Value> {
     let v = item.as_edge()?.vertices.get(vertex)?;
     let mut out = vertex_place(node, vertex, v.image, json!(v.pixel));
     insert_direction(&mut out, v.tangent, v.sides.left, v.sides.right);
+    insert_reading(&mut out, node, readings.get(vertex)?);
     out.insert("offered_tangent".into(), offered_tangent(item, vertex));
     Some(Value::Object(out))
 }
@@ -189,9 +283,10 @@ pub(in crate::mcp) fn step_bench_edge(
     insert_annotation(&mut reply, state, id, &item)?;
     insert_auto_commit(&mut reply, state, &done.commit);
     let node = state.node(id).expect("resolved by the target");
-    let vertex = done
-        .vertex
-        .and_then(|vertex| item_vertex(node, state.bench_edge(id, &item)?, vertex));
+    let vertex = done.vertex.and_then(|vertex| {
+        let edge = state.bench_edge(id, &item)?;
+        item_vertex(node, edge, &node.edge_item_readings(edge), vertex)
+    });
     if let Some(vertex) = vertex {
         reply.insert("vertex".into(), vertex);
     }

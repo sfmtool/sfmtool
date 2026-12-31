@@ -148,6 +148,20 @@ pub struct EditableEdgeVertex {
     pub sides: EdgeSides,
 }
 
+impl From<&EditableEdgeVertex> for EdgeVertex {
+    /// The vertex as a commit writes it: its pixel narrowed to the file's
+    /// `float32`.
+    fn from(v: &EditableEdgeVertex) -> Self {
+        EdgeVertex {
+            image: v.image,
+            xy: v.pixel.map(|c| c as f32),
+            tangent_xy: v.tangent,
+            surface_left: v.sides.left,
+            surface_right: v.sides.right,
+        }
+    }
+}
+
 /// An edge being worked on: its vertices in the order the polyline is
 /// parametrised.
 #[derive(Debug, Clone, PartialEq)]
@@ -1299,17 +1313,7 @@ fn checked_edge(
         }
     }
     Ok(EdgeAnnotationRow {
-        vertices: edge
-            .vertices
-            .iter()
-            .map(|v| EdgeVertex {
-                image: v.image,
-                xy: v.pixel.map(|c| c as f32),
-                tangent_xy: v.tangent,
-                surface_left: v.sides.left,
-                surface_right: v.sides.right,
-            })
-            .collect(),
+        vertices: edge.vertices.iter().map(EdgeVertex::from).collect(),
         label: item.label.clone(),
     })
 }

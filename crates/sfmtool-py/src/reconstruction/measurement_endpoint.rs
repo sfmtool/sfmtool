@@ -5,7 +5,10 @@
 //! `SfmrReconstruction.resolve_distance_measurements` and
 //! `SfmrReconstruction.measurement_endpoint_views`: the 3D position of a
 //! measurement endpoint, a pixel in one image, read from the observations
-//! whose squares hold it, and the other images that show the same place (see
+//! whose squares hold it, and the other images that show the same place; and
+//! `SfmrReconstruction.resolve_edge_vertex` and
+//! `SfmrReconstruction.resolve_edge_annotations`: the same for the vertex of
+//! an edge, read under its side flags (see
 //! ``specs/core/reconstruction/measurement-endpoint.md``).
 
 use std::sync::Arc;
@@ -15,10 +18,13 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views as core_endpoint_views, resolve_distance_measurements as core_resolve_all,
-    resolve_measurement_endpoint as core_resolve, CandidateStanding, EndpointCandidate,
-    EndpointCost, EndpointPosition, EndpointResolution, EndpointView, MeasurementEndpointOptions,
+    resolve_edge_annotations as core_resolve_edges, resolve_edge_vertex as core_resolve_vertex,
+    resolve_measurement_endpoint as core_resolve, CandidateStanding, EdgeSide,
+    EdgeVertexResolution, EndpointCandidate, EndpointCost, EndpointPosition, EndpointResolution,
+    EndpointView, MeasurementEndpointOptions,
 };
 use sfmtool_core::reconstruction::EditedReconstruction;
+use sfmtool_core::EdgeVertex;
 
 use super::sfmr_reconstruction::PySfmrReconstruction;
 use crate::helpers::value_err;
@@ -115,6 +121,28 @@ fn resolution_to_py<'py>(py: Python<'py>, r: &EndpointResolution) -> PyResult<Bo
         candidates.append(candidate_to_py(py, c)?)?;
     }
     d.set_item("candidates", candidates)?;
+    Ok(d)
+}
+
+fn vertex_resolution_to_py<'py>(
+    py: Python<'py>,
+    r: &EdgeVertexResolution,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("chosen_side", r.chosen_side().name())?;
+    d.set_item("chosen", candidate_to_py(py, r.chosen())?)?;
+    let refusals = PyDict::new(py);
+    for side in EdgeSide::BOTH {
+        let (resolution, refusal) = match r.side(side) {
+            None => (None, None),
+            Some(Ok(resolution)) => (Some(resolution_to_py(py, resolution)?), None),
+            Some(Err(refusal)) => (None, Some(refusal.to_string())),
+        };
+        d.set_item(side.name(), resolution)?;
+        refusals.set_item(side.name(), refusal)?;
+    }
+    d.set_item("refusals", refusals)?;
+    d.set_item("distance_between_sides", r.distance_between_sides())?;
     Ok(d)
 }
 
@@ -384,6 +412,171 @@ impl PySfmrReconstruction {
             d.set_item("endpoints", endpoints)?;
             d.set_item("refusals", refusals)?;
             d.set_item("scene_distance", m.scene_distance)?;
+            out.append(d)?;
+        }
+        Ok(out)
+    }
+
+    /// Resolve one vertex of an edge, a pixel in one image with the edge's
+    /// direction there and the sides that have a surface, to a 3D position.
+    ///
+    /// The rule of ``resolve_measurement_endpoint`` is run on the observations
+    /// of one flagged side alone. An observation is on a side by its keypoint,
+    /// against the line through ``xy`` along ``tangent``; left and right are a
+    /// driver's when driving along the tangent on the image. A patch on a side
+    /// that is not flagged is not taken, also where it holds the pixel. With
+    /// both sides flagged each is resolved by itself, and the position is the
+    /// one the rule prefers of the two.
+    /// See ``specs/core/reconstruction/measurement-endpoint.md``.
+    ///
+    /// Args:
+    ///     image: The image index.
+    ///     xy: The pixel ``(x, y)``, top-left origin, half-pixel centres.
+    ///     tangent: The edge's direction at the vertex in the image, ``(x,
+    ///         y)`` with ``y`` down, of any length.
+    ///     surface_left, surface_right: Whether there is a surface on each
+    ///         side of the edge. At least one is.
+    ///     max_past_border_patch_widths, layer_depth_factor, offset_weight,
+    ///         placeholder_normal_factor, angle_weight, capped_radius_factor,
+    ///         unread_radius, agreement_band, agreement_scale: As
+    ///         ``resolve_measurement_endpoint`` takes them.
+    ///
+    /// Returns:
+    ///     A dict with ``chosen_side`` (``"left"`` or ``"right"``), ``chosen``
+    ///     (the candidate the vertex's position is read from, a dict as
+    ///     ``resolve_measurement_endpoint`` gives them), ``left`` and
+    ///     ``right`` (each side's resolution, as
+    ///     ``resolve_measurement_endpoint`` returns it, ``None`` where the side
+    ///     is not flagged or has no position), ``refusals`` (a dict of
+    ///     ``left`` and ``right``, the sentence for a flagged side with no
+    ///     position, else ``None``) and ``distance_between_sides`` (in scene
+    ///     units, where both sides have a finite position, else ``None``).
+    ///     Raises ``ValueError`` where no flagged side has a position, with a
+    ///     sentence that says which side had nothing and what the rule would
+    ///     have answered without the flags.
+    // A Python docstring, not Rust prose; see `resolve_measurement_endpoint`.
+    #[allow(rustdoc::invalid_rust_codeblocks)]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (
+        image, xy, tangent, *, surface_left, surface_right,
+        max_past_border_patch_widths=None, layer_depth_factor=None,
+        offset_weight=None, placeholder_normal_factor=None,
+        angle_weight=None, capped_radius_factor=None, unread_radius=None,
+        agreement_band=None, agreement_scale=None,
+    ))]
+    fn resolve_edge_vertex<'py>(
+        &self,
+        py: Python<'py>,
+        image: u32,
+        xy: (f64, f64),
+        tangent: (f64, f64),
+        surface_left: bool,
+        surface_right: bool,
+        max_past_border_patch_widths: Option<f64>,
+        layer_depth_factor: Option<f64>,
+        offset_weight: Option<f64>,
+        placeholder_normal_factor: Option<f64>,
+        angle_weight: Option<f64>,
+        capped_radius_factor: Option<f64>,
+        unread_radius: Option<f64>,
+        agreement_band: Option<f64>,
+        agreement_scale: Option<f64>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let opts = options(
+            max_past_border_patch_widths,
+            layer_depth_factor,
+            offset_weight,
+            placeholder_normal_factor,
+            angle_weight,
+            capped_radius_factor,
+            unread_radius,
+            agreement_band,
+            agreement_scale,
+        )?;
+        let value = edited(self);
+        // As the file stores a vertex.
+        let vertex = EdgeVertex {
+            image,
+            xy: [xy.0 as f32, xy.1 as f32],
+            tangent_xy: [tangent.0 as f32, tangent.1 as f32],
+            surface_left,
+            surface_right,
+        };
+        let resolved = py
+            .detach(|| core_resolve_vertex(&value, &vertex, &opts))
+            .map_err(value_err)?;
+        vertex_resolution_to_py(py, &resolved)
+    }
+
+    /// Resolve every vertex of every edge the reconstruction stores
+    /// (``annotations["edge"]``), each under its side flags.
+    ///
+    /// Args:
+    ///     max_past_border_patch_widths, layer_depth_factor, offset_weight,
+    ///         placeholder_normal_factor, angle_weight, capped_radius_factor,
+    ///         unread_radius, agreement_band, agreement_scale: As
+    ///         ``resolve_measurement_endpoint`` takes them.
+    ///
+    /// Returns:
+    ///     A list with one dict per edge, in stored order: ``vertices``, a
+    ///     list with what ``resolve_edge_vertex`` returns for each vertex
+    ///     (``None`` for one that has no position), and ``refusals``, a list
+    ///     with the sentence of each such vertex (``None`` for one that
+    ///     resolved). Empty where the reconstruction stores no edges.
+    // A Python docstring, not Rust prose; see `resolve_measurement_endpoint`.
+    #[allow(rustdoc::invalid_rust_codeblocks)]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (
+        *, max_past_border_patch_widths=None, layer_depth_factor=None,
+        offset_weight=None, placeholder_normal_factor=None,
+        angle_weight=None, capped_radius_factor=None, unread_radius=None,
+        agreement_band=None, agreement_scale=None,
+    ))]
+    fn resolve_edge_annotations<'py>(
+        &self,
+        py: Python<'py>,
+        max_past_border_patch_widths: Option<f64>,
+        layer_depth_factor: Option<f64>,
+        offset_weight: Option<f64>,
+        placeholder_normal_factor: Option<f64>,
+        angle_weight: Option<f64>,
+        capped_radius_factor: Option<f64>,
+        unread_radius: Option<f64>,
+        agreement_band: Option<f64>,
+        agreement_scale: Option<f64>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let opts = options(
+            max_past_border_patch_widths,
+            layer_depth_factor,
+            offset_weight,
+            placeholder_normal_factor,
+            angle_weight,
+            capped_radius_factor,
+            unread_radius,
+            agreement_band,
+            agreement_scale,
+        )?;
+        let value = edited(self);
+        let resolved = py.detach(|| core_resolve_edges(&value, &opts));
+        let out = PyList::empty(py);
+        for edge in &resolved {
+            let vertices = PyList::empty(py);
+            let refusals = PyList::empty(py);
+            for vertex in edge {
+                match vertex {
+                    Ok(r) => {
+                        vertices.append(vertex_resolution_to_py(py, r)?)?;
+                        refusals.append(py.None())?;
+                    }
+                    Err(refusal) => {
+                        vertices.append(py.None())?;
+                        refusals.append(refusal.to_string())?;
+                    }
+                }
+            }
+            let d = PyDict::new(py);
+            d.set_item("vertices", vertices)?;
+            d.set_item("refusals", refusals)?;
             out.append(d)?;
         }
         Ok(out)

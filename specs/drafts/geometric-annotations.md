@@ -42,8 +42,11 @@ a little past the nearest flat square, by continuing that patch's plane (step 6,
 and past the nearest measured patch surface, outside its square or over a hole
 in it, by continuing the surface at its nearest texel's height (step 7,
 [§ "Past a measured surface"](../core/reconstruction/measurement-endpoint.md#past-a-measured-surface)).
+A vertex is read as a 3D position from the patches on the sides it flags (step 8,
+[§ "An edge's vertex"](../core/reconstruction/measurement-endpoint.md#an-edges-vertex)),
+in core, Python, Annotation View and the MCP tools.
 Nothing else here is built: nothing draws an edge
-in the 3D view, and nothing reads a vertex as a 3D position.
+in the 3D view, and no tangent is offered from a neighbour in another image.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
 Annotation View panel and shows annotations and measurements together, and
@@ -152,10 +155,11 @@ liberal means is that the rule looks at the nearest
 keypoints in the image and extends their square or surface by a few texels
 (§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). For a flat square
 that is built, with a limit the maintainer set on 2026-12-30 as a fraction of
-the patch's width. Not built, its details open: a measured
+the patch's width. A measured
 patch surface is continued past its included texels from its nearest point
-as it projects into the image. A vertex's flags restrict which of that
-rule's candidates the vertex takes. The file still stores no 3D position.
+as it projects into the image, which is built too. A vertex's flags restrict which
+of that rule's candidates the vertex takes, built in step 8. The file still stores
+no 3D position.
 
 It added a section to
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md#10-annotations-optional-version-17)
@@ -948,13 +952,16 @@ restrict where the rule of § 8 looks for a vertex's position. § 8 says how.
 - **Whether a flag counts a far surface.** At the end of a near surface the
   photograph shows another surface past the edge, behind it. Whether the
   flag on that side is set because a surface is seen there, or clear
-  because no surface meets the edge there, is open. The use the maintainer
+  because no surface meets the edge there, is open. The reading of step 8 does not
+  try to tell the two apart. The use the maintainer
   names, looking for patches on a flagged side that give the vertex's
   position, fits the second reading, and
   "[The type of an edge](#a-possible-future-addition-the-type-of-an-edge)"
   below takes it.
-- **Both flags set, and the two sides disagree.** What the reading of § 8
-  returns where the two sides' positions at the vertex differ (§ 8).
+- **Both flags set, and the two sides disagree.** Chosen in step 8, the
+  maintainer's to change: both sides' positions and the distance between them, with
+  the endpoint rule's own order picking the vertex's one position of the two
+  (§ "[What step 8 took](#what-step-8-took)").
 
 ### A possible future addition: the type of an edge
 
@@ -1408,8 +1415,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   image, since an edge has none. The first vertex placed in a photograph has
   no neighbour there, so its offered tangent comes from the vertex before it
   projected into that photograph, or from the person. As built it comes from the
-  person alone: the projection waits on step 8, which gives a vertex a 3D
-  position. Open: whether the viewer helps a person
+  person alone: the projection needs the vertex's 3D position, which step 8
+  gives, and is not built. Open: whether the viewer helps a person
   find where to go on in the next photograph, for example by a sign where
   the last vertex's position projects to in it, where it has one; and
   whether it says anything when an edge whose flags mark the end of a
@@ -1909,17 +1916,20 @@ position (§ 1, § 3). The position is a reading taken against the
 reconstruction as it stands and taken again after every edit, as an
 endpoint's is.
 
-**Built for a flat square (step 6) and a measured surface (step 7).** The rule
+**Built for a flat square (step 6), a measured surface (step 7) and a vertex's side
+flags (step 8).** The rule
 extends the nearest flat square or measured surface
 to a pixel no square holds
 ([core/reconstruction/measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)
 and [§ "Past a measured surface"](../core/reconstruction/measurement-endpoint.md#past-a-measured-surface)).
+A vertex is read by the same rule from the observations on the sides it flags
+([§ "An edge's vertex"](../core/reconstruction/measurement-endpoint.md#an-edges-vertex)).
 What was decided and chosen for them is under
-"[What step 6 took](#what-step-6-took)" and
-"[What step 7 took](#what-step-7-took)" below. The subsections after those
+"[What step 6 took](#what-step-6-took)",
+"[What step 7 took](#what-step-7-took)" and
+"[What step 8 took](#what-step-8-took)" below. The subsections after those
 were written before they were built and are kept as the reasons: "today" in them is
-the rule before step 6. What they say of a
-vertex and its side flags (step 8) is still a proposal.
+the rule before step 6.
 
 ### What step 6 took
 
@@ -2014,6 +2024,51 @@ maintainer's to change:**
   image…* popup says where an extrapolated endpoint's rows are.
 
 The error and the cost are measured in the standing spec.
+
+### What step 8 took
+
+**Decided by the maintainer:** the flags are per vertex, with at least one set; right is a
+driver's right along increasing vertex index; the stored tangent gives the
+direction in the vertex's own image; and "if there is only a surface to the left or
+right, only look for patches on that side of the edge. If there are both, we ideally
+find patches on both sides, that share a point at the edge."
+
+**Settled in step 8, each the maintainer's to change:**
+
+- *The side of a candidate* is its keypoint's, against the straight line through the
+  vertex along the stored tangent. On the line it is on neither side and is not taken.
+  Not the polyline, and not the outline of a square that lies across the edge.
+- *One flag set.* The rule runs on that side's candidates alone, held or
+  extended. A patch on the other side is not taken even where it holds the pixel.
+  With none in reach there is no position, and the refusal says which side had nothing
+  and what the rule would have answered without the flags.
+- *Both flags set.* Each side's pick is reported, with the distance between the two
+  places. The vertex's one position is the pick that the rule's own order puts first of
+  the two: the rule is run on those two observations. Where only one side has a pick
+  it is that one, and the reading says that the other side has none. The place
+  on the line where two extended planes meet is not worked out.
+- *A far surface.* A flag does not try to tell a far surface from one that meets the
+  edge. The distance between the sides is reported, so that a person or a later
+  check can.
+- *The rule takes no flags*, and the answers for a distance's endpoint are as they
+  were. Extended candidates beside a square that holds the pixel are gathered only
+  for a vertex, and only of a flagged side, so an endpoint costs what it did.
+- *What the readers show.* Annotation View's vertex row has the position, the point it is
+  on with how far past the patch's border it is, and with both flags the other
+  side's point and how far off it is. The MCP tools give each side's candidates.
+  The Scene tree's row and its hover text have no position, since they take one line per
+  edge and per vertex.
+
+*Not built in step 8:* the offer of a tangent from a neighbour in another image
+(§ 6). It changes what the offer of step 3 takes, which reads no reconstruction
+now, with every caller of it, and what *Add vertices* does with the first vertex in
+another photograph, so it is a change of its own and comes next.
+
+How much the flags change the error is measured in the standing spec, on constructed
+edges: no position read with one flag was off by more than a patch width, where 66 of
+573 read without were, and the flag refuses about half of what the rule answers
+there, most of it right. Whether a refused vertex should take the patch across the line when
+that lies close to the line is open.
 
 ### How strict the endpoint rule is
 
@@ -2369,8 +2424,9 @@ vertex's side flags. The maintainer's sentence on what the flags are for
 patches on that side of the edge. If there are both, we ideally find
 patches on both sides, that share a point at the edge."
 
-The rest of this subsection is the draft's proposal for that, its details
-open.
+The rest of this subsection is the draft's proposal for that, as it was before
+step 8. What was built, and which of its open points were settled how, is under
+"[What step 8 took](#what-step-8-took)".
 
 - **One flag set.** Only the candidates on the flagged side of the edge are
   looked at, and the vertex's reading is the rule's pick among them: the
@@ -2831,7 +2887,7 @@ What the body does not have, and the step that brings each:
   a cross. It comes with step 5, whose drawing half has written the drawing of
   the arrow and the ticks for Image Detail and has not added the crop.
 - *Each vertex's 3D position*, the point it is read on, and a refusal's
-  sentence. No code reads a vertex as a position until step 8.
+  sentence. Built in step 8, in the vertex's row.
 - *Framing the edge in the 3D view* on a double-click of its row, as a
   measurement's endpoints are framed. It comes with step 9.
 
@@ -3306,10 +3362,11 @@ proposes none. That is the one part of question 12 still open.
    and seen by the observation; the distance is measured on the patch from the
    nearest such texel there, with step 6's setting; a texel the observation does not
    see stays a miss; and a flat square and a surface compete by the same
-   distance. Open, for step 8: whether a vertex's
-   reading is given the extended
-   candidates beside a square that holds the pixel, and at
-   what cost. The tangent plane past
+   distance. Settled in step 8, the maintainer's to change
+   (§ "[What step 8 took](#what-step-8-took)"): a vertex's reading is given the
+   extended candidates of a flagged side beside a square of the other side that holds
+   the pixel, at the cost of one more run of the rule, and an endpoint's is not. The
+   tangent plane past
    a measured surface is to be evaluated later
    (§ "[Not in this draft](#not-in-this-draft)").
 10. What the change means for measurements (§ 8). Chosen in step 6, each the
@@ -3321,8 +3378,9 @@ proposes none. That is the one part of question 12 still open.
     reports and the MCP tools say that an endpoint was extrapolated and by how
     much. The limit those rest on is decided: "Maybe make it a fraction of the
     patch width instead of in texels, so it is independent of the patch
-    resolution" (2026-12-30). Open, for step 8: the rule's own pick where a far
-    square holds the pixel and a near one reaches it only extended.
+    resolution" (2026-12-30). A far square that holds the pixel still answers for an
+    endpoint where a near one reaches it only extended; an edge's vertex reads the side
+    it flags (step 8).
 11. The side flags (§ 2, "[The side flags](#the-side-flags)"). Decided: they
     are stored per vertex; in an image an edge's direction is that of
     increasing vertex index, and right is a driver's right; each vertex
@@ -3334,18 +3392,21 @@ proposes none. That is the one part of question 12 still open.
     that the direction at a vertex within the polyline is an approximation
     of the tangent, probably the bisector, and, tentatively, that a
     doubling-back vertex is detected and not refused, stand as quoted; § 2
-    gives the draft's reading of their part now. Open:
+    gives the draft's reading of their part now. Settled in step 8, the
+    maintainer's to change (§ "[What step 8 took](#what-step-8-took)"): a candidate's
+    side is its keypoint's, against the line through the vertex along its stored
+    tangent; and with both flags set the reading gives both sides' positions, the
+    distance between them, and as the vertex's own the one the rule prefers. Open:
     - whether flags would be better per segment than per vertex;
     - the wording of the error for a vertex with both flags clear, and
       whether anything should state that an edge has no surface on either
       side;
     - whether a flag counts a far surface the photograph shows past the
-      edge, or only a surface that meets the edge;
-    - with both flags set, what the reading returns where the two sides'
-      positions at the vertex differ;
-    - which side a candidate is on: by its keypoint against the line through
-      the vertex along its stored tangent (proposed) or against the
-      polyline, and a square that lies across the edge.
+      edge, or only a surface that meets the edge, which the reading does not tell
+      apart;
+    - whether an edge that curves near a vertex needs the polyline in place of the
+      line, and whether a square that lies across the edge counts for its keypoint's
+      side.
 12. The word *annotation* in the viewer
     (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
     The question was whether, with a panel titled Annotation View that
@@ -4267,9 +4328,9 @@ can carry the edges.
    [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint.rs).
    What was decided for it, and what it chose, is under
    § "[What step 6 took](#what-step-6-took)". The default is `1/8` of the patch's
-   width and not `0`, by the maintainer's answer on the limit. *Left for step 8:* the pixel beside a
+   width and not `0`, by the maintainer's answer on the limit. The pixel beside a
    cliff that a far surface's square holds, and the extended candidates beside a
-   square that holds the pixel.
+   square that holds the pixel, came with step 8, for an edge's vertex.
 7. **The endpoint rule past a measured surface.** The surface continued
    from its nearest point as it projects into the image, at the nearest
    texel's height. A change of its own, as the rule on measured surfaces
@@ -4289,10 +4350,16 @@ can carry the edges.
    offer of a tangent from a neighbour in another image, which needs the
    neighbour's position. Needs steps 1 and 6, and step 7 on measured
    surfaces; the offer extends the function of step 3, and the tool is one
-   of step 4. *Waits on:* in question 11, whether a flag counts a far
-   surface, what the reading returns where the two sides differ, and which
-   side a candidate is on; and whether the extended candidates are
-   returned beside a square that holds the pixel (question 9).
+   of step 4.
+
+   *Built, but for the offer of a tangent.* Its text is
+   [core/reconstruction/measurement-endpoint.md § "An edge's vertex"](../core/reconstruction/measurement-endpoint.md#an-edges-vertex)
+   and [gui/annotation-view.md § "The edge"](../gui/annotation-view.md#the-edge); the code is
+   [`measurement_endpoint/edge_vertex.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/edge_vertex.rs).
+   What it chose for the points it waited on is under
+   § "[What step 8 took](#what-step-8-took)". *Left for the next change:* the offer
+   of a tangent from a neighbour in another image, which now has the position it
+   needs.
 9. **Edges in the 3D view.** Each vertex at its reading's position, the
    lines between consecutive vertices, *Show all edges* in the 3D view's
    HUD, and the second option, *Edge vertex annotations*, with the arrows

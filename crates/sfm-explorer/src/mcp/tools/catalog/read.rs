@@ -611,13 +611,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           select_annotation take), label, row_text (the row as drawn), vertex_count, \
                           camera_image_count, the number of different images its vertices are in, \
                           and vertices, each with vertex (its index), camera_image, \
-                          camera_image_name and pixel. A distance's vertices are its two endpoints, \
-                          0 and 1, each also with endpoint (a or b), resolved, whether it has a \
-                          position, past_border_patch_widths, how far it was extrapolated past \
+                          camera_image_name, pixel, resolved, whether it has a 3D position, \
+                          past_border_patch_widths, how far that was extrapolated past \
                           its patch's border or measured surface as a fraction of the patch's \
                           width (0 where the patch holds the pixel, null without a position), and \
                           extrapolated_from (patch_plane or measured_surface, null where it was \
-                          not extrapolated); one not placed is null, and \
+                          not extrapolated). A distance's vertices are its two endpoints, \
+                          0 and 1, each also with endpoint (a or b); one not placed is null, and \
                           vertex_count is 2 all the same. A \
                           distance also has stated_distance, its unit and result, whose state is \
                           with_unit (reconstructed_distance and error in the distance's own unit, \
@@ -645,7 +645,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "get_annotation",
             description: "One annotation whole, as Annotation View shows it: list_annotations' \
                           fields, with more in each of its vertices. A distance's endpoint has, in \
-                          place of resolved, resolution (chosen, an index into candidates; each \
+                          place of the last three, resolution (chosen, an index into candidates; each \
                           candidate's point and point_id, observation, patch_coords (s, t), \
                           past_border_patch_widths and extrapolated_from, which say, where no \
                           patch holds the pixel, how far the nearest one is continued to it and \
@@ -666,7 +666,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           axes, pointing the way the vertex index increases), and surface_left and \
                           surface_right, whether there is a surface to the left and to the right of \
                           the edge there, left and right being a driver's when driving along the \
-                          tangent on the image; an edge has no 3D position. Name a stored annotation \
+                          tangent on the image; and position_unit with resolution or refusal, the \
+                          other null, the position read from the patches of the flagged sides \
+                          alone. Its resolution has left and right, each null where not flagged \
+                          and otherwise that side's own resolution or refusal as an endpoint has \
+                          them, chosen_side, the side whose chosen candidate is the vertex's \
+                          position, and distance_between_sides, how far apart the two sides' \
+                          positions are in scene units (null unless both have a finite one). Its \
+                          refusal has sentence, short, each flagged side's own refusal, and \
+                          unrestricted, the side and resolution that would answer without the \
+                          flags (null where none would). Name a stored annotation \
                           with annotation_kind and annotation_index together, or with item an \
                           annotation item on the bench, read live as the item stands there: the same \
                           fields, with item, kind (annotation), focused and origin (the row its \

@@ -8,8 +8,9 @@
 //! An edge is a polyline of vertices, each a pixel of one image with the edge's
 //! unit tangent there and two side flags. An [`EdgeRef`] names one by its node
 //! and its row within the `edge` subdirectory of the file's `annotations/`
-//! section. An edge states no quantity, so a row has no reading: what the
-//! viewer shows of an edge is what the file stores.
+//! section. An edge states no quantity, so a row of the tree has no reading.
+//! Each of its vertices has a 3D position, read under its side flags, which
+//! Annotation View and the wire give ([`reading`]).
 //!
 //! See `specs/gui/scene-graph.md` ("Annotations group row") and
 //! `specs/gui/annotation-view.md`.
@@ -21,6 +22,7 @@ use crate::scene::ReconId;
 
 #[cfg(test)]
 pub(crate) mod fixture;
+pub(crate) mod reading;
 #[cfg(test)]
 mod tests;
 

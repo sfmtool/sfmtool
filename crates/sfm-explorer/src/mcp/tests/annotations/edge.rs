@@ -5,11 +5,11 @@
 //! `crate::annotations::edge::fixture`: an edge built from nothing, committed, read
 //! back, edited and committed again; each step as one bench version that an
 //! undo takes back, and with Auto-Commit ticked as one version with its
-//! commit; the offered tangent, read and taken by a vertex added with none;
+//! commit; what a vertex reads under its side flags; the offered tangent, read and taken by a vertex added with none;
 //! and the refusals.
 
 use super::super::*;
-use crate::annotations::edge::fixture::SLANTED;
+use crate::annotations::edge::fixture::{cliff_state, CLIFF_APART, CLIFF_PAST, SLANTED};
 
 /// The fixture's edges on a reconstruction with embedded patches, whose bench
 /// takes every step, labelled `edged`. Its images are 1920 x 1080.
@@ -1034,4 +1034,86 @@ fn the_step_tools_refuse_what_they_cannot_do() {
         )
     );
     assert_eq!(version_count(&state, id), before);
+}
+
+/// Every reader gives a vertex's reading under its flags: `list_annotations`
+/// whether it has a position and how far past its patch it is,
+/// `get_annotation` each side's candidates, the side taken and how far apart
+/// the two are, or the refusal with what would answer without the flags, and a
+/// step the vertex it changed, read anew.
+#[test]
+fn a_vertex_is_read_under_its_side_flags() {
+    let (mut state, _) = cliff_state();
+    let mut viewer = Viewer3D::new();
+    let on = |mut arguments: Value| {
+        arguments["reconstruction_label"] = json!("cliff");
+        arguments
+    };
+    let near = |value: &Value, expected: f64, tolerance: f64| {
+        let value = value.as_f64().expect("a number");
+        assert!((value - expected).abs() < tolerance, "{value} {expected}");
+    };
+
+    let listed = call(&mut state, &mut viewer, "list_annotations", on(json!({})));
+    let vertices = listed["annotations"][0]["vertices"].clone();
+    let resolved: Vec<_> = (0..4).map(|k| vertices[k]["resolved"].clone()).collect();
+    assert_eq!(resolved, [true, true, false, true].map(Value::from));
+    near(&vertices[0]["past_border_patch_widths"], CLIFF_PAST, 1e-4);
+    assert_eq!(vertices[0]["extrapolated_from"], "patch_plane");
+    assert_eq!(vertices[1]["past_border_patch_widths"], 0.0);
+    assert_eq!(vertices[1]["extrapolated_from"], Value::Null);
+    assert_eq!(vertices[2]["past_border_patch_widths"], Value::Null);
+
+    let stored = on(json!({ "annotation_kind": "edge", "annotation_index": 0 }));
+    let read = call(&mut state, &mut viewer, "get_annotation", stored);
+    let pick = |side: &Value| {
+        let resolution = &side["resolution"];
+        let chosen = resolution["chosen"].as_u64().expect("an index") as usize;
+        resolution["candidates"][chosen]["point"].clone()
+    };
+    let one_side = &read["vertices"][0];
+    assert_eq!(one_side["position_unit"], "m");
+    assert_eq!(one_side["refusal"], Value::Null);
+    assert_eq!(one_side["resolution"]["chosen_side"], "left");
+    assert_eq!(pick(&one_side["resolution"]["left"]), 0);
+    assert_eq!(one_side["resolution"]["right"], Value::Null);
+    let distance = &one_side["resolution"]["distance_between_sides"];
+    assert_eq!(*distance, Value::Null);
+
+    let both = &read["vertices"][1]["resolution"];
+    assert_eq!(both["chosen_side"], "right");
+    assert_eq!(pick(&both["left"]), 0);
+    assert_eq!(pick(&both["right"]), 1);
+    near(&both["distance_between_sides"], CLIFF_APART, 1e-3);
+
+    let refused = &read["vertices"][2];
+    assert_eq!(refused["resolution"], Value::Null);
+    let refusal = &refused["refusal"];
+    assert_eq!(refusal["short"], "no patch on the left reaches the pixel");
+    let sentence = refusal["sentence"].as_str().expect("a sentence");
+    assert!(sentence.contains("without the side flags a patch on the right"));
+    assert_eq!(refusal["left"]["short"], "no patch reaches the pixel");
+    assert_eq!(refusal["right"], Value::Null);
+    assert_eq!(refusal["unrestricted"]["side"], "right");
+    assert_eq!(pick(&refusal["unrestricted"]), 2);
+
+    let one_empty = &read["vertices"][3]["resolution"];
+    assert_eq!(one_empty["chosen_side"], "right");
+    assert_eq!(one_empty["left"]["resolution"], Value::Null);
+    let short = &one_empty["left"]["refusal"]["short"];
+    assert_eq!(*short, "no patch reaches the pixel");
+
+    let put = on(json!({ "annotation_kind": "edge", "annotation_index": 0 }));
+    call(&mut state, &mut viewer, "put_annotation_on_bench", put);
+    let flags = json!({ "vertex": 2, "surface_left": false, "surface_right": true });
+    let done = call(
+        &mut state,
+        &mut viewer,
+        "set_bench_edge_vertex_sides",
+        on(flags),
+    );
+    assert_eq!(pick(&done["vertex"]["resolution"]["right"]), 2);
+    let item = on(json!({ "item": "edge #0" }));
+    let read = call(&mut state, &mut viewer, "get_annotation", item);
+    assert_eq!(read["vertices"][2], done["vertex"]);
 }

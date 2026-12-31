@@ -2714,7 +2714,7 @@ pub(crate) fn standing_text(standing: CandidateStanding) -> String {
 }
 
 /// A position in the file's unit, or in scene units where it declares none.
-fn position_text(position: [f64; 3], unit: Option<&str>) -> String {
+pub(crate) fn position_text(position: [f64; 3], unit: Option<&str>) -> String {
     let unit = unit
         .filter(|u| LengthUnit::from_name(u).is_some())
         .unwrap_or("su");

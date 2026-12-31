@@ -1925,7 +1925,9 @@ common fields a distance has its own:
 
 A distance always has two entries in `vertices`, and `vertex_count` 2: entry 0
 is endpoint `a` and entry 1 endpoint `b`, and one that is not placed is null.
-`camera_image_count` counts the images of the placed ones.
+`camera_image_count` counts the images of the placed ones. `resolved`,
+`past_border_patch_widths` and `extrapolated_from` are on an edge's vertices too, read
+under their side flags.
 `past_border_patch_widths` is how far the endpoint was extrapolated past the
 nearest patch's border, or past the texel of its measured surface nearest the
 place on the patch, as a fraction of the patch's full width, `0` where a
@@ -1976,7 +1978,15 @@ than two distances that state a length and have a reading.
   "camera_image": 1, "camera_image_name": "IMG_0004.jpg",
   "pixel": [120.5, 250.25],
   "tangent": [0.6000000238418579, 0.800000011920929],
-  "surface_left": true, "surface_right": false }
+  "surface_left": true, "surface_right": false,
+  "position_unit": "m",
+  "resolution": {
+    "chosen_side": "left",             // whose chosen candidate is the position
+    "left": { "resolution": { "chosen": 0, "candidates": [ /* an endpoint's */ ] },
+              "refusal": null },
+    "right": null,                     // not flagged
+    "distance_between_sides": null },  // in scene units; both sides finite
+  "refusal": null }
 ```
 
 `tangent` is the edge's unit direction at the vertex in the pixel axes of the
@@ -1986,8 +1996,17 @@ and to the right of the edge there, left and right being a driver's when
 driving along the tangent on the image
 ([sfmr-file-format.md](../formats/sfmr-file-format.md#10-annotations-optional-version-17)).
 The pixel and the tangent are the file's `float32` values, so a tangent
-entered as `0.6` reads as the nearest `float32`. An edge's document holds what
-the file stores and no 3D position of a vertex.
+entered as `0.6` reads as the nearest `float32`.
+
+The vertex's 3D position is read under its side flags
+([measurement-endpoint.md § "An edge's vertex"](../core/reconstruction/measurement-endpoint.md#an-edges-vertex)),
+the one Annotation View shows. Each flagged side of its `resolution` has its own
+`resolution` or `refusal`, an endpoint's, the other null. Where no flagged side has
+a position, `resolution` is null and `refusal` has the `sentence` that names the
+side and the remedy, `short`, the words the row shows, `left` and `right`, each
+flagged side's own refusal, and `unrestricted`, the `side` and the `resolution`
+that would answer without the flags, null where none would. An item's vertices, and
+the `vertex` in a step tool's reply, have the same fields.
 
 `get_annotation` with `item` reads an annotation item on the bench as the
 item holds it, with the steps on it that no commit has written, and a
