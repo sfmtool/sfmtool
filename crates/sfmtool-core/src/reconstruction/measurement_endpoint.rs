@@ -485,13 +485,13 @@ impl std::error::Error for EndpointRefusal {}
 pub struct MeasurementEndpointOptions {
     /// Where no square holds the pixel, how far past its border a flat square
     /// is extended along its patch's plane, or a measured surface past the
-    /// nearest texel on the patch that it includes and the observation sees, as a
-    /// fraction of the patch's **full width**, the whole square's from side to
-    /// side and not its half-size. The limit itself is in reach. Finite and
-    /// not negative; `0` extends nothing. A square is `2` wide in `(s, t)`, so the default,
-    /// `1/8`, is `0.25` past the border there, and 3 texels at the patch
-    /// resolution 24. In `(s, t)` the width is that of the axis the place lies
-    /// past.
+    /// nearest texel on the patch that it includes and the observation sees, as
+    /// a fraction of the patch's **full width**, the whole square's from side to
+    /// side and not its half-size. The limit itself is in reach. Finite and not
+    /// negative; `0` extends nothing. A square is `2` wide in `(s, t)`, so the
+    /// default, `1/8`, is `0.25` past the border there, and 3 texels at the
+    /// patch resolution 24. In `(s, t)` the width is that of the axis the place
+    /// lies past.
     pub max_past_border_patch_widths: f64,
     /// The front layer holds the candidates whose depth is within this many
     /// of the nearest candidate's patch half-sizes (`max(|u|, |v|)`) of the
@@ -740,9 +740,9 @@ fn meet_observed_surface(
 /// sees that lies nearest the pixel as the surface projects into the image, on
 /// the plane at that texel's height parallel to the patch's own, outside the
 /// square and over the holes inside it alike. How far is measured on the patch,
-/// from the edge of whichever such texel is nearest the place there. An observation whose surface the ray meets at
-/// a texel it does not see is not extended, since its photograph shows
-/// something else at the pixel.
+/// from the edge of whichever such texel is nearest the place there. An
+/// observation whose surface the ray meets at a texel it does not see is not
+/// extended, since its photograph shows something else at the pixel.
 ///
 /// One call visits every observation of the image once, and reads stored
 /// readings only where two or more squares hold the pixel, or lie equally near
@@ -1197,8 +1197,8 @@ fn extrapolate(
 
     let in_reach: Vec<Hit> = reached
         .into_iter()
-        // A place on a surface can be at no distance past its texel, and a
-        // limit of 0 extends nothing.
+        // A surface's place can lie over a texel, at no distance, and a limit
+        // of 0 extends nothing.
         .filter(|r| limit > 0.0 && r.past_border_patch_widths <= limit)
         .filter_map(|r| {
             let patch = edited.point(r.miss.point)?.patch_frame()?;

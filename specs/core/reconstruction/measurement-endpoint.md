@@ -442,17 +442,20 @@ measurement gave up at, and over a hole inside the square alike. The code is
   own surface. The surface's slope is not used.
 - **The distance is measured on the patch**, from `(s, t)` to the square, in the
   `(s, t)` grid, of the nearest texel *there* that is included and seen: the
-  larger of the distances along `s` and `t`, as a fraction of the
-  patch's full width. That texel need not be the one the height comes from. On a
-  foreshortened patch the point of the border nearest the pixel in the photograph lies
-  further along the border than the place does, so measured from the height's texel
-  the distance of a flat surface would exceed the flat square's. The limit is the
-  same `max_past_border_patch_widths`, so it does not depend on the surface's
-  resolution. For a surface that is flat with every texel included, the place, the
+  larger of the distances along `s` and `t`, as a fraction of the patch's full
+  width. That texel need not be the one the height comes from. On a foreshortened
+  patch the point of the border nearest the pixel in the photograph can lie
+  further along the border than the place does, so measured from the height's
+  texel the distance of a flat surface could exceed the flat square's. The limit
+  is the same `max_past_border_patch_widths`, so it does not depend on the
+  surface's resolution. For a surface that is flat with every texel included, the place, the
   depth and the distance are the flat square's, to within rounding.
 - **It can be 0.** Where the surface has relief, the place on the texel's plane can
   lie over an included texel although the ray passed the surface beside it.
   `extrapolated_from`, not the distance, says that a candidate was extrapolated.
+  The distance does not count a difference in height: beside a step in the surface
+  the place can be at the height of one side over a texel of the other, at
+  distance `0` and off the surface there by as much as the step.
 - **A ray that meets an unseen texel stays a miss.** The photograph shows
   something else there, and a surface is not continued over it.
 - **Flat squares and measured surfaces compete by one measure**, the least
@@ -472,8 +475,9 @@ least distance of that part past the square's border bounds every candidate's
 distance from below. It takes one 3×3 inverse and decodes no surface. The observations
 are visited in ascending order of it, and once it is past both the limit and
 the nearest found so far the rest are left out; the bound changes no answer. A
-surface looked at costs `(R + 1)²` projections through the camera model and one comparison a texel. A hole
-has the bound `0`, so a surface whose square the pixel is in is always looked at.
+surface looked at costs `(R + 1)²` projections through the camera model and one
+comparison a texel. A hole has the bound `0`, so a surface whose square the pixel
+is in is always looked at.
 
 Times of a read with a release build, on the copies described below, for 300 pixels
 spread evenly over the images: 8 to 31% of them were held and 2 to 8% extrapolated,
@@ -765,8 +769,11 @@ offered where the ray from the other camera meets no included texel and the othe
 observation's surface, continued to that pixel, gives the same place to within
 `10⁻³` half-extents. It gives another where that photograph is nearest another
 texel of another height, or where the observation does not see the texel; the
-endpoint would then move on the surface. On the copies described under "How far off a continued position is",
-continued places had such a view in 77 to 87% of the other observations of their points.
+endpoint would then move on the surface. The distance there is measured from the
+texels that observation sees, so it can differ, and past the limit `resolves_to`
+is `None`. On the copies described under "How far off a continued position is",
+continued places had such a view in 77 to 87% of the other observations of their
+points.
 
 **It shares the resolver's refusals.** Where the endpoint itself is refused
 there is no texel to carry anywhere, and the caller shows the same sentence

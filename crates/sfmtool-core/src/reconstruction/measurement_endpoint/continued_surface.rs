@@ -49,7 +49,7 @@ pub(super) struct ContinuedPlace {
 
 /// A distance no continuation of a surface carried by `square` along the ray
 /// `origin + λ·dir` is below, in patch widths, whatever its heights and
-/// whichever texel it is continued from; or `None` where the ray is nowhere
+/// whichever texel it is measured from; or `None` where the ray is nowhere
 /// at a height a surface can have.
 ///
 /// It is the least `(max(|s|, |t|) − 1) / 2` on the part of the ray whose

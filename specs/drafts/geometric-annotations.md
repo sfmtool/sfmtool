@@ -1981,9 +1981,9 @@ maintainer's to change:**
 - *The height comes from the texel nearest in the photograph*, as the maintainer
   directed, *and the distance from the one nearest on the patch*, which can be
   another. The two were one texel at first. On a foreshortened patch the nearest
-  point of the border in the photograph lies further along the border than the
-  place, so a flat surface came out further off than its flat square and some
-  pixels the square answers were refused.
+  point of the border in the photograph can lie further along the border than the
+  place, so a flat surface could come out further off than its flat square, and
+  some pixels the square answers were refused.
 - *Nearest in the photograph* is nearest to a texel's drawn outline and not to its
   centre. It is the closer reading of "the nearest point we rendered on the
   patch". Measured, the centre gives the same medians, a longer tail close to
