@@ -155,6 +155,64 @@ fn a_selected_measurement_draws_its_header_endpoints_and_result() {
     }
 }
 
+/// An extrapolated endpoint's block says so and by how much, and no cross is
+/// painted for it on the patch it is past; its crop is widened to show the
+/// photograph past the pixel, which the crop of an endpoint its square holds is
+/// not.
+#[test]
+fn an_extrapolated_endpoint_says_how_far_past_the_border_it_is() {
+    let (mut state, id) = crate::annotations::distance::fixture::extrapolated_state(Some("m"));
+    state.select_annotation(DistanceRef::new(id, 2));
+    let (mut panel, ctx) = settled(&state);
+    let texts = painted(&mut panel, &ctx, &state);
+    for expected in [
+        "Position: (0.2200, 0, 0) m",
+        "Extrapolated: 0.050 patch widths past the patch's border",
+        "No square holds the pixel; one is near enough.",
+        "Reconstructed: 1.720 m",
+    ] {
+        assert!(
+            texts.iter().any(|t| t == expected),
+            "{expected:?} not in {texts:?}"
+        );
+    }
+    // `t` is a rounding error of either sign.
+    let place = "Patch plane (s, t): (1.100, ";
+    assert!(texts.iter().any(|t| t.starts_with(place)), "{texts:?}");
+
+    let readings = distance::readings(state.node(id).unwrap());
+    let [a, b] = [0, 1].map(|side| {
+        let resolution = readings.distance[2].endpoints[side].as_ref();
+        resolution.unwrap().chosen().clone()
+    });
+    assert_eq!(cross_texel(&a), Some(a.patch_coords));
+    assert_eq!(cross_texel(&b), None);
+
+    let node = state.node(id).unwrap();
+    let row = &distance::distance_rows(node.edited().annotations())[2];
+    let outline = |side: EndpointSide, point: u32| {
+        let (outline, _) = endpoint_outline(node, 0, row.pixel(side), Some((point, 0)));
+        let plain = Outline {
+            reaches: None,
+            ..outline.clone()
+        };
+        (
+            crop::region(&outline).unwrap(),
+            crop::region(&plain).unwrap(),
+        )
+    };
+    let (held, plain) = outline(EndpointSide::A, 2);
+    assert_eq!(held, plain);
+    let (region, plain) = outline(EndpointSide::B, 0);
+    let x = row.pixel(EndpointSide::B)[0];
+    let right = |r: crop::Region| (r.min[0] + r.size[0]) as f64;
+    // A sixteenth of the square's width of photograph is shown past the pixel,
+    // room for the mark; the square's own crop shows less.
+    let room = plain.size[0] as f64 / 16.0;
+    assert!(right(plain) - x < room, "{x} has room on {plain:?}");
+    assert!(right(region) - x >= room, "{x} has no room on {region:?}");
+}
+
 /// The result block's other three cases.
 #[test]
 fn the_result_block_reads_scene_units_infinity_and_a_refusal() {

@@ -16,7 +16,10 @@ whose squares hold the pixel, picks one, and returns the texel and the 3D point
 it stands for. Where the reconstruction holds a measured patch surface for
 the point, the square carries that surface, and the pixel is the place where
 its ray meets the surface (§ "On a measured patch surface"). When no
-observation's square holds the pixel, it refuses and
+observation's square holds the pixel, the flat square that ends nearest it
+answers, its patch's plane continued a little past the border, and the answer
+says that it was **extrapolated** and by how much (§ "Past a square's border").
+When none is near enough, it refuses and
 gives the reason in a sentence a person can act on; in SfM Explorer the usual
 remedy is **Create Track Here** at the endpoint's pixel, which builds a track
 with an observation centred on it. The same mapping run backwards gives, for
@@ -54,19 +57,26 @@ pub enum EndpointPosition {
 }
 impl EndpointPosition { pub fn finite(&self) -> Option<[f64; 3]>; }
 
-/// One observation in the endpoint's image whose square holds the pixel.
+/// One observation in the endpoint's image whose square holds the pixel, or,
+/// where none does, one whose square extended within the limit reaches it.
 pub struct EndpointCandidate {
     pub point: u32,                 // live index in the edited reconstruction
     pub observation: usize,         // index within the point's own track
     pub patch_coords: [f64; 2],     // (s, t) on the point's patch, in [-1, 1]²
+                                    // unless extrapolated
+    pub past_border_patch_widths: f64, // of the patch's full width; 0 inside
     pub position: EndpointPosition, // the 3D point that texel stands for
     pub depth: f64,                 // along the pixel's unit ray; ∞ at infinity
     pub standing: CandidateStanding,
 }
+impl EndpointCandidate { pub fn is_extrapolated(&self) -> bool; }
 
 pub enum CandidateStanding {
     Alone,                          // the only square: no ranking was made
-    Ranked(EndpointCost),           // one of several, in the front layer
+    Ranked(EndpointCost),           // one of several, in the front layer, or
+                                    // one of several extended equally little
+    Nearest,                        // no square holds the pixel; this one ends
+                                    // nearest it: no ranking was made
     Excluded(EndpointExclusion),    // not eligible
 }
 
@@ -81,7 +91,7 @@ pub struct EndpointCost {
 }
 impl EndpointCost { pub fn ln_parts(&self) -> [(EndpointTerm, f64); 5]; }
 pub enum EndpointTerm { Localization, CappedRadius, Offset, Angle, Agreement }
-pub enum EndpointExclusion { BackFacing, BehindFrontLayer }
+pub enum EndpointExclusion { BackFacing, BehindFrontLayer, NotNearest }
 
 pub struct EndpointResolution {
     pub chosen: usize,                      // into `candidates`
@@ -99,16 +109,25 @@ pub enum EndpointRefusal {                  // Display: a sentence naming the re
     PixelOutsideImage { image: u32, pixel: [f64; 2] },
     NoPatchFrames,
     NoObservations { image: u32 },
-    NoCoveringSquare { image: u32, pixel: [f64; 2] },
+    NoSquareInReach { image: u32, pixel: [f64; 2], nearest: Option<NearestSquare> },
     AllExcluded { candidates: Vec<EndpointCandidate> },
+    InvalidPastBorderLimit { max_past_border_patch_widths: f64 },
+}
+/// The observation whose square ends nearest a pixel none reaches.
+pub struct NearestSquare {
+    pub point: u32,
+    pub observation: usize,
+    pub past_border_patch_widths: f64,
 }
 
 pub struct MeasurementEndpointOptions {     // impl Default: § "Parameters"
+    pub max_past_border_patch_widths: f64,  // of the patch's full width
     pub layer_depth_factor: f64,
     pub offset_weight: f64,
     pub placeholder_normal_factor: f64,
     pub reference_view: ReferenceViewOptions,
 }
+impl MeasurementEndpointOptions { pub fn validate(&self) -> Result<(), EndpointRefusal>; }
 
 pub fn resolve_measurement_endpoint(
     edited: &EditedReconstruction,
@@ -208,8 +227,12 @@ the pick, as `ReferenceStanding::costliest_term` does.
 say something to the person when an endpoint has no position, and each refusal
 says something different: an unposed image is fixed by resecting it, a
 reconstruction with no patch frames by converting it with
-`sfm xform --to-embedded-patches`, a pixel no square holds by Create Track
-Here. The refusal's sentence names the remedy.
+`sfm xform --to-embedded-patches`, a pixel no square reaches by Create Track
+Here. The refusal's sentence names the remedy. `NoSquareInReach` also names the
+observation whose square ends nearest the pixel and how far past its border the
+pixel is, so a caller can say how much nearer the endpoint has to be, and
+`InvalidPastBorderLimit` refuses a limit that is negative or not finite,
+whatever the endpoint.
 
 **At infinity is a position, not a refusal.** A pixel on the sky can lie in the
 square of a point at infinity; that is a real answer, and it says the
@@ -226,13 +249,15 @@ that a square seen from behind is refused (`AllExcluded`) rather than used.
 **Cost of a call.** One endpoint visits every live point's observations once
 to find those in its image, a few dozen floating-point operations for each in
 the image, and reads the stored readings only where two or more squares hold
-the pixel: well under a second on the largest reconstructions in `test-data`,
+the pixel, or end equally near it: well under a second on the largest
+reconstructions in `test-data`,
 so it takes no `&Progress`. A file holds a handful of measurements.
 `resolve_measurement_endpoints` gathers every image's observations in one pass
 and resolves each endpoint against its own image's, in parallel, so many
 endpoints cost one pass over the reconstruction rather than one each.
 Alignment by points resolves the keypoints of the tracks one reconstruction
-sees in only one image it shares with another this way
+sees in only one image it shares with another this way, with
+`max_past_border_patch_widths` at `0`, so it takes no extrapolated answer
 ([../analysis/reconstruction-alignment.md](../analysis/reconstruction-alignment.md#correspondences-by-points-cross_triangulationrs)).
 
 An example call, from the viewer after an edit:
@@ -268,7 +293,8 @@ With the pixel's ray `x = o + λ d` (`o` the camera centre, `d` the unit ray
 ```
 
 for `(λ, s, t)`. The square holds the pixel where `λ > 0` and
-`(s, t) ∈ [−1, 1]²`. Since the square's projection into image `i` is the
+`(s, t) ∈ [−1, 1]²`, its border included. Since the square's projection into
+image `i` is the
 observation's render, `(s, t)` is exactly the texel of that render that shows
 the pixel, in the grid every reading of the observation is in. Where the
 observation has no anchor (a keypoint ray at or past a right angle to the line
@@ -290,6 +316,92 @@ keypoint, not of the surface, and two endpoints resolved through observations
 in different images would otherwise each carry their own view's residual into
 the distance between them. For a point at infinity the position is the unit
 direction of `p + s·u + t·v` on the point's own patch.
+
+### Past a square's border
+
+The system above gives `(s, t)` for every pixel whose ray meets the square's
+plane in front of the camera. Where **no** square in the image holds the pixel,
+the rule reads how far past its border each flat square is met, as a fraction of
+the patch's full width, the whole square's from side to side:
+
+```
+past = (max(|s|, |t|) − 1) / 2
+```
+
+A square is `2` wide in `(s, t)`, so `past = 1/8` is `0.25` past the border
+there, and 3 texels at the patch resolution 24. A fraction of the width means the
+same on every patch, whatever resolution its bitmap is stored at or whether one
+is stored. For a patch whose two sides differ in length it is the fraction of
+the side the place lies past.
+
+- **The nearest answers.** The observation with the least `past` is the answer,
+  if that is at most `max_past_border_patch_widths`: one number says both which
+  is nearest and whether it is near enough. One observation answers, and no
+  positions are combined, so a person can see which patch the position came
+  from. Its standing is `Nearest`, with no cost computed. Where several are
+  exactly equally near, they are `Ranked` by the cost (§ "The cost") and picked
+  as there, but without the front layer's limit on depth; a finite one goes
+  before one at infinity.
+- **Depth is not compared.** A patch counts by its own width, so where a large
+  far patch and a small near one are both in reach, the far one answers if it
+  ends nearer in its own widths, and a square at infinity can answer beside a
+  finite one in the same way. The front layer (§ "Occlusion at an edge") decides
+  only among squares that hold the pixel.
+- **The position is the same expression**, `X_p + s·u + t·v`, now with `|s|` or
+  `|t|` over `1`: the point's own patch plane continued. So the position does
+  not step as a pixel crosses a square's border. A square of directions, at
+  infinity, extends across its directions and its answer stays a direction.
+- **Every square in reach is reported**, in ascending order as ever, those that
+  are not the nearest excluded with `NotNearest`.
+- **Seen from behind.** An extended square that faces away (`n · d ≥ 0`) is
+  excluded with `BackFacing`, and is not the nearest. Where only such squares
+  are in reach, the endpoint is refused with `AllExcluded`.
+- **At a grazing angle.** The limit bounds the place in space and not only in
+  `(s, t)`: a place in reach is within `(1 + 2·limit)·(|u| + |v|)` of the
+  square's centre, and its depth is within that of the centre's. On a plane
+  seen nearly edge-on, one pixel of the image past the border is many patch
+  widths along the plane, so that pixel is past the limit however near the
+  square is drawn to it; and past the plane's horizon the ray meets it only
+  behind the camera (`λ ≤ 0`), which is no meeting. There is no limit on the
+  angle itself, as there is none for a square that holds the pixel.
+- **Out of reach.** The refusal is `NoSquareInReach`, with the nearest
+  observation that faces the camera and its `past`, or none where the image has
+  no such observation.
+
+**A pixel some square holds is not extrapolated.** It is resolved by the rest
+of this spec with no extended square considered, so the limit changes no answer
+that a limit of `0` gives. Beside an occluding edge that means a far surface's
+square that holds the pixel answers although a near one ends just short of it.
+What an edge annotation's vertex reads there is a proposal in
+[drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#what-a-vertex-reads-with-its-side-flags).
+
+**A measured surface is not extended.** An observation of a point with a
+measured patch surface (§ "On a measured patch surface") is a candidate only
+where the pixel's ray meets that surface at a texel it sees. A pixel past its
+border, or in a hole of it, is refused unless another observation's flat square
+holds it or reaches it. How such a surface would be continued is a proposal in
+[drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#how-a-measured-surface-is-continued).
+
+**How far off an extrapolated position is.** Measured on the four `_v01` ground
+truths in `test-data`: half of a reconstruction's points, picked at random, were
+taken out, a pixel that one of their squares holds was read from the squares
+left, with the limit raised to `0.5`, and the position compared with the one
+the full reconstruction gives. The error is in widths of the patch that
+answered, the median and in brackets the 90th percentile:
+
+| Dataset | Held by a square left | Up to `1/16` past | `1/16` to `1/8` | `1/8` to `1/4` | `1/4` to `1/2` |
+|---|---|---|---|---|---|
+| `seoul_bull_sculpture` | 0.076 (0.26) | 0.087 (0.43) | 0.084 (0.48) | 0.102 (0.53) | 0.175 (1.18) |
+| `dino_dog_toy` | 0.014 (0.06) | 0.016 (0.07) | 0.021 (0.09) | 0.026 (0.12) | 0.034 (0.18) |
+| `seattle_backyard` | 0.033 (0.12) | 0.036 (0.19) | 0.040 (0.25) | 0.053 (0.34) | 0.072 (0.50) |
+| `kerry_park` | 0.033 (0.12) | 0.047 (0.19) | 0.060 (0.36) | 0.056 (0.39) | 0.116 (3.39) |
+
+Between `1/16` and `1/8` the median is 1.1 to 1.8 times that of a pixel another
+square holds, and the 90th percentile 1.5 to 3 times. The 90th percentile rises
+faster because the nearest square can lie on another surface than the pixel
+does. The comparison is with the position another patch gives, which has an
+error of its own, not with a surveyed surface, and the pixels are those within
+`1/80` of the image width of a keypoint, not places where no patch was ever fitted.
 
 ### On a measured patch surface
 
@@ -315,7 +427,8 @@ surface with, so the resolver puts a pixel on the place a person sees there.
   surface, so a ray that passes through excluded texels, or passes only
   under the surface, does not make the observation a candidate, as a pixel
   outside a flat square does not; the resolver goes on with the other
-  squares, and refuses with `NoCoveringSquare` where none holds the pixel.
+  squares, and refuses with `NoSquareInReach` where none holds the pixel and no
+  flat one reaches it (§ "Past a square's border").
   It does not fall back to the flat square, whose texel there would name a
   place that is not on the surface.
 - **A texel the observation does not see is a miss.** Where the ray meets
@@ -330,20 +443,21 @@ surface with, so the resolver puts a pixel on the place a person sees there.
   `BackFacing`, and the refusal `AllExcluded` names the remedy as before.
 - **What stays flat.** An unmeasured point is its flat square by definition,
   and resolves exactly as in a reconstruction without patch surfaces, byte for
-  byte. So does a measured point whose field is flat (every texel included at
-  height `0`) and whose observation sees every texel, whose render is the flat
-  render (`BitmapSurface::of_point_view`). A point at infinity has no surface,
+  byte. A measured point is met through its surface also where its field is
+  flat (`BitmapSurface::of_point_view`), and so is not extended past its border.
+  A point at infinity has no surface,
   since a height along its normal has no meaning, and resolves on its flat
   square of directions as before.
 
 A point with no patch frame has no square and is not a candidate. A
 reconstruction with no patch frames at all is refused with `NoPatchFrames`,
 and an image no live point is observed in with `NoObservations`, rather than
-`NoCoveringSquare`, since each remedy differs.
+`NoSquareInReach`, since each remedy differs.
 
 ## Occlusion at an edge
 
-This section and the next apply only where two or more squares hold the pixel.
+This section and the next apply only where two or more squares hold the pixel,
+but that the cost also decides between squares extended equally little.
 
 A square reaches past its keypoint by the patch's half-size, so near an
 occluding edge the square of a point on the far surface, observed beside the
@@ -440,6 +554,7 @@ measured by the harness in
 
 | Field | Default | Reason |
 |---|---|---|
+| `max_past_border_patch_widths` | `0.125` | How far past its border a flat square is extended to a pixel no square holds, as a fraction of the patch's full width, the whole square's; the limit itself is in reach, and `0` extends none. `1/8` is 3 texels at the patch resolution 24. § "Past a square's border" states what is measured of the error there. |
 | `layer_depth_factor` | `1.0` | Patches of one surface agree in depth to within about their own size. |
 | `offset_weight` | `1.0` | A texel at the patch edge counts as twice as loose as one at its centre. |
 | `placeholder_normal_factor` | `4.0` | A placeholder normal can be off by tens of degrees. |
@@ -490,6 +605,13 @@ eligible. The views of the chosen candidate's point come first, then the
 others' in the resolver's order of candidates, each in the order of its
 point's track.
 
+**The views of an extrapolated endpoint.** The candidates are then the squares
+in reach, and each view is the pixel where the other observation's square,
+extended, holds the same `(s, t)`. That place is as far past that square's
+border as past the endpoint's own, so the resolver at the view's pixel reaches
+it within the same limit, and gives the same point and place there unless
+another square holds the pixel or ends nearer it; `resolves_to` says which point.
+
 **It shares the resolver's refusals.** Where the endpoint itself is refused
 there is no texel to carry anywhere, and the caller shows the same sentence
 for both.
@@ -528,8 +650,10 @@ The options are keywords named as the fields above, with the reference-view
 fields flat (`angle_weight`, `capped_radius_factor`, `unread_radius`,
 `agreement_band`, `agreement_scale`). A resolution is a dict of `chosen` and
 `candidates`, each candidate a dict of its fields, with `position` and
-`direction` (one of them `None`), `standing` as `"alone"`, `"ranked"` or
-`"excluded"`, `exclusion` and `cost`. The single endpoint raises `ValueError`
+`direction` (one of them `None`), `standing` as `"alone"`, `"ranked"`,
+`"nearest"` or `"excluded"`, `exclusion` and `cost`. A
+`max_past_border_patch_widths` that is negative or not finite raises
+`ValueError` from all three. The single endpoint raises `ValueError`
 with the refusal's sentence; the batch gives each measurement's `endpoints`
 (`None` where refused), `refusals` (the sentence, `None` where resolved) and
 `scene_distance`. The views are a list of dicts of `EndpointView`'s fields,
@@ -591,6 +715,25 @@ on synthetic reconstructions of two posed cameras and a few patches:
 - A view whose sight line to the texel crosses a ridge of the surface is not
   offered, though its visibility bits say it sees the texel, and a view that
   sees over the ridge is.
+- A pixel past a square's border resolves on the patch's plane up to the default
+  limit, on a large and a small patch alike, and past it is refused with the
+  nearest observation and its distance; the limit itself is in reach and the
+  next smaller number is not; `0` refuses every pixel no square holds
+  ([`measurement_endpoint/tests/extrapolate.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/extrapolate.rs)).
+- Of two squares in reach the one that ends nearer in its own widths answers; two
+  equally near are picked by cost and then by point.
+- An extended square seen from behind is excluded; on a patch seen nearly
+  edge-on a pixel one pixel past the border is refused, what is answered lies
+  within the bound stated above, and past the plane's horizon there is no nearest
+  square; a square at infinity extends to a direction.
+- A measured point is not extended past its border or into its hole, and a flat
+  neighbour in reach answers there.
+- An extrapolated endpoint's views land where the other squares, extended, hold
+  the same place, and one another square holds is marked with that square's
+  point.
+- On a grid over every image of the seoul_bull ground truth, every pixel a
+  square holds resolves the same as with a limit of `0`.
+- A negative or unbounded limit is refused by every call.
 - A measured square seen from behind is a `BackFacing` candidate, refused as
   `AllExcluded`.
 - A measured point at infinity with an excluded and an unseen texel resolves,
@@ -605,4 +748,6 @@ on synthetic reconstructions of two posed cameras and a few patches:
 
 [`tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py)
 checks the bindings on the seoul_bull ground truth, the views of an
-observation's keypoint landing on the other keypoints of its track.
+observation's keypoint landing on the other keypoints of its track, and an
+extrapolated pixel's place on the patch's plane with its own distance as the
+limit and with a smaller one.

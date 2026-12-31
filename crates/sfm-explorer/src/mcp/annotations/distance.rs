@@ -150,6 +150,14 @@ fn fields(
         match detail {
             Detail::Listed => {
                 out.insert("resolved".into(), json!(read.resolution.is_ok()));
+                out.insert(
+                    "past_border_patch_widths".into(),
+                    json!(read
+                        .resolution
+                        .as_ref()
+                        .ok()
+                        .map(|r| r.chosen().past_border_patch_widths)),
+                );
             }
             Detail::Whole => insert_resolution(&mut out, node, read.resolution),
         }
@@ -263,6 +271,7 @@ pub(in crate::mcp) fn get_measurement_scale(
                         "scene_distance": f.scene_distance,
                         "factor": f.factor,
                         "deviation_percent": f.deviation_percent,
+                        "past_border_patch_widths": f.past_border_patch_widths,
                     })
                 }).collect::<Vec<Value>>(),
                 "excluded": excluded(&scale.excluded),
@@ -565,6 +574,7 @@ fn candidate_json(node: &SceneNode, candidate: &EndpointCandidate) -> Value {
     };
     let (standing, exclusion, cost) = match candidate.standing {
         CandidateStanding::Alone => ("alone", None, None),
+        CandidateStanding::Nearest => ("nearest", None, None),
         CandidateStanding::Ranked(cost) => (
             "ranked",
             None,
@@ -585,6 +595,7 @@ fn candidate_json(node: &SceneNode, candidate: &EndpointCandidate) -> Value {
         "point_id": crate::scene::point_id(node, candidate.point as usize),
         "observation": candidate.observation,
         "patch_coords": candidate.patch_coords,
+        "past_border_patch_widths": candidate.past_border_patch_widths,
         "position": position,
         "direction": direction,
         // `null` for a square at infinity, which JSON has no number for.
@@ -595,10 +606,22 @@ fn candidate_json(node: &SceneNode, candidate: &EndpointCandidate) -> Value {
     })
 }
 
-/// A refusal: its sentence, which names the remedy, and its short form.
+/// A refusal: its sentence, which names the remedy, its short form, and, where
+/// no square reaches the pixel, the observation whose square ends nearest it.
 fn refusal_json(refusal: &EndpointRefusal) -> Value {
+    let nearest = match refusal {
+        EndpointRefusal::NoSquareInReach { nearest, .. } => nearest.map(|n| {
+            json!({
+                "point": n.point,
+                "observation": n.observation,
+                "past_border_patch_widths": n.past_border_patch_widths,
+            })
+        }),
+        _ => None,
+    };
     json!({
         "sentence": refusal.to_string(),
         "short": distance::refusal_short(refusal),
+        "nearest": nearest,
     })
 }

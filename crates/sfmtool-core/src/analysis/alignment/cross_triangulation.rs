@@ -683,7 +683,8 @@ fn triangulated_correspondences(
 
 /// The correspondences of `from`'s tracks seen in one shared image, each
 /// placed on `onto`'s patch squares or surfaces in that image, and the count
-/// of them in `report`.
+/// of them in `report`. A keypoint no square holds gives none: the resolver is
+/// asked for no extrapolated place.
 ///
 /// The place is the resolver's position: the texel the keypoint's ray meets,
 /// on the resolved point's own patch. Its 1-σ length is the depth uncertainty
@@ -726,7 +727,10 @@ fn one_image_correspondences(
         return;
     }
     let edited = EditedReconstruction::new(Arc::new(onto.clone()));
-    let options = MeasurementEndpointOptions::default();
+    let options = MeasurementEndpointOptions {
+        max_past_border_patch_widths: 0.0,
+        ..Default::default()
+    };
     let endpoints: Vec<(u32, [f64; 2])> = queries.iter().map(|&(_, i, px)| (i, px)).collect();
     let answers = resolve_measurement_endpoints(&edited, &endpoints, &options);
     for (&(p, image, pixel), answer) in queries.iter().zip(answers) {

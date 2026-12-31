@@ -907,7 +907,7 @@ distances first and then the edges, each kind in stored order:
 
 ```
 Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
-Distance #1  4.2 cm  ⚠ endpoint B: no patch holds the pixel
+Distance #1  4.2 cm  ⚠ endpoint B: no patch reaches the pixel
 Distance #2  8 cm  → 0.317 su
 Edge #0  ridge  3 vertices in 2 images
 Edge #1  sill  2 vertices in 1 image

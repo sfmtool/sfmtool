@@ -25,7 +25,8 @@ error is known. The set covers, in order:
 - a second measurement in one image, at the same factor;
 - one bad measurement among the good ones, at ``--bad-factor``, so
   Annotation View's median line flags it;
-- an endpoint that is refused: a pixel no observation's square holds;
+- an endpoint that is refused: a pixel no observation's square holds or can be
+  extended to;
 - an endpoint several squares hold, where such a pixel can be found among the
   first observations of the reconstruction's images.
 
@@ -104,10 +105,13 @@ def refuse_test_data(path: Path) -> None:
 
 
 def resolve(recon: SfmrReconstruction, image: int, pixel) -> dict | None:
-    """The resolution of ``pixel`` in ``image``, or ``None`` where it is refused."""
+    """The resolution of ``pixel`` in ``image`` by the squares that hold it, or
+    ``None`` where none does or it is refused: no square is extended to it."""
     try:
         return recon.resolve_measurement_endpoint(
-            image, (float(pixel[0]), float(pixel[1]))
+            image,
+            (float(pixel[0]), float(pixel[1])),
+            max_past_border_patch_widths=0.0,
         )
     except ValueError:
         return None
@@ -187,8 +191,8 @@ def farthest_pair(endpoints: list[Endpoint]) -> tuple[Endpoint, Endpoint]:
 
 
 def refused_pixel(recon: SfmrReconstruction, image: int) -> tuple[float, float] | None:
-    """A pixel of ``image`` that no observation's square holds, from a grid
-    over the image, corners first."""
+    """A pixel of ``image`` that no observation's square holds or can be extended
+    to, from a grid over the image, corners first."""
     camera = recon.cameras[int(recon.camera_indexes[image])]
     width, height = camera.width, camera.height
     candidates = [

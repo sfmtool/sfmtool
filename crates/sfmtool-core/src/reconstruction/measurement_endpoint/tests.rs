@@ -198,6 +198,20 @@ fn resolve(
     resolve_measurement_endpoint(value, image, pixel, &MeasurementEndpointOptions::default())
 }
 
+/// [`resolve`] with squares extended by up to `limit` patch widths.
+fn resolve_within(
+    value: &EditedReconstruction,
+    image: u32,
+    pixel: [f64; 2],
+    limit: f64,
+) -> Result<EndpointResolution, EndpointRefusal> {
+    let options = MeasurementEndpointOptions {
+        max_past_border_patch_widths: limit,
+        ..Default::default()
+    };
+    resolve_measurement_endpoint(value, image, pixel, &options)
+}
+
 /// The pixel of image `i` that shows texel `(s, t)` of point `p`'s square
 /// there: the patch slid onto the observation's keypoint.
 pub(crate) fn pixel_of_texel(
@@ -418,10 +432,15 @@ fn a_patch_unobserved_in_the_image_is_no_candidate() {
     lone.images = vec![1];
     let recon = scene(&[lone, pt(1.5, 0.0, 0.0, 0.2)]);
     let pixel = project(&recon, 0, Vector3::zeros(), 1.0);
-    assert_eq!(
+    // The nearest square there is the other point's, out of reach.
+    assert!(matches!(
         resolve(&edited(recon), 0, pixel),
-        Err(EndpointRefusal::NoCoveringSquare { image: 0, pixel })
-    );
+        Err(EndpointRefusal::NoSquareInReach {
+            image: 0,
+            nearest: Some(NearestSquare { point: 1, .. }),
+            ..
+        })
+    ));
     // Observed in the image, the same patch holds the pixel.
     let recon = scene(&[pt(0.0, 0.0, 0.0, 0.2), pt(1.5, 0.0, 0.0, 0.2)]);
     assert_eq!(resolve(&edited(recon), 0, pixel).unwrap().chosen().point, 0);
@@ -489,14 +508,20 @@ fn each_refusal_names_its_remedy() {
 
     let corner = [5.0, 5.0];
     let e = resolve(&value, 0, corner).unwrap_err();
-    assert_eq!(
-        e,
-        EndpointRefusal::NoCoveringSquare {
-            image: 0,
-            pixel: corner
-        }
+    assert!(
+        matches!(
+            e,
+            EndpointRefusal::NoSquareInReach {
+                image: 0,
+                pixel,
+                nearest: Some(NearestSquare { point: 0, .. }),
+            } if pixel == corner
+        ),
+        "{e:?}"
     );
-    assert!(e.to_string().contains("Create Track Here"));
+    let said = e.to_string();
+    assert!(said.starts_with("no observation's square in image 0 holds pixel (5, 5)"));
+    assert!(said.contains("Create Track Here"));
 
     // A patch facing away from the cameras (`u = y`, `v = x`, `n = −z`).
     let mut behind = pt(0.0, 0.0, 0.0, 0.2);
@@ -1017,4 +1042,5 @@ fn the_gathered_observations_resolve_as_the_resolver_does() {
     }
 }
 
+mod extrapolate;
 mod surface;

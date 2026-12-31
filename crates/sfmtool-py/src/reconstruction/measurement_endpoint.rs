@@ -23,9 +23,11 @@ use sfmtool_core::reconstruction::EditedReconstruction;
 use super::sfmr_reconstruction::PySfmrReconstruction;
 use crate::helpers::value_err;
 
-/// The options, each keyword left `None` taking its default.
+/// The options, each keyword left `None` taking its default, or a
+/// `ValueError` where `max_past_border_patch_widths` is no limit.
 #[allow(clippy::too_many_arguments)]
 fn options(
+    max_past_border_patch_widths: Option<f64>,
     layer_depth_factor: Option<f64>,
     offset_weight: Option<f64>,
     placeholder_normal_factor: Option<f64>,
@@ -34,13 +36,17 @@ fn options(
     unread_radius: Option<f64>,
     agreement_band: Option<f64>,
     agreement_scale: Option<f64>,
-) -> MeasurementEndpointOptions {
+) -> PyResult<MeasurementEndpointOptions> {
     let mut o = MeasurementEndpointOptions::default();
     let set = |field: &mut f64, value: Option<f64>| {
         if let Some(v) = value {
             *field = v;
         }
     };
+    set(
+        &mut o.max_past_border_patch_widths,
+        max_past_border_patch_widths,
+    );
     set(&mut o.layer_depth_factor, layer_depth_factor);
     set(&mut o.offset_weight, offset_weight);
     set(&mut o.placeholder_normal_factor, placeholder_normal_factor);
@@ -50,7 +56,8 @@ fn options(
     set(&mut rule.unread_radius, unread_radius);
     set(&mut rule.agreement_band, agreement_band);
     set(&mut rule.agreement_scale, agreement_scale);
-    o
+    o.validate().map_err(value_err)?;
+    Ok(o)
 }
 
 fn cost_to_py<'py>(py: Python<'py>, c: &EndpointCost) -> PyResult<Bound<'py, PyDict>> {
@@ -70,6 +77,7 @@ fn candidate_to_py<'py>(py: Python<'py>, c: &EndpointCandidate) -> PyResult<Boun
     d.set_item("point", c.point)?;
     d.set_item("observation", c.observation)?;
     d.set_item("patch_coords", (c.patch_coords[0], c.patch_coords[1]))?;
+    d.set_item("past_border_patch_widths", c.past_border_patch_widths)?;
     match c.position {
         EndpointPosition::Finite { position } => {
             d.set_item("position", (position[0], position[1], position[2]))?;
@@ -83,6 +91,7 @@ fn candidate_to_py<'py>(py: Python<'py>, c: &EndpointCandidate) -> PyResult<Boun
     d.set_item("depth", c.depth)?;
     let (standing, exclusion, cost) = match &c.standing {
         CandidateStanding::Alone => ("alone", None, None),
+        CandidateStanding::Nearest => ("nearest", None, None),
         CandidateStanding::Ranked(cost) => ("ranked", None, Some(cost_to_py(py, cost)?)),
         CandidateStanding::Excluded(e) => ("excluded", Some(e.name()), None),
     };
@@ -137,32 +146,43 @@ impl PySfmrReconstruction {
     /// point, its square carries the surface: the pixel is the place where
     /// its ray meets the surface, at a texel the observation sees, and the
     /// position is that texel at that height on the point's own surface.
+    /// Where no square holds the pixel, the flat square that ends nearest it
+    /// answers, its patch's plane continued past its border by up to
+    /// ``max_past_border_patch_widths``.
     /// See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:
     ///     image: The image index.
     ///     xy: The pixel ``(x, y)``, top-left origin, half-pixel centres.
+    ///     max_past_border_patch_widths: How far past its border a flat
+    ///         square is extended to a pixel no square holds, as a fraction of
+    ///         the patch's full width; ``0`` extends none, ``None`` takes the
+    ///         default, ``0.125``.
     ///     layer_depth_factor, offset_weight, placeholder_normal_factor,
     ///         angle_weight, capped_radius_factor, unread_radius,
-    ///         agreement_band, agreement_scale: The options; ``None`` takes
-    ///         the default.
+    ///         agreement_band, agreement_scale: The other options; ``None``
+    ///         takes the default.
     ///
     /// Returns:
     ///     A dict with ``chosen`` (an index into ``candidates``) and
     ///     ``candidates``, each a dict with ``point``, ``observation``,
-    ///     ``patch_coords`` ``(s, t)``, ``position`` (``None`` at infinity),
-    ///     ``direction`` (``None`` for a finite point), ``depth``,
-    ///     ``standing`` (``"alone"``, ``"ranked"`` or ``"excluded"``),
-    ///     ``exclusion`` and ``cost`` (a dict of the cost's factors, for a
-    ///     ranked candidate). Raises ``ValueError`` with a sentence naming the
-    ///     remedy where the endpoint has no position.
+    ///     ``patch_coords`` ``(s, t)``, ``past_border_patch_widths`` (how far
+    ///     past the square's border the pixel lies, as a fraction of the
+    ///     patch's full width, ``0`` where the square holds it), ``position``
+    ///     (``None`` at infinity), ``direction`` (``None`` for a finite point),
+    ///     ``depth``, ``standing`` (``"alone"``, ``"ranked"``, ``"nearest"`` or
+    ///     ``"excluded"``), ``exclusion`` and ``cost`` (a dict of the cost's
+    ///     factors, for a ranked candidate). Raises ``ValueError`` with a
+    ///     sentence naming the remedy where the endpoint has no position, and
+    ///     for a ``max_past_border_patch_widths`` that is negative or not
+    ///     finite.
     // A Python docstring, not Rust prose: its indented `Args:` paragraphs read
     // as Markdown code blocks, which rustdoc would parse as Rust.
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (
-        image, xy, *, layer_depth_factor=None, offset_weight=None,
-        placeholder_normal_factor=None, angle_weight=None, capped_radius_factor=None,
+        image, xy, *, max_past_border_patch_widths=None, layer_depth_factor=None,
+        offset_weight=None, placeholder_normal_factor=None, angle_weight=None, capped_radius_factor=None,
         unread_radius=None, agreement_band=None, agreement_scale=None,
     ))]
     fn resolve_measurement_endpoint<'py>(
@@ -170,6 +190,7 @@ impl PySfmrReconstruction {
         py: Python<'py>,
         image: u32,
         xy: (f64, f64),
+        max_past_border_patch_widths: Option<f64>,
         layer_depth_factor: Option<f64>,
         offset_weight: Option<f64>,
         placeholder_normal_factor: Option<f64>,
@@ -180,6 +201,7 @@ impl PySfmrReconstruction {
         agreement_scale: Option<f64>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let opts = options(
+            max_past_border_patch_widths,
             layer_depth_factor,
             offset_weight,
             placeholder_normal_factor,
@@ -188,7 +210,7 @@ impl PySfmrReconstruction {
             unread_radius,
             agreement_band,
             agreement_scale,
-        );
+        )?;
         let value = edited(self);
         let resolved = py
             .detach(|| core_resolve(&value, image, [xy.0, xy.1], &opts))
@@ -205,14 +227,16 @@ impl PySfmrReconstruction {
     /// A view is left out where its texel lands outside its image or its
     /// square faces away from its camera, and on a measured surface where the
     /// observation does not show the texel. The chosen candidate's point comes
-    /// first. See ``specs/core/reconstruction/measurement-endpoint.md``.
+    /// first. A place past the border of its patch is offered at the same place
+    /// past the other observations' squares.
+    /// See ``specs/core/reconstruction/measurement-endpoint.md``.
     ///
     /// Args:
     ///     image: The image index.
     ///     xy: The pixel ``(x, y)``, top-left origin, half-pixel centres.
-    ///     layer_depth_factor, offset_weight, placeholder_normal_factor,
-    ///         angle_weight, capped_radius_factor, unread_radius,
-    ///         agreement_band, agreement_scale: As
+    ///     max_past_border_patch_widths, layer_depth_factor, offset_weight,
+    ///         placeholder_normal_factor, angle_weight, capped_radius_factor,
+    ///         unread_radius, agreement_band, agreement_scale: As
     ///         ``resolve_measurement_endpoint`` takes them.
     ///
     /// Returns:
@@ -229,8 +253,8 @@ impl PySfmrReconstruction {
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (
-        image, xy, *, layer_depth_factor=None, offset_weight=None,
-        placeholder_normal_factor=None, angle_weight=None, capped_radius_factor=None,
+        image, xy, *, max_past_border_patch_widths=None, layer_depth_factor=None,
+        offset_weight=None, placeholder_normal_factor=None, angle_weight=None, capped_radius_factor=None,
         unread_radius=None, agreement_band=None, agreement_scale=None,
     ))]
     fn measurement_endpoint_views<'py>(
@@ -238,6 +262,7 @@ impl PySfmrReconstruction {
         py: Python<'py>,
         image: u32,
         xy: (f64, f64),
+        max_past_border_patch_widths: Option<f64>,
         layer_depth_factor: Option<f64>,
         offset_weight: Option<f64>,
         placeholder_normal_factor: Option<f64>,
@@ -248,6 +273,7 @@ impl PySfmrReconstruction {
         agreement_scale: Option<f64>,
     ) -> PyResult<Bound<'py, PyList>> {
         let opts = options(
+            max_past_border_patch_widths,
             layer_depth_factor,
             offset_weight,
             placeholder_normal_factor,
@@ -256,7 +282,7 @@ impl PySfmrReconstruction {
             unread_radius,
             agreement_band,
             agreement_scale,
-        );
+        )?;
         let value = edited(self);
         let views = py
             .detach(|| core_endpoint_views(&value, image, [xy.0, xy.1], &opts))
@@ -272,9 +298,9 @@ impl PySfmrReconstruction {
     /// stores (``measurements["distance"]``).
     ///
     /// Args:
-    ///     layer_depth_factor, offset_weight, placeholder_normal_factor,
-    ///         angle_weight, capped_radius_factor, unread_radius,
-    ///         agreement_band, agreement_scale: As
+    ///     max_past_border_patch_widths, layer_depth_factor, offset_weight,
+    ///         placeholder_normal_factor, angle_weight, capped_radius_factor,
+    ///         unread_radius, agreement_band, agreement_scale: As
     ///         ``resolve_measurement_endpoint`` takes them.
     ///
     /// Returns:
@@ -290,13 +316,15 @@ impl PySfmrReconstruction {
     #[allow(rustdoc::invalid_rust_codeblocks)]
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (
-        *, layer_depth_factor=None, offset_weight=None, placeholder_normal_factor=None,
+        *, max_past_border_patch_widths=None, layer_depth_factor=None,
+        offset_weight=None, placeholder_normal_factor=None,
         angle_weight=None, capped_radius_factor=None, unread_radius=None,
         agreement_band=None, agreement_scale=None,
     ))]
     fn resolve_distance_measurements<'py>(
         &self,
         py: Python<'py>,
+        max_past_border_patch_widths: Option<f64>,
         layer_depth_factor: Option<f64>,
         offset_weight: Option<f64>,
         placeholder_normal_factor: Option<f64>,
@@ -307,6 +335,7 @@ impl PySfmrReconstruction {
         agreement_scale: Option<f64>,
     ) -> PyResult<Bound<'py, PyList>> {
         let opts = options(
+            max_past_border_patch_widths,
             layer_depth_factor,
             offset_weight,
             placeholder_normal_factor,
@@ -315,7 +344,7 @@ impl PySfmrReconstruction {
             unread_radius,
             agreement_band,
             agreement_scale,
-        );
+        )?;
         let value = edited(self);
         let resolved = py.detach(|| core_resolve_all(&value, &opts));
         let out = PyList::empty(py);

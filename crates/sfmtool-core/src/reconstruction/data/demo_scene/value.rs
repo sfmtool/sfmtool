@@ -437,8 +437,9 @@ impl DemoScene {
 ///
 /// Each endpoint is its corner's projection into its image, rounded to `f32`
 /// as `tracks/keypoints_xy` is, and is resolved by
-/// [`resolve_measurement_endpoint`] with the default options, as a reader of
-/// the measurement resolves it.
+/// [`resolve_measurement_endpoint`] with the default options but no
+/// extrapolation past a square, so to the place a reader of the measurement
+/// resolves it.
 fn cube_edge_measurement(
     recon: &SfmrReconstruction,
     camera: &crate::camera::CameraIntrinsics,
@@ -457,7 +458,10 @@ fn cube_edge_measurement(
         endpoints[[0, k, 1]] = y as f32;
     }
     let edited = EditedReconstruction::new(Arc::new(recon.clone()));
-    let options = MeasurementEndpointOptions::default();
+    let options = MeasurementEndpointOptions {
+        max_past_border_patch_widths: 0.0,
+        ..Default::default()
+    };
     for (k, &(image, _)) in corners.iter().enumerate() {
         let pixel = [
             f64::from(endpoints[[0, k, 0]]),

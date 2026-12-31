@@ -344,7 +344,8 @@ measurement endpoint's is
 keypoint is resolved, as a pixel of the paired image, against the other
 reconstruction's patch squares in that image, or its measured patch surfaces
 where it holds them, by `resolve_measurement_endpoints` with the default
-`MeasurementEndpointOptions`. The resolver picks among the squares that hold
+`MeasurementEndpointOptions` but `max_past_border_patch_widths` at `0`, so no
+square is extended to a keypoint it does not hold. The resolver picks among the squares that hold
 the pixel with its occlusion and cost rules, and the position it returns, the
 texel's place on the chosen point's own patch, is the correspondence's other
 side. A pixel no square holds, or one the resolver refuses, gives nothing; one

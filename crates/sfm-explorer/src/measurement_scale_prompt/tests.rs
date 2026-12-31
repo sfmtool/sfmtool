@@ -172,6 +172,25 @@ fn the_view_of_the_fixture_in_millimetres_has_its_numbers() {
     );
 }
 
+/// An extrapolated endpoint's measurement is used, and the dialog has a line
+/// for it.
+#[test]
+fn an_extrapolated_endpoint_has_a_line_of_its_own() {
+    let (state, id) = crate::annotations::distance::fixture::extrapolated_state(Some("m"));
+    let view = ScaleView::of(state.node(id).unwrap(), LengthUnit::Metre);
+    let lines = view.statistics_lines(id);
+    assert_eq!(lines[0], "Used 4 of 5 distance measurements");
+    assert_eq!(
+        lines.last().unwrap(),
+        "Distance #2  bare pixel: endpoint B extrapolated 0.050 patch widths past the patch's \
+         border"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.contains("extrapolated")).count(),
+        1
+    );
+}
+
 #[test]
 fn the_dialog_draws_the_factor_the_table_and_the_exclusions() {
     let (mut state, id) = measured_state(Some("m"));

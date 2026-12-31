@@ -18,7 +18,7 @@
 //! |---|---|---|---|---|
 //! | 0 | point 0 in image 0 | point 1 in image 0 | 153 cm | 1.5 m apart, the scale 1.02 |
 //! | 1 | point 1 in image 0 | point 2 in image 1 | 3.06 m | 3.0 m apart, the scale 1.02 |
-//! | 2 | point 2 in image 0 | a pixel no square holds | 1 m | B refused |
+//! | 2 | point 2 in image 0 | a pixel no square reaches | 1 m | B refused |
 //! | 3 | point 0 in image 0 | the point at infinity | 1 m | B at infinity |
 //! | 4 | point 0 in image 1 | point 2 in image 0 | 1.8 m | 1.5 m apart, the scale 1.2 |
 
@@ -45,7 +45,7 @@ pub(crate) const POINTS: [[f64; 3]; 3] = [[0.0, 0.0, 0.0], [1.5, 0.0, 0.0], [-1.
 /// The index of the point at infinity.
 pub(crate) const SKY: u32 = 3;
 
-/// The pixel of image 0 no square holds.
+/// The pixel of image 0 no square reaches.
 pub(crate) const BARE_PIXEL: [f32; 2] = [5.0, 5.0];
 
 /// One measurement of the fixture: its two endpoints, each an image and a
@@ -271,6 +271,29 @@ pub(crate) fn measured_state(
         std::path::Path::new("measured.sfmr"),
         measured_reconstruction(world_space_unit),
     );
+    let id = state.append_node(node);
+    (state, id)
+}
+
+/// How far past point 0's border [`extrapolated_state`] puts an endpoint, in
+/// patch widths.
+pub(crate) const PAST_BORDER: f64 = 0.05;
+
+/// [`measured_state`] with endpoint B of measurement 2 moved from
+/// [`BARE_PIXEL`] to the pixel of image 0 that shows `(1.1, 0)` on point 0's
+/// patch plane, [`PAST_BORDER`] past its border: 1.72 m from endpoint A.
+pub(crate) fn extrapolated_state(
+    world_space_unit: Option<&str>,
+) -> (crate::state::AppState, crate::scene::ReconId) {
+    let mut recon = measured_reconstruction(world_space_unit);
+    let past = Vector3::new(0.2 * (1.0 + 2.0 * PAST_BORDER), 0.0, 0.0);
+    let [x, y] = project(&recon, 0, past, 1.0);
+    let stored = recon.image_set.annotations.distance.as_mut();
+    let stored = stored.expect("the fixture stores distance measurements");
+    stored.endpoints_xy[[2, 1, 0]] = x;
+    stored.endpoints_xy[[2, 1, 1]] = y;
+    let mut state = crate::state::AppState::new();
+    let node = crate::scene::SceneNode::from_path(std::path::Path::new("measured.sfmr"), recon);
     let id = state.append_node(node);
     (state, id)
 }

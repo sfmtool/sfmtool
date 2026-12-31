@@ -32,6 +32,7 @@ fn at(position: EndpointPosition) -> Result<EndpointResolution, EndpointRefusal>
             point: 0,
             observation: 0,
             patch_coords: [0.0, 0.0],
+            past_border_patch_widths: 0.0,
             position,
             depth: 1.0,
             standing: CandidateStanding::Alone,
@@ -517,6 +518,40 @@ fn no_usable_measurement_is_an_error() {
             readings: 1
         })
     );
+}
+
+/// A measurement whose endpoint was extrapolated is usable, and its factor
+/// says how far each endpoint was; one past the limit is unusable, for the
+/// resolver's reason.
+#[test]
+fn an_extrapolated_endpoint_is_used_and_said() {
+    let recon = scene(&[pt(1.5, 0.0, 0.0, 0.2), pt(-1.5, 0.0, 0.0, 0.2)]);
+    let read = |s: f64| {
+        let mut recon = recon.clone();
+        let a = pixel_of_texel(&recon, 0, 0, 0.5, 0.0);
+        let b = pixel_of_texel(&recon, 1, 1, s, 0.0);
+        let mut data = stored(&[(3.0, LENGTH_UNIT_M)]);
+        let distance = data.distance.as_mut().unwrap();
+        distance.image_indexes = Array2::from_shape_vec((1, 2), vec![0_u32, 1]).unwrap();
+        distance.endpoints_xy = Array3::from_shape_vec(
+            (1, 2, 2),
+            vec![a[0] as f32, a[1] as f32, b[0] as f32, b[1] as f32],
+        )
+        .unwrap();
+        recon.image_set.annotations = data;
+        let edited = EditedReconstruction::new(Arc::new(recon));
+        let readings =
+            resolve_distance_measurements(&edited, &MeasurementEndpointOptions::default());
+        distance_measurement_scale(edited.annotations(), &readings, LengthUnit::Metre)
+    };
+    let scale = read(-1.1).unwrap();
+    let [a, b] = scale.factors[0].past_border_patch_widths;
+    assert_eq!(a, 0.0);
+    assert_close(b, 0.05, 1e-4, "endpoint B past its border");
+    assert!(matches!(
+        read(-1.3),
+        Err(DistanceMeasurementScaleError::NoUsableMeasurement { .. })
+    ));
 }
 
 /// End to end on the endpoint fixture: two endpoints 3 scene units apart

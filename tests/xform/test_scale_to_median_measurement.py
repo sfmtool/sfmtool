@@ -120,6 +120,40 @@ def test_a_measurement_that_gives_no_factor_is_left_out_with_its_reason(demo_wor
     assert SfmrReconstruction.load(output).world_space_unit == "cm"
 
 
+def test_an_extrapolated_endpoint_is_used_and_said(demo_workspace):
+    """An endpoint a little past the border of the nearest patch counts, and the
+    measurement's line is followed by one saying how far it was extrapolated."""
+    demo = SfmrReconstruction.load(demo_workspace)
+    restated = _restated(demo, [(1.0, "m", "edge", True)])
+    distance = dict(restated.annotations["distance"])
+    image = int(distance["image_indexes"][0, 1])
+    # The row of endpoint B, the cube edge's top corner.
+    y = float(distance["endpoints_xy"][0, 1, 1])
+    for x in range(int(demo.cameras[0].width)):
+        try:
+            res = demo.resolve_measurement_endpoint(image, (x + 0.5, y))
+        except ValueError:
+            continue
+        found = res["candidates"][res["chosen"]]
+        if found["past_border_patch_widths"] > 0 and found["position"] is not None:
+            break
+    past = found["past_border_patch_widths"]
+    assert 0 < past <= 0.125
+    distance["endpoints_xy"] = np.array(distance["endpoints_xy"])
+    distance["endpoints_xy"][0, 1] = (x + 0.5, y)
+    path = _write(
+        demo_workspace, demo.clone_with_changes(annotations={"distance": distance})
+    )
+
+    result, _ = _xform(path, "--scale-to-median-measurement", "m")
+
+    assert result.exit_code == 0, result.output
+    assert "Used 1 of 1 distance measurements:" in result.output
+    said = f"endpoint B extrapolated {past:.3f} patch widths past its patch's border"
+    assert result.output.count(said) == 1
+    assert result.output.count("extrapolated") == 1
+
+
 def test_a_ruler_is_left_out_for_stating_no_distance(demo_workspace):
     """A measurement with no stated distance reads a length but gives no
     scale, and is listed under Left out with that reason."""

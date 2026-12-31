@@ -185,6 +185,52 @@ fn a_track_seen_in_one_shared_image_is_counted_and_left_out_without_patch_frames
     assert!(c.correspondences.is_empty());
 }
 
+/// A keypoint just past the square of the other reconstruction's patch places
+/// no track, though the endpoint rule's default answers for that pixel; on the
+/// square the same track is placed.
+#[test]
+fn a_keypoint_just_past_a_square_places_no_track() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v01.sfmr",
+    );
+    let bull = SfmrReconstruction::load(&path, &Progress::none()).expect("it loads");
+    // The two halves of the images share image 8, `a`'s last and `b`'s first.
+    let (first, last): (Vec<u32>, Vec<u32>) = ((0..=8).collect(), (8..=16).collect());
+    let placed = |b: &SfmrReconstruction, a: &SfmrReconstruction| {
+        build(b, a, &[(0, 8)]).source_tracks.one_image_resolved
+    };
+    // One point alone, one that is placed: seen in image 8 and three more.
+    let (a, mut b) = (0..bull.point_set.points.len())
+        .filter(|&p| {
+            let seen = bull.point_set.observations_for_point(p).unwrap();
+            let late = seen.iter().filter(|o| o.image_index >= 8).count();
+            seen.iter().any(|o| o.image_index == 8) && late >= 4 && seen.len() >= late + 2
+        })
+        .find_map(|p| {
+            let keep: Vec<bool> = (0..bull.point_set.points.len()).map(|q| q == p).collect();
+            let alone = bull.filter_points_by_mask(&keep);
+            let a = alone.subset_by_image_indices(&first, true).ok()?;
+            let b = alone.subset_by_image_indices(&last, true).ok()?;
+            (placed(&b, &a) == 1).then_some((a, b))
+        })
+        .expect("a point is placed at its own keypoint");
+
+    let row = b.point_set.tracks.iter().position(|o| o.image_index == 0);
+    let row = row.expect("the point is seen in the shared image");
+    let onto = EditedReconstruction::new(Arc::new(a.clone()));
+    let past = (0..1000).any(|_| {
+        let keypoints = b.point_set.keypoints_xy.as_mut().unwrap();
+        keypoints[[row, 0]] += 0.25;
+        let pixel = [0, 1].map(|c| f64::from(keypoints[[row, c]]));
+        let options = MeasurementEndpointOptions::default();
+        resolve_measurement_endpoints(&onto, &[(8, pixel)], &options)[0]
+            .as_ref()
+            .is_ok_and(|found| found.chosen().is_extrapolated())
+    });
+    assert!(past, "no pixel along the row is extrapolated");
+    assert_eq!(placed(&b, &a), 0);
+}
+
 /// The uncertainty of a point seen by two cameras a baseline `2` apart, at
 /// distance `z` along their bisector, with a pixel angle `σθ`: its depth
 /// direction is the least constrained, with information

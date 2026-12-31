@@ -36,6 +36,11 @@ pub struct MeasurementScaleFactor {
     /// `100 · (factor / median − 1)`: how far this factor lies from the median
     /// of all of them, signed, as a percentage of the median.
     pub deviation_percent: f64,
+    /// How far each endpoint, `A` then `B`, was extrapolated past its patch's
+    /// border, as a fraction of the patch's full width; `0` for one a square
+    /// holds
+    /// ([`EndpointCandidate::past_border_patch_widths`](crate::reconstruction::measurement_endpoint::EndpointCandidate::past_border_patch_widths)).
+    pub past_border_patch_widths: [f64; 2],
 }
 
 /// Why a stored distance measurement gives no scale factor.
@@ -255,7 +260,9 @@ impl std::error::Error for DistanceMeasurementScaleError {}
 /// states no distance, or with an endpoint not placed, an endpoint refused, an
 /// endpoint at infinity, a scene distance that is zero or not finite, or a
 /// factor that overflows to infinity or underflows to zero, is excluded, with
-/// its reason.
+/// its reason. A measurement with an extrapolated endpoint is usable, and its
+/// factor says how far each endpoint was extrapolated
+/// ([`MeasurementScaleFactor::past_border_patch_widths`]).
 ///
 /// # Errors
 ///
@@ -311,6 +318,11 @@ pub fn distance_measurement_scale(
                 scene_distance,
                 factor,
                 deviation_percent: 0.0,
+                // `usable` takes only a reading whose endpoints both resolved.
+                past_border_patch_widths: reading.endpoints.each_ref().map(|e| {
+                    e.as_ref()
+                        .map_or(0.0, |r| r.chosen().past_border_patch_widths)
+                }),
             }),
             Err(reason) => excluded.push(ExcludedMeasurement { index, reason }),
         }

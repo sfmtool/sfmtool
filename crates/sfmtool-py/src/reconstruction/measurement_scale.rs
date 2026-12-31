@@ -47,9 +47,11 @@ impl PySfmrReconstruction {
     ///     A dict with ``unit``; ``factor``, the median; ``factors``, one dict
     ///     per usable measurement in stored order with ``index``, ``label``
     ///     (the stored label, ``""`` for none), ``stated`` (in ``unit``),
-    ///     ``scene_distance``, ``factor`` and ``deviation_percent`` (signed,
-    ///     of the median); ``excluded``, one dict per measurement that gives
-    ///     no factor with ``index``, ``label`` and ``reason``, a sentence; and
+    ///     ``scene_distance``, ``factor``, ``deviation_percent`` (signed,
+    ///     of the median) and ``past_border_patch_widths``, how far endpoints A
+    ///     and B were extrapolated past their patches' borders, as fractions of
+    ///     the patches' widths, ``0`` for one a square holds; ``excluded``, one
+    ///     dict per measurement that gives no factor with ``index``, ``label`` and ``reason``, a sentence; and
     ///     ``statistics``, a dict with ``count``, ``median``, ``mean``,
     ///     ``sample_std`` and ``sample_std_percent``
     ///     (``None`` for one measurement), ``median_absolute_deviation``,
@@ -101,6 +103,10 @@ impl PySfmrReconstruction {
             item.set_item("scene_distance", f.scene_distance)?;
             item.set_item("factor", f.factor)?;
             item.set_item("deviation_percent", f.deviation_percent)?;
+            item.set_item(
+                "past_border_patch_widths",
+                (f.past_border_patch_widths[0], f.past_border_patch_widths[1]),
+            )?;
             factors.append(item)?;
         }
         d.set_item("factors", factors)?;

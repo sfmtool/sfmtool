@@ -28,7 +28,7 @@ use sfmtool_core::reconstruction::measurement_scale::{
 };
 use sfmtool_core::LengthUnit;
 
-use crate::annotations::distance::{self, DistanceRef, DistanceRow};
+use crate::annotations::distance::{self, DistanceRef, DistanceRow, EndpointSide};
 use crate::histogram::{self, Histogram};
 use crate::scene::{ReconId, SceneNode};
 
@@ -236,7 +236,8 @@ impl ScaleView {
         }
     }
 
-    /// The statistics lines, in the order the dialog draws them.
+    /// The statistics lines, in the order the dialog draws them, then one per
+    /// extrapolated endpoint of a measurement used.
     pub(crate) fn statistics_lines(&self, recon: ReconId) -> Vec<String> {
         let Ok(scale) = &self.scale else {
             return Vec::new();
@@ -272,6 +273,19 @@ impl ScaleView {
                 distance::signed(worst.deviation_percent, 2),
                 self.title(recon, worst.index)
             ));
+        }
+        for factor in &scale.factors {
+            for side in EndpointSide::BOTH {
+                let past = factor.past_border_patch_widths[side.index()];
+                if past > 0.0 {
+                    lines.push(format!(
+                        "{}: endpoint {} extrapolated {}",
+                        self.title(recon, factor.index),
+                        side.letter(),
+                        distance::past_border_text(past)
+                    ));
+                }
+            }
         }
         lines
     }
