@@ -337,8 +337,8 @@ def test_solve_from_matches_with_range(exhaustive_matches: Path, tmp_path: Path)
     5-12 it registers 2 or 3 on most runs, and with small changes of the pixels
     it can find no model at all."""
     import re
-
-    import pycolmap
+    import sqlite3
+    from contextlib import closing
 
     colmap_dir = tmp_path / "colmap"
     output_path = exhaustive_matches.parent / "from_matches_range.sfmr"
@@ -368,12 +368,20 @@ def test_solve_from_matches_with_range(exhaustive_matches: Path, tmp_path: Path)
     assert 0 < kept_pairs <= 28
     assert kept_pairs < full_pairs
 
-    # The database holds the images of the range and the pairs between them.
-    with pycolmap.Database.open(colmap_dir / "database.db") as db:
-        names = sorted(Path(image.name).name for image in db.read_all_images())
-        pair_ids, _ = db.read_two_view_geometries()
+    # The database holds the images of the range and the pairs between them. A
+    # pair with no inlier match has a row in the database too, which pycolmap's
+    # `read_two_view_geometries` leaves out, so the rows are counted by SQL.
+    with closing(sqlite3.connect(colmap_dir / "database.db")) as db:
+        names = sorted(
+            Path(name).name for (name,) in db.execute("SELECT name FROM images")
+        )
+        (match_rows,) = db.execute("SELECT COUNT(*) FROM matches").fetchone()
+        (geometry_rows,) = db.execute(
+            "SELECT COUNT(*) FROM two_view_geometries"
+        ).fetchone()
     assert names == [f"seoul_bull_sculpture_{i:02d}.jpg" for i in range(1, 9)]
-    assert len(pair_ids) == kept_pairs
+    assert match_rows == kept_pairs
+    assert geometry_rows == kept_pairs
 
 
 def test_solve_from_derived_cluster_matches(
