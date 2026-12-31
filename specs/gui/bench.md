@@ -643,7 +643,7 @@ endpoint in it`). The edge vertices come first, after those of the stored edges:
 `Deleted image IMG_0007.jpg from run_a; edges: 3 of 4 vertices moved to other
 images, 1 dropped; on the bench: 3 moved, 1 removed`, or, where no stored edge has
 a vertex in the image, `; edges on the bench: 3 vertices moved to other images, 1
-removed`. A delete
+removed`. One vertex is `moved to another image`. A delete
 that reaches no bench observation, endpoint or vertex says nothing about the
 bench, and a delete no item reaches an image at or after leaves the bench the
 same `Arc`.

@@ -144,9 +144,9 @@ flags, which do not depend on its neighbours, and the kept vertices and
 edges keep their order. A vertex in a dropped image is looked for in the kept
 images by `move_edge_vertices`
 ([measurement-endpoint.md § "Moving an edge's vertex to another image"](measurement-endpoint.md#moving-an-edges-vertex-to-another-image)):
-it takes the pixel, the tangent and the flags that the same place of the same
-point has there. The search reads the reconstruction as it was before the drop,
-which still holds the image and the points that go with it. A vertex with no
+it takes the pixel, the tangent and the flags that the same place has there. The
+search reads the reconstruction as it was before the drop, which still holds the
+image and the points that go with it. A vertex with no
 position in its image, and one no kept image sees, are dropped. Where a vertex is
 dropped from within an edge, the vertices before and after it become neighbours,
 joined by a segment nobody drew. An edge left with fewer than two vertices is
@@ -160,8 +160,8 @@ the vertices moved, the vertices the result no longer holds, those of the edges
 dropped whole included, the edges dropped whole, and per edge where each vertex
 is now, which SfM Explorer follows its selection by. `text` says the counts in the
 words `sfm xform` and SfM Explorer both use: *edges: 3 of 4 vertices moved to
-other images, 1 dropped, 1 of 2 edges dropped*, each part only where its count is
-not zero. It is a second function
+other images, 1 dropped, 1 of 2 edges dropped*, or *moved to another image* for one
+vertex, each part only where its count is not zero. It is a second function
 because the first has more than sixty call sites, nearly all of which hold no
 edges or drop no image. A moved vertex of an edge dropped whole counts as dropped.
 Where no vertex is in a dropped image nothing is searched or copied. Where one is,
