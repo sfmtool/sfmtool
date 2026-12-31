@@ -2067,8 +2067,11 @@ another photograph, so it is a change of its own and comes next.
 How much the flags change the error is measured in the standing spec, on constructed
 edges: no position read with one flag was off by more than a patch width, where 66 of
 573 read without were, and the flag refuses about half of what the rule answers
-there, most of it right. Whether a refused vertex should take the patch across the line when
-that lies close to the line is open.
+there, most of it right. Decided, for now: a patch whose keypoint is across the line is not
+taken however close to the line it lies. A tolerance on the line brings right answers back
+and wrong ones with them, and the maintainer, shown the figures for both, answered on
+2026-12-31: "Let's keep it strict for now, and see how it fares". Edges drawn by a person
+are what will show that.
 
 ### How strict the endpoint rule is
 
@@ -3405,8 +3408,10 @@ proposes none. That is the one part of question 12 still open.
       edge, or only a surface that meets the edge, which the reading does not tell
       apart;
     - whether an edge that curves near a vertex needs the polyline in place of the
-      line, and whether a square that lies across the edge counts for its keypoint's
-      side.
+      line.
+    Decided, for now: a square that lies across the edge counts for its keypoint's
+    side alone, with no tolerance on the line
+    (§ "[What step 8 took](#what-step-8-took)").
 12. The word *annotation* in the viewer
     (§ "[The word *annotation* in the viewer](#the-word-annotation-in-the-viewer)").
     The question was whether, with a panel titled Annotation View that
