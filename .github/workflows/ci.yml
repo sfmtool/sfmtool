@@ -28,6 +28,13 @@ env:
   # cache below.
   CARGO_INCREMENTAL: "0"
 
+  # The pixi that every setup-pixi step below installs; without `pixi-version`
+  # the action takes the newest release. 0.87.0 no longer retries a package
+  # download that breaks off with a stream error, so the install fails, where
+  # 0.86.0 tries again. Move on at the first pixi release whose rattler has the
+  # fix, conda/rattler#3379.
+  SETUP_PIXI_VERSION: v0.86.0
+
 # Every job sets `timeout-minutes`, so a hung or runaway job (a test whose
 # cancellation broke, a stuck COLMAP child process) fails in bounded time rather
 # than at GitHub's default of 6 hours. Each limit is about twice the slowest
@@ -81,8 +88,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: lint
           # No env cache: restoring one costs more than building it. Measured
           # over 11 runs, `pixi install --locked` beat a cache restore for every
@@ -234,8 +242,9 @@ jobs:
       # Only the pixi binary is needed; `pixi exec` builds the throwaway MSRV
       # environment. Installing a project environment would just pull the 1.99
       # toolchain this job exists to avoid.
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           run-install: false
       - name: Restore cargo home
         id: home-cache
@@ -423,8 +432,9 @@ jobs:
           # jobs build the same tree, so they share the key.
           key: ${{ runner.os }}-cargo-coverage-rust-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-coverage-rust-target-', runner.os) || '' }}
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: test-ci
           # No env cache: installing test-ci here takes 19s and restoring it 21s,
           # for 1.7 GB of the shared cache budget. See the lint job.
@@ -561,8 +571,9 @@ jobs:
           # and "Rust caches" above prune-caches.
           key: ${{ runner.os }}-cargo-coverage-python-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-coverage-python-target-', runner.os) || '' }}
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: test-ci
           # No env cache: installing test-ci here takes 19s and restoring it 21s,
           # for 1.7 GB of the shared cache budget. See the lint job.
@@ -758,8 +769,9 @@ jobs:
           # restore or overwrite each other's tree.
           key: ${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-{1}-', runner.os, matrix.cache) || '' }}
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: test-ci
           # No env cache, on either platform. Windows `test-ci` is the one
           # environment that is genuinely slower to install than to restore (70s
@@ -963,8 +975,9 @@ jobs:
           # above prune-caches.
           key: ${{ runner.os }}-cargo-pyext-target-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-cargo-pyext-target-', runner.os) || '' }}
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: test-ci
           # No env cache, on either platform. Windows `test-ci` is the one
           # environment that is genuinely slower to install than to restore (70s
@@ -1043,8 +1056,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: ui
           # No env cache: the ui env installs in 5s and restores in 4s.
           # See the lint job.
@@ -1130,8 +1144,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: ui
           # No env cache: the ui env installs in 3s and restores in 4s.
           # See the lint job.
@@ -1219,8 +1234,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: ui
           # No env cache: the ui env installs in 4s and restores in 8s.
           # See the lint job.
@@ -1329,8 +1345,9 @@ jobs:
       # `test-ci` for cargo-llvm-cov, which the `ui` environment does not
       # carry. Without the editable self-install, installing it compiles
       # nothing.
-      - uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
+          pixi-version: ${{ env.SETUP_PIXI_VERSION }}
           environments: test-ci
           # No env cache: installing test-ci takes about 19s and restoring it
           # 21s. See the lint job.

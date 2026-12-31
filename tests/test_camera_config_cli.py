@@ -21,39 +21,31 @@ import numpy as np
 import pytest
 
 
-def _write_config(path: Path, body: dict) -> None:
-    path.write_text(json.dumps(body))
+def _db_cameras(db_path: Path) -> list:
+    import pycolmap
+
+    with pycolmap.Database.open(db_path) as db:
+        return list(db.read_all_cameras())
 
 
-def _seoul_bull_native_intrinsics() -> dict:
-    """A full OPENCV calibration at the seoul_bull_sculpture native resolution."""
-    return {
-        "model": "OPENCV",
-        "width": 270,
-        "height": 480,
-        "parameters": {
-            "focal_length_x": 350.5,
-            "focal_length_y": 351.5,
-            "principal_point_x": 135.0,
-            "principal_point_y": 240.0,
-            "radial_distortion_k1": -0.05,
-            "radial_distortion_k2": 0.02,
-            "tangential_distortion_p1": 0.0,
-            "tangential_distortion_p2": 0.0,
-        },
-    }
+def test_solve_uses_camera_config(isolated_seoul_bull_17_images, tmp_path: Path):
+    """`sfm solve` starts from the camera of `camera_config.json`, and the
+    solved `.sfmr` keeps it.
 
+    The database that the solve writes holds the camera before the mapper
+    refines it. The mapper then refines the focal lengths and leaves the
+    principal point alone. The configured one is off the image centre, where a
+    camera inferred from the images would have it, and that camera would be
+    SIMPLE_RADIAL.
 
-def test_solve_uses_camera_config(isolated_seoul_bull_17_images):
-    """End-to-end: drop a camera_config.json, run sfm solve, verify intrinsics
-    in the resulting .sfmr.
-
-    The workspace keeps the first five images. The lens of the config is not
-    the images' own, and a solve of all 17 with it takes many times as long."""
+    The model has no distortion because the workspace keeps only the first
+    five images. The mapper refines distortion too, and from so few images it
+    can reach a wrong lens at the first image pair and register no third
+    image, even when it starts from the right lens."""
     from click.testing import CliRunner
 
-    from sfmtool.reconstruction import SfmrReconstruction
     from sfmtool.cli import main
+    from sfmtool.reconstruction import SfmrReconstruction
 
     workspace_dir = isolated_seoul_bull_17_images[0].parent
     for image in isolated_seoul_bull_17_images[5:]:
@@ -63,15 +55,25 @@ def test_solve_uses_camera_config(isolated_seoul_bull_17_images):
     result = runner.invoke(main, ["ws", "init", str(workspace_dir)])
     assert result.exit_code == 0, result.output
 
-    block = _seoul_bull_native_intrinsics()
-    _write_config(
-        workspace_dir / "camera_config.json",
-        {"version": 1, "camera_intrinsics": block},
+    block = {
+        "model": "PINHOLE",
+        "width": 270,
+        "height": 480,
+        "parameters": {
+            "focal_length_x": 344.0,
+            "focal_length_y": 345.0,
+            "principal_point_x": 136.0,
+            "principal_point_y": 238.0,
+        },
+    }
+    (workspace_dir / "camera_config.json").write_text(
+        json.dumps({"version": 1, "camera_intrinsics": block})
     )
 
     result = runner.invoke(main, ["sift", "--extract", str(workspace_dir)])
     assert result.exit_code == 0, result.output
 
+    colmap_dir = tmp_path / "colmap"
     output_path = workspace_dir / "test_solve_with_camera_config.sfmr"
     result = runner.invoke(
         main,
@@ -80,31 +82,27 @@ def test_solve_uses_camera_config(isolated_seoul_bull_17_images):
             "-i",
             "--seed",
             "42",
+            "--colmap-dir",
+            str(colmap_dir),
             "--output",
             str(output_path),
             str(workspace_dir),
         ],
     )
     assert result.exit_code == 0, result.output
-    assert output_path.exists()
 
-    recon = SfmrReconstruction.load(output_path)
-    assert recon.image_count >= 3
-    assert recon.camera_count >= 1
-    cam = recon.cameras[0]
-    cam_dict = cam.to_dict()
-    # Intrinsics start from the configured values; bundle adjustment may
-    # refine them, but the model + dimensions must match exactly.
-    assert cam_dict["model"] == "OPENCV"
-    assert cam_dict["width"] == 270
-    assert cam_dict["height"] == 480
+    (start,) = _db_cameras(colmap_dir / "database.db")
+    assert start.model.name == "PINHOLE"
+    assert (start.width, start.height) == (270, 480)
+    assert [float(v) for v in start.params] == [344.0, 345.0, 136.0, 238.0]
+    assert start.has_prior_focal_length
 
-
-def _db_cameras(db_path: Path) -> list:
-    import pycolmap
-
-    with pycolmap.Database.open(db_path) as db:
-        return list(db.read_all_cameras())
+    (camera,) = SfmrReconstruction.load(output_path).cameras
+    solved = camera.to_dict()
+    assert solved["model"] == "PINHOLE"
+    assert (solved["width"], solved["height"]) == (270, 480)
+    assert solved["parameters"]["principal_point_x"] == 136.0
+    assert solved["parameters"]["principal_point_y"] == 238.0
 
 
 def test_to_colmap_db_refits_camera_config_camera(
