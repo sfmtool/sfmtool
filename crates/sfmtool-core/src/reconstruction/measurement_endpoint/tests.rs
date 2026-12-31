@@ -520,7 +520,7 @@ fn each_refusal_names_its_remedy() {
         "{e:?}"
     );
     let said = e.to_string();
-    assert!(said.starts_with("no observation's square in image 0 holds pixel (5, 5)"));
+    assert!(said.starts_with("no patch reaches the pixel (the nearest ends "));
     assert!(said.contains("Create Track Here"));
 
     // A patch facing away from the cameras (`u = y`, `v = x`, `n = −z`).
@@ -1042,5 +1042,6 @@ fn the_gathered_observations_resolve_as_the_resolver_does() {
     }
 }
 
+mod continued;
 mod extrapolate;
 mod surface;

@@ -38,10 +38,12 @@ to it in one photograph or several, the second part
 ([gui/annotation-view.md § "Adding vertices"](../gui/annotation-view.md#adding-vertices)).
 The rule that reads a measurement endpoint as a 3D position answers for a pixel
 a little past the nearest flat square, by continuing that patch's plane (step 6,
-[core/reconstruction/measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)).
+[core/reconstruction/measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)),
+and past the nearest measured patch surface, outside its square or over a hole
+in it, by continuing the surface at its nearest texel's height (step 7,
+[§ "Past a measured surface"](../core/reconstruction/measurement-endpoint.md#past-a-measured-surface)).
 Nothing else here is built: nothing draws an edge
-in the 3D view, nothing reads a vertex as a 3D position, and no measured patch
-surface is continued.
+in the 3D view, and nothing reads a vertex as a 3D position.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
 Annotation View panel and shows annotations and measurements together, and
@@ -1907,13 +1909,16 @@ position (§ 1, § 3). The position is a reading taken against the
 reconstruction as it stands and taken again after every edit, as an
 endpoint's is.
 
-**Built for a flat square (step 6).** The rule extends the nearest flat square
+**Built for a flat square (step 6) and a measured surface (step 7).** The rule
+extends the nearest flat square or measured surface
 to a pixel no square holds
-([core/reconstruction/measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)).
-What was decided and chosen for it is under
-"[What step 6 took](#what-step-6-took)" below. The subsections after that one
-were written before it was built and are kept as the reasons: "today" in them is
-the rule before step 6. What they say of a measured surface (step 7) and of a
+([core/reconstruction/measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)
+and [§ "Past a measured surface"](../core/reconstruction/measurement-endpoint.md#past-a-measured-surface)).
+What was decided and chosen for them is under
+"[What step 6 took](#what-step-6-took)" and
+"[What step 7 took](#what-step-7-took)" below. The subsections after those
+were written before they were built and are kept as the reasons: "today" in them is
+the rule before step 6. What they say of a
 vertex and its side flags (step 8) is still a proposal.
 
 ### What step 6 took
@@ -1943,7 +1948,7 @@ resolution of 24, `1/8` of the width.
   excluded where one that holds the pixel is. The limit bounds the place in
   space, so no limit on the angle is set.
 - *A point at infinity* extends the same way and stays a direction.
-- *An observation with a measured surface* is not extended; that is step 7.
+- *An observation with a measured surface* was not extended; step 7 does that.
 - *What the rule reports.* Each candidate has `past_border_patch_widths`, `0`
   inside a square; the standing `Nearest` and the exclusion `NotNearest`; and the
   refusal `NoCoveringSquare` is renamed `NoSquareInReach`, with the nearest
@@ -1958,10 +1963,61 @@ resolution of 24, `1/8` of the width.
   MCP tools. The marks in Image Detail and the 3D view look as they did, and the
   patch in Annotation View has no cross where the endpoint is off it.
 
+### What step 7 took
+
+**Decided by the maintainer:** a measured surface is extended past its included
+texels, outside the square and over the holes inside it alike; from its nearest
+point as it projects into the image; at that nearest texel's height, the tangent
+plane being for later; and the limit is a fraction of the patch's width, `1/8`
+by default, as in step 6.
+
+**Settled for the step by its coordinator, or chosen while building it, each the
+maintainer's to change:**
+
+- *One setting.* `max_past_border_patch_widths` serves both and keeps its name:
+  the edge of a measured surface is its border, whether or not it is the square's.
+  For a surface the distance is measured on the patch, from the place found to
+  the nearest texel there that is included and seen.
+- *The height comes from the texel nearest in the photograph*, as the maintainer
+  directed, *and the distance from the one nearest on the patch*, which can be
+  another. The two were one texel at first. On a foreshortened patch the nearest
+  point of the border in the photograph can lie further along the border than the
+  place, so a flat surface could come out further off than its flat square, and
+  some pixels the square answers were refused.
+- *Nearest in the photograph* is nearest to a texel's drawn outline and not to its
+  centre. It is the closer reading of "the nearest point we rendered on the
+  patch". Measured, the centre gives the same medians, a longer tail close to
+  the edge and fewer views in other images. The outline costs `(R + 1)²`
+  projections where the centre costs `R²`.
+- *Included and seen.* A texel that is excluded, or that the observation does not
+  see, is never continued from. A ray that meets the surface at an included texel
+  the observation does not see stays a miss.
+- *Flat squares and measured surfaces compete* by the same distance in widths,
+  with the ties of step 6. What a square or surface holds comes first and is
+  unchanged. This has one consequence that a strict reading of "no pixel that has a
+  position today may change" excludes: a pixel nothing holds, which step 6 alone
+  answered from a flat square's plane, now goes to a measured surface that ends
+  nearer. Keeping step 6's answer there would let a flat square
+  further off win over a nearer surface.
+- *A distance of 0 can be extrapolated*, where the place at the texel's height lies over
+  a texel although the ray passed the surface beside it. So a candidate has
+  `extrapolated_from`, `patch_plane` or `measured_surface`, and its texel, and
+  that field and not the distance says that it was extrapolated.
+- *The views in other images* are offered only where the other photograph's
+  surface continues to the same place, so that a switch never moves the endpoint.
+- *What a person reads* is "past the edge of the patch's measured surface" where a
+  surface was continued, since that edge can be a hole's inside the border. The
+  patch in Annotation View has a cross where the place is inside its border. The
+  texel's number is on the wire and in Python and not in the panel.
+- *Wording of step 6 changed with it:* the refusal is one short sentence with no
+  bare index or pixel in it, the panel says "patch" throughout, and the *Switch
+  image…* popup says where an extrapolated endpoint's rows are.
+
+The error and the cost are measured in the standing spec.
+
 ### How strict the endpoint rule is
 
-This subsection describes the rule as it was before step 6, and as it still is
-for a measured surface. None of it is the
+This subsection describes the rule as it was before steps 6 and 7. None of it is the
 proposal: the change, which does extend past a square and past a measured
 surface, is under
 "[The change proposed to the endpoint rule](#the-change-proposed-to-the-endpoint-rule)"
@@ -2028,8 +2084,8 @@ square is stated here, since none has been taken.
 
 ### The change proposed to the endpoint rule
 
-For a flat square this is built, as "[What step 6 took](#what-step-6-took)"
-says. The rule would read a pixel of an image as follows, the same for a
+This is built, as "[What step 6 took](#what-step-6-took)" and
+"[What step 7 took](#what-step-7-took)" say. The rule would read a pixel of an image as follows, the same for a
 measurement's endpoint and an edge's vertex:
 
 1. Take the observations in the pixel's image, as the rule does today.
@@ -2234,8 +2290,9 @@ direction:
 - the distance is thought of in image pixels, "2 or 3 pixels";
 - how to compute it efficiently is not settled.
 
-The rest of this subsection is the draft's proposal for the details, each
-open.
+The rest of this subsection is the draft's proposal for the details as it was
+written before step 7, which settled each as
+"[What step 7 took](#what-step-7-took)" says.
 
 - **Nearest in what measure.** Proposed: the distance in image pixels, in
   the photograph being read, from the pixel to the projection of the centre
@@ -3133,8 +3190,9 @@ proposes none. That is the one part of question 12 still open.
   gives `0` across the clamped half texel; it follows a sloped or curved
   surface better than a held height; over two or three pixels a slope adds
   little, and it is the part most sensitive to noise in the outermost
-  texels. The repository states no measurement of the held height's error
-  past a surface, which is what the evaluation would compare.
+  texels. The held height's error past a surface is measured in
+  [core/reconstruction/measurement-endpoint.md § "Past a measured surface"](../core/reconstruction/measurement-endpoint.md#past-a-measured-surface),
+  which is what the evaluation would compare with.
 - **Detecting edges automatically**, in a photograph or from the patches.
 - **A stored 3D curve.** § 8 reads each vertex's position against the
   reconstruction as it stands, by the endpoint rule; nothing of it is
@@ -3239,13 +3297,16 @@ proposes none. That is the one part of question 12 still open.
    maintainer's to change (§ "[What step 6 took](#what-step-6-took)"): *nearest*
    is that same fraction past the border, one observation answers, the extended
    candidates are not returned beside a square that holds the pixel, what the
-   rule reports, and its names. Open, for steps 7 and 8: for
-   a measured surface, which is continued from its nearest point as it
-   projects into the image (decided) at that point's height in the first
-   version (decided, tentatively), the measure of nearest, whether the
-   limit is in image pixels, in texels or the flat square's fraction of the
-   width, and how it is computed; whether a
-   texel the observation does not see stays a miss; and whether a vertex's
+   rule reports, and its names. Built for a measured surface (step 7), which is
+   continued from its nearest point as it projects into the image, outside the
+   square and over holes alike, at that point's height, with the limit a fraction
+   of the patch's width (all decided). Settled in step 7, the
+   maintainer's to change (§ "[What step 7 took](#what-step-7-took)"): the
+   nearest texel is the one whose drawn outline is nearest in the image, included
+   and seen by the observation; the distance is measured on the patch from the
+   nearest such texel there, with step 6's setting; a texel the observation does not
+   see stays a miss; and a flat square and a surface compete by the same
+   distance. Open, for step 8: whether a vertex's
    reading is given the extended
    candidates beside a square that holds the pixel, and at
    what cost. The tangent plane past
@@ -4206,18 +4267,21 @@ can carry the edges.
    [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint.rs).
    What was decided for it, and what it chose, is under
    § "[What step 6 took](#what-step-6-took)". The default is `1/8` of the patch's
-   width and not `0`, by the maintainer's answer on the limit. *Left for step 7:*
-   an observation with a measured surface. *Left for step 8:* the pixel beside a
+   width and not `0`, by the maintainer's answer on the limit. *Left for step 8:* the pixel beside a
    cliff that a far surface's square holds, and the extended candidates beside a
    square that holds the pixel.
 7. **The endpoint rule past a measured surface.** The surface continued
    from its nearest point as it projects into the image, at the nearest
    texel's height. A change of its own, as the rule on measured surfaces
-   was for measurements (#1467). *Waits on:* in question 9, the measure of
-   *nearest* for a measured surface, whether the limit there is in image
-   pixels, in texels or the fraction of the patch's width step 6 uses, how it
-   is computed and at what cost, and whether a texel the observation does not
-   see stays a miss.
+   was for measurements (#1467).
+
+   *Built.* Its text is
+   [core/reconstruction/measurement-endpoint.md § "Past a measured surface"](../core/reconstruction/measurement-endpoint.md#past-a-measured-surface);
+   the code is
+   [`measurement_endpoint/continued_surface.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/continued_surface.rs).
+   What was decided for it, and what it chose, is under
+   § "[What step 7 took](#what-step-7-took)". *Left for later:* the tangent plane
+   in place of the held height (§ "[Not in this draft](#not-in-this-draft)").
 8. **A vertex's reading under its side flags.** The core function that
    reads a vertex's position from the rule's candidates, restricted by its
    tangent and flags, with each side's pick where both flags are set; its

@@ -173,7 +173,7 @@ fn the_view_of_the_fixture_in_millimetres_has_its_numbers() {
 }
 
 /// An extrapolated endpoint's measurement is used, and the dialog has a line
-/// for it.
+/// for it, which names the surface where that is what it is past.
 #[test]
 fn an_extrapolated_endpoint_has_a_line_of_its_own() {
     let (state, id) = crate::annotations::distance::fixture::extrapolated_state(Some("m"));
@@ -188,6 +188,13 @@ fn an_extrapolated_endpoint_has_a_line_of_its_own() {
     assert_eq!(
         lines.iter().filter(|l| l.contains("extrapolated")).count(),
         1
+    );
+    let (state, id) = crate::annotations::distance::fixture::over_a_hole_state(Some("m"));
+    let view = ScaleView::of(state.node(id).unwrap(), LengthUnit::Metre);
+    assert_eq!(
+        view.statistics_lines(id).last().unwrap(),
+        "Distance #2  bare pixel: endpoint B extrapolated 0.050 patch widths past the edge of \
+         the patch's measured surface"
     );
 }
 

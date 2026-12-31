@@ -63,6 +63,7 @@ pub struct MeasurementScaleFactor {
     pub factor: f64,            // stated / scene_distance
     pub deviation_percent: f64, // 100 · (factor / median − 1), signed
     pub past_border_patch_widths: [f64; 2], // A, B; 0 where a square holds it
+    pub extrapolated_from: [Option<ExtrapolatedFrom>; 2], // A, B; None there
 }
 
 pub struct ScaleFactorStatistics {
@@ -182,7 +183,8 @@ scale = recon.distance_measurement_scale("mm")
 scale["factor"]                  # the median
 scale["statistics"]["disagrees"]  # past disagreement_percent, 5
 for f in scale["factors"]:       # index, label, stated, scene_distance, factor, deviation_percent,
-                                 # past_border_patch_widths (A's, B's)
+                                 # past_border_patch_widths (A's, B's),
+                                 # extrapolated_from ("patch_plane", "measured_surface" or None)
     ...
 for e in scale["excluded"]:      # index, label, reason (a sentence)
     ...
@@ -227,11 +229,11 @@ standard deviation are reported beside it for the spread, not used to choose.
 The median and the median absolute deviation come from `sfmtool_core::numeric`.
 
 A measurement with an **extrapolated** endpoint, one no square holds and that
-lies on the nearest patch's plane continued past its border
+lies on the nearest patch's plane, or its measured surface, continued
 ([measurement-endpoint.md § "Past a square's border"](measurement-endpoint.md#past-a-squares-border)),
 counts as any other: its scene distance is finite, and the median limits what
 one such factor can do. Its factor says how far each endpoint was extrapolated,
-as a fraction of the patch's full width, so that every reader can say so beside
+as a fraction of the patch's full width, and from which of the two, so that every reader can say so beside
 the deviation: `sfm xform` prints a line for each such endpoint, and SfM
 Explorer's dialog and MCP report it.
 
@@ -271,7 +273,8 @@ reading's endpoint outcomes and scene distance:
   factors within 5% do not.
 - A single measurement is the factor, with no sample deviation.
 - A measurement with an extrapolated endpoint is usable and its factor has each
-  endpoint's distance past the border; one past the limit is excluded.
+  endpoint's distance past the border and what it was extrapolated from; one past
+  the limit is excluded.
 - An endpoint refused, an endpoint at infinity, a zero and an infinite scene
   distance, and a stated length that is negative or in no known unit are each
   excluded with their index and reason, a refusal before infinity.

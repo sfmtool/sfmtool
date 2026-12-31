@@ -94,7 +94,11 @@ fn the_limit_is_in_reach_and_zero_extends_nothing() {
             }
         );
         let said = refused.to_string();
-        assert!(said.contains("(the nearest, of point 0, ends 0.050 patch widths short of it)"));
+        assert_eq!(
+            said,
+            "no patch reaches the pixel (the nearest ends 0.050 patch widths from it); use \
+             Create Track Here at the pixel to build a track observed there"
+        );
     }
     let inside = pixel_of_texel(&recon, 0, 0, 0.99, 0.4);
     let found = resolve_within(&value, 0, inside, 0.0).unwrap();
@@ -215,7 +219,7 @@ fn an_extended_square_seen_from_behind_is_excluded() {
     }
     assert!(refused
         .to_string()
-        .contains("square(s) that can be extended to the endpoint's pixel are all seen"));
+        .contains("every patch that reaches the pixel is seen from behind"));
     // Past the limit it is not named as the nearest either.
     assert!(matches!(
         resolve_within(&edited(behind), 0, pixel, 0.0),

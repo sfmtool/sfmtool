@@ -89,7 +89,7 @@ def test_the_copy_holds_every_case_with_its_known_reading(copies):
 
     resolved = recon.resolve_distance_measurements()
     assert resolved[4]["refusals"][1] is not None
-    assert "holds pixel" in resolved[4]["refusals"][1]
+    assert "no patch reaches the pixel" in resolved[4]["refusals"][1]
     several = resolved[5]["endpoints"][0]
     assert len(several["candidates"]) >= 2
     assert all(c["past_border_patch_widths"] == 0 for c in several["candidates"])

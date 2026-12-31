@@ -24,7 +24,8 @@ use sfmtool_core::bench::EditableMeasurement;
 use sfmtool_core::camera::{PhotographReadError, TileKey};
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition, EndpointRefusal,
-    EndpointResolution, EndpointView, MeasurementEndpointOptions, ResolvedDistanceMeasurement,
+    EndpointResolution, EndpointView, ExtrapolatedFrom, MeasurementEndpointOptions,
+    ResolvedDistanceMeasurement,
 };
 use sfmtool_core::LengthUnit;
 
@@ -1352,10 +1353,8 @@ impl AnnotationView {
                 ))
                 .strong(),
             );
-            ui.weak(
-                "Each row is the same place on the surface, seen in another photograph. \
-                 Click one to move the endpoint there.",
-            );
+            let chosen = endpoint.resolution.as_ref().ok().map(|r| r.chosen());
+            ui.weak(switch_introduction(chosen));
             let views = match &held.views {
                 Ok(views) => views.clone(),
                 Err(refusal) => {
@@ -1367,7 +1366,6 @@ impl AnnotationView {
                 ui.weak("No other observation of these points shows this place.");
                 return;
             }
-            let chosen = endpoint.resolution.as_ref().ok().map(|r| r.chosen());
             let extrapolated = chosen.is_some_and(EndpointCandidate::is_extrapolated);
             let chosen = chosen.map(|candidate| candidate.point);
             egui::ScrollArea::vertical()
@@ -1383,9 +1381,9 @@ impl AnnotationView {
                             let which = if Some(view.point) == chosen {
                                 "the point the endpoint resolves to"
                             } else if extrapolated {
-                                "another square near the pixel"
+                                "another patch near the pixel"
                             } else {
-                                "another square holding the pixel"
+                                "another patch holding the pixel"
                             };
                             ui.label(egui::RichText::new(format!("Point {id}: {which}")).strong());
                         }
@@ -1490,9 +1488,9 @@ impl AnnotationView {
                             .sense(egui::Sense::click()),
                     )
                     .on_hover_text(
-                        "\u{2113}: how closely this observation fixes its square on the \
+                        "\u{2113}: how closely this observation fixes the patch on the \
                          surface, its self-similarity length on the patch. \u{03b8}: the angle \
-                         it sees the square at, 0\u{00b0} facing it. Smaller is sharper on both.",
+                         it sees the patch at, 0\u{00b0} facing it. Smaller is sharper on both.",
                     ),
                 );
                 if let Some(mark) = offer_mark(node, view) {
@@ -1504,7 +1502,7 @@ impl AnnotationView {
                             .sense(egui::Sense::click()),
                         )
                         .on_hover_text(
-                            "Another square holds this pixel in that photograph, or ends \
+                            "Another patch holds this pixel in that photograph, or ends \
                              nearer it, so the endpoint would land on a different point \
                              there, or on none.",
                         ),
@@ -1867,6 +1865,22 @@ pub(crate) fn switch_refusal(
     }
 }
 
+/// What the *Switch image…* popup says its rows are, for an endpoint resolved
+/// to `chosen`: an extrapolated place is on no patch.
+fn switch_introduction(chosen: Option<&EndpointCandidate>) -> String {
+    let past = match chosen.and_then(|c| c.extrapolated_from) {
+        None => " on the surface",
+        Some(ExtrapolatedFrom::PatchPlane) => ", past the patch's border",
+        Some(ExtrapolatedFrom::MeasuredSurface { .. }) => {
+            ", past the edge of the patch's measured surface"
+        }
+    };
+    format!(
+        "Each row is the same place{past}, seen in another photograph. Click one to move the \
+         endpoint there."
+    )
+}
+
 /// An endpoint block's *Switch image…* button, greyed with `refusal` as its
 /// hover text where there is one.
 fn switch_button(ui: &mut egui::Ui, refusal: Option<String>) -> egui::Response {
@@ -1874,9 +1888,7 @@ fn switch_button(ui: &mut egui::Ui, refusal: Option<String>) -> egui::Response {
     let button = ui.add_enabled(enabled, egui::Button::new(SWITCH_LABEL).small());
     match refusal {
         Some(why) => button.on_disabled_hover_text(why),
-        None => button.on_hover_text(
-            "Move this endpoint to the same place on the surface in another photograph",
-        ),
+        None => button.on_hover_text("Move this endpoint to the same place in another photograph"),
     }
 }
 
@@ -2563,7 +2575,7 @@ impl EndpointBlock<'_> {
     }
 
     /// The chosen point's stored patch, with a cross at the endpoint's texel, or
-    /// with none where the endpoint was extrapolated past it.
+    /// with none where the endpoint was extrapolated past the patch's border.
     fn show_patch(&self, ui: &mut egui::Ui, patch: &egui::TextureHandle) -> egui::Response {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(PATCH_SIDE, PATCH_SIDE), egui::Sense::click());
@@ -2575,16 +2587,25 @@ impl EndpointBlock<'_> {
             Color32::WHITE,
         );
         let chosen = self.resolution.as_ref().ok().map(|r| r.chosen());
-        if let Some(texel) = chosen.and_then(cross_texel) {
+        let cross = chosen.and_then(cross_texel);
+        if let Some(texel) = cross {
             painter_cross_at_texel(&painter, rect, texel);
         }
-        response.on_hover_text(match chosen.and_then(distance::extrapolated_text) {
-            None => "The point's stored patch, with a cross at the place on it the endpoint names"
-                .to_string(),
-            Some(past) => format!(
-                "The point's stored patch. The endpoint is {past}, so no cross marks it here"
-            ),
-        })
+        response.on_hover_text(
+            match (chosen.and_then(distance::extrapolated_text), cross) {
+                (None, _) => {
+                    "The point's stored patch, with a cross at the place on it the endpoint names"
+                        .to_string()
+                }
+                (Some(past), Some(_)) => format!(
+                    "The point's stored patch, with a cross at the endpoint's place. The endpoint \
+                     is {past}"
+                ),
+                (Some(past), None) => format!(
+                    "The point's stored patch. The endpoint is {past}, so no cross marks it here"
+                ),
+            },
+        )
     }
 
     /// How the endpoint was resolved: the point, the texel and the position,
@@ -2617,7 +2638,7 @@ impl EndpointBlock<'_> {
                 ui.label(format!("Texel (s, t): ({s:.3}, {t:.3})"));
             }
             Some(past) => {
-                ui.label(format!("Patch plane (s, t): ({s:.3}, {t:.3})"));
+                ui.label(format!("Place (s, t): ({s:.3}, {t:.3})"));
                 ui.label(format!("Extrapolated: {past}"));
             }
         }
@@ -2638,16 +2659,16 @@ impl EndpointBlock<'_> {
         }
         match chosen.standing {
             CandidateStanding::Alone => {
-                ui.weak("One square holds the pixel.");
+                ui.weak("One patch holds the pixel.");
             }
             CandidateStanding::Nearest if resolution.candidates.len() == 1 => {
-                ui.weak("No square holds the pixel; one is near enough.");
+                ui.weak("No patch holds the pixel; one is near enough.");
             }
             _ => {
                 egui::CollapsingHeader::new(if chosen.is_extrapolated() {
-                    format!("Nearest of {} squares", resolution.candidates.len())
+                    format!("Nearest of {} patches", resolution.candidates.len())
                 } else {
-                    format!("Chosen from {} squares", resolution.candidates.len())
+                    format!("Chosen from {} patches", resolution.candidates.len())
                 })
                 .id_salt(("measurement_candidates", self.side.index()))
                 .show(ui, |ui| {
@@ -2729,9 +2750,11 @@ fn paint_cross(painter: &egui::Painter, at: Pos2) {
 }
 
 /// The texel of its point's patch a cross marks `candidate` at, or `None` where
-/// it was extrapolated past the patch.
+/// it was extrapolated past the patch's border. Over a hole of a measured
+/// surface, inside the border, it is marked.
 fn cross_texel(candidate: &EndpointCandidate) -> Option<[f64; 2]> {
-    (!candidate.is_extrapolated()).then_some(candidate.patch_coords)
+    let [s, t] = candidate.patch_coords;
+    (s.abs().max(t.abs()) <= 1.0).then_some([s, t])
 }
 
 /// A cross at texel `(s, t)` of a patch drawn over `rect`: `s` runs left to
@@ -2838,7 +2861,7 @@ fn endpoint_crop(
         format!(
             "\u{2022} Pixel: ({:.1}, {:.1}), at the cross\n\
              \u{2022} Crop: {w} x {h} px of the photograph\n\
-             \u{2022} Square: {} across, {} up",
+             \u{2022} Patch: {} across, {} up",
             pixel[0],
             pixel[1],
             axes(picture.axes_px[0]),
@@ -2848,7 +2871,7 @@ fn endpoint_crop(
         format!(
             "\u{2022} Pixel: ({:.1}, {:.1}), at the cross\n\
              \u{2022} Crop: {w} x {h} px of the photograph around it\n\
-             \u{2022} No square reaches the pixel",
+             \u{2022} No patch reaches the pixel",
             pixel[0], pixel[1],
         )
     };
@@ -2905,7 +2928,7 @@ fn endpoint_outline(
         outline.keypoint = pixel;
         outline.projection = None;
         outline.projection_of = None;
-        // An extrapolated endpoint is past the square, and the crop shows it.
+        // An extrapolated endpoint can be past the square, and the crop shows it.
         outline.reaches = Some(pixel);
         Some(outline)
     });

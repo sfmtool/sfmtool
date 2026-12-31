@@ -208,7 +208,7 @@ def refused_pixel(recon: SfmrReconstruction, image: int) -> tuple[float, float] 
         try:
             recon.resolve_measurement_endpoint(image, pixel)
         except ValueError as refusal:
-            if "holds pixel" in str(refusal):
+            if "no patch reaches the pixel" in str(refusal):
                 return pixel
     return None
 

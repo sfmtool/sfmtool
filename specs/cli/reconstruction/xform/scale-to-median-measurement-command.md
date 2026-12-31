@@ -118,7 +118,7 @@ Scale to median measurement (unit: mm):
     Distance #1 "cube edge again": stated 1000 mm, scene 1 su, factor 1000, deviation +0.00%
     Distance #2 "too long": stated 1200 mm, scene 1 su, factor 1200, deviation +20.00%
   Left out:
-    Distance #3 "corner": endpoint A has no position: no observation's square in image 2 holds pixel (0.5, 0.5) or can be extended to it (the nearest, of point 497, ends 8.021 patch widths short of it); use Create Track Here at the endpoint's pixel to build a track observed there
+    Distance #3 "corner": endpoint A has no position: no patch reaches the pixel (the nearest ends 8.021 patch widths from it); use Create Track Here at the pixel to build a track observed there
     Distance #4 "ruler": it states no distance, so it reads a length but gives no scale
   median: 1000, mean: 1067, std: 115.5 (11.55% of the median), median absolute deviation: 0.00% of the median
   min: 1000, max: 1200, largest deviation: 20.00%
@@ -136,7 +136,8 @@ Scaling reconstruction by 1000
   the resolver extrapolated past the border of the nearest patch
   ([measurement-endpoint.md § "Past a square's border"](../../../core/reconstruction/measurement-endpoint.md#past-a-squares-border))
   has a line of its own under its measurement:
-  `endpoint B extrapolated 0.052 patch widths past its patch's border`.
+  `endpoint B extrapolated 0.052 patch widths past its patch's border`, or
+  `… past the edge of its patch's measured surface` where the patch has one.
 - **Left out**, where any measurement gives no factor: its title and core's
   reason as a sentence, one reason per measurement in core's order
   ([core/reconstruction/measurement-scale.md](../../../core/reconstruction/measurement-scale.md)).

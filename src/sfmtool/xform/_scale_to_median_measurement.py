@@ -11,6 +11,12 @@ from .._sfmtool.reconstruction import SfmrReconstruction
 
 OPTION = "--scale-to-median-measurement"
 
+# What an endpoint extrapolated from each source is past.
+_PAST = {
+    "patch_plane": "its patch's border",
+    "measured_surface": "the edge of its patch's measured surface",
+}
+
 
 def _title(entry: dict) -> str:
     """``Distance #2 "paw width"``: a measurement's kind and row, and its label."""
@@ -71,11 +77,13 @@ def _print_scale(scale: dict) -> None:
             f"scene {f['scene_distance']:.4g} su, factor {f['factor']:.4g}, "
             f"deviation {f['deviation_percent']:+.2f}%"
         )
-        for side, past in zip("AB", f["past_border_patch_widths"]):
-            if past > 0:
+        for side, past, extrapolated_from in zip(
+            "AB", f["past_border_patch_widths"], f["extrapolated_from"]
+        ):
+            if extrapolated_from is not None:
                 click.echo(
                     f"      endpoint {side} extrapolated {past:.3f} patch widths "
-                    "past its patch's border"
+                    f"past {_PAST[extrapolated_from]}"
                 )
     if excluded:
         click.echo("  Left out:")

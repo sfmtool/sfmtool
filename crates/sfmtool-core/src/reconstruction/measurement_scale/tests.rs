@@ -33,6 +33,7 @@ fn at(position: EndpointPosition) -> Result<EndpointResolution, EndpointRefusal>
             observation: 0,
             patch_coords: [0.0, 0.0],
             past_border_patch_widths: 0.0,
+            extrapolated_from: None,
             position,
             depth: 1.0,
             standing: CandidateStanding::Alone,
@@ -548,6 +549,10 @@ fn an_extrapolated_endpoint_is_used_and_said() {
     let [a, b] = scale.factors[0].past_border_patch_widths;
     assert_eq!(a, 0.0);
     assert_close(b, 0.05, 1e-4, "endpoint B past its border");
+    assert_eq!(
+        scale.factors[0].extrapolated_from,
+        [None, Some(ExtrapolatedFrom::PatchPlane)]
+    );
     assert!(matches!(
         read(-1.3),
         Err(DistanceMeasurementScaleError::NoUsableMeasurement { .. })

@@ -298,6 +298,53 @@ pub(crate) fn extrapolated_state(
     (state, id)
 }
 
+/// [`extrapolated_state`] with point 0 given a measured surface, flat, with a
+/// hole over `s > 1/2`, and the endpoint at the pixel that shows `(0.6, 0)`:
+/// in the hole, inside the square, [`PAST_BORDER`] past the surface's edge.
+pub(crate) fn over_a_hole_state(
+    world_space_unit: Option<&str>,
+) -> (crate::state::AppState, crate::scene::ReconId) {
+    use sfmtool_core::{PatchSurfaceColumns, PatchSurfaceStatus};
+    use sfmtool_sfmr_format::{pack_visibility_bits, visibility_row_bytes, PATCH_HEIGHT_EXCLUDED};
+    const R: usize = 4;
+    let mut recon = measured_reconstruction(world_space_unit);
+    let [x, y] = project(&recon, 0, Vector3::new(0.2 * 0.6, 0.0, 0.0), 1.0);
+    let stored = recon.image_set.annotations.distance.as_mut();
+    let stored = stored.expect("the fixture stores distance measurements");
+    stored.endpoints_xy[[2, 1, 0]] = x;
+    stored.endpoints_xy[[2, 1, 1]] = y;
+
+    let set = &mut recon.point_set;
+    let n = set.points.len();
+    let mut codes = ndarray::Array3::<i8>::zeros((n, R, R));
+    codes
+        .slice_mut(ndarray::s![0, .., R - 1])
+        .fill(PATCH_HEIGHT_EXCLUDED);
+    let mut status = ndarray::Array1::from_elem(n, PatchSurfaceStatus::Unmeasured.code());
+    status[0] = PatchSurfaceStatus::Measured.code();
+    let row_bytes = visibility_row_bytes(R).expect("a resolution");
+    let mut bits = ndarray::Array2::<u8>::zeros((set.tracks.len(), row_bytes));
+    for (mut row, observation) in bits.rows_mut().into_iter().zip(&set.tracks) {
+        let seen: Vec<bool> = (0..R * R)
+            .map(|i| observation.point_index != 0 || i % R != R - 1)
+            .collect();
+        for (byte, packed) in row.iter_mut().zip(pack_visibility_bits(&seen)) {
+            *byte = packed;
+        }
+    }
+    set.patch_surface = Some(std::sync::Arc::new(PatchSurfaceColumns {
+        resolution: R,
+        height_codes_y_x: codes,
+        visibility_y_x_bits: bits,
+        status,
+    }));
+    set.validate_patch_surface().expect("a valid surface");
+    let mut state = crate::state::AppState::new();
+    let node = crate::scene::SceneNode::from_path(std::path::Path::new("measured.sfmr"), recon);
+    let id = state.append_node(node);
+    (state, id)
+}
+
 /// The reference observation of each point of
 /// [`referenced_reconstruction`], as indexes into its track: point 0's is its
 /// observation in image 1, point 1 has none, and point 2's and the point at

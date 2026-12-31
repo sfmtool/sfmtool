@@ -25,7 +25,7 @@ use std::sync::Arc;
 use sfmtool_core::bench::MeasurementKind;
 use sfmtool_core::reconstruction::measurement_endpoint::{
     resolve_distance_measurements, texel_pixel, EndpointCandidate, EndpointRefusal,
-    EndpointResolution, MeasurementEndpointOptions, ResolvedDistanceMeasurement,
+    EndpointResolution, ExtrapolatedFrom, MeasurementEndpointOptions, ResolvedDistanceMeasurement,
 };
 use sfmtool_core::{AnnotationsData, EditedReconstruction, LengthUnit, SfmrReconstruction};
 
@@ -352,17 +352,23 @@ pub(crate) fn refusal_short(refusal: &EndpointRefusal) -> &'static str {
     }
 }
 
-/// How far `candidate` was extrapolated, `0.052 patch widths past the patch's
-/// border`, or `None` where its square holds the pixel.
+/// How far `candidate` was extrapolated and past what, or `None` where its
+/// patch holds the pixel.
 pub(crate) fn extrapolated_text(candidate: &EndpointCandidate) -> Option<String> {
     candidate
-        .is_extrapolated()
-        .then(|| past_border_text(candidate.past_border_patch_widths))
+        .extrapolated_from
+        .map(|from| past_border_text(candidate.past_border_patch_widths, from))
 }
 
-/// `0.052 patch widths past the patch's border`.
-pub(crate) fn past_border_text(patch_widths: f64) -> String {
-    format!("{patch_widths:.3} patch widths past the patch's border")
+/// `0.052 patch widths past the patch's border`, or, for a measured surface,
+/// whose edge can be a hole's inside that border, `0.052 patch widths past the
+/// edge of the patch's measured surface`.
+pub(crate) fn past_border_text(patch_widths: f64, from: ExtrapolatedFrom) -> String {
+    let past = match from {
+        ExtrapolatedFrom::PatchPlane => "the patch's border",
+        ExtrapolatedFrom::MeasuredSurface { .. } => "the edge of the patch's measured surface",
+    };
+    format!("{patch_widths:.3} patch widths past {past}")
 }
 
 /// U+2212 MINUS SIGN, the sign a negative reading is printed with.

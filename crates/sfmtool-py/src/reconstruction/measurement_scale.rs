@@ -48,9 +48,12 @@ impl PySfmrReconstruction {
     ///     per usable measurement in stored order with ``index``, ``label``
     ///     (the stored label, ``""`` for none), ``stated`` (in ``unit``),
     ///     ``scene_distance``, ``factor``, ``deviation_percent`` (signed,
-    ///     of the median) and ``past_border_patch_widths``, how far endpoints A
-    ///     and B were extrapolated past their patches' borders, as fractions of
-    ///     the patches' widths, ``0`` for one a square holds; ``excluded``, one
+    ///     of the median), ``past_border_patch_widths``, how far endpoints A
+    ///     and B were extrapolated past their patches' borders or measured
+    ///     surfaces, as fractions of the patches' widths, ``0`` for one a square
+    ///     holds, and ``extrapolated_from``, ``"patch_plane"`` or
+    ///     ``"measured_surface"`` for each, ``None`` for one a square holds;
+    ///     ``excluded``, one
     ///     dict per measurement that gives no factor with ``index``, ``label`` and ``reason``, a sentence; and
     ///     ``statistics``, a dict with ``count``, ``median``, ``mean``,
     ///     ``sample_std`` and ``sample_std_percent``
@@ -107,6 +110,8 @@ impl PySfmrReconstruction {
                 "past_border_patch_widths",
                 (f.past_border_patch_widths[0], f.past_border_patch_widths[1]),
             )?;
+            let [a, b] = f.extrapolated_from.map(|from| from.map(|from| from.name()));
+            item.set_item("extrapolated_from", (a, b))?;
             factors.append(item)?;
         }
         d.set_item("factors", factors)?;

@@ -110,7 +110,8 @@ from `app/modals.rs`. From the top:
   colour says how many measurements are past it and asks for their endpoints
   to be checked before applying. Under these is a line for each extrapolated
   endpoint of a measurement used (*Distance #1  nose to tail: endpoint B
-  extrapolated 0.052 patch widths past the patch's border*,
+  extrapolated 0.052 patch widths past the patch's border*, or *past the edge of
+  the patch's measured surface*,
   [core/reconstruction/measurement-endpoint.md § "Past a square's border"](../../core/reconstruction/measurement-endpoint.md#past-a-squares-border)).
 - **A table**, one row per usable measurement: its title and label
   (*Distance #4  paw width*), its stated distance in its own unit, its distance
@@ -118,8 +119,8 @@ from `app/modals.rs`. From the top:
   median. A row more than 5% off is drawn in the warning colour. The table
   scrolls past 220 points.
 - **Left out**: each measurement that gives no factor, with core's reason as a
-  sentence (*Distance #2  bare pixel: Endpoint B has no position: no observation's square
-  in image 0 holds pixel (5, 5) or can be extended to it …; use Create Track Here …*).
+  sentence (*Distance #2  bare pixel: Endpoint B has no position: no patch reaches
+  the pixel (the nearest ends 8.021 patch widths from it); use Create Track Here …*).
 - **Apply** and **Cancel**. `Enter` applies and `Escape` cancels, as in the
   Bundle Adjust dialog; `Enter` does nothing while `Apply` is greyed. `Apply`
   is greyed, with the reason as its hover text, while the node is busy or a
@@ -351,7 +352,8 @@ with one endpoint refused and one at infinity:
   dialog draws the title, the factor, the correction, the table's rows and the
   reasons left out, and says so when the file declares no unit.
 - **An extrapolated endpoint**: its measurement is used, and the dialog has one
-  line for it, which says which endpoint and how far.
+  line for it, which says which endpoint, how far, and past the patch's border
+  or its measured surface's edge.
 - **The histogram**: one measurement, and two that agree, make one bin; with
   four measurements that agree, one 17.65% long and one left out, the four are
   in a bin centred on 0 and the axis is symmetric about it; and with every

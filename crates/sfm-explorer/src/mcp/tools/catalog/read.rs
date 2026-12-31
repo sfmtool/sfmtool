@@ -574,10 +574,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           median_absolute_deviation, min, max, max_abs_deviation_percent, and \
                           disagrees, past disagreement_percent); factors, one per usable \
                           measurement with its stated distance in its own unit and in the unit, \
-                          its scene_distance, factor, signed deviation_percent and \
+                          its scene_distance, factor, signed deviation_percent, \
                           past_border_patch_widths (how far endpoints A and B were extrapolated \
-                          past their patches' borders, as fractions of the patches' widths, 0 \
-                          for one a patch holds); and excluded, \
+                          past their patches' borders or measured surfaces, as fractions of the \
+                          patches' widths, 0 for one a patch holds) and extrapolated_from (for \
+                          each, patch_plane or measured_surface, null for one a patch holds); and \
+                          excluded, \
                           each measurement that gives no factor with its reason. Where the \
                           measurements give no scale the factor and statistics are null and \
                           refusal says why. apply_refusal is why the scale would be refused \
@@ -611,9 +613,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and vertices, each with vertex (its index), camera_image, \
                           camera_image_name and pixel. A distance's vertices are its two endpoints, \
                           0 and 1, each also with endpoint (a or b), resolved, whether it has a \
-                          position, and past_border_patch_widths, how far it was extrapolated past \
-                          its patch's border as a fraction of the patch's width (0 where the patch \
-                          holds the pixel, null without a position); one not placed is null, and \
+                          position, past_border_patch_widths, how far it was extrapolated past \
+                          its patch's border or measured surface as a fraction of the patch's \
+                          width (0 where the patch holds the pixel, null without a position), and \
+                          extrapolated_from (patch_plane or measured_surface, null where it was \
+                          not extrapolated); one not placed is null, and \
                           vertex_count is 2 all the same. A \
                           distance also has stated_distance, its unit and result, whose state is \
                           with_unit (reconstructed_distance and error in the distance's own unit, \
@@ -643,8 +647,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           fields, with more in each of its vertices. A distance's endpoint has, in \
                           place of resolved, resolution (chosen, an index into candidates; each \
                           candidate's point and point_id, observation, patch_coords (s, t), \
-                          past_border_patch_widths (over 0 where no patch holds the pixel and the \
-                          nearest one's plane is continued to it), position or, at infinity, \
+                          past_border_patch_widths and extrapolated_from, which say, where no \
+                          patch holds the pixel, how far the nearest one is continued to it and \
+                          whether from its patch_plane or its measured_surface, null where it \
+                          holds it, extrapolated_from_texel (the surface's texel nearest the \
+                          pixel in the photograph, row * R + column, at whose height the place \
+                          is; past_border_patch_widths is measured from the one nearest the \
+                          place on the patch), position or, at infinity, \
                           direction, depth, standing alone, ranked, nearest or excluded, exclusion, \
                           and a ranked candidate's cost factors) or refusal (the sentence naming the \
                           remedy, its short form, and nearest, the point, observation and \
