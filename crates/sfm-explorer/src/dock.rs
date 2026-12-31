@@ -293,6 +293,8 @@ impl TabContext<'_> {
         self.viewer_3d
             .measurements
             .update(self.state, self.state.show_all_measurements);
+        // And the edges, likewise.
+        self.viewer_3d.edges.update(self.state);
         // Fetched only after `show_hud` has handed back its `&mut
         // AppState`: the node borrows `state.scene`, and the two cannot
         // overlap.
@@ -346,7 +348,7 @@ impl TabContext<'_> {
             if let Some(gesture) = self.viewer_3d.brush_gesture.take() {
                 gesture.apply(self.state);
             }
-            // A click on a measurement's mark or line, applied here for the
+            // A click on a measurement's or an edge's mark or line, applied here for the
             // same reason.
             if let Some(gesture) = self.viewer_3d.measurement_gesture.take() {
                 self.apply_measurement_gesture(ui, gesture);
@@ -361,6 +363,7 @@ impl TabContext<'_> {
             // otherwise hang in the scene after the node that held it closed.
             self.viewer_3d.bench_figure = None;
             self.viewer_3d.clear_measurement_instances();
+            self.viewer_3d.edges.clear();
             ui.centered_and_justified(|ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(100.0);
@@ -1966,12 +1969,6 @@ pub(crate) fn show_overlay_toolbar(
     gesture
 }
 
-/// The toolbar's checkbox that draws every stored edge in the image shown.
-const SHOW_ALL_EDGES_LABEL: &str = "Show all edges";
-
-/// The toolbar's checkbox that draws the arrows and ticks of the drawn edges.
-const EDGE_VERTEX_ANNOTATIONS_LABEL: &str = "Edge vertex annotations";
-
 /// The toolbar's own contents, so that the containment in
 /// [`show_overlay_toolbar`] wraps a single call.
 fn show_overlay_toolbar_row(
@@ -2080,14 +2077,17 @@ fn show_overlay_toolbar_row(
             "Draw every measurement with an endpoint in this image. Off, only the selected \
              measurement and the one being edited are drawn.",
         );
-        ui.checkbox(&mut settings.show_all_edges, SHOW_ALL_EDGES_LABEL)
-            .on_hover_text(
-                "Draw every stored edge with a vertex in this image. Off, only the selected \
+        ui.checkbox(
+            &mut settings.show_all_edges,
+            crate::viewer_3d::display::SHOW_ALL_EDGES_LABEL,
+        )
+        .on_hover_text(
+            "Draw every stored edge with a vertex in this image. Off, only the selected \
                  edge and the one being edited are drawn.",
-            );
+        );
         ui.checkbox(
             &mut settings.show_edge_vertex_annotations,
-            EDGE_VERTEX_ANNOTATIONS_LABEL,
+            crate::viewer_3d::display::EDGE_VERTEX_ANNOTATIONS_LABEL,
         )
         .on_hover_text(
             "Draw, at each vertex of a drawn edge, an arrow along the edge's tangent and a \

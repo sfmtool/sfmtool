@@ -9,7 +9,8 @@
 // segment, drawn as a ribbon facing the eye; a barb, a segment whose far end
 // this shader places each frame so that the arrowhead faces the eye; or a ring
 // or a disc, drawn as a quad facing the eye with its shape cut out of it in the
-// fragment shader.
+// fragment shader; or a parallelogram standing in the scene, the small surface
+// on a flagged side of an edge.
 // Sizes are in panel points, and edges are anti-aliased over about one point.
 // A segment can be cut short on screen at either end by an inset in points,
 // which a measurement's line is so that it stops at its rings.
@@ -59,6 +60,7 @@ const KIND_SEGMENT: u32 = 0u;
 const KIND_RING: u32 = 1u;
 const KIND_DISC: u32 = 2u;
 const KIND_BARB: u32 = 3u;
+const KIND_PARALLELOGRAM: u32 = 4u;
 
 // Below this sine of the angle between a barb's shaft and its line of sight,
 // the cross product a barb's side is taken from names no direction.
@@ -79,7 +81,8 @@ struct VertexOutput {
     // ray).
     @location(2) @interpolate(flat) fade: f32,
     // Where the fragment lies, in pixels: across a segment from its middle in
-    // y, and from a ring's or a disc's centre in x and y. Interpolated across
+    // y, and from a ring's or a disc's centre in x and y; in a parallelogram,
+    // the fractions of its two sides, -1 to 1. Interpolated across
     // the screen, not in perspective: a segment's two ends are at different
     // depths, and a perspective-correct interpolation would move its middle
     // off the line between them.
@@ -124,6 +127,7 @@ struct OverlayInput {
     @location(6) kind: u32,
     @location(7) flags: u32,
     @location(8) inset: vec2<f32>,
+    @location(9) side: vec3<f32>,
 }
 
 // A homogeneous world point in view space, drawn toward the eye by the pull
@@ -215,6 +219,26 @@ fn overlay(in: OverlayInput, color: vec4<f32>) -> VertexOutput {
         return out;
     }
 
+    if in.kind == KIND_PARALLELOGRAM {
+        // Each of the four vertices is one corner. Not clipped at the near
+        // plane: one corner behind it drops the whole, as it does a triangle of
+        // the centre disc.
+        let side = vec4<f32>(in.side, 0.0);
+        let nearest = min(
+            min(in_front(to_view(in.a, pull)), in_front(to_view(in.b, pull))),
+            min(in_front(to_view(in.a + side, pull)), in_front(to_view(in.b + side, pull))),
+        );
+        if nearest <= 0.0 {
+            return clipped(color);
+        }
+        let corner = select(in.a, in.b, in.corner.x > 0.0)
+            + select(vec4<f32>(0.0), side, in.corner.y > 0.0);
+        out.clip_pos = to_clip(to_view(corner, pull));
+        out.at_infinity = 0.0;
+        out.local = in.corner;
+        return out;
+    }
+
     var va = to_view(in.a, pull);
     var vb = to_view(in.b, pull);
     if in.kind == KIND_BARB {
@@ -224,13 +248,26 @@ fn overlay(in: OverlayInput, color: vec4<f32>) -> VertexOutput {
         if in.a.w == 0.0 || in.b.w == 0.0 {
             return clipped(color);
         }
+        // One hidden under a length on screen, its inset, draws nothing where
+        // its shaft is shorter than that or reaches behind the eye.
+        if in.inset.x > 0.0 {
+            if in_front(va) <= 0.0 || in_front(vb) <= 0.0 {
+                return clipped(color);
+            }
+            let tip = to_clip(va);
+            let foot = to_clip(vb);
+            let shaft_px = (tip.xy / tip.w - foot.xy / foot.w) * uniforms.screen_size * 0.5;
+            if length(shaft_px) < in.inset.x * px {
+                return clipped(color);
+            }
+        }
         vb = vec4<f32>(barb_end(va.xyz, vb.xyz, in.radius), 1.0);
         out.shape = vec3<f32>(f32(KIND_SEGMENT), 0.0, half_px);
     }
     // How far in from each end the segment is drawn, in pixels. An end
     // clipped at the near plane is drawn from where it is clipped: what it
     // was inset from, a measurement's ring, is behind the eye and not drawn.
-    var inset_a = max(in.inset.x, 0.0) * px;
+    var inset_a = select(max(in.inset.x, 0.0) * px, 0.0, in.kind == KIND_BARB);
     var inset_b = max(in.inset.y, 0.0) * px;
     var at_infinity = 0.0;
     if in.a.w == 0.0 && in.b.w == 0.0 {
@@ -431,11 +468,18 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 // How much of its pixel an overlay piece covers: 1 inside its shape and 0 a
 // half point past its edge, falling linearly over the point centred on the
-// edge.
+// edge. A parallelogram falls off inside its edge, over a pixel, since nothing
+// of it is drawn outside.
 fn coverage(in: VertexOutput) -> f32 {
+    // Taken here, where every fragment of the piece takes them.
+    let per_px = fwidth(in.local);
     let kind = u32(in.shape.x + 0.5);
     let radius_px = in.shape.y;
     let half_px = in.shape.z;
+    if kind == KIND_PARALLELOGRAM {
+        let inside_px = (vec2<f32>(1.0) - abs(in.local)) / max(per_px, vec2<f32>(1.0e-9));
+        return clamp(min(inside_px.x, inside_px.y), 0.0, 1.0);
+    }
     var outside: f32;
     if kind == KIND_SEGMENT {
         outside = max(abs(in.local.y) - half_px, max(in.past_ends.x, in.past_ends.y));

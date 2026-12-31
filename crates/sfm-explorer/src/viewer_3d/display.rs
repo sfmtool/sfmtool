@@ -160,6 +160,14 @@ const MULTIPLIER: SliderRange = SliderRange::logarithmic(0.05, 5.0, 2);
 /// entries open with.
 pub(crate) const SHOW_ALL_MEASUREMENTS_LABEL: &str = "Show all measurements";
 
+/// What the checkbox that draws every stored edge is called, in the same two
+/// places.
+pub(crate) const SHOW_ALL_EDGES_LABEL: &str = "Show all edges";
+
+/// What the checkbox that draws the tangents and flagged sides of the drawn
+/// edges is called, in the same two places.
+pub(crate) const EDGE_VERTEX_ANNOTATIONS_LABEL: &str = "Edge vertex annotations";
+
 /// What the HUD's checkbox that draws the patches in the common colour space
 /// is called, the word Track View's box of the same kind is called too.
 pub(crate) const PATCH_COLOUR_CORRECTION_LABEL: &str = "Colour Correction";
@@ -177,6 +185,8 @@ pub(crate) enum Field {
     ShowPointsAtInfinity,
     ShowTargetIndicator,
     ShowAllMeasurements,
+    ShowAllEdges,
+    ShowEdgeVertexAnnotations,
     PointSizeLog2,
     InfinityPointPx,
     LengthScale,
@@ -197,13 +207,15 @@ pub(crate) enum Field {
 
 impl Field {
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
-    pub(crate) const ALL: [Field; 22] = [
+    pub(crate) const ALL: [Field; 24] = [
         Field::ShowPoints,
         Field::ShowCameraImages,
         Field::ShowGrid,
         Field::ShowPointsAtInfinity,
         Field::ShowTargetIndicator,
         Field::ShowAllMeasurements,
+        Field::ShowAllEdges,
+        Field::ShowEdgeVertexAnnotations,
         Field::PointSizeLog2,
         Field::InfinityPointPx,
         Field::LengthScale,
@@ -231,6 +243,8 @@ impl Field {
             Field::ShowPointsAtInfinity => "show_points_at_infinity",
             Field::ShowTargetIndicator => "show_target_indicator",
             Field::ShowAllMeasurements => "show_all_measurements",
+            Field::ShowAllEdges => "show_all_edges",
+            Field::ShowEdgeVertexAnnotations => "show_edge_vertex_annotations",
             Field::PointSizeLog2 => "point_size_log2",
             Field::InfinityPointPx => "infinity_point_px",
             Field::LengthScale => "length_scale",
@@ -261,6 +275,8 @@ impl Field {
             Field::ShowPointsAtInfinity => "Points at ∞",
             Field::ShowTargetIndicator => "Target indicator",
             Field::ShowAllMeasurements => SHOW_ALL_MEASUREMENTS_LABEL,
+            Field::ShowAllEdges => SHOW_ALL_EDGES_LABEL,
+            Field::ShowEdgeVertexAnnotations => EDGE_VERTEX_ANNOTATIONS_LABEL,
             Field::PointSizeLog2 => "Point size",
             Field::InfinityPointPx => "∞ point size",
             Field::LengthScale => "Scene scale",
@@ -289,6 +305,8 @@ impl Field {
             | Field::ShowPointsAtInfinity
             | Field::ShowTargetIndicator
             | Field::ShowAllMeasurements
+            | Field::ShowAllEdges
+            | Field::ShowEdgeVertexAnnotations
             | Field::PatchColourCorrection
             | Field::PatchViewDirection
             | Field::MaintainZUp
@@ -371,6 +389,8 @@ impl Field {
             Field::ShowPointsAtInfinity => Flag(state.show_points_at_infinity),
             Field::ShowTargetIndicator => Flag(state.show_target_indicator),
             Field::ShowAllMeasurements => Flag(state.show_all_measurements),
+            Field::ShowAllEdges => Flag(state.show_all_edges),
+            Field::ShowEdgeVertexAnnotations => Flag(state.show_edge_vertex_annotations),
             Field::PointSizeLog2 => Number(state.point_size_log2),
             Field::InfinityPointPx => Number(state.infinity_point_px),
             Field::LengthScale => Number(state.length_scale),
@@ -403,6 +423,8 @@ impl Field {
                     Field::ShowPointsAtInfinity => &mut state.show_points_at_infinity,
                     Field::ShowTargetIndicator => &mut state.show_target_indicator,
                     Field::ShowAllMeasurements => &mut state.show_all_measurements,
+                    Field::ShowAllEdges => &mut state.show_all_edges,
+                    Field::ShowEdgeVertexAnnotations => &mut state.show_edge_vertex_annotations,
                     Field::PatchColourCorrection => &mut state.patch_colour_correction,
                     Field::PatchViewDirection => &mut state.patch_view_direction,
                     Field::MaintainZUp => &mut viewer.maintain_z_up,

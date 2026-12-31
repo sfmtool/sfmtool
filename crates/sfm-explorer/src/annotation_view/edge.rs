@@ -13,7 +13,9 @@ use super::{
     draft_field, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse, DraftField,
     HeaderColumns, ToolbarItem,
 };
-use crate::annotations::edge::reading::{reading_hover, reading_lines, VertexReading};
+use crate::annotations::edge::reading::{
+    reading_hover, reading_line_count, reading_lines, VertexReading,
+};
 use crate::annotations::{edge, EdgeRef};
 use crate::bench::annotation::AnnotationItem;
 use crate::bench::ViewOnlyStep;
@@ -30,13 +32,10 @@ pub(crate) const ANNOTATION_RENAME_NAME: &str = "annotation item name";
 /// The name of an annotation item's label field.
 pub(crate) const ANNOTATION_LABEL_FIELD_NAME: &str = "annotation label";
 
-/// The height of a vertex row, in lines of body text: its index and image,
-/// its pixel and tangent, its flagged sides, its position, and the patch that
-/// is on.
-const ROW_LINES: usize = 5;
-
-/// The line of a row that gives the position.
-const POSITION_LINE: usize = 3;
+/// The lines of a vertex row above those of its reading: its index and image,
+/// its pixel and tangent, and its flagged sides. The reading's first line, which
+/// gives the position, is the line of this index.
+const VERTEX_LINES: usize = 3;
 
 /// The space between a vertex row's text and its edges, in points.
 const ROW_MARGIN: f32 = 4.0;
@@ -61,6 +60,11 @@ enum RowsOf {
 }
 
 impl VertexShown {
+    /// How many lines [`Self::lines`] gives, without writing them.
+    fn line_count(&self, reading: &VertexReading) -> usize {
+        VERTEX_LINES + reading_line_count(reading, self.left && self.right)
+    }
+
     /// The row's lines: what the vertex holds, and what it reads (`reading`), with the
     /// other side's line where both sides are flagged.
     fn lines(&self, node: &SceneNode, index: usize, reading: &VertexReading) -> Vec<String> {
@@ -275,11 +279,11 @@ impl AnnotationView {
 
     /// The count line and a row per vertex, in the edge's order.
     ///
-    /// `readings` has what each vertex reads, in the same order. The rows are
-    /// all one height, a line higher where any vertex has both sides flagged
-    /// than where none has, and only those the panel shows are laid
-    /// out, whatever the number of vertices. What a frame does for every
-    /// vertex is read it and count its image for the count line. A row is one
+    /// `readings` has what each vertex reads, in the same order. A row is as
+    /// high as its own lines, so the space between any two rows is the same,
+    /// and only those the panel shows are laid out, whatever the number of
+    /// vertices. What a frame does for every vertex is read it, count its image
+    /// for the count line and count its lines. A row is one
     /// place to click: a click selects the vertex and its image and
     /// reveals its pixel, a double-click also looks through it (G1, G2, G5),
     /// and the pointer over it is a hover of the image. The selected vertex's
@@ -305,18 +309,22 @@ impl AnnotationView {
         let recon = node.recon();
         let selected = state.selected_annotation_vertex();
         let line_height = ui.text_style_height(&egui::TextStyle::Body);
-        let both = vertices.iter().any(|v| v.left && v.right);
-        let row_lines = ROW_LINES + usize::from(both);
-        let height = row_lines as f32 * line_height + 2.0 * ROW_MARGIN;
+        let height_of = |vertex: &VertexShown, reading: &VertexReading| {
+            vertex.line_count(reading) as f32 * line_height + 2.0 * ROW_MARGIN
+        };
+        let shown = || vertices.iter().zip(readings);
         let width = ui.available_width();
-        let (_, all) = ui.allocate_space(egui::vec2(width, height * vertices.len() as f32));
+        let whole = shown().map(|(v, r)| height_of(v, r)).sum::<f32>();
+        let (_, all) = ui.allocate_space(egui::vec2(width, whole));
         let clip = ui.clip_rect();
-        let first = ((clip.top() - all.top()) / height).floor().max(0.0) as usize;
-        for (index, (vertex, reading)) in vertices.iter().zip(readings).enumerate().skip(first) {
-            let rect = Rect::from_min_size(
-                egui::pos2(all.left(), all.top() + index as f32 * height),
-                egui::vec2(width, height),
-            );
+        let mut bottom = all.top();
+        for (index, (vertex, reading)) in shown().enumerate() {
+            let size = egui::vec2(width, height_of(vertex, reading));
+            let rect = Rect::from_min_size(egui::pos2(all.left(), bottom), size);
+            bottom = rect.bottom();
+            if bottom <= clip.top() {
+                continue;
+            }
             if rect.top() >= clip.bottom() {
                 break;
             }
@@ -356,7 +364,7 @@ impl AnnotationView {
                     egui::TextStyle::Body,
                 );
                 let at = rect.min + egui::vec2(ROW_MARGIN, ROW_MARGIN + k as f32 * line_height);
-                let color = if k == POSITION_LINE && reading.is_err() {
+                let color = if k == VERTEX_LINES && reading.is_err() {
                     ui.visuals().warn_fg_color
                 } else {
                     ui.visuals().text_color()

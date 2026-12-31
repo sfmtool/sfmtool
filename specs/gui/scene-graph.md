@@ -925,9 +925,9 @@ image, pixel, tangent and flagged sides, as the file stores them
 ([stored-annotations.md](../core/reconstruction/stored-annotations.md)). Every
 row's hover text ends with the row's gestures. The group has no eye: a view
 draws an annotation while it is selected, or while its *Show all measurements*
-or Image Detail's *Show all edges* is on, and the node's own eye hides them all
+or *Show all edges* is on, and the node's own eye hides them all
 ([annotation-view.md](annotation-view.md) § "Drawing measurements", § "Drawing
-edges").
+edges", § "Edges in the 3D view").
 
 One annotation is selected in the whole viewer. It is
 `AppState::selected_annotation`, an `AnnotationRef`, which holds a
@@ -940,7 +940,7 @@ gestures are one set for both kinds of row:
 - A **click** (G1) selects the annotation and its reconstruction, and nothing
   more: no image of a vertex and no point. It replaces the selected annotation
   of either kind, so that row is drawn unselected, and, with *Show all
-  measurements* off, the views stop drawing a measurement that was selected. The
+  measurements* and *Show all edges* off, the views stop drawing the one that was selected. The
   Action Log takes one row, `Selected edge #1 in run_a`, and none for the
   annotation deselected. A focused track stays focused; a focused annotation
   item stays focused when the annotation is its origin and is unfocused
@@ -954,10 +954,10 @@ gestures are one set for both kinds of row:
   selects it (`AppState::put_annotation_on_bench`, [bench.md](bench.md)
   § "Measurement items", § "Annotation items"), and raises Annotation View on it
   beside the tree, through `show_panel_beside` (G9). It frames a distance's
-  finite endpoints in the 3D view, keeping its orientation
+  finite endpoints, or an edge's vertices that have a finite position, in the 3D
+  view, keeping its orientation
   ([annotation-view.md](annotation-view.md) § "The Scene tree's Annotations
-  group"), and moves no view for an edge, whose vertices' positions are shown in
-  Annotation View and not in the 3D view. The raise is a layout operation, so the response's
+  group"). The raise is a layout operation, so the response's
   `open_annotation` is kept for `SceneGraphPanel::take_annotation_open` and
   `app.rs` applies it once the dock is back in the state
   (`app::apply_annotation_open`), as the Bench rows' double-click is applied
@@ -1890,7 +1890,7 @@ bundle from `retain_nodes` on the next frame.
   also asks for it to be put on the bench, which the panel keeps once, and a
   Ctrl double-click does not; `app/tests.rs` has that request putting the annotation
   on the bench and raising Annotation View, never over the tree, framing a
-  distance and moving no view for an edge, and raising
+  distance's endpoints and an edge's vertices, and raising
   nothing where the put is refused;
   the row of the selected edge is the one painted with the selection
   fill; a right-click selects nothing and opens the row's menu, whose *Edit

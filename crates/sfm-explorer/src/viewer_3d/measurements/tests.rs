@@ -29,15 +29,15 @@ const VIEWPORT: egui::Vec2 = egui::vec2(1200.0, 800.0);
 
 /// What one frame left behind: the strings it painted, the viewport's rect
 /// and the cursor it asked for.
-struct Frame {
-    texts: Vec<String>,
-    rect: egui::Rect,
-    cursor: egui::CursorIcon,
+pub(in crate::viewer_3d) struct Frame {
+    pub(in crate::viewer_3d) texts: Vec<String>,
+    pub(in crate::viewer_3d) rect: egui::Rect,
+    pub(in crate::viewer_3d) cursor: egui::CursorIcon,
 }
 
 /// One frame of the viewport on the fixture's node, its layer built as the
 /// dock builds it.
-fn frame(
+pub(in crate::viewer_3d) fn frame(
     viewer: &mut Viewer3D,
     ctx: &egui::Context,
     state: &mut AppState,
@@ -59,6 +59,7 @@ fn frame_sized(
     viewer
         .measurements
         .update(state, state.show_all_measurements);
+    viewer.edges.update(state);
     crate::platform::set_test_pointer_pos(Some(pointer));
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
@@ -108,7 +109,7 @@ fn frame_sized(
 
 /// A viewer looking along `+Y` from `eye`, with Z up, and a context that has
 /// laid out twice with the pointer at `pointer`.
-fn looking_from(
+pub(in crate::viewer_3d) fn looking_from(
     state: &mut AppState,
     eye: Point3<f64>,
     pointer: egui::Pos2,
@@ -140,7 +141,7 @@ fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
 }
 
 /// Click `times` times at `pos`, all in one frame as a double-click arrives.
-fn click(
+pub(in crate::viewer_3d) fn click(
     viewer: &mut Viewer3D,
     ctx: &egui::Context,
     state: &mut AppState,
@@ -161,14 +162,18 @@ fn click(
 }
 
 /// Where the viewport projects `p`, in the shared world space.
-fn projected(viewer: &Viewer3D, rect: egui::Rect, p: Point3<f64>) -> egui::Pos2 {
+pub(in crate::viewer_3d) fn projected(
+    viewer: &Viewer3D,
+    rect: egui::Rect,
+    p: Point3<f64>,
+) -> egui::Pos2 {
     viewer
         .camera
         .project_homogeneous(p.coords, 1.0, rect)
         .expect("in front of the eye")
 }
 
-fn eye() -> Point3<f64> {
+pub(in crate::viewer_3d) fn eye() -> Point3<f64> {
     Point3::new(0.0, -10.0, 0.0)
 }
 

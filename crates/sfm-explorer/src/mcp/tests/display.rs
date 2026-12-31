@@ -610,6 +610,8 @@ fn get_viewer_3d_display_returns_the_defaults() {
     assert_eq!(document["show_grid"], true);
     assert_eq!(document["show_target_indicator"], false);
     assert_eq!(document["show_all_measurements"], false);
+    assert_eq!(document["show_all_edges"], false);
+    assert_eq!(document["show_edge_vertex_annotations"], true);
     assert_eq!(document["point_size_log2"], 0.0);
     assert_eq!(document["infinity_point_px"], 3.0);
     assert_eq!(document["edl_line_thickness"], 2.4);
@@ -1076,6 +1078,8 @@ fn every_viewer_3d_display_field_records_the_hud_s_words() {
             "Points at ∞ off",
             "Target indicator off",
             "Show all measurements off",
+            "Show all edges off",
+            "Edge vertex annotations off",
             "Point size 1.0",
             "∞ point size 1.0 px",
             "Scene scale 1.000",
@@ -1225,4 +1229,29 @@ fn the_edge_options_are_fields_of_image_details_display() {
             "Edge vertex annotations in Image Detail off",
         ]
     );
+}
+
+/// The 3D view's *Show all edges* and *Edge vertex annotations* go over its
+/// display tool and back with the HUD check boxes' own rows, and are options
+/// apart from Image Detail's.
+#[test]
+fn the_edge_options_are_fields_of_the_3d_views_display() {
+    let (mut state, mut viewer) = two_reconstructions();
+    let reply = set_viewer_3d(
+        &mut state,
+        &mut viewer,
+        json!({ "show_all_edges": true, "show_edge_vertex_annotations": false }),
+    );
+    assert_eq!(reply["show_all_edges"], true);
+    assert_eq!(reply["show_edge_vertex_annotations"], false);
+    assert!(state.show_all_edges && !state.show_edge_vertex_annotations);
+    let detail = &state.feature_display;
+    assert!(!detail.show_all_edges && detail.show_edge_vertex_annotations);
+    let texts: Vec<&str> = state
+        .action_log
+        .entries()
+        .filter(|entry| entry.kind == Kind::Display)
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert_eq!(texts, ["Show all edges on", "Edge vertex annotations off"]);
 }

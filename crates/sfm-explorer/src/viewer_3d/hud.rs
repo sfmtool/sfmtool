@@ -293,6 +293,20 @@ impl Viewer3D {
                 "Draw every measurement of every visible reconstruction. Off, only the \
                  selected measurement and the one being edited are drawn.",
             );
+            checkbox(ui, log, &mut state.show_all_edges, Field::ShowAllEdges).on_hover_text(
+                "Draw every stored edge of every visible reconstruction. Off, only the selected \
+                 edge and the one being edited are drawn.",
+            );
+            checkbox(
+                ui,
+                log,
+                &mut state.show_edge_vertex_annotations,
+                Field::ShowEdgeVertexAnnotations,
+            )
+            .on_hover_text(
+                "Draw, at each vertex of a drawn edge, an arrow along the edge's tangent and a \
+                 small surface on each side that has one.",
+            );
         });
 
         section(ui, "size", "Size", true, |ui| {

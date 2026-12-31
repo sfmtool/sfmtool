@@ -299,6 +299,12 @@ on it frames the measurement without turning
 [annotation-view.md](annotation-view.md) § "Drawing measurements"; the code
 is [viewer_3d/measurements.rs](../../crates/sfm-explorer/src/viewer_3d/measurements.rs).
 
+The selected edge, the focused edge item and, with *Show all edges* on, every
+stored edge are drawn in the scene in the same way, a mark at each vertex that
+has a finite position, and a press on them, the hover text and the arrow at the
+view's edge are the measurements'
+([annotation-view.md](annotation-view.md#edges-in-the-3d-view)).
+
 ### Trackpad Controls
 
 | Action | Input | Behavior |

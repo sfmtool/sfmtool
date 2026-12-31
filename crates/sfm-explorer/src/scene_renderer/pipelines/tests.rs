@@ -789,8 +789,8 @@ fn the_overlay_pass_decodes_on_the_scene_and_not_into_the_measurements_layer() {
 }
 
 /// An overlay instance packs its colour as a point's is packed, R in the low
-/// byte and A in the high one, the order `unpack4x8unorm` reads, and is 60
-/// bytes: two homogeneous places, the packed colour and five words.
+/// byte and A in the high one, the order `unpack4x8unorm` reads, and is 72
+/// bytes: two homogeneous places, the packed colour, six words and a vector.
 #[test]
 fn an_overlay_instance_packs_its_colour_r_first_into_one_word() {
     use super::super::gpu_types::{pack_rgba8, OverlayInstance};
@@ -801,6 +801,7 @@ fn an_overlay_instance_packs_its_colour_r_first_into_one_word() {
         OverlayInstance::barb(place, place, 0.5, rgba, 1.0, OverlayInstance::FADE),
         OverlayInstance::ring(place, rgba, 2.0, 1.0, OverlayInstance::HOLD),
         OverlayInstance::disc(place, rgba, 2.0, OverlayInstance::HOLD),
+        OverlayInstance::parallelogram(place, place, [1.0; 3], rgba, OverlayInstance::HOLD),
     ] {
         assert_eq!(piece.color, 0x99F6_5CFF);
         assert_eq!(piece.color, pack_rgba8(rgba));
@@ -809,7 +810,7 @@ fn an_overlay_instance_packs_its_colour_r_first_into_one_word() {
         let at = std::mem::offset_of!(OverlayInstance, color);
         assert_eq!(bytes[at..at + 4], rgba);
     }
-    assert_eq!(std::mem::size_of::<OverlayInstance>(), 60);
+    assert_eq!(std::mem::size_of::<OverlayInstance>(), 72);
 }
 
 /// Each colour constant a shader writes for a named sRGB colour is that

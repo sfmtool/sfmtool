@@ -17,9 +17,9 @@
 //! (`viewer_3d::measurements::instances`), and paints only the indicator
 //! ([`Screen::draw_indicator`]).
 //!
-//! The edges Image Detail draws (`image_detail::edges`) use the same mark, line
-//! and press: each is a [`Target`] beside the measurements', so one
-//! press is followed over both.
+//! The edges the two views draw (`viewer_3d::edges`, `image_detail::edges`) use
+//! the same mark, line and press: each is a [`Target`] beside the measurements',
+//! so one press is followed over both.
 //!
 //! See `specs/gui/annotation-view.md` § "Drawing measurements".
 
@@ -214,9 +214,9 @@ impl PartialEq for ItemKey {
     }
 }
 
-/// What [`MeasurementLayerKey`] holds of one node.
+/// What a view's layer of measurements, or of edges, is keyed on of one node.
 #[derive(Debug, Clone, PartialEq)]
-struct NodeKey {
+pub(crate) struct NodeKey {
     id: ReconId,
     visible: bool,
     /// The version's document serial, which the stored measurements, their
@@ -294,12 +294,24 @@ impl AppState {
                     .is_none(),
             })
         });
-        let nodes = self
-            .scene
+        let nodes = self.drawn_node_keys(item.as_ref().map(|item| item.node));
+        MeasurementLayerKey {
+            show_all,
+            selected: self.selected_distance(),
+            selected_vertex: self.selected_vertex_and_owner(),
+            item,
+            nodes,
+        }
+    }
+
+    /// The key of every visible node and of `item_node`, the focused item's, in
+    /// scene order: the nodes a view can draw an annotation of.
+    pub(crate) fn drawn_node_keys(&self, item_node: Option<ReconId>) -> Vec<NodeKey> {
+        self.scene
             .iter()
             .filter_map(|node| {
                 let visible = crate::scene::is_visible(node, self.solo);
-                if !visible && item.as_ref().is_none_or(|item| item.node != node.id) {
+                if !visible && item_node != Some(node.id) {
                     return None;
                 }
                 let transform = node.transform();
@@ -313,14 +325,7 @@ impl AppState {
                     tint: node.tint,
                 })
             })
-            .collect();
-        MeasurementLayerKey {
-            show_all,
-            selected: self.selected_distance(),
-            selected_vertex: self.selected_vertex_and_owner(),
-            item,
-            nodes,
-        }
+            .collect()
     }
 
     /// What the 3D view or Image Detail draws this frame, with that view's
@@ -532,8 +537,7 @@ impl ScreenMeasurement {
     }
 }
 
-/// What a press over the measurements, or over Image Detail's edges, can land
-/// on.
+/// What a press over the measurements or the edges can land on.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Target {
     /// An endpoint's mark.
@@ -542,7 +546,7 @@ pub(crate) enum Target {
     Line(DrawnId),
     /// The off-screen indicator.
     Indicator,
-    /// An edge drawn in Image Detail.
+    /// An edge drawn in either view.
     Edge {
         /// The stored edge, or `None` for the focused edge item.
         edge: Option<EdgeRef>,
@@ -572,7 +576,7 @@ pub(crate) struct NewVertexTarget {
     pub(crate) grab: Vec2,
 }
 
-/// A vertex of an edge drawn in Image Detail, as a press on it names it.
+/// A vertex of a drawn edge, as a press on it names it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct VertexTarget {
     /// Its index in the edge.
@@ -692,16 +696,10 @@ pub(crate) struct Screen {
 }
 
 impl Screen {
-    /// What `pos` lands on: the indicator first, then a mark, the nearest of
-    /// the topmost measurement's, then a line, topmost first. A mark is tried
-    /// before any line because it sits on a line's end and is the smaller
-    /// target.
-    pub(crate) fn hit(&self, layer: &MeasurementLayer, pos: Pos2) -> Option<Target> {
-        self.hit_mark(layer, pos)
-            .or_else(|| self.hit_line(layer, pos))
-    }
-
-    /// The part of [`Self::hit`] tried first: the indicator, then the marks.
+    /// The indicator where `pos` lands on it, and otherwise the mark it lands
+    /// on, the nearest of the topmost measurement's. Tried before
+    /// [`Self::hit_line`], because a mark sits on a line's end and is the
+    /// smaller target.
     pub(crate) fn hit_mark(&self, layer: &MeasurementLayer, pos: Pos2) -> Option<Target> {
         if self.indicator.as_ref().is_some_and(|i| i.contains(pos)) {
             return Some(Target::Indicator);
@@ -720,7 +718,7 @@ impl Screen {
         None
     }
 
-    /// The part of [`Self::hit`] tried last: the lines.
+    /// The topmost measurement with a line `pos` lands on.
     pub(crate) fn hit_line(&self, layer: &MeasurementLayer, pos: Pos2) -> Option<Target> {
         for m in self.measurements.iter().rev() {
             if let Some([a, b]) = m.line {
@@ -818,6 +816,25 @@ pub(crate) fn mark_radius(drawn: &DrawnMeasurement, side: EndpointSide) -> f32 {
     } else {
         MARK_RADIUS
     }
+}
+
+/// The one of an edge's vertices nearest to a pointer within [`MARK_REACH`],
+/// each given with its index in the edge and its distance in panel points. Of
+/// several at one place, `selected` is taken, and otherwise the last, which is
+/// drawn over the others.
+pub(crate) fn nearest_vertex<T>(
+    vertices: impl Iterator<Item = (T, usize, f32)>,
+    selected: Option<usize>,
+) -> Option<T> {
+    vertices
+        .filter(|(_, _, distance)| *distance <= MARK_REACH)
+        .min_by(|(_, a, a_distance), (_, b, b_distance)| {
+            a_distance
+                .total_cmp(b_distance)
+                .then_with(|| (selected == Some(*b)).cmp(&(selected == Some(*a))))
+                .then_with(|| b.cmp(a))
+        })
+        .map(|(vertex, _, _)| vertex)
 }
 
 /// Draw `text` beside the pointer at `pos`, inside `bounds` and off the
@@ -992,8 +1009,8 @@ pub(crate) fn follow(
     }
 }
 
-/// What a gesture on a drawn measurement, or on an edge in Image Detail, asks
-/// of the app, applied by the dock.
+/// What a gesture on a drawn measurement or edge asks of the app, applied by
+/// the dock.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MeasurementGesture {
     /// A click on a line: select the stored measurement. The focused item is

@@ -4043,6 +4043,11 @@ again after another, and may all name one. Two vertices in different images
 are a valid edge: its one segment joins two places of the scene and is a
 line in neither photograph.
 
+The edge a person marks is a line fixed on the object, the same in every
+photograph that sees it: a table's border, a building's corner, the rim of a base.
+The outline of a rounded surface is not one. It is where one photograph stops
+seeing the surface, so it is a different line of the surface from every camera.
+
 An edge has a variable number of vertices, so the kind is stored as the
 [tracks](#9-tracks) are: flat per-vertex columns and a per-edge count. With
 `N` the number of edges and `V` the total number of vertices, edge `i`'s

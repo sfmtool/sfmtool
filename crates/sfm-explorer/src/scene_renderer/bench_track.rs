@@ -21,7 +21,9 @@
 //! one thing the pass does: they are a render pass of their own into a layer
 //! texture of their own (`MEASUREMENT_TARGET_FORMAT`), which egui paints over
 //! the scene texture, so a translucent colour composites on encoded values,
-//! as egui painted them.
+//! as egui painted them. The edges the 3D view shows
+//! (`viewer_3d::edges::instances`) are drawn in the same way into the same
+//! layer, from a region of their own before the measurements'.
 //!
 //! The selected point's track rays are drawn by the same pass too, out of the
 //! store's first region on the scene target, which `upload/track_rays.rs`
@@ -160,6 +162,24 @@ impl SceneRenderer {
             device,
             queue,
             ProducerId::Measurements,
+            OverlayTarget::MeasurementLayer,
+            instances,
+        );
+    }
+
+    /// Write the pieces of the edges the 3D view draws into their region of the
+    /// overlay ribbon store, under the measurements' on the same layer. Called
+    /// only when they have changed.
+    pub(crate) fn upload_edges(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        instances: &[OverlayInstance],
+    ) {
+        self.overlay_ribbons.write(
+            device,
+            queue,
+            ProducerId::Edges,
             OverlayTarget::MeasurementLayer,
             instances,
         );

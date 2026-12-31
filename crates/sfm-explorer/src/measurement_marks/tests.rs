@@ -311,20 +311,22 @@ fn the_hit_test_takes_marks_before_lines() {
     };
     let top = layer.drawn[4].id.clone();
     assert_eq!(top, DrawnId::Stored(DistanceRef::new(id, 1)));
+    // As both views ask: a mark before any line.
+    let hit = |pos| {
+        let mark = screen.hit_mark(&layer, pos);
+        mark.or_else(|| screen.hit_line(&layer, pos))
+    };
     assert_eq!(
-        screen.hit(&layer, Pos2::new(103.0, 101.0)),
+        hit(Pos2::new(103.0, 101.0)),
         Some(Target::Mark(top.clone(), EndpointSide::A))
     );
     // On the top line, but within a mark's reach of the lower one's B.
     assert_eq!(
-        screen.hit(&layer, Pos2::new(200.0, 100.0)),
+        hit(Pos2::new(200.0, 100.0)),
         Some(Target::Mark(layer.drawn[0].id.clone(), EndpointSide::B))
     );
-    assert_eq!(
-        screen.hit(&layer, Pos2::new(250.0, 103.0)),
-        Some(Target::Line(top))
-    );
-    assert_eq!(screen.hit(&layer, Pos2::new(250.0, 120.0)), None);
+    assert_eq!(hit(Pos2::new(250.0, 103.0)), Some(Target::Line(top)));
+    assert_eq!(hit(Pos2::new(250.0, 120.0)), None);
 }
 
 /// A click on a mark selects its endpoint and a double-click looks through

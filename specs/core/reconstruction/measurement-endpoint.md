@@ -690,7 +690,7 @@ wrong answer from the flagged side is rare by construction: at 23 of the 1123 ve
 the flagged side had a keypoint within 0.75 of its patch's width of the pixel whose
 distance from the camera differs from the true place's by more than one width. That
 no answer with the flag was off by over a width says little about an edge with a patch of another surface on its flagged
-side. A drawn edge follows the visible outline, which can put more or fewer
+side. A drawn edge follows the line on the object, which can put more or fewer
 patches on the right side than a line across the means of a dozen keypoints. The
 breaks are where a reconstruction has patches on both sides, not where it has
 patches on one side only. With the nearest patch taken out more vertices have nothing in reach

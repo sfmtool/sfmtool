@@ -1746,27 +1746,40 @@ fn hud_layer_toggles_are_present_and_checked_once_a_scene_is_loaded() {
     }
 }
 
-/// Clicking a HUD check box turns its layer off.
+/// Clicking a HUD check box switches its option, *Grid* and the two for edges.
 #[test]
 fn toggle_hud_layer_checkbox() {
     let viewer = McpViewer::launch_demo();
     viewer.open_hud();
     let panel = json!({ "panel_name": "viewer_3d" });
-    let grid = viewer.wait_for(
-        panel.clone(),
-        "the Grid check box never appeared",
-        |listing| find_widget(listing, "check_box", "Grid").cloned(),
-    );
-    assert_eq!(grid["toggled"], true, "Grid should start checked: {grid}");
+    for (name, field, at_launch) in [
+        ("Grid", "show_grid", true),
+        ("Show all edges", "show_all_edges", false),
+        (
+            "Edge vertex annotations",
+            "show_edge_vertex_annotations",
+            true,
+        ),
+    ] {
+        let check = viewer.wait_for(
+            panel.clone(),
+            &format!("the {name} check box never appeared"),
+            |listing| find_widget(listing, "check_box", name).cloned(),
+        );
+        assert_eq!(check["toggled"], at_launch, "{name} at launch: {check}");
 
-    let reply = viewer.click(json!({ "widget": grid["widget"] }));
-    assert_eq!(reply["hit"]["name"], "Grid", "{reply}");
+        let reply = viewer.click(json!({ "widget": check["widget"] }));
+        assert_eq!(reply["hit"]["name"], name, "{reply}");
 
-    viewer.wait_for(panel, "Grid is still checked after the click", |listing| {
-        find_widget(listing, "check_box", "Grid")
-            .filter(|grid| grid["toggled"] == false)
-            .map(|_| ())
-    });
+        let unswitched = format!("{name} is as it was after the click");
+        viewer.wait_for(panel.clone(), &unswitched, |listing| {
+            find_widget(listing, "check_box", name)
+                .filter(|check| check["toggled"] == !at_launch)
+                .map(|_| ())
+        });
+        let display = viewer.ok("get_viewer_3d_display", json!({}));
+        assert_eq!(display["viewer_3d_display"][field], !at_launch, "{display}");
+    }
 }
 
 /// The Scene panel reaches a real window: once the demo node is loaded

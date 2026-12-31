@@ -277,7 +277,7 @@ fn a_vertex_row_gives_its_position_and_what_each_side_has() {
         reading_of(&driver, 2),
         [
             "No position: no patch on the left reaches the pixel".to_string(),
-            format!("Without the side flags: {two}, on the right"),
+            format!("Without the flags: a position from {two}, on the right"),
         ]
     );
     assert_eq!(
@@ -306,12 +306,52 @@ fn a_vertex_row_gives_its_position_and_what_each_side_has() {
     driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
     driver.frame(&state, Vec::new());
     driver.frame(&state, Vec::new());
-    for text in [whole, "from ", "which holds the pixel", past] {
+    for text in [
+        whole.to_string(),
+        "\nLeft: (0.2200, ".to_string(),
+        format!("\nFrom {zero}, {past}\nRight: ("),
+        format!("\nFrom {one}, which holds the pixel"),
+    ] {
         assert!(
-            driver.form.paints(text),
+            driver.form.paints(&text),
             "{text:?} in {:?}",
             driver.form.texts
         );
+    }
+}
+
+/// A row is as high as its own lines, five for a vertex with one side flagged
+/// or none in reach and six for one with both, so the space from the last line
+/// of a row to the first of the next is the same between any two rows.
+#[test]
+fn the_space_between_vertex_rows_is_even() {
+    let (mut state, id) = cliff_state();
+    state.select_annotation(edge(id, 0));
+    let mut panel = AnnotationView::new();
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+        ..Default::default()
+    };
+    let texts = crate::test_support::painted_text_rects(&egui::Context::default(), input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| panel.show(ui, &state));
+    });
+    let rows = panel.vertex_rows();
+    assert_eq!(rows.len(), 4);
+    let mut below = Vec::new();
+    let mut lines = Vec::new();
+    for (_, row) in rows {
+        let inside = texts.iter().filter(|t| row.contains(t.rect.center()));
+        let bottoms: Vec<f32> = inside.map(|t| t.rect.bottom()).collect();
+        lines.push(bottoms.len());
+        below.push(row.bottom() - bottoms.into_iter().fold(f32::MIN, f32::max));
+    }
+    assert_eq!(lines, [5, 6, 5, 6]);
+    assert!(
+        below.iter().all(|space| (space - below[0]).abs() < 0.5),
+        "{below:?}"
+    );
+    for pair in rows.windows(2) {
+        assert_eq!(pair[0].1.bottom(), pair[1].1.top());
     }
 }
 

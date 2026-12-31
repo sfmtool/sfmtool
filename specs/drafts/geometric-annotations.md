@@ -45,8 +45,11 @@ in it, by continuing the surface at its nearest texel's height (step 7,
 A vertex is read as a 3D position from the patches on the sides it flags (step 8,
 [§ "An edge's vertex"](../core/reconstruction/measurement-endpoint.md#an-edges-vertex)),
 in core, Python, Annotation View and the MCP tools.
-Nothing else here is built: nothing draws an edge
-in the 3D view, and no tangent is offered from a neighbour in another image.
+The 3D view draws an edge at those positions, with each vertex's tangent and
+flagged sides (step 9,
+[gui/annotation-view.md § "Edges in the 3D view"](../gui/annotation-view.md#edges-in-the-3d-view)).
+Nothing else here is built: no tangent is offered from a neighbour in another image,
+and an edge has no switch when an image is dropped.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
 Annotation View panel and shows annotations and measurements together, and
@@ -724,7 +727,10 @@ places on two curves, and a polyline through them follows neither. The file
 does not say which of these an edge is, and nothing in the format refuses
 such an edge. An outline of a rounded object is true in one photograph only,
 so marking one means placing all of that edge's vertices in that photograph,
-which an image per vertex allows. Whether the viewer says anything to a
+which an image per vertex allows. The maintainer has said since that such an outline
+is a good segmentation boundary and not an actual edge, so it is no use of this kind,
+and a kind of its own may hold it
+(§ "[Two further kinds of annotation](#two-further-kinds-of-annotation)"). Whether the viewer says anything to a
 person who continues an edge into another photograph is part of the editing
 (§ 6). For the same reason nothing may carry a vertex into another view
 through the reconstruction's geometry and treat the result as a mark a
@@ -1044,6 +1050,26 @@ to answer:
   Whether it should do anything more to the reading than the flags do
   would be open then.
 
+### Two further kinds of annotation
+
+A direction given by the maintainer, with nothing built or designed. On 2026-12-31,
+of pictures that showed an edge drawn along the outline of the seoul bull's back: "the
+bull ones are good segmentation boundaries, but not actual edges. We'll probably also want
+to add segmentation boundaries as another annotation later, where the whole boundary is
+in one image. Then we might also want to add segmentation region labels as another
+annotation, where we label a surface by sampling points on it at a specified density
+(i.e. every 1 or 2 cm)."
+
+Both would be further kinds under `annotations/`, beside the distance and the edge.
+
+- **Segmentation boundary**: a boundary that lies whole in one image. Open: whether it is
+  closed, and how it is told from an edge, whose vertices each have an image of their own
+  and which marks a line fixed on the object.
+- **Segmentation region label**: a surface labelled by points sampled on it at a stated
+  density, "every 1 or 2 cm". Open: whether the points are stored as an image and a pixel,
+  as a vertex is, or as places in 3D; that a density in centimetres needs a
+  reconstruction with a physical scale; and what the label is.
+
 ## 3. Each vertex has its own image
 
 **Decided: each vertex of an edge has its own image, and one edge's vertices
@@ -1076,8 +1102,8 @@ What follows from it is this draft's, and each part is in the section named:
   curve in one photograph takes the edge's vertices in that image; each
   largest sequence of consecutive vertices in one image is a curve there
   (§ 5).
-- **An outline of a rounded object** is true in one photograph only, and an
-  edge that marks one keeps its vertices in that photograph (§ 2).
+- **An outline of a rounded object** is true in one photograph only, and is not an
+  edge but a segmentation boundary (§ 2).
 - **An image that is dropped** holds some of an edge's vertices and not
   others, which the measurements' rule does not cover as it stands. Each of
   those vertices is switched to another image that shows the same place,
@@ -1440,7 +1466,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   vertex with neither flag set (§ 2); a person who wants the other side
   alone ticks it first. A command sets the whole edge's flags to those of
   that vertex. The toggles are in Image Detail's toolbar.
-- **The 3D view** (decided: it shows the edge). Proposed, on the model of a
+- **The 3D view** (decided: it shows the edge; built in step 9, and
+  "[What step 9 took](#what-step-9-took)" says what it chose of what follows). Proposed, on the model of a
   measurement there, which "puts a mark, a ring with a dot at its centre, at
   each endpoint that resolves to a finite position, and a line between the
   two where both do", the positions "put through the node's display
@@ -1465,7 +1492,7 @@ edge's default label is, given that a measurement's is `measurement N`.
     in § 8; the measurements keep their readings once per version on the
     node, and the edges would do the same.
 - **The tangents and the flagged sides in the 3D view** (decided: an option
-  of their own shows or hides them, on by default). The draft had left open
+  of their own shows or hides them, on by default; built in step 9). The draft had left open
   whether they are shown in the 3D view at all. The maintainer: "Yes, let's
   add another option to show/hide the tangents as little arrows with
   arrowheads and the flagged sides (default that to on). Maybe call it "Edge
@@ -1534,8 +1561,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   and a change is an Action Log row, `Show all measurements {on|off}` and
   `Show all measurements in Image Detail {on|off}`.
 
-  Both options are built in Image Detail as proposed here (step 5, the drawing
-  half), and neither in the 3D view (step 9).
+  Both options are built as proposed here, in Image Detail (step 5, the drawing
+  half) and in the 3D view (step 9).
 
   Proposed for the edges, on that model: a *Show all edges* checkbox beside
   each of the two, off by default, each view with its own. Off, a view draws
@@ -2072,6 +2099,47 @@ taken however close to the line it lies. A tolerance on the line brings right an
 and wrong ones with them, and the maintainer, shown the figures for both, answered on
 2026-12-31: "Let's keep it strict for now, and see how it fares". Edges drawn by a person
 are what will show that.
+
+### What step 9 took
+
+**Decided by the maintainer:** the 3D view shows edges, with an option that shows or
+hides them as the measurements' does; and a second option, on by default,
+tentatively called *Edge vertex annotations*, shows or hides "the tangents as little
+arrows with arrowheads and the flagged sides", a flagged side as a little surface
+oriented by the patch the 3D position is read from.
+
+**Settled in step 9, each the maintainer's to change:**
+
+- *Where a vertex is.* At its reading's position under its side flags. One with none,
+  or at infinity, is not drawn, and the edge is broken there. An extrapolated position
+  is drawn as any other, as a distance's is; the vertex's row says that it is.
+- *Show all edges* is off by default and does what *Show all measurements* does: the
+  selected edge and the one on the bench are drawn whatever it says.
+- *The arrow* is in the plane of the patch the position is read from, with the
+  tangent carried onto it by the camera's rays half a pixel to each side of the
+  vertex. Where the camera sees that plane at less than 5 degrees it is left out, the
+  bar the bench's plane handles already have.
+- *The flagged sides.* A translucent rectangle beside the arrow's line for each, starting at the
+  vertex, on the patch that side is read from and at that side's own position. A side
+  with no patch in reach has none, and so has one whose plane is seen nearly edge-on,
+  since the direction of the rectangle's side is the carried tangent too.
+- *A measured surface* takes its patch's plane.
+- *The sizes* are in the scene, where § 6 proposed sizes on the screen: the arrow is the
+  patch's half-extent long, and at most a twentieth of the distance from the vertex's
+  camera. An arrow that falls inside its vertex's ring, seen from far away, is not drawn.
+- *Colours, widths, hover and click* are a distance's. Neither the eraser nor the
+  lasso takes an edge.
+
+**Chosen while building it:**
+
+- *Edge vertex annotations covers the edge on the bench.* In Image Detail that edge
+  keeps its arrows whatever the option says, because they are handles. The 3D view has
+  none.
+- *The arrows and rectangles take no press*, so a point under one can still be clicked.
+- *The arrow at the view's edge* that points to a selected distance out of view serves a
+  selected edge too, and a double-click on an edge's row in the Scene tree frames the
+  edge. The row moved no view only because the 3D view drew no edge.
+- *The edges are drawn under the distances*, as in Image Detail.
 
 ### How strict the endpoint rule is
 
@@ -2892,7 +2960,7 @@ What the body does not have, and the step that brings each:
 - *Each vertex's 3D position*, the point it is read on, and a refusal's
   sentence. Built in step 8, in the vertex's row.
 - *Framing the edge in the 3D view* on a double-click of its row, as a
-  measurement's endpoints are framed. It comes with step 9.
+  measurement's endpoints are framed. Built in step 9.
 
 The row for a measurement has a reading and the header a median line; an
 edge has neither, since it states no quantity.
@@ -3222,6 +3290,8 @@ proposes none. That is the one part of question 12 still open.
 - **A type for an edge.** The first version stores the polyline and each
   vertex's tangent and side flags; a type is a possible future addition
   (§ 2).
+- **Segmentation boundaries and segmentation region labels**, two further kinds the
+  maintainer has named (§ "[Two further kinds of annotation](#two-further-kinds-of-annotation)").
 - **A check that a stored tangent agrees with the order of the vertices.**
   Postponed by the maintainer: "We will want some kind of consistency check,
   but let's postpone it until we have real examples of data to work with."
@@ -3308,19 +3378,13 @@ proposes none. That is the one part of question 12 still open.
    placing on; and a small sign, not drawn yet, at a vertex whose neighbour is
    in another image. Open: whether a later vertex's flags carry into another
    image; whether an edge can be reversed; how the
-   tangent and the flags are drawn (built as § 6 proposes); in the 3D view,
-   what is drawn at a vertex with no position
-   (proposed: the polyline is broken there); the option that shows the
-   edges, its label and field name, its default, and whether it serves every
-   kind of annotation; the option that shows the tangents and flagged sides
-   (decided, on by default), its name (*Edge vertex annotations*,
-   tentative), whether Image Detail has it too (built so), how a tangent and
-   a side in
-   the image are carried into the scene (proposed: onto the plane of the
-   patch the position is read from), the small surfaces that show the
-   flagged sides (tentative) and their size, and which patch's normal each
-   takes where both sides are flagged and read different candidates
-   (proposed: its own side's); and the tools. Decided since, as a
+   tangent and the flags are drawn (built as § 6 proposes); whether *Show all
+   edges* serves every kind of annotation; the name of the option *Edge vertex
+   annotations* (tentative); and the tools. Built in step 9 and open to change: what the
+   3D view draws at a vertex with no position (the polyline is broken there), how a
+   tangent and a side in the image are carried into the scene (onto the plane
+   of the patch each is read from), and the small surfaces and their size
+   (§ "[What step 9 took](#what-step-9-took)"). Decided since, as a
    direction: an edge is shown in the panel that shows a measurement,
    renamed Annotation View, and one selection holds either (§ 9). That
    answers "a panel or none", which this question held, and turns "commit
@@ -4371,11 +4435,15 @@ can carry the edges.
    and the small surfaces of the flagged sides, and their fields of
    `get_viewer_3d_display` and `set_viewer_3d_display`. Needs step 8. It
    comes before step 10 so that a vertex's reading can be looked at before
-   a command relies on it. *Waits on:* in question 7, what is drawn at a
-   vertex with no position, how a tangent and a side are carried into the
-   scene and what is drawn where the plane is seen nearly edge-on, the
-   small surfaces and their size, which normal orients them on a measured
-   surface and where the two sides differ, and the second option's name.
+   a command relies on it.
+
+   *Built.* Its text is
+   [gui/annotation-view.md § "Edges in the 3D view"](../gui/annotation-view.md#edges-in-the-3d-view);
+   the code is
+   [`viewer_3d/edges.rs`](../../crates/sfm-explorer/src/viewer_3d/edges.rs) and
+   [`annotations/edge/shape.rs`](../../crates/sfm-explorer/src/annotations/edge/shape.rs).
+   What it chose for the points of question 7 it waited on is under
+   § "[What step 9 took](#what-step-9-took)".
 10. **The switch when an image is dropped.** In the command that drops an
     image, each vertex in it is switched to a view in a kept image, with
     its tangent carried and its flags tested, and dropped where there is
@@ -4585,7 +4653,7 @@ position in its row, and the framing of an edge on a double-click.
   that change a vertex; the crop of a
   vertex and the entry that starts an edge (step 5); its mark in Image Detail,
   which the drawing half of step 5 has added since; a vertex's 3D position
-  (step 8); and the edge in the 3D view (step 9).
+  (step 8); and the edge in the 3D view (step 9), both added since.
   The panel says nothing of what it does not have. The states, the bodies, the
   gestures, the box and the raises are as § 9 proposes. Each point below is
   this step's choice, and stays the maintainer's to change:
