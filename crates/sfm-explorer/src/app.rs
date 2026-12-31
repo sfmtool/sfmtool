@@ -1702,8 +1702,8 @@ fn apply_bench_edit(
 /// and raise Annotation View beside the tree. A distance's finite endpoints
 /// are framed in the 3D view, keeping its orientation
 /// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]); a distance
-/// with none leaves the view where it is, and so does an edge, whose vertices
-/// have no 3D position. A refused put (a busy node) is one failed row, and
+/// with none leaves the view where it is, and so does an edge, which the 3D
+/// view does not draw. A refused put (a busy node) is one failed row, and
 /// nothing is raised or framed.
 ///
 /// Applied by the frame once the dock is back in the state, since the raise is

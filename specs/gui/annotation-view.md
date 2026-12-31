@@ -803,13 +803,14 @@ with core's default options.
   A vertex with no position says so in the warning colour, in a few words (`No
   position: no patch on the left reaches the pixel`), and under it which point
   answers without the flags (`Without the side flags: pt3d_1a2b_9, on the right`).
-  The hover text gives the whole name, the numbers unrounded, each side's position
-  and patch, and the whole sentence of a refusal.
+  The hover text gives the whole name, the pixel and the tangent unrounded, each
+  side's position and patch, and the whole sentence of a refusal.
 
   The readings are taken on the GUI thread the first time a version, or an item's
   value, is asked for, and kept on the node
-  (`SceneNode::edge_readings`, `SceneNode::edge_item_readings`), which the wire
-  shares.
+  (`SceneNode::edge_readings`, `SceneNode::edge_item_readings`). The wire shares
+  them, but for `get_annotation` with `item`, which reads the item's vertices
+  itself, as it does a distance item's endpoints.
 
 **An edge item**, with the **Edit** box ticked, has the same count line
 and rows, read from the item, under:

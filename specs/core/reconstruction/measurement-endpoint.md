@@ -665,13 +665,32 @@ No position read with the flag was off by more than one patch width, where 66 of
 other three. The flag does this mostly by refusing: of the 66, it gave 6 a position
 within one width and refused 60, and it refused 198 more whose position without the
 flag was within one width. Those were read from a patch whose keypoint is across the
-line though its surface is the right one, as one that lies across the break has it, or
-where the line is not where the break is. A refusal names what the rule would have
-answered, so a person can judge it.
+line though its surface is the right one. In 152 of the 198 its square or surface holds
+the pixel, so it lies across the line, and the other 46 were extrapolated to it. The
+keypoint is a median of 0.19 of the patch's projected width past the line, and at most
+half of it in 184. A refusal names what the rule would have answered, so a person can
+judge it.
+
+Counting a patch as on the flagged side also where its keypoint is past the line by up
+to a fraction of its own projected width reads more vertices, and more of them wrongly.
+The rule does not do this:
+
+| Past the line by up to | Read | Over 1 | Of the 198, read |
+|---|---|---|---|
+| 0 (the rule) | 315 | 0 | 0 |
+| 0.05 | 350 | 2 | 33 |
+| 0.125 | 388 | 9 | 64 |
+| 0.25 | 466 | 18 | 134 |
+| 0.5 | 539 | 45 | 185 |
 
 What this does not show: the tangents and flags come from the construction, which knows
 the patch's depth and its neighbours', and not from a person looking at an edge in the
-photograph. A drawn edge follows the visible outline, which can put more or fewer
+photograph. The line is placed to put the patches at the other depth across it, so a
+wrong answer from the flagged side is rare by construction: at 23 of the 1123 vertices
+the flagged side had a keypoint within 0.75 of its patch's width of the pixel whose
+distance from the camera differs from the true place's by more than one width. That
+no answer with the flag was off by over a width says little about an edge with a patch of another surface on its flagged
+side. A drawn edge follows the visible outline, which can put more or fewer
 patches on the right side than a line across the means of a dozen keypoints. The
 breaks are where a reconstruction has patches on both sides, not where it has
 patches on one side only. With the nearest patch taken out more vertices have nothing in reach

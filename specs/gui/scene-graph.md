@@ -956,8 +956,8 @@ gestures are one set for both kinds of row:
   beside the tree, through `show_panel_beside` (G9). It frames a distance's
   finite endpoints in the 3D view, keeping its orientation
   ([annotation-view.md](annotation-view.md) § "The Scene tree's Annotations
-  group"), and moves no view for an edge, since an edge's vertex has no 3D
-  position to frame. The raise is a layout operation, so the response's
+  group"), and moves no view for an edge, whose vertices' positions are shown in
+  Annotation View and not in the 3D view. The raise is a layout operation, so the response's
   `open_annotation` is kept for `SceneGraphPanel::take_annotation_open` and
   `app.rs` applies it once the dock is back in the state
   (`app::apply_annotation_open`), as the Bench rows' double-click is applied
