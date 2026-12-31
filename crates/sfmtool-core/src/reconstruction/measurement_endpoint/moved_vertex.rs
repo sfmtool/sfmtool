@@ -21,11 +21,12 @@ use super::{
     EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
 };
 
-/// How far apart, in widths of the patch, the places a vertex reads before and
-/// after a move may be and still be one place: a quarter of a texel at the patch
-/// resolution 24. With one flag it is there for the pixel's rounding to
-/// `float32`, which a square seen nearly edge-on magnifies. With both it is also
-/// how closely another point the position is then read from has to agree.
+/// How far apart the places a vertex reads before and after a move may be and
+/// still be one place, in widths of the patch it is read from before: a quarter
+/// of a texel at the patch resolution 24. It is how closely another point the
+/// position is then read from has to agree. Read from the same point, the places
+/// differ only by the pixel's rounding to `float32`, which a square seen nearly
+/// edge-on magnifies.
 const SAME_PLACE_PATCH_WIDTHS: f64 = 0.01;
 
 /// How far to each side of the vertex, in pixels of the image it is in, the two
@@ -45,10 +46,9 @@ const PIXEL_STEP: f64 = 0.5;
 /// [`endpoint_views`](super::endpoint_views) offers them. Of those it takes the
 /// one with the smallest viewing angle, a tie going to the lower image index,
 /// among the images that are kept and where the moved vertex, read under its
-/// flags, is at the same place. With one flag it has to be read from the same
-/// point there. With both it may be read from another point, on either side, and
-/// a view where both sides have a position is taken before any where one has
-/// none, whatever the angles; the vertex keeps both flags in each case.
+/// flags, is at the same place, whichever point it is read from there. With both
+/// flags a view where both sides have a position is taken before any where one
+/// has none, whatever the angles, and the vertex keeps both flags in each case.
 ///
 /// The tangent is carried by the mapping that carries the pixel, through the
 /// plane of the patch, and is of unit length again. The two flags are exchanged
@@ -149,7 +149,6 @@ fn moved_vertex(
         .collect();
     // Stable, so two observations of the point in one image stay in track order.
     views.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let both_flags = vertex.surface_left && vertex.surface_right;
     let mut with_one_side = None;
     for (_, image, sighting) in &views {
         let intrinsics = edited.base.image_set.image_intrinsics(*image as usize);
@@ -157,12 +156,14 @@ fn moved_vertex(
             continue;
         };
         let Some(after) = read(&moved) else { continue };
-        if !same_place(from, after.chosen(), &patch)
-            || !(both_flags || after.chosen().point == from.point)
-        {
+        if !same_place(from, after.chosen(), &patch) {
             continue;
         }
-        if !both_flags || EdgeSide::BOTH.iter().all(|&s| after.pick(s).is_some()) {
+        // Every flagged side has a position, as the one side of one flag has.
+        if EdgeSide::BOTH
+            .iter()
+            .all(|&s| after.side(s).is_none_or(Result::is_ok))
+        {
             return Some(moved);
         }
         with_one_side.get_or_insert(moved);
@@ -171,9 +172,10 @@ fn moved_vertex(
 }
 
 /// Whether two readings are of one place: within [`SAME_PLACE_PATCH_WIDTHS`] of
-/// each other in widths of `patch`, which the first is on. Two directions at
-/// infinity are compared as the unit vectors they are, whose patch has its width
-/// on the unit sphere; a direction and a position are two places.
+/// each other in widths of `patch`, the one `a` is read from, whichever point `b`
+/// is read from. Two directions at infinity are compared as the unit vectors they
+/// are, whose patch has its width on the unit sphere; a direction and a position
+/// are two places.
 fn same_place(a: &EndpointCandidate, b: &EndpointCandidate, patch: &OrientedPatch) -> bool {
     let (x, y) = match (a.position, b.position) {
         (EndpointPosition::Finite { position: x }, EndpointPosition::Finite { position: y })

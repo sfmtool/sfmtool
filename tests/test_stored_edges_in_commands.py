@@ -96,7 +96,7 @@ def test_an_image_filter_moves_a_vertex_to_a_kept_image(
 
     kept = apply_transforms(recon, [ExcludeRangeFilter(RangeExpr(str(image + 1)))])
     out = capsys.readouterr().out
-    assert "\n  Edges: 1 of 3 vertices moved to other images\n" in out
+    assert "\n  Edges: 1 of 3 vertices moved to another image\n" in out
     assert (kept.annotation_edge_count, kept.edge_vertex_count) == (1, 3)
     after = kept.resolve_edge_annotations()[0]["vertices"][0]["chosen"]
     np.testing.assert_allclose(after["position"], before["position"], atol=1e-3)

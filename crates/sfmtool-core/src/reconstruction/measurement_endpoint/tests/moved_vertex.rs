@@ -341,20 +341,71 @@ fn a_view_where_both_sides_read_is_preferred() {
     assert_vertex(&moved, &rig.vertex(1, &[LEFT]), 0);
 }
 
-/// A view where another point's patch, nearer the vertex, is read at the same
-/// place in space is not taken.
+/// With one flag the vertex's position may be read from another point's patch in
+/// the new image, where that is within a hundredth of a patch's width of the
+/// place it was, and not where it is farther.
 #[test]
-fn a_view_that_reads_another_point_there_is_not_taken() {
-    let mut points = two_sides(&[0, 1]);
-    points.truncate(1);
-    let mut rig = Rig::level(&points, [-0.3, 0.2, 0.5]);
-    assert!(rig.moved(rig.vertex(0, &[LEFT]), &[1, 2]).is_some());
-    points.push(Pt {
-        images: vec![1, 2],
-        ..pt(ON_LINE[0] - 0.02, ON_LINE[1], 0.0, 0.2)
-    });
-    rig = Rig::level(&points, [-0.3, 0.2, 0.5]);
+fn another_point_is_read_only_at_the_same_place() {
+    let options = MeasurementEndpointOptions::default();
+    // The patches are 0.4 wide: 0, 0.005 and 0.03 of a width behind the first.
+    for (by, taken) in [(0.0, true), (0.002, true), (0.012, false)] {
+        let mut points = two_sides(&[0, 1]);
+        points.truncate(1);
+        points.push(Pt {
+            images: vec![1, 2],
+            ..pt(ON_LINE[0] - 0.02, ON_LINE[1], -by, 0.2)
+        });
+        let rig = Rig::level(&points, [-0.3, 0.2, 0.5]);
+        let value = edited(rig.recon.clone());
+        let read = |vertex: &EdgeVertex| {
+            let read = resolve_edge_vertex(&value, vertex, &options).unwrap();
+            read.chosen().point
+        };
+        let (before, there) = (rig.vertex(0, &[LEFT]), rig.vertex(1, &[LEFT]));
+        assert_eq!([&before, &there].map(read), [0, 1], "test setup");
+        let kept = [false, true, true];
+        let moved = move_edge_vertices(&value, &[before], &kept, &options)[0];
+        assert_eq!(moved.is_some(), taken, "behind by {by}");
+        if let Some(moved) = moved {
+            assert_vertex(&moved, &there, 1);
+        }
+    }
+}
+
+/// With one flag a patch across the line does not count in the new image, though
+/// it is nearest the vertex and at the same place: the patch on the flagged side
+/// is read there, and it is at another place.
+#[test]
+fn a_patch_across_the_line_is_not_read_in_the_new_image() {
+    let options = MeasurementEndpointOptions::default();
+    let across = Pt {
+        images: vec![1],
+        ..pt(ON_LINE[0] + 0.02, ON_LINE[1], 0.0, 0.2)
+    };
+    let behind = Pt {
+        images: vec![1],
+        ..pt(ON_LINE[0] - 0.05, ON_LINE[1], -0.012, 0.2)
+    };
+    let points = [two_sides(&[0, 1]).remove(0), across, behind];
+    let rig = Rig::level(&points, [-0.3, 0.2, 0.5]);
+    let value = edited(rig.recon.clone());
+    let there = rig.vertex(1, &[LEFT]);
+    let read = |vertex: &EdgeVertex| {
+        let read = resolve_edge_vertex(&value, vertex, &options).unwrap();
+        read.chosen().point
+    };
+    assert_eq!(read(&there), 2, "test setup");
+    let both = EdgeVertex {
+        surface_left: true,
+        surface_right: true,
+        ..there
+    };
+    assert_eq!(read(&both), 1, "test setup");
     assert_eq!(rig.moved(rig.vertex(0, &[LEFT]), &[1, 2]), None);
+    // Without the one behind, the vertex's own patch is read there.
+    let rig = Rig::level(&points[..2], [-0.3, 0.2, 0.5]);
+    let moved = rig.moved(rig.vertex(0, &[LEFT]), &[1, 2]).unwrap();
+    assert_vertex(&moved, &there, 0);
 }
 
 /// With both flags the vertex's position may be read from the other side in the

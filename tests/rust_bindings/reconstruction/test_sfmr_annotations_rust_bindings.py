@@ -262,7 +262,11 @@ def test_the_edge_report_of_an_image_subset(seoul_bull_ground_truth_sfmr):
     # one in its corner is on none.
     corner = _changed("vertices_xy", 1, (2.0, 2.0))
     for edges, expected, left in [
-        (_sample_edges(), (1, 0, 0, "edges: 1 of 5 vertices moved to other images"), 5),
+        (
+            _sample_edges(),
+            (1, 0, 0, "edges: 1 of 5 vertices moved to another image"),
+            5,
+        ),
         (corner, (0, 1, 0, "edges: 1 of 5 vertices dropped"), 4),
     ]:
         with_edges = recon.clone_with_changes(annotations={"edge": edges})

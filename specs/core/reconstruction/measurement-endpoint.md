@@ -981,20 +981,26 @@ endpoint"): the other observations of that point, each at the pixel where its
 square holds the same texel. With both flags that is the point of the chosen
 side. A view is taken only if its image is kept and the moved vertex, read there
 under its flags, is at the same place, to within a hundredth of the width of the
-patch it was read from. With one flag it has to be read from the same point too.
+patch it was read from before the move.
 
-With both flags the place is enough: the position may be read there from the
-other side, or from another point on the same side, and one of the two sides may
-have no patch in reach. The vertex keeps both flags, which say where there is a
-surface and not what a photograph's patches show of it. A view where both sides
-have a position is taken before any where one has none, whatever the angles. The
-place is compared with the one before this drop, so a vertex moved by several
-drops, one after another, can end more than a hundredth of a width from where it
-was drawn.
+The place is enough: the position may be read there from another point, whose patch
+can be of another width, and the limit is still measured in the width of the patch
+the vertex was read from in the dropped image. A patch counts only where the vertex's
+flags let it, by the side its keypoint is on in the new image, with no tolerance
+on the line: with one flag a patch across the line is not read there, even one at
+the same place. The place is compared with the one before this drop, so a vertex
+moved by several drops, one after another, can end more than a hundredth of a width
+from where it was drawn.
+
+With both flags the position may also be read from the other side, and one of the
+two sides may have no patch in reach. The vertex keeps both flags, which say where
+there is a surface and not what a photograph's patches show of it. A view where both
+sides have a position is taken before any where one has none, whatever the angles.
 
 Among the views that are otherwise equal, the one with the smallest viewing angle
 is taken, and of equal angles the one with the lower image index, so the answer
-does not depend on the order of the observations or on threads. A place read past
+does not depend on the order of the observations or on threads. A view that reads
+the point the vertex was on is not preferred to one that reads another. A place read past
 a patch's border or on a measured surface has views as an endpoint's does, and so
 has one at infinity.
 
@@ -1017,30 +1023,32 @@ least three images, with the keypoint on a flagged side. Each image was then
 dropped in turn. The position each moved vertex reads in the result was compared
 with the one it read before, in widths of the patch:
 
-| Reconstruction | Flags | Read a position | Moved | Median error | Largest error |
-|---|---|---|---|---|---|
-| `dino_dog_toy_ground_truth_v01` | one | 2040 | 2038 (99.9%) | 7e-7 | 5e-6 |
-| | both | 2040 | 2024 (99.2%) | 7e-7 | 0.0099 |
-| `seoul_bull_sculpture_ground_truth_v02` | one | 2005 | 1984 (99.0%) | 2e-7 | 2e-6 |
-| | both | 2005 | 1959 (97.7%) | 2e-7 | 0.0098 |
-| a tabletop, 62,376 observations | one | 1989 | 1790 (90.0%) | 6e-7 | 2e-5 |
-| | both | 2006 | 1787 (89.1%) | 6e-7 | 0.0100 |
-| a railing, 49,415 observations | one | 2060 | 1858 (90.2%) | 5e-7 | 8e-6 |
-| | both | 2069 | 1857 (89.8%) | 5e-7 | 0.0100 |
+| Reconstruction | Flags | Read a position | Moved | Then read from another point | Median error | Largest error |
+|---|---|---|---|---|---|---|
+| `dino_dog_toy_ground_truth_v01` | one | 2040 | 2038 (99.9%) | 30 | 7e-7 | 0.0099 |
+| | both | 2040 | 2024 (99.2%) | 127 | 7e-7 | 0.0099 |
+| `seoul_bull_sculpture_ground_truth_v02` | one | 2005 | 1984 (99.0%) | 7 | 2e-7 | 0.0095 |
+| | both | 2005 | 1959 (97.7%) | 32 | 2e-7 | 0.0098 |
+| a tabletop, 62,376 observations | one | 1989 | 1858 (93.4%) | 158 | 6e-7 | 0.0099 |
+| | both | 2006 | 1787 (89.1%) | 230 | 6e-7 | 0.0100 |
+| a railing, 49,415 observations | one | 2060 | 1889 (91.7%) | 83 | 5e-7 | 0.0100 |
+| | both | 2069 | 1857 (89.8%) | 143 | 5e-7 | 0.0100 |
 
-The error is small because the pixel is worked out from the place, and a view
-that reads another place is not taken. The largest errors with both flags, up to
-the hundredth of a width allowed, are of vertices read from another point after
-the move, on either side. The table shows that the vertex stays on the
-reconstruction's own surface. It does not show that the pixel is on the same
-mark of the object in the second photograph: that depends on how well the patch,
-the poses and the keypoints fit, and no photograph is read. One measure of that is
-how far the moved pixel is from the plain projection of the position into the
-new image, which does not use the keypoint there: a median of 0.1 pixels on the
-two test reconstructions and 0.4 to 0.5 on the other two. The vertices were also
-not drawn by a person on real edges, where fewer patches lie on the flagged
-side, and no tangent was compared. The tests compare tangents, with a line in
-space.
+The error is small because the pixel is worked out from the place, and a view that
+reads another place is not taken. The largest errors, up to the hundredth of a
+width allowed, are of vertices read from another point after the move, whose
+median error is 0.005 to 0.006 widths; read from the same point, the largest with
+one flag is 2e-5. Of the 278 read from another point with one flag, 179 also had a
+view that reads the same point, at a larger viewing angle. The table shows that
+the vertex stays on the reconstruction's own surface. It does not show that the
+pixel is on the same mark of the object in the second photograph: that depends on
+how well the patch, the poses and the keypoints fit, and no photograph is read.
+One measure of that is how far the moved pixel is from the plain projection of the
+position into the new image, which does not use the keypoint there: a median of
+0.1 pixels on the two test reconstructions and 0.4 to 0.5 on the other two. The
+vertices were also not drawn by a person on real edges, where fewer patches lie on
+the flagged side, and no tangent was compared. The tests compare tangents, with a
+line in space.
 
 **Vertices with a patch on both sides.** These moved, beside those that would
 have moved with the chosen side's flag alone:
@@ -1049,21 +1057,23 @@ have moved with the chosen side's flag alone:
 |---|---|---|---|---|
 | `dino_dog_toy_ground_truth_v01` | 1182 | 1173 (99.2%) | 5 | 1181 (99.9%) |
 | `seoul_bull_sculpture_ground_truth_v02` | 771 | 755 (97.9%) | 30 | 765 (99.2%) |
-| the tabletop | 1288 | 1148 (89.1%) | 115 | 1167 (90.6%) |
-| the railing | 1308 | 1179 (90.1%) | 113 | 1220 (93.3%) |
+| the tabletop | 1288 | 1148 (89.1%) | 115 | 1211 (94.0%) |
+| the railing | 1308 | 1179 (90.1%) | 113 | 1240 (94.8%) |
 
-Of the vertices that one flag moves, 8, 12, 65 and 61, in the table's order, do not
-move with both. In the view that the one flag takes, their position is read from
-the other side at another place, which can be a surface far behind the edge. Those
-stay refused, since the vertex would be put there. Another 0, 2, 46 and 20 move
-only with both flags, read from another point. A vertex that one side reads after
-the move has lost the other side's reading and the distance between the two in its
-new image.
+Of the vertices that one flag moves, 8, 12, 67 and 62, in the table's order, do
+not move with both. In the view that the one flag takes, their position is read
+from the other side at another place, which can be a surface far behind the edge.
+Those stay refused, since the vertex would be put there. Another 0, 2, 4 and 1
+move only with both flags: their position is then read from the other side, which
+one flag leaves out. A vertex that one side reads after the move has lost the other
+side's reading and the distance between the two in its new image.
 
 About 1,430 of these vertices were also followed through a chain of drops, the
 image each was in dropped again and again until it had nowhere to go. 47 of them were
 at some time more than a hundredth of a width from where they began, and the
-farthest was 0.04 widths away, in a chain of 44 drops.
+farthest was 0.04 widths away, in a chain of 44 drops. Of the 7,769 vertices of the
+first table that moved with one flag, followed the same way, 45 were at some time
+that far, and the farthest was 0.027 widths away.
 
 **Cost of a call.** One pass over the reconstruction gathers the observations of
 every image, whatever the number of vertices, and none is made where every
@@ -1221,10 +1231,10 @@ on synthetic reconstructions of two posed cameras and a few patches:
 - A vertex moved to another image is where a line in space projects there, with
   the line's direction and its flags, for one flag and both, for a camera rolled
   upside down, a mirrored one, whose flags are exchanged, and one with lens
-  distortion; the view with the smallest angle is taken; with one flag one that
-  reads another point is not; with both flags one where both sides read is taken
-  before one where one does, and the other side is read within a hundredth of a
-  width and no farther; a
+  distortion; the view with the smallest angle is taken; with one flag another
+  point, and with both the other side, is read within a hundredth of a width and no
+  farther; with one flag a patch across the line is not read in the new image; with
+  both a view where both sides read is taken before one where one does; a
   vertex with no other view, no position or no patch frames is dropped; an edge
   across several dropped images keeps what moves and goes whole with one vertex
   left; places past a border, on a measured surface and at infinity move too

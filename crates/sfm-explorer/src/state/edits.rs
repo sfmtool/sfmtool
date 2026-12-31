@@ -449,7 +449,12 @@ fn image_deletion_text(stored: Option<String>, deletion: &ImageDeletion) -> Stri
     let mut clauses = Vec::new();
     let mut on_bench = Vec::new();
     if deletion.vertices_moved > 0 {
-        on_bench.push((deletion.vertices_moved, "moved", " to other images"));
+        let to = plural(
+            deletion.vertices_moved,
+            " to another image",
+            " to other images",
+        );
+        on_bench.push((deletion.vertices_moved, "moved", to));
     }
     if deletion.vertices_dropped > 0 {
         on_bench.push((deletion.vertices_dropped, "removed", ""));

@@ -1925,6 +1925,11 @@ rewritten for this change.
 panel gui shows the alternatives, the code for finding them is there), and drop if none
 available."
 
+**Decided by the maintainer since:** with one flag, as with both, a view is taken
+where the vertex reads the same place, also from another point. The side rule stays
+strict in the new image, so with one flag a patch across the line is not read there:
+"Let's keep it strict for now, and see how it fares".
+
 **Settled in step 10, each the maintainer's to change:**
 
 - *What is dropped* is the vertex. The others keep their order. An edge left
@@ -1932,19 +1937,22 @@ available."
   whole, and a vertex that had moved goes with it and counts as dropped.
 - *The view taken* is one of the views of the point the vertex is read from, in
   a kept image where the moved pixel reads, under the same flags, the same
-  place, and with one flag from the same point. Of those it is the one with the
-  smallest viewing angle, and of equal angles the one with the lower image index.
-  "The same place" is within a hundredth of the patch's width.
+  place, whichever point the position is then taken from. Of those it is the one
+  with the smallest viewing angle, and of equal angles the one with the lower image
+  index. "The same place" is within a hundredth of the width of the patch the
+  vertex was read from before the move. The first form of the rule asked with one
+  flag for the same point too, which refused 68 of 1989 vertices on a larger
+  reconstruction with measured surfaces and 31 of 2060 on another, and none on two
+  test reconstructions.
 - *With both flags* the point is the one the vertex's one position is on. A view
-  counts wherever the vertex reads the same place, whichever side or point the
-  position is then taken from, and also where only one side has a patch in reach. The
-  vertex keeps both flags. A view where both sides read is taken before any where
-  one does, whatever the angle. A view that reads another place stays refused.
+  counts whichever side the position is then taken from, and also where only one
+  side has a patch in reach. The vertex keeps both flags. A view where both sides
+  read is taken before any where one does, whatever the angle. A view that reads another place stays refused.
   This is the second form of the rule. The first asked for the same side and for a
   patch on each side that had one, and left out views that show the right place:
   of the vertices with a patch on both sides it moved 93% and 99% on two test
   reconstructions and 72% on a larger one with measured surfaces, where the
-  rule moves 98%, 99% and 89%, and the chosen side's flag alone 99%, 100% and 91%.
+  rule moves 98%, 99% and 89%, and the chosen side's flag alone 99%, 100% and 94%.
 - *A vertex with no position* in its image is dropped.
 - *The tangent* is carried by the mapping that carries the pixel, through the
   plane of the patch the reading took, by the cameras' own rays, and made a unit

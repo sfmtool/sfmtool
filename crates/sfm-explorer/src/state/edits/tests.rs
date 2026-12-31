@@ -4154,3 +4154,18 @@ fn an_adjusted_solve_keeps_every_point_and_its_medians_are_over_all_of_them() {
         "the one solve did not move the poses: {moved}"
     );
 }
+
+/// The clause of the vertices moved on the bench, for one and for several.
+#[test]
+fn a_deletion_names_the_images_its_vertices_moved_to() {
+    for (vertices_moved, expected) in [
+        (1, "; edges on the bench: 1 vertex moved to another image"),
+        (2, "; edges on the bench: 2 vertices moved to other images"),
+    ] {
+        let deletion = sfmtool_core::bench::ImageDeletion {
+            vertices_moved,
+            ..Default::default()
+        };
+        assert_eq!(super::image_deletion_text(None, &deletion), expected);
+    }
+}
