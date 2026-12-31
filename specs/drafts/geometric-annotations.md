@@ -147,9 +147,11 @@ merged the draft and asked for it to be implemented as stacked pull
 requests; § "[Step plan](#step-plan)" proposes their order and names the
 open questions each step waits on. Proposed and not decided: the other
 names here, the section's and the kind's included, and how the tangents and
-the flags are stored, set, drawn and read. Settled when step 10 was built, and
-the maintainer's to change: how a vertex is switched to another image, and that
-a vertex with no other image is dropped by itself (§ "[What step 10
+the flags are stored, set, drawn and read. Decided by the maintainer on 2026-12-31:
+a vertex moves to an image where it reads the same place, also from another point,
+with the side rule kept strict there for now. Settled when step 10 was built, and the
+maintainer's to change: the rest of how a vertex is switched to another image, and
+that a vertex with no other image is dropped by itself (§ "[What step 10
 took](#what-step-10-took)"). Open: what a new edge's first vertex has for flags;
 how a file says where there is no edge; what reads the edges in the first
 version; the editing steps and the viewer's part; and the format version the
@@ -1925,12 +1927,12 @@ rewritten for this change.
 panel gui shows the alternatives, the code for finding them is there), and drop if none
 available."
 
-**Decided by the maintainer since:** with one flag, as with both, a view is taken
-where the vertex reads the same place, also from another point. The side rule stays
-strict in the new image, so with one flag a patch across the line is not read there:
-"Let's keep it strict for now, and see how it fares".
+**Decided by the maintainer on 2026-12-31:** with one flag, as with both, a view is
+taken where the vertex reads the same place, also from another point. The side rule
+stays strict in the new image, so with one flag a patch across the line is not read
+there: "Let's keep it strict for now, and see how it fares".
 
-**Settled in step 10, each the maintainer's to change:**
+**Settled in step 10, each the maintainer's to change but for that decision:**
 
 - *What is dropped* is the vertex. The others keep their order. An edge left
   with fewer than two vertices, the least a stored edge may have, is dropped
@@ -1947,12 +1949,13 @@ strict in the new image, so with one flag a patch across the line is not read th
 - *With both flags* the point is the one the vertex's one position is on. A view
   counts whichever side the position is then taken from, and also where only one
   side has a patch in reach. The vertex keeps both flags. A view where both sides
-  read is taken before any where one does, whatever the angle. A view that reads another place stays refused.
-  This is the second form of the rule. The first asked for the same side and for a
-  patch on each side that had one, and left out views that show the right place:
-  of the vertices with a patch on both sides it moved 93% and 99% on two test
-  reconstructions and 72% on a larger one with measured surfaces, where the
-  rule moves 98%, 99% and 89%, and the chosen side's flag alone 99%, 100% and 94%.
+  read is taken before any where one does, whatever the angle. A view that reads
+  another place stays refused. This is the second form of the rule. The first asked
+  for the same side and for a patch on each side that had one, and left out views
+  that show the right place: of the vertices with a patch on both sides it moved 93%
+  and 99% on two test reconstructions and 72% on a larger one with measured
+  surfaces, where the rule moves 98%, 99% and 89%, and the chosen side's flag alone
+  99%, 100% and 94%.
 - *A vertex with no position* in its image is dropped.
 - *The tangent* is carried by the mapping that carries the pixel, through the
   plane of the patch the reading took, by the cameras' own rays, and made a unit

@@ -370,6 +370,18 @@ fn another_point_is_read_only_at_the_same_place() {
             assert_vertex(&moved, &there, 1);
         }
     }
+
+    // A view that reads the vertex's own point is not taken before a view with a
+    // smaller angle that reads the other.
+    let mut points = two_sides(&[0, 1, 2]);
+    points.truncate(1);
+    points.push(Pt {
+        images: vec![1],
+        ..pt(ON_LINE[0] - 0.02, ON_LINE[1], 0.0, 0.2)
+    });
+    let rig = Rig::level(&points, [-0.3, 0.2, 0.5]);
+    let moved = rig.moved(rig.vertex(0, &[LEFT]), &[1, 2]).unwrap();
+    assert_vertex(&moved, &rig.vertex(1, &[LEFT]), 0);
 }
 
 /// With one flag a patch across the line does not count in the new image, though

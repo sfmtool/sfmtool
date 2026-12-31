@@ -984,13 +984,11 @@ under its flags, is at the same place, to within a hundredth of the width of the
 patch it was read from before the move.
 
 The place is enough: the position may be read there from another point, whose patch
-can be of another width, and the limit is still measured in the width of the patch
-the vertex was read from in the dropped image. A patch counts only where the vertex's
-flags let it, by the side its keypoint is on in the new image, with no tolerance
-on the line: with one flag a patch across the line is not read there, even one at
-the same place. The place is compared with the one before this drop, so a vertex
-moved by several drops, one after another, can end more than a hundredth of a width
-from where it was drawn.
+can be of another width. A patch counts only where the vertex's flags let it, by the
+side its keypoint is on in the new image, with no tolerance on the line: with one
+flag a patch across the line is not read there, even one at the same place. The
+place is compared with the one before this drop, so a vertex moved by several drops,
+one after another, can end more than a hundredth of a width from where it was drawn.
 
 With both flags the position may also be read from the other side, and one of the
 two sides may have no patch in reach. The vertex keeps both flags, which say where
@@ -1000,9 +998,9 @@ sides have a position is taken before any where one has none, whatever the angle
 Among the views that are otherwise equal, the one with the smallest viewing angle
 is taken, and of equal angles the one with the lower image index, so the answer
 does not depend on the order of the observations or on threads. A view that reads
-the point the vertex was on is not preferred to one that reads another. A place read past
-a patch's border or on a measured surface has views as an endpoint's does, and so
-has one at infinity.
+the point the vertex was on is not preferred to one that reads another. A place read
+past a patch's border or on a measured surface has views as an endpoint's does, and
+so has one at infinity.
 
 **The tangent and the flags.** The tangent is carried by the mapping that carries
 the pixel. The rays half a pixel before and after the vertex along its tangent
