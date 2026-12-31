@@ -29,11 +29,13 @@ makes every other step here on an item, with the offered tangent read, over
 MCP ([`../../gui/bench.md`](../../gui/bench.md#annotation-items)). Its Image
 Detail panel draws an edge on the photograph, and has gestures and controls
 there that move a vertex, turn its tangent, set the side flags and remove a
-vertex
+vertex, start an edge and add vertices to it
 ([`../../gui/annotation-view.md`](../../gui/annotation-view.md#drawing-edges));
-its Annotation View has a field for the label. No gesture starts an edge, adds
-a vertex or reverses an edge. The gestures that start an edge and add a vertex,
-the drawing in the 3D view, and the reading of a vertex as a 3D position are in
+its Annotation View has a field for the label and shows the 3D position each
+vertex reads
+([`../reconstruction/measurement-endpoint.md`](../reconstruction/measurement-endpoint.md#an-edges-vertex)).
+No gesture reverses an edge. The drawing in the 3D view and a tangent offered from
+a neighbour in another image are in
 [`../../drafts/geometric-annotations.md`](../../drafts/geometric-annotations.md),
 whose step plan this spec is step 3 of.
 

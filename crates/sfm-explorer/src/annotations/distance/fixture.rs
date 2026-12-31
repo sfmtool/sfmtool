@@ -75,7 +75,7 @@ fn pinhole() -> CameraIntrinsics {
 }
 
 /// Where the homogeneous point `(xyz, w)` lands in image `i`.
-fn project(recon: &SfmrReconstruction, i: usize, xyz: Vector3<f64>, w: f64) -> [f32; 2] {
+pub(crate) fn project(recon: &SfmrReconstruction, i: usize, xyz: Vector3<f64>, w: f64) -> [f32; 2] {
     let image = &recon.image_set.images[i];
     let local = image.quaternion_wxyz * xyz + image.translation_xyz * w;
     let (x, y) = recon.image_set.cameras[0]

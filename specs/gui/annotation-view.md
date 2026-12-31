@@ -772,8 +772,10 @@ double-click enters camera view toward it, as for a stored row.
 
 [annotation_view/edge.rs](../../crates/sfm-explorer/src/annotation_view/edge.rs)
 draws an edge, stored or on the bench. An edge states no quantity, so it has no
-reading, no result and no median line, and what the panel shows of a vertex is
-what the file stores.
+result and no median line. Of each vertex the panel shows what the file stores
+and the 3D position read from it under its side flags
+([measurement-endpoint.md § "An edge's vertex"](../core/reconstruction/measurement-endpoint.md#an-edges-vertex)),
+with core's default options.
 
 **A stored edge** is read-only:
 
@@ -782,13 +784,33 @@ what the file stores.
   only white space.
 - **The count line**: `3 vertices in 2 images`, as the Scene tree's row has it
   (`annotations::edge::count_text`).
-- **One row per vertex**, in the edge's order, of three lines: its index and
+- **One row per vertex**, in the edge's order. Its first three lines are its index and
   its image's name (`Vertex 0  IMG_0004.jpg`); its pixel and its tangent
   (`(412.3, 230.5)  tangent (0.600, 0.800)`), the edge's unit direction there
   pointing the way the vertex index increases; and on which sides of the edge
   there is a surface, in words (`surface on the left`, `surface on the right`,
-  `surface on the left and right`; `annotations::edge::sides_words`). Its hover text
-  gives the whole name and the numbers unrounded.
+  `surface on the left and right`; `annotations::edge::sides_words`). Under them
+  is what the vertex reads (`annotations::edge::reading::reading_lines`):
+  - its position in the file's unit (`Position: (0.2200, 0.000, 0.000) m`), or its
+    direction for one at infinity;
+  - the point whose patch that is on, and how far past the patch's edge where it was
+    extrapolated (`From pt3d_1a2b_17, 0.052 patch widths past the patch's border`),
+    with the side where both are flagged (`From pt3d_1a2b_17 on the right`);
+  - with both sides flagged, what the other side has: how far its position is from
+    the vertex's and its point (`Left: 1.01 m away, pt3d_1a2b_4`), `Left: at
+    infinity, …`, or why it has none (`Left: no patch reaches the pixel`).
+
+  A vertex with no position says so in the warning colour, in a few words (`No
+  position: no patch on the left reaches the pixel`), and under it which point
+  answers without the flags (`Without the side flags: pt3d_1a2b_9, on the right`).
+  The hover text gives the whole name, the pixel and the tangent unrounded, each
+  side's position and patch, and the whole sentence of a refusal.
+
+  The readings are taken on the GUI thread the first time a version, or an item's
+  value, is asked for, and kept on the node
+  (`SceneNode::edge_readings`, `SceneNode::edge_item_readings`). The wire shares
+  them, but for `get_annotation` with `item`, which reads the item's vertices
+  itself, as it does a distance item's endpoints.
 
 **An edge item**, with the **Edit** box ticked, has the same count line
 and rows, read from the item, under:
@@ -843,7 +865,8 @@ under the same rules. The whole row is the target.
 A vertex whose image index is past the image set, which only a value built by
 hand holds, is drawn as `image #99` and takes no gesture.
 
-**The rows' cost.** Each row is the same height, and only the rows the panel
+**The rows' cost.** Each row of an edge is the same height, of five lines, or six where
+any of its vertices has both sides flagged, and only the rows the panel
 shows are laid out, drawn and tested against the pointer, however many
 vertices the edge has. The rows are placed by
 hand inside the panel's one vertical scroll area rather than with
@@ -2089,6 +2112,9 @@ at-infinity case is covered by the Rust tests.
   toolbar, origin line and own label in its field, its rows following a step on
   the item
   while the stored edge's stay, and its label on the bench changed by a rename;
+  each row's position, patch and distance past its border, what the other side has,
+  and why there is no position, on an edge along a cliff, and an item's following a
+  step on its flags;
   the Auto-Commit box ticked with no *Commit*, a click on it asking for each
   change, its hover texts, and *Commit* shown with it cleared; an item of one
   vertex with *Commit* greyed in the commit's own sentence and the line in the

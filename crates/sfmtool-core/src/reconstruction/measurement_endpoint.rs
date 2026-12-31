@@ -37,6 +37,10 @@
 //! the endpoint can move to without moving on the surface. [`texel_pixel`]
 //! runs it for one observation and one texel.
 //!
+//! [`resolve_edge_vertex`] reads the vertex of an edge, which says on which
+//! sides of the edge there is a surface: the same rule, run on the observations
+//! of one side at a time.
+//!
 //! `specs/core/reconstruction/measurement-endpoint.md` is the design.
 
 use nalgebra::{Matrix3, Point3, Vector3};
@@ -53,6 +57,12 @@ use crate::PatchSurfaceStatus;
 use crate::RotQuaternion;
 
 mod continued_surface;
+mod edge_vertex;
+
+pub use edge_vertex::{
+    resolve_edge_annotations, resolve_edge_vertex, resolve_edge_vertices, EdgeSide,
+    EdgeVertexRefusal, EdgeVertexResolution, NoPatchOnFlaggedSides, UnrestrictedResolution,
+};
 
 use continued_surface::{continue_surface, least_past_border, Photograph};
 

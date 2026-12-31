@@ -247,3 +247,59 @@ def test_the_views_of_a_keypoint_are_the_other_keypoints_of_its_track(recon):
 def test_the_views_refuse_as_the_resolver_does(recon):
     with pytest.raises(ValueError, match="place the endpoint inside the image"):
         recon.measurement_endpoint_views(0, (-1.0, 10.0))
+
+
+def test_an_edge_vertex_reads_the_patches_of_its_flagged_side(recon):
+    """At a pixel just left of a keypoint, on an edge that runs up the image,
+    the keypoint's point answers for the right side, and a stored edge's
+    vertices read as they do one by one."""
+    up = (0.0, -1.0)
+    # The first row whose own point answers there without flags.
+    for j in _finite_rows(recon, 10):
+        image = int(recon.track_image_indexes[j])
+        point = int(recon.track_point_indexes[j])
+        x, y = (float(v) for v in recon.keypoints_xy[j])
+        xy = (x - 0.25, y)
+        alone = recon.resolve_measurement_endpoint(image, xy)
+        if alone["candidates"][alone["chosen"]]["point"] == point:
+            break
+
+    def read(left, right, tangent=up):
+        return recon.resolve_edge_vertex(
+            image, xy, tangent, surface_left=left, surface_right=right
+        )
+
+    right = read(False, True)
+    assert right["chosen_side"] == "right"
+    assert right["chosen"]["point"] == point
+    assert right["left"] is None
+    assert right["refusals"] == {"left": None, "right": None}
+    assert right["distance_between_sides"] is None
+    chosen = right["right"]["candidates"][right["right"]["chosen"]]
+    assert chosen == right["chosen"]
+    # Down the image the same side is the left, at any length of the tangent.
+    down = read(True, False, (0.0, 2.0))
+    assert down["chosen_side"] == "left"
+    assert down["chosen"] == right["chosen"]
+
+    with pytest.raises(ValueError, match="flag at least one"):
+        read(False, False)
+    with pytest.raises(ValueError, match="is not a direction"):
+        read(True, True, (0.0, 0.0))
+
+    # Limited to the squares that hold the pixel, a corner of the image has none.
+    edge = {
+        "vertex_counts": np.array([2], dtype=np.uint32),
+        "image_indexes": np.array([image, image], dtype=np.uint32),
+        "vertices_xy": np.array([xy, [0.5, 0.5]], dtype=np.float32),
+        "vertex_tangents_xy": np.array([up, up], dtype=np.float32),
+        "vertex_sides_left_right": np.array([[0, 1], [1, 0]], dtype=np.uint8),
+        "labels": ["rim"],
+    }
+    stored = recon.clone_with_changes(annotations={"edge": edge})
+    (row,) = stored.resolve_edge_annotations(max_past_border_patch_widths=0.0)
+    assert row["vertices"][0]["chosen"]["point"] == point
+    assert row["vertices"][1] is None
+    assert row["refusals"][0] is None
+    assert "no patch on the left of the edge reaches the pixel" in row["refusals"][1]
+    assert recon.resolve_edge_annotations() == []

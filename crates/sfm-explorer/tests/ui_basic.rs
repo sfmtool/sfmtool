@@ -3266,8 +3266,19 @@ fn the_scene_tree_lists_the_stored_edges_and_a_click_selects_one() {
         "get_annotation",
         json!({ "reconstruction_label": label, "annotation_kind": "edge", "annotation_index": 0 }),
     );
+    // Both sides are flagged, and each has a patch at the pixel.
+    let mut vertex = one["vertices"][2].clone();
+    let fields = vertex.as_object_mut().expect("a vertex");
+    let reading = ["position_unit", "resolution", "refusal"].map(|name| fields.remove(name));
+    let [Some(unit), Some(resolution), Some(refusal)] = reading else {
+        panic!("a vertex with no reading: {one}");
+    };
+    assert_eq!((unit, refusal), (json!("m"), Value::Null), "{one}");
+    for side in ["left", "right"] {
+        assert!(resolution[side]["resolution"].is_object(), "{one}");
+    }
     assert_eq!(
-        one["vertices"][2],
+        vertex,
         json!({
             "vertex": 2,
             "camera_image": 1,

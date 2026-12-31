@@ -51,6 +51,24 @@ fn get_scene_counts_each_kind_of_annotation() {
     );
 }
 
+/// The `refusal` of a vertex flagged on the right alone where no patch in its
+/// image reaches the pixel.
+fn nothing_on_the_right() -> Value {
+    json!({
+        "sentence": "no patch on the right of the edge reaches the pixel; check the vertex's \
+                     tangent and sides, or use Create Track Here on the flagged side",
+        "short": "no patch on the right reaches the pixel",
+        "left": null,
+        "right": {
+            "sentence": "no patch reaches the pixel; use Create Track Here at the pixel to build \
+                         a track observed there",
+            "short": "no patch reaches the pixel",
+            "nearest": null,
+        },
+        "unrestricted": null,
+    })
+}
+
 /// `list_annotations` gives each edge the row the Scene tree draws, with its
 /// handle, its counts and where its vertices are, and an empty list for a reconstruction that stores
 /// no annotations.
@@ -74,9 +92,9 @@ fn list_annotations_gives_each_row() {
                 "vertex_count": 3,
                 "camera_image_count": 3,
                 "vertices": [
-                    { "vertex": 0, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [10.0, 20.0] },
-                    { "vertex": 1, "camera_image": 1, "camera_image_name": "image_001.jpg", "pixel": [11.0, 20.0] },
-                    { "vertex": 2, "camera_image": 3, "camera_image_name": "image_003.jpg", "pixel": [12.0, 20.0] },
+                    { "vertex": 0, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [10.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
+                    { "vertex": 1, "camera_image": 1, "camera_image_name": "image_001.jpg", "pixel": [11.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
+                    { "vertex": 2, "camera_image": 3, "camera_image_name": "image_003.jpg", "pixel": [12.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
                 ],
             },
             {
@@ -87,8 +105,8 @@ fn list_annotations_gives_each_row() {
                 "vertex_count": 2,
                 "camera_image_count": 2,
                 "vertices": [
-                    { "vertex": 0, "camera_image": 1, "camera_image_name": "image_001.jpg", "pixel": [13.0, 20.0] },
-                    { "vertex": 1, "camera_image": 2, "camera_image_name": "image_002.jpg", "pixel": [14.0, 20.0] },
+                    { "vertex": 0, "camera_image": 1, "camera_image_name": "image_001.jpg", "pixel": [13.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
+                    { "vertex": 1, "camera_image": 2, "camera_image_name": "image_002.jpg", "pixel": [14.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
                 ],
             },
             {
@@ -99,9 +117,9 @@ fn list_annotations_gives_each_row() {
                 "vertex_count": 3,
                 "camera_image_count": 2,
                 "vertices": [
-                    { "vertex": 0, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [15.0, 20.0] },
-                    { "vertex": 1, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [16.0, 20.0] },
-                    { "vertex": 2, "camera_image": 2, "camera_image_name": "image_002.jpg", "pixel": [17.0, 20.0] },
+                    { "vertex": 0, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [15.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
+                    { "vertex": 1, "camera_image": 0, "camera_image_name": "image_000.jpg", "pixel": [16.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
+                    { "vertex": 2, "camera_image": 2, "camera_image_name": "image_002.jpg", "pixel": [17.0, 20.0], "resolved": false, "past_border_patch_widths": null, "extrapolated_from": null },
                 ],
             },
         ])
@@ -120,8 +138,8 @@ fn list_annotations_gives_each_row() {
 }
 
 /// `get_annotation` gives an edge's label and, per vertex, the image, the
-/// pixel, the tangent and the two side flags as the file stores them, and no
-/// position.
+/// pixel, the tangent and the two side flags as the file stores them, and why
+/// it has no position in a reconstruction that stores no patches.
 #[test]
 fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
     let (mut state, _, mut viewer) = edged();
@@ -134,6 +152,14 @@ fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
     assert_eq!(one["annotation_index"], 1);
     assert_eq!(one["label"], "sill");
     assert_eq!(one["row_text"], "Edge #1  sill  2 vertices in 2 images");
+    let refusal = json!({
+        "sentence": sfmtool_core::reconstruction::measurement_endpoint::EndpointRefusal
+            ::NoPatchFrames.to_string(),
+        "short": "no patch frames",
+        "left": null,
+        "right": null,
+        "unrestricted": null,
+    });
     assert_eq!(
         one["vertices"],
         json!([
@@ -145,6 +171,9 @@ fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
                 "tangent": SLANTED,
                 "surface_left": false,
                 "surface_right": true,
+                "position_unit": null,
+                "resolution": null,
+                "refusal": refusal,
             },
             {
                 "vertex": 1,
@@ -154,6 +183,9 @@ fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
                 "tangent": SLANTED,
                 "surface_left": false,
                 "surface_right": true,
+                "position_unit": null,
+                "resolution": null,
+                "refusal": refusal,
             },
         ])
     );
@@ -180,12 +212,6 @@ fn get_annotation_gives_each_vertex_as_the_file_stores_it() {
         })
         .collect();
     assert_eq!(sides, [(true, false), (true, false), (true, true)]);
-    assert!(
-        vertices
-            .iter()
-            .all(|v| v.get("position").is_none() && v.get("resolution").is_none()),
-        "{ridge}"
-    );
 }
 
 /// A call the tools cannot answer is refused with a sentence, never a panic:
@@ -526,6 +552,9 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
                 "tangent": SLANTED,
                 "surface_left": false,
                 "surface_right": true,
+                "position_unit": null,
+                "resolution": null,
+                "refusal": nothing_on_the_right(),
                 "offered_tangent": no_offer,
             },
             {
@@ -536,6 +565,9 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
                 "tangent": SLANTED,
                 "surface_left": false,
                 "surface_right": true,
+                "position_unit": null,
+                "resolution": null,
+                "refusal": nothing_on_the_right(),
                 "offered_tangent": no_offer,
             },
         ])
@@ -621,6 +653,9 @@ fn a_new_edge_is_started_listed_and_not_yet_committable() {
             "tangent": [0.6f32, 0.8f32],
             "surface_left": false,
             "surface_right": true,
+            "position_unit": null,
+            "resolution": null,
+            "refusal": nothing_on_the_right(),
             "offered_tangent": { "tangent": null, "from": null, "reason": NO_NEIGHBOUR },
         }])
     );

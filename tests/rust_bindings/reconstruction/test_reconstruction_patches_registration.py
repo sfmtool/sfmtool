@@ -71,12 +71,14 @@ def test_image_table_edits_are_on_the_reconstruction():
 
 
 def test_measurement_endpoint_methods_are_on_the_reconstruction():
-    """Resolving measurement endpoints, and the scale the resolved distance
+    """Resolving measurement endpoints and edge vertices, and the scale the resolved distance
     measurements give, are methods of `SfmrReconstruction`, not functions of
     the submodule."""
     for name in (
         "resolve_measurement_endpoint",
         "resolve_distance_measurements",
+        "resolve_edge_vertex",
+        "resolve_edge_annotations",
         "measurement_endpoint_views",
         "distance_measurement_scale",
     ):

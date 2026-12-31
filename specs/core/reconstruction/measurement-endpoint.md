@@ -27,7 +27,9 @@ remedy is **Create Track Here** at the endpoint's pixel, which builds a track
 with an observation centred on it. The same mapping run backwards gives, for
 each candidate, the pixels in the point's other photographs that show the same
 texel, where the endpoint can move to without moving on the surface (§ "The
-views of an endpoint").
+views of an endpoint"). The vertex of an edge annotation is a pixel too, and
+says on which sides of the edge there is a surface; the same operation, run on
+the observations of one side at a time, reads it (§ "An edge's vertex").
 
 The candidates are only the observations in the endpoint's own image. Patches
 with no observation in the image are not candidates. Usually exactly one
@@ -203,6 +205,38 @@ pub fn texel_pixel(
     observation: usize,
     patch_coords: [f64; 2],
 ) -> Option<[f64; 2]>;
+
+/// One side of an edge at a vertex: a driver's, driving along the tangent.
+pub enum EdgeSide { Left, Right }
+pub struct EdgeVertexResolution { /* private fields */ }
+impl EdgeVertexResolution {
+    /// The rule's answer from one side's observations; None: not flagged.
+    pub fn side(&self, side: EdgeSide) -> Option<&Result<EndpointResolution, EndpointRefusal>>;
+    pub fn pick(&self, side: EdgeSide) -> Option<&EndpointCandidate>;
+    pub fn chosen_side(&self) -> EdgeSide;
+    pub fn chosen(&self) -> &EndpointCandidate; // the vertex's
+    pub fn position(&self) -> EndpointPosition;
+    pub fn distance_between_sides(&self) -> Option<f64>; // both picks finite
+}
+pub enum EdgeVertexRefusal {
+    TangentNotADirection { tangent: [f32; 2] },
+    NoSideFlagged,
+    Pixel(EndpointRefusal), // the image, the pixel, the settings, ...
+    /// Each flagged side's refusal, and what answers with no flags.
+    NoPatchOnFlaggedSides(Box<NoPatchOnFlaggedSides>),
+}
+/// The position of an edge's vertex, read under its side flags.
+pub fn resolve_edge_vertex(
+    edited: &EditedReconstruction,
+    vertex: &EdgeVertex, // the file's: image, xy, tangent_xy, the two flags
+    options: &MeasurementEndpointOptions,
+) -> Result<EdgeVertexResolution, EdgeVertexRefusal>;
+/// The same for many vertices, in one pass over the reconstruction.
+pub fn resolve_edge_vertices(/* .., vertices: &[EdgeVertex], .. */)
+    -> Vec<Result<EdgeVertexResolution, EdgeVertexRefusal>>;
+/// Every vertex of every stored edge, a list per edge.
+pub fn resolve_edge_annotations(/* edited, options */)
+    -> Vec<Vec<Result<EdgeVertexResolution, EdgeVertexRefusal>>>;
 ```
 
 `resolve_distance_measurements` reads the value's measurements
@@ -392,8 +426,8 @@ the side the place lies past.
 of this spec with no extended square considered, so the limit changes no answer
 that a limit of `0` gives. Beside an occluding edge that means a far surface's
 square that holds the pixel answers although a near one ends just short of it.
-What an edge annotation's vertex reads there is a proposal in
-[drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#what-a-vertex-reads-with-its-side-flags).
+A vertex of an edge, whose side flags say which side its surface is on, reads
+the near one there (§ "An edge's vertex").
 
 **How far off an extrapolated position is.** Measured on the four `_v01` ground
 truths in `test-data`: half of a reconstruction's points, picked at random, were
@@ -554,6 +588,115 @@ Not measured: a place where the masked-plane step itself gave a surface up, whos
 true position no file holds, and which can be harder than a hidden part it did
 measure; a crease or a cliff as such; and the tangent plane in place of the held
 height.
+
+### An edge's vertex
+
+An edge annotation is a polyline along an edge of the scene
+([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#10-annotations-optional-version-17)).
+Each vertex is a pixel in one image with the edge's direction there, its
+**tangent**, and two **side flags** saying on which sides of the edge there is a
+surface, left and right being a driver's when driving along the tangent on the
+image. An edge often has another surface behind it, so its vertex is where the
+rule above goes wrong most: a square of the surface behind holds the pixel, and
+the square of the surface that ends at the edge falls just short of it. The
+flags say which of them is meant. `resolve_edge_vertex` runs the rule on the
+observations of one side alone; the code is
+[`measurement_endpoint/edge_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/edge_vertex.rs).
+
+- **Which side an observation is on.** By its keypoint `k`, the pixel its square
+  is centred on, against the straight line through the vertex `v` along its
+  tangent `(tx, ty)`: on the right where
+  `tx · (k.y − v.y) − ty · (k.x − v.x) > 0`, on the left where it is negative,
+  and on neither side exactly on the line. Where the square is centred on the
+  point itself, for lack of a keypoint or of an anchor on its ray, `k` is the
+  pixel the point projects to. On a panorama `k` is taken in the copy of the
+  image nearest the vertex, so a side is read across the seam. Only the vertex's
+  own image is used, and no other vertex.
+- **One flag.** The position is the rule's pick among that side's observations,
+  held or extrapolated, with the same options. A patch on the other side is not
+  taken, also where it holds the pixel, so a patch of the flagged side can be
+  extrapolated to a pixel some square holds.
+- **Both flags.** Each side is resolved by itself, and both answers are in the
+  result. The vertex's position is one of the two picks, the one the rule prefers
+  when it is given those two observations alone: one whose square holds the pixel
+  before an extrapolated one, then as among any squares. Where one side has no
+  position it is the other's, and the result says so. `distance_between_sides` is
+  how far apart the two are.
+- **No position.** Where no flagged side has a patch in reach the vertex is
+  refused, though a patch on the other side may hold the pixel. The refusal has
+  each flagged side's own, and what the rule answers with no flags and on which
+  side: *no patch on the left of the edge reaches the pixel (the nearest there ends
+  0.500 patch widths from it); without the side flags a patch on the right would
+  answer, which holds the pixel; check the vertex's tangent and sides, or use
+  Create Track Here on the flagged side*.
+- **A flag does not say how far away the surface is.** A flagged side can show a
+  surface that meets the edge or one far behind it, and nothing here tries to tell
+  them apart. With both flags the distance between the sides does: small where the
+  two surfaces meet at the edge, and as large as the gap where they do not.
+
+The rule itself takes no flags: an endpoint of a distance reads as it did, and
+what is gathered for a side is gathered only for a vertex. A vertex costs one run
+of the rule for each flagged side, a run on two observations where both have a
+pick, and one more run for the refusal. The vertex is read as the file stores it,
+its pixel a `float32`, so an edge on the bench and the row its commit writes read
+alike.
+
+**What the flags change, measured.** No reconstruction in `test-data` stores an
+edge, so vertices were constructed at depth breaks: beside a patch whose neighbour in
+the image is nearer to or farther from the camera by more than two of its widths, a
+pixel its square holds, on the way to that neighbour's keypoint. The tangent runs
+across the line from the mean keypoint of the near patches at its depth to that of
+those at the neighbour's, and the flag is its own side. A tenth of the points,
+the patch's among them, was taken out, and the pixel read with the flag and with none,
+at the default limit, from surfaces measured with `sfm xform --to-patch-surfaces
+--refine-normals`. The error is the distance from the place the patch taken out has
+at the pixel, in that patch's widths: the median, in brackets the 90th percentile, and
+the share over one width.
+
+| Dataset | Vertices | No flags: read | Error | Over 1 | With the flag: read | Error | Over 1 |
+|---|---|---|---|---|---|---|---|
+| `seoul_bull_sculpture` `_v01` | 194 | 110 | 0.118 (0.51) | 5.5% | 62 | 0.095 (0.33) | 0 |
+| `dino_dog_toy` `_v01` | 246 | 109 | 0.013 (0.05) | 0.9% | 63 | 0.015 (0.03) | 0 |
+| `seattle_backyard` `_v01` | 251 | 116 | 0.025 (0.10) | 0 | 55 | 0.021 (0.10) | 0 |
+| `kerry_park` `_v02` | 432 | 238 | 0.189 (3.14) | 24.8% | 135 | 0.096 (0.85) | 0 |
+
+No position read with the flag was off by more than one patch width, where 66 of the
+573 read without it were, 59 of them on `kerry_park`. The medians change little on the
+other three. The flag does this mostly by refusing: of the 66, it gave 6 a position
+within one width and refused 60, and it refused 198 more whose position without the
+flag was within one width. Those were read from a patch whose keypoint is across the
+line though its surface is the right one. In 152 of the 198 its square or surface holds
+the pixel, so it lies across the line, and the other 46 were extrapolated to it. The
+keypoint is a median of 0.19 of the patch's projected width past the line, and at most
+half of it in 184. A refusal names what the rule would have answered, so a person can
+judge it.
+
+Counting a patch as on the flagged side also where its keypoint is past the line by up
+to a fraction of its own projected width reads more vertices, and more of them wrongly.
+The rule does not do this:
+
+| Past the line by up to | Read | Over 1 | Of the 198, read |
+|---|---|---|---|
+| 0 (the rule) | 315 | 0 | 0 |
+| 0.05 | 350 | 2 | 33 |
+| 0.125 | 388 | 9 | 64 |
+| 0.25 | 466 | 18 | 134 |
+| 0.5 | 539 | 45 | 185 |
+
+What this does not show: the tangents and flags come from the construction, which knows
+the patch's depth and its neighbours', and not from a person looking at an edge in the
+photograph. The line is placed to put the patches at the other depth across it, so a
+wrong answer from the flagged side is rare by construction: at 23 of the 1123 vertices
+the flagged side had a keypoint within 0.75 of its patch's width of the pixel whose
+distance from the camera differs from the true place's by more than one width. That
+no answer with the flag was off by over a width says little about an edge with a patch of another surface on its flagged
+side. A drawn edge follows the visible outline, which can put more or fewer
+patches on the right side than a line across the means of a dozen keypoints. The
+breaks are where a reconstruction has patches on both sides, not where it has
+patches on one side only. With the nearest patch taken out more vertices have nothing in reach
+than beside a stored edge. The error is against another patch's place, not a surveyed
+surface; and the vertices of one place in several images are counted each, so the
+sample is smaller than the counts.
 
 ### On a measured patch surface
 
@@ -806,8 +949,11 @@ they are asked for, not every frame.
 ## Python bindings
 
 `SfmrReconstruction.resolve_measurement_endpoint(image, xy, **options)`,
-`SfmrReconstruction.resolve_distance_measurements(**options)` and
-`SfmrReconstruction.measurement_endpoint_views(image, xy, **options)`, in
+`SfmrReconstruction.resolve_distance_measurements(**options)`,
+`SfmrReconstruction.measurement_endpoint_views(image, xy, **options)`,
+`SfmrReconstruction.resolve_edge_vertex(image, xy, tangent, *, surface_left,
+surface_right, **options)` and
+`SfmrReconstruction.resolve_edge_annotations(**options)`, in
 [`reconstruction/measurement_endpoint.rs`](../../../crates/sfmtool-py/src/reconstruction/measurement_endpoint.rs).
 The options are keywords named as the fields above, with the reference-view
 fields flat (`angle_weight`, `capped_radius_factor`, `unread_radius`,
@@ -818,12 +964,17 @@ fields flat (`angle_weight`, `capped_radius_factor`, `unread_radius`,
 `"measured_surface"` or `None`, with `extrapolated_from_texel`, `exclusion` and
 `cost`. A
 `max_past_border_patch_widths` that is negative or not finite raises
-`ValueError` from all three. The single endpoint raises `ValueError`
+`ValueError` from all of them. The single endpoint raises `ValueError`
 with the refusal's sentence; the batch gives each measurement's `endpoints`
 (`None` where refused), `refusals` (the sentence, `None` where resolved) and
 `scene_distance`. The views are a list of dicts of `EndpointView`'s fields,
 `pixel` and `patch_coords` as pairs, with `resolves_elsewhere` beside
-`resolves_to`; a refusal raises `ValueError` with its sentence. Each call
+`resolves_to`; a refusal raises `ValueError` with its sentence. A vertex's
+resolution is a dict of `chosen_side` (`"left"` or `"right"`), `chosen` (a
+candidate), `left` and `right` (each a resolution, `None` where the side is not
+flagged or has no position), `refusals` (the sentences of `left` and `right`) and
+`distance_between_sides`; the edges are a list of dicts of `vertices` and
+`refusals`, as the distances are. Each call
 wraps a copy of the reconstruction in an
 `EditedReconstruction`. The logic stays in Rust.
 
@@ -923,9 +1074,26 @@ on synthetic reconstructions of two posed cameras and a few patches:
   answer exactly, `resolve_measurement_endpoints` over the grid gives the same
   answers, and each view's `resolves_to` is the resolver's pick at its
   pixel.
+- A vertex on a cliff, a near patch ending just short of its pixel and a far one
+  holding it: each single flag reads its own side, the near one extrapolated; both
+  flags read both, take the one that holds the pixel, or the nearer where both do,
+  and give the distance between them; with one side empty the other's is the
+  position
+  ([`measurement_endpoint/tests/edge_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/edge_vertex.rs)).
+- A flagged side with nothing in reach is refused in a sentence naming the side
+  and the patch that answers without the flags. A keypoint exactly on the line is
+  on neither side.
+- A reversed vertex, its tangent negated and its flags exchanged, reads the same
+  place. A side is read from the point's projection where there is no keypoint, and
+  across a panorama's seam; a side at infinity has a direction and no distance.
+- A tangent that is no direction, no flag, and a pixel or setting the rule itself
+  refuses are refused as such, and the stored edges read as their vertices do one
+  by one.
 
 [`tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py)
 checks the bindings on the seoul_bull ground truth, the views of an
 observation's keypoint landing on the other keypoints of its track, and an
 extrapolated pixel's place on the patch's plane with its own distance as the
-limit and with a smaller one, and the same places from flat measured surfaces.
+limit and with a smaller one, and the same places from flat measured surfaces,
+and an edge's vertex beside a keypoint read from the keypoint's side, given alone
+and as a stored edge.

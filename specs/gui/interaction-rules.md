@@ -84,7 +84,7 @@ first.** It is the click, then one action chosen by what the target denotes:
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Annotation View for an annotation), and move the 3D view onto a track's point under G4. |
 | A stored distance (an Annotations row) | Put it on the bench when it is not there already, which pushes a version, raise Annotation View on it, and frame its endpoints in the 3D view. |
-| A stored edge (an Annotations row) | Put it on the bench when it is not there already, which pushes a version, and raise Annotation View on it. No view moves, since a vertex of an edge has no 3D position to frame. |
+| A stored edge (an Annotations row) | Put it on the bench when it is not there already, which pushes a version, and raise Annotation View on it. No view moves: the 3D view does not draw an edge, so there is nothing in it to frame. |
 | A set of things (a reconstruction, a camera's images) | Frame the set in the 3D view. |
 | A part of the reconstruction that one panel shows (the Colour Model row in the Scene tree) | Raise that panel, which follows the reconstruction the click selected. |
 | A position inside a picture with nothing on it (empty photograph in Image Detail) | Zoom the picture about the pointer. |

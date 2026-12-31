@@ -7,12 +7,13 @@
 //! `specs/gui/annotation-view.md` § "The edge".
 
 use egui::{Rect, Sense};
-use sfmtool_core::{EdgeAnnotationRow, SfmrReconstruction};
+use sfmtool_core::EdgeAnnotationRow;
 
 use super::{
     draft_field, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse, DraftField,
     HeaderColumns, ToolbarItem,
 };
+use crate::annotations::edge::reading::{reading_hover, reading_lines, VertexReading};
 use crate::annotations::{edge, EdgeRef};
 use crate::bench::annotation::AnnotationItem;
 use crate::bench::ViewOnlyStep;
@@ -30,8 +31,12 @@ pub(crate) const ANNOTATION_RENAME_NAME: &str = "annotation item name";
 pub(crate) const ANNOTATION_LABEL_FIELD_NAME: &str = "annotation label";
 
 /// The height of a vertex row, in lines of body text: its index and image,
-/// its pixel and tangent, and its flagged sides.
-const ROW_LINES: usize = 3;
+/// its pixel and tangent, its flagged sides, its position, and the patch that
+/// is on.
+const ROW_LINES: usize = 5;
+
+/// The line of a row that gives the position.
+const POSITION_LINE: usize = 3;
 
 /// The space between a vertex row's text and its edges, in points.
 const ROW_MARGIN: f32 = 4.0;
@@ -56,23 +61,28 @@ enum RowsOf {
 }
 
 impl VertexShown {
-    /// The row's three lines.
-    fn lines(&self, recon: &SfmrReconstruction, index: usize) -> [String; ROW_LINES] {
+    /// The row's lines: what the vertex holds, and what it reads (`reading`), with the
+    /// other side's line where both sides are flagged.
+    fn lines(&self, node: &SceneNode, index: usize, reading: &VertexReading) -> Vec<String> {
+        let recon = node.recon();
         let [x, y] = self.pixel;
         let [tx, ty] = self.tangent;
-        [
+        let mut lines = vec![
             format!(
                 "Vertex {index}  {}",
                 one_line(&crate::annotations::distance::image_name(recon, self.image))
             ),
             format!("({x:.1}, {y:.1})  tangent ({tx:.3}, {ty:.3})"),
             edge::sides_words(self.left, self.right).to_string(),
-        ]
+        ];
+        lines.extend(reading_lines(node, reading, self.left && self.right));
+        lines
     }
 
     /// The row's hover text: what the row shortens or rounds, in full, and
     /// what its gestures do where it has any.
-    fn hover(&self, recon: &SfmrReconstruction, index: usize, held: bool) -> String {
+    fn hover(&self, node: &SceneNode, index: usize, reading: &VertexReading, held: bool) -> String {
+        let recon = node.recon();
         let [x, y] = self.pixel.map(super::pixel_text);
         let [tx, ty] = self.tangent;
         let gestures = if held {
@@ -83,9 +93,10 @@ impl VertexShown {
         };
         format!(
             "Vertex {index}: {}\npixel ({x}, {y})\ntangent ({tx}, {ty}), pointing the way the \
-             vertex index increases\n{}\n{gestures}",
+             vertex index increases\n{}\n{}\n{gestures}",
             crate::annotations::distance::image_name(recon, self.image),
             edge::sides_words(self.left, self.right),
+            reading_hover(node, reading),
         )
     }
 }
@@ -123,6 +134,7 @@ impl AnnotationView {
         let Some(row) = rows.get(annotation.index()) else {
             return;
         };
+        let readings = node.edge_readings();
         let vertices: Vec<VertexShown> = row
             .vertices
             .iter()
@@ -144,6 +156,7 @@ impl AnnotationView {
                     ui,
                     node,
                     &vertices,
+                    &readings[annotation.index()],
                     RowsOf::Stored(annotation),
                     state,
                     response,
@@ -168,6 +181,7 @@ impl AnnotationView {
         let from = AnnotationItem::Edge(item)
             .origin_in(node)
             .map(|row| EdgeRef::new(node.id, row.index()));
+        let readings = node.edge_item_readings(item);
         let vertices: Vec<VertexShown> = item
             .as_edge()
             .into_iter()
@@ -201,7 +215,15 @@ impl AnnotationView {
                 ui.separator();
                 show_bench_origin(ui, node, label, from.map(EdgeRef::title));
                 self.show_label_field(ui, width, state, node, label, &item.label, response);
-                self.show_vertices(ui, node, &vertices, RowsOf::Item, state, response);
+                self.show_vertices(
+                    ui,
+                    node,
+                    &vertices,
+                    &readings,
+                    RowsOf::Item,
+                    state,
+                    response,
+                );
             });
     }
 
@@ -253,7 +275,9 @@ impl AnnotationView {
 
     /// The count line and a row per vertex, in the edge's order.
     ///
-    /// The rows are all one height, and only those the panel shows are laid
+    /// `readings` has what each vertex reads, in the same order. The rows are
+    /// all one height, a line higher where any vertex has both sides flagged
+    /// than where none has, and only those the panel shows are laid
     /// out, whatever the number of vertices. What a frame does for every
     /// vertex is read it and count its image for the count line. A row is one
     /// place to click: a click selects the vertex and its image and
@@ -262,11 +286,16 @@ impl AnnotationView {
     /// row is drawn with the selection's fill and outline, as a selected
     /// endpoint's block is. A row whose image the reconstruction does not have
     /// takes no gesture.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the frame's inputs, read once by the caller"
+    )]
     fn show_vertices(
         &mut self,
         ui: &mut egui::Ui,
         node: &SceneNode,
         vertices: &[VertexShown],
+        readings: &[VertexReading],
         rows: RowsOf,
         state: &AppState,
         response: &mut AnnotationViewResponse,
@@ -276,12 +305,14 @@ impl AnnotationView {
         let recon = node.recon();
         let selected = state.selected_annotation_vertex();
         let line_height = ui.text_style_height(&egui::TextStyle::Body);
-        let height = ROW_LINES as f32 * line_height + 2.0 * ROW_MARGIN;
+        let both = vertices.iter().any(|v| v.left && v.right);
+        let row_lines = ROW_LINES + usize::from(both);
+        let height = row_lines as f32 * line_height + 2.0 * ROW_MARGIN;
         let width = ui.available_width();
         let (_, all) = ui.allocate_space(egui::vec2(width, height * vertices.len() as f32));
         let clip = ui.clip_rect();
         let first = ((clip.top() - all.top()) / height).floor().max(0.0) as usize;
-        for (index, vertex) in vertices.iter().enumerate().skip(first) {
+        for (index, (vertex, reading)) in vertices.iter().zip(readings).enumerate().skip(first) {
             let rect = Rect::from_min_size(
                 egui::pos2(all.left(), all.top() + index as f32 * height),
                 egui::vec2(width, height),
@@ -293,7 +324,7 @@ impl AnnotationView {
             let sense = if held { Sense::click() } else { Sense::hover() };
             let row = ui.interact(rect, ui.scope_id().with(("edge_vertex", index)), sense);
             self.vertex_rows.push((index, rect));
-            let lines = vertex.lines(recon, index);
+            let lines = vertex.lines(node, index, reading);
             row.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, held, lines.join("  "))
             });
@@ -325,7 +356,12 @@ impl AnnotationView {
                     egui::TextStyle::Body,
                 );
                 let at = rect.min + egui::vec2(ROW_MARGIN, ROW_MARGIN + k as f32 * line_height);
-                painter.galley(at, galley, ui.visuals().text_color());
+                let color = if k == POSITION_LINE && reading.is_err() {
+                    ui.visuals().warn_fg_color
+                } else {
+                    ui.visuals().text_color()
+                };
+                painter.galley(at, galley, color);
             }
             if held {
                 let image = ImageRef::new(node.id, vertex.image as usize);
@@ -351,7 +387,7 @@ impl AnnotationView {
                 }
             }
             row.on_hover_ui(|ui| {
-                ui.label(vertex.hover(recon, index, held));
+                ui.label(vertex.hover(node, index, reading, held));
             });
         }
     }
