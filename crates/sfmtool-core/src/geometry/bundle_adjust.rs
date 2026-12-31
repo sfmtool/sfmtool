@@ -23,6 +23,7 @@ use std::borrow::Cow;
 
 use nalgebra::{
     DMatrix, DVector, Matrix2, Matrix3, Point3, SMatrix, SVector, UnitQuaternion, Vector2, Vector3,
+    Vector6,
 };
 use rayon::prelude::*;
 
@@ -41,7 +42,7 @@ use crate::camera::CameraModel;
 use crate::geometry::damping::{
     centre_spread_sq, damp_point, length_floor, PointSlots, UNITLESS_FLOOR,
 };
-use crate::geometry::pose_refine::{project_with_jac, refine_absolute_pose};
+use crate::geometry::pose_refine::{project_with_jac, refine_absolute_pose, step_pose};
 use crate::geometry::rotation::least_rotation_between;
 use crate::numeric::median_in_place;
 use crate::progress::{Cancelled, Progress};
@@ -94,6 +95,11 @@ use reduced_system::{
 /// residual per component — large enough to be left out, finite so the robust
 /// cost stays well-posed (matches `reprojection_residuals` / `pose_refine`).
 pub(crate) const INVALID_RESIDUAL: f64 = 1e6;
+
+/// The relative change of a round's cost under which a step counts as having
+/// changed nothing: two such steps in a row end the round, as accepted steps
+/// or as rejected full ones.
+const TINY_COST_CHANGE: f64 = 1e-8;
 
 /// The in-front floor for a finite observation, as a fraction of the
 /// round's scene scale ([`in_front_floor`]). A point whose in-front measure is
@@ -2469,7 +2475,7 @@ fn robust_cost(
             }
             let ci = obs_ci[kk];
             let c = if let Some(a) = inverse.get(cp).copied().flatten() {
-                inverse_depth_ray(&quats[ci], &trans[ci], &p, inv_depth[cp], &a).1
+                inverse_depth_ray(&quats[ci], &trans[ci], &p, inv_depth[cp], &a)
             } else {
                 let rot = quats[ci] * p;
                 if cp_dir[cp] {
@@ -2492,8 +2498,7 @@ fn robust_cost(
 }
 
 /// The camera-frame ray of a point held in inverse depth `ρ` about the anchor
-/// `a` with unit direction `u`, seen from the image at `(q, t)`: returned as
-/// `R·(u + ρ·a)`, the part the rotation block differentiates, and
+/// `a` with unit direction `u`, seen from the image at `(q, t)`:
 /// `p̃ = R·(u + ρ·a) + ρ·t`.
 ///
 /// `p̃` is `ρ·(R·X + t)` for the point `X = a + u/ρ`, a positive multiple of the
@@ -2509,9 +2514,67 @@ fn inverse_depth_ray(
     u: &Vector3<f64>,
     inv_depth: f64,
     anchor: &Vector3<f64>,
-) -> (Vector3<f64>, Vector3<f64>) {
-    let rot = q * (u + anchor * inv_depth);
-    (rot, rot + t * inv_depth)
+) -> Vector3<f64> {
+    q * (u + anchor * inv_depth) + t * inv_depth
+}
+
+/// The world point every camera of a solve turns about: the mean of the finite
+/// points `x`, one term per observation, each weighted by the inverse square of
+/// its distance from the observing camera.
+///
+/// `obs` holds the image and the point of each observation, and `is_direction`
+/// says which points are at infinity; those are left out. The weight is how
+/// strongly the observation reads a displacement of its point, up to the focal.
+/// It keeps a point far beyond the scene from moving the mean: at distance `r`
+/// it adds `r/r²`. A point next to a camera can take the mean over, which puts
+/// it beside that camera, still within the scene.
+///
+/// The mean of the camera centres where no observation is of a finite point.
+fn scene_middle(
+    q: &[UnitQuaternion<f64>],
+    t: &[Vector3<f64>],
+    x: &[Vector3<f64>],
+    is_direction: impl Fn(usize) -> bool,
+    obs: impl Iterator<Item = (usize, usize)>,
+) -> Vector3<f64> {
+    let Some(first) = q.first().map(|q| camera_centre(q, &t[0])) else {
+        return Vector3::zeros();
+    };
+    // Taken from the first camera, so that a scene far from its origin loses no
+    // digits of its extent.
+    let (mut sum, mut total) = (Vector3::zeros(), 0.0);
+    for (ci, cp) in obs {
+        if is_direction(cp) {
+            continue;
+        }
+        let w = 1.0 / (q[ci] * x[cp] + t[ci]).norm_squared();
+        if w.is_finite() {
+            sum += w * (x[cp] - first);
+            total += w;
+        }
+    }
+    let middle = first + sum / total;
+    if middle.iter().all(|e| e.is_finite()) {
+        return middle;
+    }
+    let offsets = q.iter().zip(t).map(|(q, t)| camera_centre(q, t) - first);
+    first + offsets.sum::<Vector3<f64>>() / q.len() as f64
+}
+
+/// One Levenberg–Marquardt step of a camera that turns about the point `pivot`
+/// of its own frame: `R ← exp(δθ)·R`, `t ← exp(δθ)·(t − pivot) + pivot + δt`,
+/// with `δθ` in the first three slots of `delta` and `δt` in the last three.
+///
+/// A camera-frame point `p` moves to `exp(δθ)·(p − pivot) + pivot + δt`, so its
+/// rotation block is `−[p − pivot]ₓ`. A zero pivot is the camera's centre.
+fn step_pose_about(
+    pivot: &Vector3<f64>,
+    q: &UnitQuaternion<f64>,
+    t: &Vector3<f64>,
+    delta: &Vector6<f64>,
+) -> (UnitQuaternion<f64>, Vector3<f64>) {
+    let (q, t) = step_pose(q, &(t - pivot), delta);
+    (q, t + pivot)
 }
 
 /// Everything one linearization of the solve reads that does not vary from
@@ -2532,6 +2595,9 @@ struct LinState<'a> {
     /// Compact poses.
     q: &'a [UnitQuaternion<f64>],
     t: &'a [Vector3<f64>],
+    /// The point each compact image's rotation step turns it about, in the
+    /// camera's frame.
+    pivots: &'a [Vector3<f64>],
     /// Compact world positions -- a ranged point's already resolved through its
     /// reference and distance.
     xp: &'a [Vector3<f64>],
@@ -2641,11 +2707,15 @@ fn observation_blocks<const CAM_COLS: usize>(
     let (f, f_image) = (lens.f, lens.f_image);
     let dir = st.cp_dir[cp];
     let inverse = st.cp_inverse.get(cp).copied().flatten();
-    let (rot_pt, p_cam) = match inverse {
+    let p_cam = match inverse {
         Some(a) => inverse_depth_ray(&q[ci], &t[ci], &xp[cp], st.inv_depth[cp], &a),
         None => {
             let rot_pt = q[ci] * xp[cp];
-            (rot_pt, if dir { rot_pt } else { rot_pt + t[ci] })
+            if dir {
+                rot_pt
+            } else {
+                rot_pt + t[ci]
+            }
         }
     };
     let mut res = Vector2::new(INVALID_RESIDUAL, 0.0);
@@ -2822,17 +2892,17 @@ fn observation_blocks<const CAM_COLS: usize>(
                 }
             }
         }
-        // Rotation block: ∂p_cam/∂δθ = −[R·X]ₓ (finite), −[R·d]ₓ
-        // (direction) or −[R·(u + ρ·a)]ₓ (inverse depth) — same composition
-        // every way.
-        let nskew = Matrix3::new(
-            0.0, rot_pt.z, -rot_pt.y, //
-            -rot_pt.z, 0.0, rot_pt.x, //
-            rot_pt.y, -rot_pt.x, 0.0,
-        );
+        // Rotation block, of a step that turns the camera about its pivot x
+        // (`step_pose_about`): ∂p_cam/∂δθ = −[p_cam − x]ₓ (finite), −[p̃ − ρ·x]ₓ
+        // (inverse depth) or −[R·d]ₓ (direction, which no translation moves).
+        let arm = match inverse {
+            Some(_) => p_cam - st.pivots[ci] * st.inv_depth[cp],
+            None if dir => p_cam,
+            None => p_cam - st.pivots[ci],
+        };
         cam_j
             .fixed_view_mut::<2, 3>(0, pose_c)
-            .copy_from(&(jp * nskew));
+            .copy_from(&(jp * skew(-arm)));
         let r_mat: Matrix3<f64> = q[ci].to_rotation_matrix().into_inner();
         if let Some(a) = inverse {
             // A free point in inverse depth, p̃ = R·(u + ρ·a) + ρ·t.
@@ -2874,16 +2944,14 @@ fn observation_blocks<const CAM_COLS: usize>(
             pt_j.set_column(1, &col1);
             // Reference cameras: X moves with O, so every
             // observation of the point also lands
-            // J_X·∂O/∂pose_k / |K| in each reference camera's own
-            // block, with ∂C/∂t = −Rᵀ and ∂C/∂ω = −Rᵀ·[t]ₓ under
-            // this kernel's R ← exp(ω)·R update.
+            // J_X·∂C_k/∂pose_k / |K| in each reference camera's own
+            // block, with ∂C/∂δt = −Rᵀ and ∂C/∂δθ = −Rᵀ·[x]ₓ for a
+            // camera that turns about the point x of its own frame.
             let jx = jp * r_mat;
             for &c in &origin.live {
                 let rct = q[c].to_rotation_matrix().into_inner().transpose();
-                let d_omega = -(rct * skew(t[c])) * origin.inv_k;
-                let d_trans = -rct * origin.inv_k;
-                let b_omega = jx * d_omega;
-                let b_trans = jx * d_trans;
+                let b_trans = jx * (-rct * origin.inv_k);
+                let b_omega = b_trans * skew(st.pivots[c]);
                 let o = st.img_slot(c);
                 for j in 0..3 {
                     ref_cols.push((o + j, Vector2::new(b_omega[(0, j)], b_omega[(1, j)])));
@@ -3348,8 +3416,9 @@ fn trend_weight(d: f64, t: f64) -> f64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoundEnd {
     /// Two accepted full steps in a row each improved the cost by less than
-    /// `1e-8` relative, or no rung of a damping ladder found a downhill step
-    /// and none of them had to hold a distortion.
+    /// `1e-8` relative, or a damping ladder, run until its full steps changed
+    /// nothing or it reached the largest damping, found no downhill step and
+    /// none of its rungs had to hold a distortion.
     Converged,
     /// The poses and points settled with a camera's distortion held at its
     /// step guard: two accepted held steps in a row each improved the cost by
@@ -3838,7 +3907,8 @@ fn penalty_cost<'a>(penalties: &[SplinePenalty], spline_of: impl Fn(usize) -> &'
 /// stored in the first two slots of the uniform 3-wide point block (the third
 /// slot carries exact zeros and is pinned at the Schur inversion); images
 /// whose kept observations carry no translation Jacobian have their
-/// translation slots pinned in the reduced system (frozen for the round).
+/// translation slots pinned in the reduced system, which leaves their centres
+/// where they are for the round.
 ///
 /// `cons` carries the point constraints. A ranged point at a finite distance takes
 /// the same 2-DOF tangent parameters as a direction -- its state here IS that
@@ -4221,6 +4291,14 @@ fn solve_lm<const CAM_COLS: usize>(
         .iter()
         .map(|&p| Vector3::new(points[p][0], points[p][1], points[p][2]))
         .collect();
+    // The world point every camera turns about, fixed for the solve.
+    let middle = scene_middle(
+        &q,
+        &t,
+        &x,
+        |cp| is_dir[pt_ids[cp]],
+        obs_ci.iter().copied().zip(obs_cp.iter().copied()),
+    );
 
     // Ranged points: their reference set, split into the images this round
     // solves and the ones it does not (a reference no kept observation touches
@@ -4426,6 +4504,20 @@ fn solve_lm<const CAM_COLS: usize>(
         }
         progress.count(iter as u64, Some(max_iters as u64), "iteration");
         let linearise = progress.detail_phase("linearise");
+        // Which images carry a translation column this iteration, and the point
+        // each one turns about, in its own frame: the scene's middle, or its
+        // own centre where its translation is pinned.
+        let img_has_finite = translation_support(&inv_depth);
+        let any_centre_held = img_has_finite.iter().any(|&h| !h);
+        let pivots: Vec<Vector3<f64>> = (0..n_im)
+            .map(|c| {
+                if img_has_finite[c] {
+                    q[c] * middle + t[c]
+                } else {
+                    Vector3::zeros()
+                }
+            })
+            .collect();
         // ── Linearize at the current state ───────────────────────────────
         // Tangent bases B(d) = [b1 | b2] for the direction points, rebuilt at
         // each linearization.
@@ -4496,6 +4588,7 @@ fn solve_lm<const CAM_COLS: usize>(
                 ci_cam: &ci_view,
                 q: &q,
                 t: &t,
+                pivots: &pivots,
                 xp,
                 bases: &bases,
                 cp_dir: &cp_dir,
@@ -4602,9 +4695,6 @@ fn solve_lm<const CAM_COLS: usize>(
                 }
             }
         }
-        // Which images carry a translation column this iteration.
-        let img_has_finite = translation_support(&inv_depth);
-        let any_frozen = img_has_finite.iter().any(|&h| !h);
 
         if image_cols {
             // Each released image's own block of the reduced system from the
@@ -4754,16 +4844,22 @@ fn solve_lm<const CAM_COLS: usize>(
         // as a stopped one, with no step taken, rather than as a ladder that
         // found no downhill step.
         let mut cancelled = false;
-        for _ in 0..12 {
+        // Rejected full steps in a row that each left the cost where it was,
+        // to `TINY_COST_CHANGE` relative.
+        let mut tiny_rungs = 0usize;
+        loop {
             // A rung is where most of an iteration's time goes, and a ladder
-            // can run twelve of them, so each is a stopping point: nothing has
+            // can run tens of them, so each is a stopping point: nothing has
             // been written from a rung that has not accepted its step.
             if progress.is_cancelled() {
                 cancelled = true;
                 break;
             }
             // Every rejection raises `λ` fourfold and moves to the next rung,
-            // so the cap read here ends the ladder after any of them.
+            // so the cap read here ends the ladder after any of them. No count
+            // of rungs does: `λ` falls by half with each accepted step, so a
+            // long run of them leaves it many rungs below the damping at which
+            // the next step holds.
             if lambda > 1e12 {
                 break;
             }
@@ -4854,8 +4950,7 @@ fn solve_lm<const CAM_COLS: usize>(
             // that has lost its support within the round is pinned at its
             // value until the next round. A spline with fewer than two
             // supported coefficients, which the rows cannot anchor, has every
-            // coefficient slot pinned. A pinned slot holds its value exactly,
-            // like a frozen translation.
+            // coefficient slot pinned. A pinned slot holds its value exactly.
             for (j, lens) in lenses.iter().enumerate() {
                 let n_coeffs = shapes[j].0;
                 let c0 = slot0[j] + BSPLINE_SLOT0;
@@ -4874,9 +4969,9 @@ fn solve_lm<const CAM_COLS: usize>(
                     }
                 }
             }
-            if any_frozen {
-                // Pin the translation slots of all-direction images (frozen
-                // for the round; their rotations still update).
+            if any_centre_held {
+                // Pin the translation slots of all-direction images: their
+                // centres stay where they are, and they still turn about them.
                 for (c, &has_finite) in img_has_finite.iter().enumerate() {
                     if has_finite {
                         continue;
@@ -4979,7 +5074,7 @@ fn solve_lm<const CAM_COLS: usize>(
                             // coefficient that lost its support within the
                             // round) solve to exactly zero;
                             // skip the add so a `−0.0` coefficient keeps its
-                            // sign (the frozen-translation precedent).
+                            // sign.
                             if dv != 0.0 {
                                 *c += dv;
                             }
@@ -5185,13 +5280,10 @@ fn solve_lm<const CAM_COLS: usize>(
             let mut t_cand = t.clone();
             for c in 0..n_im {
                 let o = img_slot(c);
-                let dtheta = Vector3::new(delta[o], delta[o + 1], delta[o + 2]);
-                q_cand[c] = UnitQuaternion::from_scaled_axis(dtheta) * q[c];
-                if img_has_finite[c] {
-                    t_cand[c] = t[c] + Vector3::new(delta[o + 3], delta[o + 4], delta[o + 5]);
-                }
-                // Frozen images keep their translation untouched (a `+ 0.0`
-                // would still flip the sign of a `−0.0` component).
+                // An image whose translation slots are pinned steps by a zero
+                // `δt` about its own centre, so it keeps that centre.
+                let step = delta.fixed_rows::<POSE_COLS>(o).into_owned();
+                (q_cand[c], t_cand[c]) = step_pose_about(&pivots[c], &q[c], &t[c], &step);
             }
             // Each point's step reads only its own observations, so the points
             // are stepped in parallel and collected in point order.
@@ -5324,12 +5416,28 @@ fn solve_lm<const CAM_COLS: usize>(
                     (&mut tiny_full, &mut tiny_held)
                 };
                 *other = 0;
-                *run = if rel < 1e-8 { *run + 1 } else { 0 };
+                *run = if rel < TINY_COST_CHANGE { *run + 1 } else { 0 };
                 if tiny_full >= 2 {
                     ending = Some(RoundEnd::Converged);
                 } else if tiny_held >= 2 {
                     ending = Some(RoundEnd::SettledAtGuard);
                 }
+                break;
+            }
+            // Two rejected full steps in a row that leave the cost where it was
+            // are what the optimum gives, where a step changes the cost by its
+            // rounding alone, and more damping gives no more. A held step ends
+            // the run, as it does among accepted steps: once the poses and
+            // points have settled for the held distortion it leaves the cost
+            // level whatever the damping, while a full step shortened by more
+            // damping can pass the guard and lower the cost.
+            let tiny = new_cost - prev_cost <= TINY_COST_CHANGE * prev_cost;
+            tiny_rungs = if tiny && !held_step {
+                tiny_rungs + 1
+            } else {
+                0
+            };
+            if tiny_rungs >= 2 {
                 break;
             }
             lambda *= 4.0;
@@ -6046,7 +6154,7 @@ fn solve_rounds(
         // evidence to solve on, and a direction vouches for the rotations and
         // the camera model exactly as a finite observation does. Translation
         // observability is handled separately — an image whose survivors are
-        // all directions has its translation frozen for the round.
+        // all directions keeps its camera centre for the round.
         if kept.len() < min_obs {
             // Degenerate (e.g. a wildly wrong focal): state passes through.
             restore_poses(quats, trans);

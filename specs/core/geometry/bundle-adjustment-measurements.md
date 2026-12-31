@@ -14,8 +14,11 @@ that decide inclusion between solves, the callers moved to the passes, and
 the consensus start that holds the passes from a start placed through
 mismatches, the guard's sparing and the set-aside floor of growth's
 adjustments and of the passes' other callers, the poses the set-aside
-observations of an image agree on, and, in the last section, the floor of the
-damping.
+observations of an image agree on, the floor of the damping, and, in the last
+two sections, the point a camera turns about and where a damping ladder ends.
+The sections before those two were measured with a camera's rotation turning it
+about the world's origin, and all but the last with a damping ladder of at most
+twelve rungs.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -3137,3 +3140,336 @@ the same eight `1 + ε`, the fixed floor ends at 1.90 to 8.12 px, seven of the
 eight at 5.95 px or more, and the floors stated by the scene end at 7.45 to
 8.61 px, the centres off by a median of 24% every time. At `ε = 10⁻⁹`, run
 apart from those eight, they end at 1.55 and 7.46 px.
+
+## The point a camera turns about
+
+These runs compare pivots for the rotation of a pose step
+([bundle-adjustment.md](bundle-adjustment.md#the-point-a-camera-turns-about)):
+the world's *origin*, which the kernel had before; the camera's own *centre*;
+and the scene's *middle*, which the kernel has. Runs marked *own points* turn
+each camera about the mean of the points it sees, each weighted by how strongly
+it reads the camera's translation, recomputed at every iteration. They were
+taken on 2026-12-30.
+
+**Where the origin is.** The low-level solve on eight synthetic scenes of 10
+cameras about 7 units from 150 points, with uniform noise of 0.3 px and poses
+and points perturbed by up to 0.3°, 0.02 and 0.01 units, at σ 0.2 px and a loss
+scale of 5σ. Each scene is solved with its points about the origin and moved 10³,
+10⁵ and 10⁶ units from it. Each cell is the median over the scenes of the RMS
+residual, that of the median centre error in units, the range of the
+iterations, and how many of the eight solves reported that they converged.
+*Held* holds every point at its true position.
+
+| Distance | About the origin, no-cross | cross | held |
+|---|---|---|---|
+| 0 | 0.226 px, 0.0009, 13 to 20, 8 | 0.226 px, 0.0009, 13 to 20, 8 | 0.243 px, 0.0010, 12 to 18, 8 |
+| 10³ | 0.226 px, 0.0009, 34 to 37, 8 | 0.226 px, 0.0009, 34 to 49, 8 | 0.243 px, 0.0010, 34 to 40, 8 |
+| 10⁵ | 0.287 px, 0.0044, 60, 1 | 0.480 px, 0.0127, 60, 0 | 0.358 px, 0.0085, 60, 0 |
+| 10⁶ | 0.503 px, 0.0138, 14 to 17, 8 | 0.503 px, 0.0138, 13 to 17, 8 | 0.550 px, 0.0145, 13 to 19, 8 |
+
+About the scene's middle every distance gives the row at distance 0: 0.226 px in
+13 to 19 iterations, and 0.243 px in 12 to 18 with the points held, all of them
+converged. About the camera's centre the ends are the same at every distance,
+in 21 to 26 iterations, and 20 to 25 with the points held.
+
+**Rough starts and few iterations.** The scene of the test
+`an_unconverged_round_keeps_points_with_depth`, whose 30 mid points have a depth
+to find, from starts with rotations up to 0.1 rad off about each axis, in six
+solves of the iterations given. The first four columns are one set of 36 starts
+and the last two a second set of 36. Each cell is the mid points that end stored
+at infinity, over all the starts, and the starts with any.
+
+| Iterations | Origin | Centre | Own points | Middle | Second set, origin | middle |
+|---|---|---|---|---|---|---|
+| 3 | 162, 15 | 952, 36 | 105, 8 | 92, 9 | 198, 18 | 269, 21 |
+| 5 | 2, 1 | 913, 36 | 1, 1 | 22, 2 | 36, 2 | 30, 1 |
+| 8 | 0, 0 | 538, 29 | 0, 0 | 1, 1 | 9, 1 | 12, 2 |
+| 12 | 0, 0 | 133, 10 | 0, 0 | 0, 0 | 2, 1 | 4, 1 |
+| 30 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | — | — |
+
+The two sets disagree on which of the origin and the middle leaves fewer points
+at 3 iterations, and from 5 on a few starts hold them all, so the middle is no
+gain here and no clear loss. About its own centre a camera needs several times
+the iterations, and points that have a depth are stored as directions until it
+has had them. That rules it out.
+
+**The dino from rough starts.** The reconstruction-level adjustment at its
+defaults, from the starts at 4° and 20% of
+[the damping's floor](#the-dampings-floor): the images stuck over all the
+starts, and the starts from which some camera centre ends more than 10% of the
+cameras' extent off.
+
+| Starts | Origin | Centre | Own points | Middle |
+|---|---|---|---|---|
+| no-cross, 96 | 55, 9 | 39, 6 | 89, 19 | 61, 9 |
+| cross, 56 | 192, 18 | 105, 9 | — | 175, 18 |
+
+Own points leaves more images stuck than the origin does: over the no-cross
+starts it is worse at 28 and better at 10, and over 32 of the crossing ones
+it leaves 125 where the origin leaves 113. That rules it out too. The middle is
+level with the origin. The centre is better than both on the crossing starts, a
+gain the kernel gives up for the rough starts above. Starting the damping at
+10⁻² or 10⁻¹ in place of 10⁻³ does not recover it: over 24 of the crossing
+starts the middle leaves 59 stuck, a middle weighted by the translation entries
+themselves 64 and 51 so started, the origin
+79 and the centre 31.
+
+**The other datasets.** The same adjustment on the files and the starts of the
+damping's floor, from 32 seeds of the rougher starts and eight of the others.
+Each cell is the iterations summed over the seeds, the medians over them of the
+median residual and of the median and the largest centre error, in percent of
+the cameras' extent, and the images stuck in all.
+
+| Starts | Origin, cross | Middle, cross | Origin, no-cross | Middle, no-cross |
+|---|---|---|---|---|
+| bull 1°, 5% | 443, 0.813 px, 0.75/2.0%, 0 | 442, 0.813 px, 0.75/2.0%, 0 | 460, 0.807 px, 0.71/1.9%, 0 | 455, 0.807 px, 0.71/1.9%, 0 |
+| bull 4°, 20% | 8511, 1.075 px, 6.97/21.6%, 0 | 9022, 1.069 px, 5.98/21.0%, 0 | 4553, 0.830 px, 0.81/1.7%, 3 | 4511, 0.830 px, 0.82/1.8%, 4 |
+| seattle 1°, 5% | 416, 0.942 px, 0.30/0.7%, 0 | 416, 0.942 px, 0.30/0.7%, 0 | 470, 0.936 px, 0.29/0.6%, 0 | 426, 0.936 px, 0.29/0.6%, 0 |
+| seattle 4°, 20% | 1887, 0.939 px, 0.29/0.6%, 0 | 1867, 0.939 px, 0.29/0.6%, 0 | 4760, 0.930 px, 0.29/0.6%, 0 | 4824, 0.932 px, 0.29/0.6%, 0 |
+| Kerry Park 1°, 5% | 597, 1.085 px, 0.09/0.6%, 0 | 588, 1.085 px, 0.09/0.6%, 0 | 640, 1.081 px, 0.09/0.6%, 0 | 712, 1.081 px, 0.09/0.6%, 0 |
+| Kerry Park 4°, 20% | 1262, 1.079 px, 0.08/0.4%, 0 | 1203, 1.079 px, 0.08/0.4%, 0 | 6163, 1.081 px, 0.09/0.5%, 3 | 5710, 1.079 px, 0.09/0.5%, 4 |
+| dino 1°, 5% | 350, 1.339 px, 0.22/1.0%, 0 | 339, 1.339 px, 0.22/1.0%, 0 | 556, 1.339 px, 0.22/1.0%, 0 | 659, 1.339 px, 0.22/1.0%, 0 |
+| dino 4°, 20% | 8775, 1.354 px, 0.29/7.4%, 113 | 8282, 1.349 px, 0.28/6.7%, 116 | 6857, 1.333 px, 0.23/1.0%, 24 | 7184, 1.334 px, 0.23/1.0%, 33 |
+| early solve, 0.3° | 1666, 1.321 px, 10 | 1705, 1.321 px, 10 | 1666, 1.321 px, 10 | 1701, 1.321 px, 10 |
+
+No comparison of the residual, the centre errors or the stuck images over the
+seeds of a 4° row differs from an even split at the 5% level by a sign test. On
+the ground truths and the solve files as they stand the two pivots end at the
+same centre errors to within 0.002% of the extent, in as many iterations to
+within 17.
+
+**The largest changes.** A single start can end far from where it did. The
+ten largest losses and then the ten largest gains against the origin in the
+largest centre error, and the starts among the three with the largest changes
+of the stuck images that those leave out, over every seed run at 4°. The bull
+crossing is left out, since its cameras end about 20% off with any pivot.
+
+| Start | Largest centre error | Median residual, px | Stuck |
+|---|---|---|---|
+| Kerry Park, no-cross, seed 16 | 0.3 → 53.4% | 1.07 → 7.87 | 0 → 1 |
+| Kerry Park, no-cross, seed 10 | 0.9 → 53.3% | 1.06 → 5.78 | 0 → 2 |
+| Kerry Park, no-cross, seed 53 | 0.3 → 51.2% | 1.07 → 1.09 | 0 → 0 |
+| Kerry Park, no-cross, seed 14 | 0.4 → 50.7% | 1.09 → 1.16 | 0 → 0 |
+| Kerry Park, no-cross, seed 36 | 1.1 → 50.9% | 1.08 → 1.12 | 0 → 0 |
+| dino, no-cross, seed 20 | 7.0 → 24.6% | 1.34 → 1.35 | 2 → 3 |
+| dino, cross, seed 122 | 1.0 → 13.5% | 1.33 → 1.33 | 0 → 1 |
+| dino, cross, seed 108 | 6.3 → 18.2% | 1.39 → 1.40 | 6 → 9 |
+| dino, cross, seed 115 | 3.8 → 15.0% | 1.34 → 1.36 | 1 → 4 |
+| bull, no-cross, seed 24 | 4.4 → 15.2% | 0.87 → 0.92 | 0 → 1 |
+| dino, cross, seed 1 | 10.3 → 20.0% | 1.41 → 1.50 | 8 → 17 |
+| dino, no-cross, seed 21 | 1.0 → 8.7% | 1.34 → 1.48 | 0 → 5 |
+| dino, no-cross, seed 19 | 8.8 → 10.3% | 1.32 → 1.36 | 1 → 6 |
+| Kerry Park, no-cross, seed 20 | 53.2 → 0.8% | 6.13 → 1.08 | 2 → 0 |
+| Kerry Park, no-cross, seed 19 | 45.5 → 0.4% | 1.14 → 1.07 | 0 → 0 |
+| Kerry Park, no-cross, seed 76 | 22.7 → 2.8% | 3.95 → 1.32 | 0 → 0 |
+| dino, no-cross, seed 42 | 12.3 → 1.0% | 1.33 → 1.34 | 6 → 1 |
+| dino, no-cross, seed 68 | 12.2 → 1.0% | 1.36 → 1.33 | 3 → 0 |
+| dino, cross, seed 120 | 16.9 → 5.6% | 1.43 → 1.35 | 6 → 0 |
+| dino, no-cross, seed 39 | 12.2 → 1.0% | 1.33 → 1.33 | 1 → 0 |
+| dino, no-cross, seed 72 | 11.4 → 1.0% | 1.34 → 1.33 | 1 → 0 |
+| dino, no-cross, seed 87 | 10.5 → 1.0% | 1.33 → 1.33 | 2 → 0 |
+| dino, no-cross, seed 89 | 8.8 → 1.0% | 1.33 → 1.33 | 1 → 0 |
+| dino, cross, seed 106 | 9.2 → 7.9% | 1.40 → 1.35 | 8 → 2 |
+
+With the translations of the start scaled by eight factors `1 + ε`, `|ε| ≤ 10⁻⁸`,
+the Kerry Park losses of seeds 10, 14 and 16 stay lost every time, and seeds 8,
+19 and 20, lost eight times out of eight about the origin, are lost once, once
+and never about the middle. The start decides which pivot loses, and neither
+loses fewer: with 48 further seeds, some centre ends more than 20% off from 7 of
+80 starts about the origin and from 9 about the middle, with 8 and 5 images
+stuck. Another 40 seeds of the same start, no-cross, lose 7 and 3, with 2 and 0
+images stuck, and the median residual, both centre errors and the cost are level
+by a sign test. So the images stuck, 1 and 4 over the first sixteen seeds and 3
+and 4 over the 32 of the table above, are not a loss of the pivot.
+
+**Early solves with every parameter released.** An early solve of a 136-image
+capture and the early solve of the rows above, with the focal, the distortion
+and each image's focal and principal point released. *Every observation* counts
+them all in one solve, and *passes* is the passes' defaults, crossing. Eight
+starts turned by 0.3° with keypoints moved by 0.5 px. Each cell is the
+iterations summed, the median residual and the images stuck in all.
+
+| Solve | Origin | Centre | Middle |
+|---|---|---|---|
+| the 136-image capture, every observation | 960, 0.803 px, 0 | 944, 0.803 px, 0 | 960, 0.803 px, 0 |
+| passes | 2880, 0.739 px, 7 | 2866, 0.739 px, 7 | 2880, 0.739 px, 7 |
+| the early solve, every observation | 641, 1.450 px, 0 | 453, 1.450 px, 0 | 663, 1.450 px, 0 |
+| passes | 2845, 1.260 px, 17 | 2632, 1.259 px, 14 | 2901, 1.260 px, 17 |
+
+**A distortion at its step guard.** The scene of the test
+`a_round_settled_at_the_guard_is_not_converged` has a lens that starts unfolded
+and observations that are folded back past a radius, which no monotone lens
+images, so the guard holds the distortion through the round. From 200 starts,
+in 200 iterations, the final cost is higher about the middle than about the
+origin on 179 and lower on 21, and its median goes from 3.7·10⁵ to 4.5·10⁵;
+about the camera's centre it is 1.6·10⁵. More iterations do not close the gap.
+On either pivot 19 of the 200 do not settle. Without the fold every start
+reaches a cost of about zero on both. Of 24 other starts, 13 settle within 60
+iterations about the origin and 6 about the middle. The same folding of the
+observations on real files, below, shows no such loss of cost.
+
+**A start whose lens is folded.** The adjustment with the focal and the
+distortion released, crossing, from starts at 1° and 5% and at 4° and 20% with
+the keypoints left as they are and the lens folded: every spline coefficient is
+lowered so that the map turns back, with a slope of about −0.5, past the radius
+that 85% of the camera's observations are within. The files are the solve files
+of the bull, seattle and the dino, the ground truths of those (the bull's
+`_v02`) and of Kerry Park (`_v01` and `_v02`), and the two early solves. *One
+solve* counts every observation, with 200 iterations, and *passes* is the
+defaults. *Folded observations* leaves the lens as it is and folds the
+observations past that radius back, as the synthetic scene does, on the bull,
+seattle and Kerry Park files alone. Each row counts the starts whose final cost
+is more than 1% higher and more than 1% lower about the middle, with the
+probability of a split as uneven by a sign test.
+
+| Runs | Starts | Higher | Lower | p |
+|---|---|---|---|---|
+| folded lens, one solve, 10 files | 1280 | 377 | 319 | 0.03 |
+| without the dino ground truth | 1152 | 330 | 305 | 0.34 |
+| folded lens, passes, 10 files, without the dino's row below | 256 | 70 | 74 | 0.80 |
+| folded observations, one solve, 6 files | 192 | 34 | 40 | 0.56 |
+| folded observations, passes, 6 files | 448 | 196 | 213 | 0.43 |
+
+One file is worse beyond chance, the dino ground truth from 1° and 5%:
+
+| Dino ground truth, 1°, 5% | Cost, origin → middle | Median residual, px | Higher, lower | p |
+|---|---|---|---|---|
+| one solve, seeds 1 to 16 | 3.6·10⁷ → 2.3·10⁸ | 10.9 → 53.8 | 11, 4 | 0.12 |
+| one solve, seeds 17 to 64 | 3.7·10⁸ → 6.6·10⁸ | 76 → 136 | 36, 10 | 2·10⁻⁴ |
+| one solve, all 64 | 2.7·10⁸ → 3.8·10⁸ | 54 → 87 | 47, 14 | 3·10⁻⁵ |
+| passes, 32 seeds | 1.3·10⁹ → 1.8·10⁹ | 181 → 198 | 28, 2 | < 10⁻⁴ |
+
+Over the 64 solves the cost is higher by a median factor of 1.21, by 3.3 at the
+ninetieth percentile and by 53 at the most. The median centre error is worse on
+36 and better on 13, 2.73 → 3.03% of the cameras' extent, while the largest
+centre error (22, 20) and the error of the lens (23, 31) are level. Over the 32
+runs of the passes the median centre error is worse on 22 and better on 1,
+3.36 → 4.07%, with 29 → 26 images stuck. One of them, seed 5, recovers the lens
+about the origin and ends at a median residual of 0.11 px; about the middle none
+does. From 4° and 20% the cost is level.
+
+Two other measures are worse at the 5% level, both after one solve, counting the
+starts on which they change by more than 5%:
+
+- The error of the lens, the median distance in pixels between where the final
+  lens and the file's own put the observed rays. On Kerry Park `_v01` it is
+  worse on 38 starts and better on 17, 4.42 → 4.57 px, and on the dino ground
+  truth from 4° and 20% worse on 25 and better on 6, though its median falls
+  from 0.09 to 0.08 px.
+- The median centre error from 4° and 20% on the bull. On its solve file it is
+  worse on 9 starts and better on none, 15.2 → 15.6% of the extent, and on its
+  ground truth worse on 13 and better on none, 13.3 → 14.2%.
+
+No other file's cost is worse at that level.
+
+These starts do not decide the pivot. The spline of an `SFMTOOL_FISHEYE` or
+`SFMTOOL_PINHOLE` camera is monotone by
+[the model's invariant](../../formats/sfmtool-camera-models.md#the-monotonicity-invariant),
+which the solve's step guard and the lens refit hold, so neither can produce
+the folded lens the starts have. From the dino ground truth at 1° and 5% every
+one of the 64 solves ends with its lens still folded, about either pivot. A
+folded lens is to be corrected in the lens model before a solve, and not by the
+choice of the pivot. The synthetic scene above is a different case, since its
+lens is monotone throughout and its observations are folded.
+
+The folded observations were not run on the dino or the early solves, and the
+passes from 1° and 5% were run on neither the dino solve file nor the early
+solves.
+
+**A narrow prior.** The scene of the test
+`a_narrow_prior_leaves_the_images_mean_free`, whose 20 images share a principal
+point 6 px and 4 px from the starting camera's, under a prior of width 10⁻⁵ and
+0.3 px of noise, from 200 sets of poses with five draws of the noise each. With
+the damping ladder of twelve rungs that the solve then had, more solves ended
+short of their optimum about the middle than about the origin: 19 → 49 of the
+1000 more than 1% above the lowest cost any solve of the same start reached, in
+18 → 34 of the 200 sets, and 12 → 26 over the test's 1.5 px. Counting the sets by
+which pivot had the more short solves, 33 were worse and 16 better, p = 0.02. No
+solve was short on either pivot under a prior of width 10⁻², with the camera's
+own principal point released in place of the images', from the true lens, or
+after a second solve from where the first ended. So the optimum is the same, and
+the round ended too early. [The next section](#the-end-of-the-damping-ladder)
+has the cause and the counts without that limit.
+
+**The scanlines race.** On the synthetic scenes and the files of
+[the race's measurements](../reconstruction/bundle-adjust-measurements.md), 17
+inputs in all, the race chooses the same setting about the middle as about the
+origin on every one, and its early stop falls at the same pair or, on one input,
+one iteration later.
+
+## The end of the damping ladder
+
+An iteration raises the damping `λ` fourfold after each step that raises the
+cost, and a ladder of such rungs that finds no downhill step ends the round. The
+ladder once ended after twelve rungs. It now runs to the cap of `λ`, 10¹², and
+ends before it only on two full steps in a row that each raise the cost by less
+than 10⁻⁸ relative
+([bundle-adjustment.md](bundle-adjustment.md#the-solve)). These runs compare the
+two, and were taken on 2026-12-30.
+
+**Why a round ended early.** Ten of the short solves of the narrow prior above
+were traced, five about each pivot. All ten ended on twelve rejected rungs, which
+the round reported as converged. The weight of the narrow prior, 10¹⁰, is in the
+diagonal that the damping scales, so the shift the images have in common is held
+back until accepted steps have halved `λ` to about 10⁻⁷. The step that then takes
+the shift also moves a weakly determined point by 1 to 6 units and raises the
+cost, and it holds only at a far larger `λ`, about 4 in the start with the
+largest loss. Twelve rungs from 10⁻⁷ reach 0.06 to 0.5. The rejected steps
+predicted a fall of 3 to 49% of the cost. A second solve starts from `λ` = 10⁻³,
+and so reaches that damping in seven rungs. In the start with the largest loss it
+went from a cost of 203.5 to 178.4 and from 4.84 px to 0.61 px off.
+
+| 1000 solves, 200 sets of poses | Origin, 12 rungs | Middle, 12 rungs | Origin, to the cap | Middle, to the cap |
+|---|---|---|---|---|
+| more than 1% above the lowest cost | 19 | 49 | 1 | 4 |
+| over 1.5 px | 12 | 26 | 1 | 2 |
+| stopped on the 60 iterations | 0 | 6 | 19 | 54 |
+| iterations | 39232 | 38953 | 39749 | 40301 |
+
+The five solves still short ran out of iterations and report that they did.
+Another 1000 solves, from fresh draws of the poses and the noise, gave 13 and 66
+short solves about the origin and the middle with twelve rungs and 0 and 3 to the
+cap, and 10, 34, 2 and 4 over 1.5 px. None of the three short ones reports that
+it converged.
+
+**Held steps.** A rejected step made with a distortion held does not count
+towards the two that end the ladder. Three rules were run: twelve rungs, to the
+cap with held steps counted, and to the cap with them not counted, which the
+kernel has. The starts are the 200 of the scene with folded observations above,
+and those of the test `an_unsupported_tail_that_would_fold_is_held` with the
+trend regularization off: its own, and 99 with their own lens, poses and points.
+
+| Starts | 12 rungs | Held steps counted | Held steps not counted |
+|---|---|---|---|
+| folded observations, 200: iterations, rungs, settled at the guard | 18996, 28438, 181 | 18942, 28336, 181 | 18996, 28438, 181 |
+| the test's own: cost, iterations, rungs | 0.083, 22, 28 | 0.370, 1, 2 | 0.083, 22, 28 |
+| trend off, 99: iterations, rungs, settled at the guard | 6604, 9331, 98 | 6558, 9263, 98 | 6604, 9331, 98 |
+
+Counted, two held steps that leave the cost level end the round where a full step
+some rungs higher lowers it. The test's own start then ends where it began, and
+two of the 99 at up to 2.2 times the cost. Not counted, every start ends as with
+twelve rungs, so no ladder of a round at the guard runs longer than it did. With
+the trend on, 200 starts end alike under the three. A held step that ends the
+run of level full steps and one that leaves the run as it is give the same
+result on all of these starts and on the 1000 above.
+
+**Ordinary solves.** The passes on the four test datasets and the two early
+solves, about the middle: the solve files (Kerry Park's ground truth `_v02`) and
+ground truths as they stand and from sixteen starts each at 1° and 5% and at 4°
+and 20%, crossing and not, and the early solves from nudges of 0.3° and 0.5 px.
+Of the 304 runs, nine end at a different cost with the two ladders, four of them
+by more than 0.1%. In all they take 43307 iterations with twelve rungs and 43323
+to the cap, in 57280 and 57265 rungs, and leave 126 and 125 images stuck. The
+solve about the origin, with twelve rungs, took 44194 iterations and left 117
+stuck. Three runs end higher by more than 0.1%:
+
+| Start at 4° and 20%, no-cross | Cost, 12 rungs → to the cap | Median residual, px | Iterations |
+|---|---|---|---|
+| Kerry Park, seed 10, lost on both | 311237 → 328074 | 5.78 → 5.99 | 258 → 300 |
+| bull, seed 4 | 2197.7 → 2209.4 | 0.8702 → 0.8710 | 299 → 295 |
+| dino, seed 4 | 80951 → 81212 | 1.3312 → 1.3325 | 215 → 226 |
+
+The one that ends lower by more than 0.1% is the dino crossing from 4° and 20%,
+seed 2, 81538 → 81373. No start of the synthetic scenes with folded observations
+(200) or of the unconverged rounds of 3, 5, 8 and 12 iterations (200 each)
+changes its count or its median cost.

@@ -260,7 +260,7 @@ an LU fallback, the held-distortion retry's included.
 Each of those is a point where the state is a whole answer rather than a
 half-written candidate, since a candidate is written only once a rung accepts
 it. A rung's factorization grows with the cube of the image count, and a
-ladder runs up to twelve rungs, so polling only between iterations would
+ladder can run tens of rungs, so polling only between iterations would
 leave a cancel waiting for a whole ladder. A cancel inside an iteration ends it with no step taken and no
 `COST_VALUE` reported for it, and ends the round as `RoundEnd::Stopped`, never
 as a ladder that found no downhill step. A stopped solve
@@ -1553,8 +1553,10 @@ robust cost applied per residual COMPONENT (scipy's element-wise
 cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_scale
 ```
 
-- **Parameters.** Per touched image a local `SO(3) × ℝ³` perturbation
-  (`R ← exp(δθ)·R`, `t ← t + δt`); per touched point `X ← X + δX`; and per
+- **Parameters.** Per touched image a local `SO(3) × ℝ³` step,
+  `step_pose_about` (`R ← exp(δθ)·R`, `t ← exp(δθ)·(t − x) + x + δt`), whose
+  `δθ` turns the camera about [its pivot](#the-point-a-camera-turns-about) `x`,
+  a point of its own frame; per touched point `X ← X + δX`; and per
   camera, when `opt_f`, its focal `f_j ← f_j + δf_j`; when `opt_k1`, its
   radial coefficient `k1_j ← k1_j + δk1_j`; when `opt_bspline`, its
   spline `c_j,i ← c_j,i + δc_j,i`; when `opt_pp`, its principal point
@@ -1683,7 +1685,7 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   `θ_fit` does. A coefficient that gains support within a round already has
   its rows, so nothing changes for it. Two cases are pinned, with the
   identity row and column and zero gradient entry that hold an unreleased
-  `f` or `k1` and a frozen translation:
+  `f` or `k1` and the `δt` of an image whose centre nothing reads:
   - *A coefficient that loses its support within a round* keeps its value
     until the next round, whose first linearization decides afresh. Its
     value came from data in this round, and the loss comes from one of the
@@ -1964,16 +1966,14 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   camera-frame point's range (the projection is homogeneous of degree zero, so
   its derivative scales as one over the range and a step that scales with it
   is equally accurate at every world scale) — composed with
-  `−[R·X]ₓ` (rotation), `I₃` (translation), and `R` (point) blocks. The
-  projection block is the one the pose refinements read (`project_with_jac` in
-  `pose_refine.rs`, including the fallback); their rotation block is another,
-  since [their step](absolute-pose.md#the-step-of-a-pose) turns the camera about
-  its own centre, where this solve's holds `t`. An observation
+  `−[x_cam − x]ₓ` (rotation, with `x` the camera's pivot), `I₃`
+  (translation), and `R` (point) blocks. The projection block is the one the
+  pose refinements read (`project_with_jac` in `pose_refine.rs`, including the
+  fallback); their rotation block is this one at `x = 0`. An observation
   whose point is behind the camera / outside the model domain contributes
-  residual `(1e6, 0)` with a zero Jacobian row — penalized, never
-  steering. The shared-parameter columns are analytic too: `(u − cx)/f`
-  for the focal, the identity for the principal point, `f·θ³·(ûx, ûy)` for
-  `k1`, and
+  residual `(1e6, 0)` with a zero Jacobian row — penalized, never steering. The
+  shared-parameter columns are analytic too: `(u − cx)/f` for the focal, the
+  identity for the principal point, `f·θ³·(ûx, ûy)` for `k1`, and
   `∂(u, v)/∂cᵢ = f·Bᵢ(d)·(ûx, ûy)` for spline coefficient `i` over the
   model's radial coordinate `d` (`θ` for `SFMTOOL_FISHEYE`, `ρ = ρ_xy/rz`
   for `SFMTOOL_PINHOLE`), all with `d` and `û` read from the ray in the
@@ -2045,12 +2045,12 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   anchor on that image's centre, its entry and its gradient are rounding alone,
   and with nothing but its own size to damp it by, its step is of any length at
   every `λ`, and every rung of the ladder is rejected. Where the centres differ
-  by no more than the rounding of a centre computed from its pose, as one
-  camera's does, `L` is zero: no depth can be read, and every `ρ` of the solve
-  keeps its value, its column dropped as at the bound `ρ = 0`. A block of
-  lengths that is all zeros has a zero gradient too; it takes `λ` as its pivot,
-  which gives a zero step. The pose refinements
-  ([image-pose-refinement.md](image-pose-refinement.md),
+  by no more than the rounding of a centre computed from its pose and turned
+  about through the steps of a solve, as one camera's does, `L` is zero: no
+  depth can be read, and every `ρ` of the solve keeps its value, its column
+  dropped as at the bound `ρ = 0`. A block of lengths that is all zeros has a
+  zero gradient too; it takes `λ` as its pivot, which gives a zero step. The
+  pose refinements ([image-pose-refinement.md](image-pose-refinement.md),
   [`refine_absolute_pose`](absolute-pose.md#pose-refinement) and the refit of
   [resect-image.md](../../gui/edits/resect-image.md)) damp their one pose by
   the same rule (`damp_pose`) and solve it by Cholesky, which works through the
@@ -2137,10 +2137,18 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
     poses and points have settled with the distortion held, so the round
     stops, but the step that would lower the cost further is one the guard
     forbids, and the round does not count as converged.
-  - *Ladder exhausted*: no rung of a bounded ladder (12 ×4 escalations,
-    capped at `λ = 10¹²`) finds a downhill step. The round ends settled at the
-    guard if any rung of that ladder made a held retry, and converged
-    otherwise.
+  - *No downhill step*: the ladder ends without one, either on two rejected
+    full steps in a row that each raise the cost by less than `1e-8` relative
+    or past the cap, `λ = 10¹²`. A rejected held step ends the run of full
+    steps: once the poses and points have settled for the held distortion, a
+    held step leaves the cost level at any damping, while a few rungs higher
+    the full step can be short enough to pass the guard and lower the cost. The
+    round ends settled at the guard if any rung of that ladder made a held
+    retry, and converged otherwise. The rungs, each four times the damping of
+    the last, are not counted: an accepted step halves `λ`, so a long run of
+    them takes it far below the damping at which a later step holds, and a
+    ladder cut off on its way back up would report an end that a solve started
+    again from there steps away from.
   - *Iteration budget*: `max_iters` accepted steps, or a cancellation; not
     converged.
 
@@ -2153,6 +2161,60 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   round that ran its solve, so a caller tells a round that settled at the
   guard from one that ran out of iterations. Only the final round's ending reaches
   `FreePointDecision::converged`, which is true for *converged* alone.
+
+### The point a camera turns about
+
+`δθ` turns a camera about its pivot: a point `x` of the camera's own frame that
+the turn leaves in place, so a camera-frame point `p` moves to
+`exp(δθ)·(p − x) + x + δt`. A pivot changes no residual and no optimum. The
+same motion about `x'` in place of `x` has `δθ × (x' − x)` added to its `δt`, a
+linear change of the parameters, so to first order an undamped step is the same
+about any pivot. What it decides is what the damping holds back, since the
+damping is in proportion to the diagonal, which is that of these parameters.
+Two pivots serve badly:
+
+- **The world's origin** (`x = t`, a step that holds `t`). At a distance `D`
+  from the origin a turn moves the camera by `D` times its angle, the rotation's
+  diagonal entries grow as `D²`, and the damping holds back the turn of the
+  camera about its own centre, which changes the residuals no more than it does
+  anywhere else. The solve then ends short of its optimum, often reporting that
+  it converged.
+- **The camera's own centre** (`x = 0`). A turn and a sideways move of the
+  camera shift the pixels of points at one depth almost alike, so each has a
+  large diagonal entry while the combination of the two that carries the camera
+  around the points changes little. The damping holds that combination back, and
+  a solve from a rough start needs more iterations.
+
+So the kernel turns every camera about one world point `m`, the **scene's
+middle** (`scene_middle`), whose place in camera `i`'s frame is
+`x_i = R_i·m + t_i`:
+
+```
+m = Σ X_p / ‖R_i·X_p + t_i‖²  /  Σ 1 / ‖R_i·X_p + t_i‖²,   over the kept observations (i, p) of finite points
+```
+
+The sums are taken relative to the first camera's centre, so `m` moves with the
+scene, to the rounding of the coordinates, and a scene moved a long way gives
+the same cameras relative to its points; and `m` is stated in the scene's own
+unit. It is fixed for one run of the kernel, at the poses and points the run
+starts from. The weight is that of the observation's translation entries, up to
+the focal. A point far beyond the scene, at a distance `r`, adds `r/r²`, so it
+does not move `m`. A point next to a camera, a wrong one included, can take the
+mean over, which puts `m` beside that camera, still within the scene. Where no
+kept observation is of a finite point, `m` is the mean of the camera centres.
+
+An image with no translation column has the pivot `x = 0`: turning it about any
+other point with `δt` pinned would move its centre, which nothing reads
+([points at infinity](#residuals-and-derivatives)).
+
+One pivot serves the whole scene rather than one per camera at the middle of
+what that camera sees. With the latter, cameras started far off turn about
+different points, and measured from rough starts more images end stuck. A camera
+whose distance from `m` is large against the depth of what it sees is held back
+as the origin holds back a scene at that distance: at a hundred times the depth
+that costs iterations, and at ten thousand times the solve ends short.
+[The measurements](bundle-adjustment-measurements.md#the-point-a-camera-turns-about)
+compare the pivots.
 
 ## Several cameras
 
@@ -3228,6 +3290,14 @@ as re-admitting a point with no estimate, runs the passes.
   residuals and cost, and every length times the unit, both with the point
   carried as a position, which runs past `10⁷` units, and with the free points
   in inverse depth.
+- **Scene origin**: scenes with exact pixels and perturbed poses and points,
+  solved near the origin and moved `10⁶` units from it, end within `10⁻⁶` of
+  the true cameras and points in radians and in the span of the cameras, with
+  the free points carried as positions, in inverse depth, and with two thirds
+  of the points held at a distance from camera centres. At `10⁶` units, an image
+  observing only directions keeps its camera centre to `10⁻⁷` units while its
+  rotation refines. The scene's middle lies among the near points, moves with
+  the scene, and is not moved by a point a million units off.
 - **Unobserved depth**: points that one image each observes, in a scene whose
   other pixels are exact, do not keep a solve from a perturbed start from
   bringing its cost under a millionth of what it began at. With every camera on
@@ -3775,17 +3845,20 @@ contributes the standard `(1e6, 0)` penalized residual with a zero Jacobian row.
   Jacobian as finite points, and the `opt_f` derivative applies
   unchanged.
 - **Translation observability.** Infinity observations constrain no
-  translation, so an image's translation is frozen for a round when no
-  surviving observation of it carries a translation Jacobian: every
-  direction, free or held, carries none, while a finite point does whoever
-  owns it (a held finite point and a ranged point at a finite distance
-  included). Its rotation still updates; otherwise the reduced camera system
-  would carry a zero-curvature translation block. The `min_obs` degenerate-exit floor is independent of
-  that and counts **every kept observation**, finite and direction alike: it
+  translation, so an image's `δt` is pinned at zero when no surviving
+  observation of it carries a translation Jacobian: every direction, free or
+  held, carries none, while a finite point does whoever owns it (a held finite
+  point and a ranged point at a finite distance included). Its rotation still
+  updates, and its pivot is its own centre, which stays where it is to the
+  rounding of the pose, so `t` changes with `R`. A point held at a distance
+  from that camera's centre therefore keeps the place it is measured from.
+  Without the pin the reduced camera system would carry a zero-curvature
+  translation block. The `min_obs` degenerate-exit floor is independent of that
+  and counts **every kept observation**, finite and direction alike: it
   measures whether the round retained enough evidence to solve on, and a
-  direction constrains the rotations and its camera's lens parameters just
-  as a finite observation does. A directions-only observation set therefore
-  runs at the default floor.
+  direction constrains the rotations and its camera's lens parameters just as a
+  finite observation does. A directions-only observation set therefore runs at
+  the default floor.
 
 ### Selection and re-estimation
 
@@ -3822,8 +3895,8 @@ All other shapes, validation, and outputs are unchanged.
   (near-planar finite cloud) where a focal started well off converges
   wrongly without directions, adding far-field direction tracks recovers
   the true focal.
-- **Frozen translation**: an image observing only directions returns its
-  translation bit-identical while its rotation refines.
+- **A centre nothing reads**: an image observing only directions keeps its
+  camera centre, to the rounding of the pose, while its rotation refines.
 - **Re-estimation**: a `NaN` direction with ≥ 2 observations, which the
   track test sets aside, is reborn by the passes' re-triangulation as the
   mean back-rotated ray (`nan_direction_reborn_as_mean_back_rotated_ray`).
@@ -3965,7 +4038,8 @@ the test's own point fit (`fit_point_and_bearing`).
   Euclidean point's, so the point block stays 3×3 and the Schur complement is
   unchanged in shape.
 - **Jacobian.** With `J` the projection block at `p̃`, the rotation block is
-  `−J·[R_i·(u + ρ·a)]ₓ`, the translation block `ρ·J`, the point block
+  `−J·[p̃ − ρ·x]ₓ` for a camera whose pivot is `x`, the translation block
+  `ρ·J`, the point block
   `[J·R_i·b₁, J·R_i·b₂, J·(R_i·a + t_i)]`, the last column being the anchor as
   image `i` sees it, and the lens columns are read at `p̃` unchanged. All are
   analytic and are checked against a central difference, at `ρ = 0` included.
@@ -4254,9 +4328,10 @@ Residual and derivatives at a finite `r`:
   finite point at `X`, unchanged.
 - **Reference images' blocks.** `X` moves with `O`, so every observation of the
   point also contributes `J_X · ∂C_k/∂(pose_k) / |K|` to image `k`'s camera
-  block for every `k ∈ K`, with `∂C_k/∂t_k = −R_kᵀ` and
-  `∂C_k/∂ω_k = −R_kᵀ · [t_k]ₓ`, the derivative of `−Rᵀ·t` under this kernel's
-  own rotation update `R ← exp(ω)·R`, which leaves `C' = −Rᵀ·exp(−ω)·t`. Where
+  block for every `k ∈ K`, with `∂C_k/∂δt_k = −R_kᵀ` and
+  `∂C_k/∂δθ_k = −R_kᵀ · [x_k]ₓ`, the derivative of the centre of a camera that
+  turns about the pivot `x_k` of its own frame. The second is zero for an image
+  whose pivot is its centre. Where
   the observing camera is itself in `K` the two contributions land in the same
   block and add. A reference image no surviving observation touches has no slot
   in the round's reduced system, so the round holds it fixed and its centre
@@ -4363,7 +4438,7 @@ directions keeps its translation live, which is what a surveyed landmark is for.
 - **Held points**: their coordinates come back to the bit while free points
   move, and their observations still carry residuals; an image whose only
   finite evidence is one held point solves its translation, where the same
-  landmark as a direction leaves the translation frozen to the bit.
+  landmark as a direction leaves the camera centre where it was.
 - **Ranged points**: an infinite distance reproduces a marked direction held
   as one (`FreePointPolicy::NO_CROSS`) bit for bit; a finite one comes back at
   exactly its distance from the reference read at the final pose; and a
@@ -4379,18 +4454,18 @@ directions keeps its translation live, which is what a surveyed landmark is for.
   and is `None` with the crossing off;
   and every rejection above raises `ValueError`.
 - **What the crossing changes in the kernel's other tests**: the tests of a
-  marked direction held for the whole solve (its frozen translation, the guard
-  and protection of its observations) state `FreePointPolicy::NO_CROSS`, since
-  under the default a marked free point is solved in inverse depth and decided
-  like any other. A track the guard starves, under the default, comes back a
-  position rather than a bearing through its junk rays, and is the one point
-  the decision counts as `unscored`. On
-  the noisy low-parallax scene where far direction tracks lock the rotations
-  for a focal release, marked directions recover the focal to within 5 px and
-  the same tracks crossing to about 8 px, against 76 px off with no far
-  tracks. A perturbed finite scene recovers its relative poses either way, and
-  the absolute gauge drifts further under the crossing (camera 0 turns by
-  about 7e-3 rad), so that test reads poses relative to camera 0.
+  marked direction held for the whole solve (the camera centre it leaves in
+  place, the guard and protection of its observations) state
+  `FreePointPolicy::NO_CROSS`, since under the default a marked free point is
+  solved in inverse depth and decided like any other. A track the guard
+  starves, under the default, comes back a position rather than a bearing
+  through its junk rays, and is the one point the decision counts as
+  `unscored`. On the noisy low-parallax scene where far direction tracks lock
+  the rotations for a focal release, marked directions recover the focal to
+  within 5 px and the same tracks crossing to about 8 px, against 76 px off
+  with no far tracks. A perturbed finite scene recovers its relative poses
+  either way, and the absolute gauge drifts further under the crossing (camera
+  0 turns by about 7e-3 rad), so that test reads poses relative to camera 0.
 - **Kept observations only**: a far track with one observation shifted 20 px
   across the baseline, which the guard sets aside, is stored as the same
   bearing, to 1e-6 rad in the first camera's frame, as the track with that
