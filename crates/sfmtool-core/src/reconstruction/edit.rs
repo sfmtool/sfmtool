@@ -16,12 +16,49 @@ use ndarray::Array4;
 
 use sfmtool_sfmr_format::{
     AnnotationsData, DepthStatistics, DistanceAnnotationRow, DistanceAnnotationsData,
-    EdgeAnnotationRow, EdgeAnnotationsData, FramesMetadata, ImageDepthStats, RigFrameData,
-    EDGE_MIN_VERTEX_COUNT,
+    EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, FramesMetadata, ImageDepthStats,
+    RigFrameData, EDGE_MIN_VERTEX_COUNT,
 };
 
 use super::data::{compute_observation_offsets, count_points_at_infinity};
+use super::measurement_endpoint::{move_edge_vertices, MeasurementEndpointOptions};
 use super::*;
+
+/// What an image subset did to the stored edges
+/// ([`SfmrReconstruction::subset_by_image_indices_with_edge_report`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EdgeSubsetReport {
+    /// How many vertices of the subset's edges were in a dropped image and are
+    /// now in a kept one that sees the same place.
+    pub vertices_moved: usize,
+    /// How many vertices the subset no longer holds: those in a dropped image
+    /// with no kept image to move to, and every vertex of an edge dropped whole.
+    pub vertices_dropped: usize,
+    /// How many edges were dropped whole, left with fewer than
+    /// [`EDGE_MIN_VERTEX_COUNT`] vertices.
+    pub edges_dropped: usize,
+    /// Per edge, in the order it was stored: `None` for one dropped whole, and
+    /// otherwise the new index within the edge of each of its vertices, `None`
+    /// for a vertex dropped.
+    pub vertex_places: Vec<Option<Vec<Option<usize>>>>,
+}
+
+impl EdgeSubsetReport {
+    /// Where each stored edge went: its row in the subset, or `None` for one
+    /// dropped whole.
+    pub fn edge_rows(&self) -> Vec<Option<u32>> {
+        let mut next = 0;
+        self.vertex_places
+            .iter()
+            .map(|places| {
+                places.as_ref().map(|_| {
+                    next += 1;
+                    next - 1
+                })
+            })
+            .collect()
+    }
+}
 
 /// Select rows `idx` (along the point axis) of an optional per-point patch
 /// half-vector array, preserving `None`. Used to carry a patch frame through
@@ -320,12 +357,12 @@ impl SfmrReconstruction {
     /// have `observation_count == 0`).
     ///
     /// A stored edge ([`ImageSet::annotations`]) follows the images vertex by
-    /// vertex: a vertex in a kept image takes its image's new index, a vertex
-    /// in a dropped image is dropped, and an edge left with fewer than two
-    /// vertices is dropped whole. The result says nothing of what was
-    /// dropped: a caller that tells a person compares
-    /// [`ImageSet::annotation_edge_count`] and
-    /// [`ImageSet::edge_vertex_count`] before and after.
+    /// vertex: a vertex in a kept image takes its image's new index; a vertex
+    /// in a dropped image moves to a kept image that sees the same place
+    /// ([`move_edge_vertices`]), read in the reconstruction as it was, and is
+    /// dropped where there is none; and an edge left with fewer than two
+    /// vertices is dropped whole. The result says nothing of what was moved or
+    /// dropped; [`Self::subset_by_image_indices_with_edge_report`] does.
     ///
     /// # Errors
     /// Returns an error if any index is out of bounds, if `image_indices`
@@ -336,6 +373,48 @@ impl SfmrReconstruction {
         image_indices: &[u32],
         drop_orphaned_points: bool,
     ) -> Result<Self, String> {
+        self.subset_by_image_indices_with_edge_report(image_indices, drop_orphaned_points)
+            .map(|(subset, _)| subset)
+    }
+
+    /// [`Self::subset_by_image_indices`], with what it did to the stored edges:
+    /// for a caller that tells a person, or that follows an edge or a vertex
+    /// into the subset. The report is empty for a reconstruction that stores no
+    /// edge.
+    ///
+    /// # Errors
+    /// As [`Self::subset_by_image_indices`].
+    ///
+    /// ```
+    /// use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, SfmrReconstruction};
+    ///
+    /// let mut recon = SfmrReconstruction::demo(10);
+    /// let vertex = |image| EdgeVertex {
+    ///     image,
+    ///     xy: [100.0, 80.0],
+    ///     tangent_xy: [1.0, 0.0],
+    ///     surface_left: true,
+    ///     surface_right: false,
+    /// };
+    /// recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[
+    ///     EdgeAnnotationRow {
+    ///         vertices: vec![vertex(0), vertex(1), vertex(2)],
+    ///         label: "sill".into(),
+    ///     },
+    /// ]));
+    /// // Without image 1, whose vertex reads no patch and so has nowhere to go.
+    /// let (subset, report) = recon
+    ///     .subset_by_image_indices_with_edge_report(&[0, 2, 3], true)
+    ///     .unwrap();
+    /// assert_eq!(subset.edge_vertex_count(), 2);
+    /// assert_eq!((report.vertices_moved, report.vertices_dropped), (0, 1));
+    /// assert_eq!(report.vertex_places, [Some(vec![Some(0), None, Some(1)])]);
+    /// ```
+    pub fn subset_by_image_indices_with_edge_report(
+        &self,
+        image_indices: &[u32],
+        drop_orphaned_points: bool,
+    ) -> Result<(Self, EdgeSubsetReport), String> {
         // Works for both observation sources: the per-observation columns
         // (`keypoints_xy` and SiftFiles `feature_indexes` rows) are filtered in
         // lockstep with the tracks below, and the per-image hashes follow the
@@ -622,18 +701,16 @@ impl SfmrReconstruction {
         // The annotations follow the images. A distance is kept when every
         // image it observes is, its image indexes remapped. An edge follows
         // them vertex by vertex: a vertex in a kept image takes that image's
-        // new index, a vertex in a dropped image is dropped, and an edge left
-        // with too few vertices is dropped whole.
+        // new index, a vertex in a dropped image moves to a kept one or is
+        // dropped, and an edge left with too few vertices is dropped whole.
         let annotations = &self.image_set.annotations;
+        let (new_edges, edge_report) = subset_edge_annotations(self, &old_to_new);
         let new_annotations = AnnotationsData {
             distance: annotations
                 .distance
                 .as_ref()
                 .and_then(|d| subset_distance_annotations(d, &old_to_new)),
-            edge: annotations
-                .edge
-                .as_ref()
-                .and_then(|e| subset_edge_annotations(e, &old_to_new)),
+            edge: new_edges,
         };
 
         let mut metadata = self.metadata.clone();
@@ -723,7 +800,7 @@ impl SfmrReconstruction {
         // A subset with no calibrated image has no calibration record.
         subset.drop_view_direction_terms_without_figures();
         subset.rescore_points_from_inline_keypoints(&lost_observation);
-        Ok(subset)
+        Ok((subset, edge_report))
     }
 
     /// Filter 3D points by a boolean mask, returning a new reconstruction.
@@ -1056,43 +1133,92 @@ fn subset_distance_annotations(
     (!kept.is_empty()).then(|| DistanceAnnotationsData::from_rows(&kept))
 }
 
-/// Filter and remap an `EdgeAnnotationsData` onto a subset of images.
+/// The edges `recon` stores, on a subset of its images, and what became of them.
 ///
 /// A vertex in a surviving image (`old_to_new[img]` is `Some(new_idx)`) is
 /// kept with its image's new index, its pixel, its tangent and its side
 /// flags, which are all stated in that image's own pixel axes. A vertex in
-/// any other image is dropped, and the vertices before and after it become
-/// neighbours. An edge left with fewer than [`EDGE_MIN_VERTEX_COUNT`]
-/// vertices is dropped whole, and `None` is returned when no edge survives.
-/// The edges and the vertices of each edge keep their order.
-///
-/// The function reports no counts: a caller that tells a person what was
-/// dropped compares the number of edges and of vertices before and after
-/// ([`ImageSet::annotation_edge_count`], [`ImageSet::edge_vertex_count`]).
+/// any other image moves to a surviving one that sees the same place
+/// ([`move_edge_vertices`]), found in `recon`, which still has the image and its
+/// observations. Where there is none it is dropped, and the vertices before and
+/// after it become neighbours. An edge left with fewer than
+/// [`EDGE_MIN_VERTEX_COUNT`] vertices is dropped whole, and `None` is returned
+/// when no edge survives. The edges and the vertices of each edge keep their
+/// order.
 ///
 /// The rows are read through `EdgeAnnotationsData::rows`, so a value built by
 /// hand whose columns disagree in length does not panic.
 fn subset_edge_annotations(
-    edges: &EdgeAnnotationsData,
+    recon: &SfmrReconstruction,
     old_to_new: &[Option<u32>],
-) -> Option<EdgeAnnotationsData> {
-    let kept: Vec<EdgeAnnotationRow> = edges
-        .rows()
-        .into_iter()
-        .filter_map(|mut row| {
-            row.vertices.retain_mut(|vertex| {
-                match old_to_new.get(vertex.image as usize).copied().flatten() {
-                    Some(new) => {
-                        vertex.image = new;
-                        true
-                    }
-                    None => false,
-                }
-            });
-            (row.vertices.len() >= EDGE_MIN_VERTEX_COUNT).then_some(row)
-        })
+) -> (Option<EdgeAnnotationsData>, EdgeSubsetReport) {
+    let mut report = EdgeSubsetReport::default();
+    let Some(edges) = recon.image_set.annotations.edge.as_ref() else {
+        return (None, report);
+    };
+    let new_index = |image: u32| old_to_new.get(image as usize).copied().flatten();
+    let rows = edges.rows();
+
+    // The vertices to move, in the order the loop below meets them. The search
+    // reads a value that owns its reconstruction, so it is copied only where
+    // there is a vertex to look for and a patch it could be on.
+    let leaving: Vec<EdgeVertex> = rows
+        .iter()
+        .flat_map(|row| &row.vertices)
+        .filter(|vertex| new_index(vertex.image).is_none())
+        .copied()
         .collect();
-    (!kept.is_empty()).then(|| EdgeAnnotationsData::from_rows(&kept))
+    let mut moved = if leaving.is_empty() || recon.point_set.patch_u_halfvec_xyz.is_none() {
+        vec![None; leaving.len()]
+    } else {
+        let kept: Vec<bool> = old_to_new.iter().map(Option::is_some).collect();
+        let edited = EditedReconstruction::new(Arc::new(recon.clone()));
+        move_edge_vertices(
+            &edited,
+            &leaving,
+            &kept,
+            &MeasurementEndpointOptions::default(),
+        )
+    }
+    .into_iter();
+
+    let mut kept_rows = Vec::with_capacity(rows.len());
+    for row in rows {
+        let before = row.vertices.len();
+        let mut places = Vec::with_capacity(before);
+        let mut vertices = Vec::with_capacity(before);
+        let mut moved_here = 0;
+        for vertex in row.vertices {
+            let staying = new_index(vertex.image).is_some();
+            let vertex = if staying {
+                Some(vertex)
+            } else {
+                moved.next().flatten()
+            };
+            let vertex = vertex.and_then(|v| {
+                let image = new_index(v.image)?;
+                Some(EdgeVertex { image, ..v })
+            });
+            moved_here += usize::from(!staying && vertex.is_some());
+            places.push(vertex.map(|_| vertices.len()));
+            vertices.extend(vertex);
+        }
+        if vertices.len() < EDGE_MIN_VERTEX_COUNT {
+            report.edges_dropped += 1;
+            report.vertices_dropped += before;
+            report.vertex_places.push(None);
+            continue;
+        }
+        report.vertices_moved += moved_here;
+        report.vertices_dropped += before - vertices.len();
+        report.vertex_places.push(Some(places));
+        kept_rows.push(EdgeAnnotationRow {
+            vertices,
+            label: row.label,
+        });
+    }
+    let edges = (!kept_rows.is_empty()).then(|| EdgeAnnotationsData::from_rows(&kept_rows));
+    (edges, report)
 }
 
 #[cfg(test)]

@@ -187,7 +187,7 @@ fn deleting_an_image_clears_its_endpoints_and_moves_later_ones_down() {
     let value = measured();
     let bench = put_rows(&value, &[0, 2]);
     let id = bench.id("distance #0").unwrap();
-    let (next, report) = bench.delete_image(3);
+    let (next, report) = bench.delete_image(&value, 3);
     // Row 0's B was in image 3: cleared. Row 2's two were in image 5: moved
     // down to 4.
     assert_eq!(images_of(&next, "distance #0"), [Some(0), None]);
@@ -208,7 +208,7 @@ fn deleting_an_image_clears_its_endpoints_and_moves_later_ones_down() {
 fn a_measurement_left_with_no_endpoint_is_discarded() {
     let value = measured();
     let bench = put_rows(&value, &[2, 0]);
-    let (next, report) = bench.delete_image(5);
+    let (next, report) = bench.delete_image(&value, 5);
     assert_eq!(report.discarded, vec!["distance #2".to_string()]);
     assert_eq!(report.endpoints_cleared, 2);
     assert!(next.get("distance #2").is_none());
@@ -219,7 +219,7 @@ fn a_measurement_left_with_no_endpoint_is_discarded() {
 fn a_measurement_the_delete_does_not_reach_keeps_its_arc() {
     let value = measured();
     let bench = put_rows(&value, &[0]);
-    let (next, report) = bench.delete_image(6);
+    let (next, report) = bench.delete_image(&value, 6);
     assert!(!report.changed());
     assert!(next
         .get("distance #0")

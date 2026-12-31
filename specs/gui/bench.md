@@ -621,7 +621,11 @@ So the bench goes through core's `Bench::delete_image`
   image moves down by one, and an item left with neither endpoint is discarded
   as a track with no observation left is; a measurement item's origin is
   followed through the delete's measurement row map (§ "Measurement items");
-- an annotation item's vertices in the deleted image are removed, one in a
+- an annotation item's vertex in the deleted image moves to another image that
+  sees the same place, as a stored edge's does, and is removed where there is
+  none
+  ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)
+  § "When an image is deleted"), one in a
   later image moves down by one, and an item left with no vertex is discarded;
   an item left with one vertex stays on the bench, where its commit is refused
   until it has two. An annotation item's origin is followed through the
@@ -634,9 +638,9 @@ the live evaluation reads them again on the next frame. The delete's Action Log
 row says what it did to the bench when any bench observation was in the image:
 `Deleted image IMG_0007.jpg from run_a; dropped 3 bench observations in it and
 discarded IMG_0007@142,198, which had no other observations`, and names the
-measurement endpoints it cleared and the edge vertices it removed the same way
-(`cleared 1 bench measurement endpoint in it`, `removed 2 bench edge vertices
-in it`). A delete that reaches no bench observation, endpoint or vertex says
+measurement endpoints it cleared and the edge vertices it moved and removed the
+same way (`cleared 1 bench measurement endpoint in it`, `moved 1 bench edge vertex
+in it to other images`, `removed 2 bench edge vertices in it`). A delete that reaches no bench observation, endpoint or vertex says
 nothing about the bench, and a delete no item reaches an image at or after
 leaves the bench the same `Arc`.
 
@@ -1110,8 +1114,9 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
   back clears the selection from a vertex whose image it renumbers;
 - **a move of the cursor over several versions**: it is kept only where the edge
   has the same vertices at both ends of the move, and cleared otherwise;
-- **deleting an image**: the index leaves out the removed vertices before it, and
-  a vertex in the deleted image is deselected. An image sort keeps it, since the
+- **deleting an image**: the index leaves out the removed vertices before it. A
+  vertex that moved to another image stays selected, also through an undo of the
+  delete where it removed no other vertex, and one that was removed is deselected. An image sort keeps it, since the
   vertices keep their order;
 - **another image selected**, another annotation selected or focused,
   `clear_selection` and closing the node clear it, for both kinds. A Ctrl-click

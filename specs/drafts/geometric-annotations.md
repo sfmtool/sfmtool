@@ -48,8 +48,10 @@ in core, Python, Annotation View and the MCP tools.
 The 3D view draws an edge at those positions, with each vertex's tangent and
 flagged sides (step 9,
 [gui/annotation-view.md § "Edges in the 3D view"](../gui/annotation-view.md#edges-in-the-3d-view)).
-Nothing else here is built: no tangent is offered from a neighbour in another image,
-and an edge has no switch when an image is dropped.
+A vertex in an image that a command drops moves to a kept image that sees the same
+place, and is dropped where there is none (step 10,
+[core/reconstruction/measurement-endpoint.md § "Moving an edge's vertex to another image"](../core/reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)).
+Nothing else here is built: no tangent is offered from a neighbour in another image.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
 Annotation View panel and shows annotations and measurements together, and
@@ -145,9 +147,9 @@ merged the draft and asked for it to be implemented as stacked pull
 requests; § "[Step plan](#step-plan)" proposes their order and names the
 open questions each step waits on. Proposed and not decided: the other
 names here, the section's and the kind's included, and how the tangents and
-the flags are stored, set, drawn and read. Open: how a vertex is switched to
-another image, and whether a vertex with no other image is dropped by
-itself or with its whole edge; what a new edge's first vertex has for
+the flags are stored, set, drawn and read. Settled when step 10 was built, and the maintainer's to change: how a vertex is switched to
+another image, and that a vertex with no other image is dropped by
+itself (§ "[What step 10 took](#what-step-10-took)"). Open: what a new edge's first vertex has for
 flags; how a file says where there is no edge; what reads the edges in the
 first version; the editing steps and the viewer's part; and the format
 version the change takes. See each numbered section. Also decided by
@@ -1632,8 +1634,9 @@ edge's default label is, given that a measurement's is `measurement N`.
 *Step 1 built the first form of this section's rules*: what each operation
 and command does to the stored edges today is in
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md).
-A vertex in a dropped image is dropped there with no other image looked for;
-the switch to another image below is step 10. Step 2 built `sfm merge`'s
+Step 10 built the switch of a vertex in a dropped image to another image; what it
+settled of the proposals below is under § "[What step 10 took](#what-step-10-took)".
+Step 2 built `sfm merge`'s
 rule in the form this section describes below, the test that leaves out only
 an exact copy
 ([core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_edge_annotations));
@@ -1736,12 +1739,13 @@ tangent carried into that image (below).
   `get_distance_endpoint_views` and by Python's
   `SfmrReconstruction.measurement_endpoint_views`, and the step the popup
   then makes is `set_measurement_endpoint`, which sets the image and the
-  pixel and nothing else. No command that drops an image calls it today: a
+  pixel and nothing else. No command that drops an image calls it: a
   stored measurement with an endpoint in a dropped image is dropped whole,
   and a measurement item's endpoint is cleared, as above.
 
-  **What the switch needs that this code does not give** is this draft's
-  proposal, each part **open**:
+  **What the switch needs that this code does not give** was this draft's
+  proposal, written before step 10. § "[What step 10 took](#what-step-10-took)"
+  says what was built where the two differ:
 
   - *When it runs.* A view is found from the vertex's reading, its 3D
     position and the texel of the patch that position is on, and the
@@ -1837,7 +1841,7 @@ tangent carried into that image (below).
     is dropped whole today, and this draft proposes no change to that.
     Whether it should be switched in the same way is noted as a question.
 
-  **How far the switch reaches as the rule stands.** A view exists only for
+  **How far the switch reached before steps 6 to 8.** A view exists only for
   a vertex whose own pixel resolves, and § 8 expects a vertex on an edge to
   be at the border of the squares around it or just past it. Until the rule
   is made more liberal (§ 8), and until a position extrapolated past a
@@ -1913,6 +1917,62 @@ tangent carried into that image (below).
 
 **Checked-in files** under `test-data/` hold no annotations and are not
 rewritten for this change.
+
+### What step 10 took
+
+**Decided by the maintainer:** "try to switch the endpoint to a different image (the
+panel gui shows the alternatives, the code for finding them is there), and drop if none
+available."
+
+**Settled in step 10, each the maintainer's to change:**
+
+- *What is dropped* is the vertex. The others keep their order. An edge left with fewer
+  than two vertices, the least a stored edge may have, is dropped whole, and a vertex
+  that had moved goes with it and counts as dropped.
+- *The view taken* is one of the views of the point the vertex is read from, in a kept image
+  where the moved pixel reads, under the same flags, the same place on the same
+  point. Of those it is the one with the smallest viewing angle, and of equal angles the one
+  with the lower image index. "The same place" is within a hundredth of the patch's width.
+- *With both flags* the point is the one the vertex's one position is on, and a view counts
+  only where the position is still read from that side and each side that had a patch
+  still has one. This leaves out views that show the right place. Of the
+  vertices that had a patch on both sides, 93% and 99% moved on two test
+  reconstructions, and 72% and 80% on two larger ones with measured surfaces, where
+  99%, 100%, 91% and 94% would have with the chosen side's flag alone. *Proposed, not built:* to accept a view where the position goes to the
+  other side, if the two sides' places there are within the same hundredth of a width.
+  That is about half of the difference; the rest have no patch on the other side in
+  the new image.
+- *A vertex with no position* in its image is dropped.
+- *The tangent* is carried by the mapping that carries the pixel, through the plane of the
+  patch the reading took, by the cameras' own rays, and made a unit vector again.
+- *The flags* are exchanged where the carried right is the left of the carried tangent.
+- *The reading* is of the reconstruction before the drop, so a point that goes with the
+  image still says where the vertex is. The vertex has to read a position in the result
+  too, and it does, because the point keeps the observation it moved to.
+- *An edge on the bench* is treated the same way, but for one thing it had before: an item left
+  with one vertex stays, where a stored edge is dropped. Undo restores both.
+- *The report.* `sfm xform`'s image filters, the viewer's Action Log row and the MCP tool's
+  report say how many vertices moved, how many were dropped and how many edges went
+  whole, and nothing where there are none.
+- *A distance* keeps its rule: a stored one with an endpoint in a dropped image is dropped
+  whole, and an item's endpoint is cleared.
+
+**Found while building it:** the flags are exchanged only between a camera and a mirrored
+one, whose pixels are of opposite handedness, such as one with a negative focal
+length on one axis. A photograph taken upside down turns the tangent round and the right
+with it, so the flags stay as they are, and a photograph of the other face of a patch is
+never offered. This confirms what § 7 expected, by a test, and the exchange is
+still made by comparing the directions and not by assuming the cameras are alike.
+
+**The commands it applies to**, all through
+`SfmrReconstruction::subset_by_image_indices`: `sfm xform --include-range`,
+`--exclude-range`, `--include-glob`, `--exclude-glob` and `--include-by-distribution`; the
+viewer's image delete, from its menus, and the MCP tool `delete_camera_image`. The range
+and list options of `sfm to-colmap-bin` and `sfm to-nerfstudio`, and `sfm panorama`, use it
+too, and their outputs hold no edges, so they say nothing. *Sort Images by Name* uses it and
+drops no image. No command drops images from a `.sfmr` by another path. `sfm merge`, which
+leaves out an edge's vertices with an image it does not take, `sfm undistort`, which writes
+new images, and `sfm densify`, which leaves the edges out and says so, are as they were.
 
 ## 8. A vertex's 3D position
 
@@ -3354,7 +3414,8 @@ proposes none. That is the one part of question 12 still open.
 2. The tangent's entry (§ 1): `float32` or a smaller type, and the tolerance
    on its length (`1e-5` suggested). That each vertex stores a unit tangent,
    and that it is required, are decided (§ 2).
-3. The least number of vertices a stored edge has, whether two neighbouring
+3. The least number of vertices a stored edge has (built as two, also after an image
+   is dropped), whether two neighbouring
    vertices may be at one pixel of one image, and whether a polyline may be
    closed.
 4. Whether and how a file says where there is no edge (recommended: not in
@@ -3390,25 +3451,15 @@ proposes none. That is the one part of question 12 still open.
    answers "a panel or none", which this question held, and turns "commit
    on request or with each step" into question 14, since answered.
 8. A dropped image (§ 7). Decided, tentatively: a vertex in a dropped image
-   is switched to a different image, and dropped if none is available.
-   Open:
-   - whether "dropped" is the vertex or the whole edge. The maintainer's
-     words do not say. This draft's reading is the vertex, with the rest of
-     the edge kept in order and an edge left with fewer vertices than the
-     least allowed dropped whole;
-   - which of several offered views is taken (proposed: of the views of the
-     reading's own point in kept images where the vertex lands on the same
-     point, the one with the smallest viewing angle), and whose views are
-     taken where both flags are set and the two sides' picks differ;
-   - how the tangent is carried into the new image (proposed: through the
-     plane of the square the reading took, by the mapping that carries the
-     pixel), and the test that exchanges the flags (proposed: the carried
-     right against the right of the carried tangent);
-   - whether an item on the bench is switched in the same way, what the
-     command reports, and the cost of finding the views for many vertices;
+   is switched to a different image, and dropped if none is available. Built in
+   step 10 and open to change (§ "[What step 10 took](#what-step-10-took)"): what is
+   dropped is the vertex, and an edge left with fewer than two goes whole; which view is
+   taken, with one flag and with both; how the tangent is carried and the flags
+   tested; an item on the bench; and what the command reports. Open:
+   - whether, with both flags, a view should count where the vertex's position goes to
+     the other side at the same place;
    - whether a stored measurement's endpoint in a dropped image should be
-     switched too. Its row is dropped whole today, and this draft proposes
-     no change to it.
+     switched too. Its row is dropped whole, and an item's endpoint is cleared.
 
    Also open here: `sfm merge`'s rule for the same edge in two inputs, and
    the commands that write new images, which have to map each tangent.
@@ -3632,8 +3683,8 @@ it. Checked against the code, these are the places:
 
 - `subset_by_image_indices` gives each vertex its image's new index. A
   vertex in a dropped image is dropped there, the decision's "drop if none
-  available" with no other image looked for yet, by this draft's reading of
-  what is dropped (§ 7); step 10 adds the switch. The function reports how
+  available" with no other image looked for, by this draft's reading of
+  what is dropped (§ 7); step 10 added the switch. The function reports how
   many vertices and how many edges it dropped, and each command that calls
   it prints or logs those counts. The image sort keeps every image, so it
   only gives new indexes.
@@ -4450,8 +4501,15 @@ can carry the edges.
     none; the same for an item on the bench; and the report of what was
     switched and dropped. Needs steps 1 and 8, and steps 3 and 4 for the
     item on the bench. An extrapolated position has views in other images since
-    step 6. *Waits on:* the open points of question 8 on the
-    switch, and the least number of vertices (question 3).
+    step 6.
+
+    *Built.* Its text is
+    [core/reconstruction/measurement-endpoint.md § "Moving an edge's vertex to another image"](../core/reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)
+    and [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md#what-each-operation-does-to-the-edges);
+    the code is
+    [`measurement_endpoint/moved_vertex.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/moved_vertex.rs).
+    What it chose for the points of question 8 it waited on is under
+    § "[What step 10 took](#what-step-10-took)".
 
 ### The panel steps
 

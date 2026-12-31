@@ -36,6 +36,7 @@ use sfmtool_core::reconstruction::triangulation::{
     retriangulate_points, PointVerdict, RetriangulateOptions, RetriangulateReport,
     RetriangulateWhich,
 };
+use sfmtool_core::reconstruction::EdgeSubsetReport;
 use sfmtool_core::workspace::cache::{ReadViews, WorkspaceCache, WorkspaceCacheError};
 use sfmtool_core::{EditedReconstruction, RowMap, SfmrReconstruction};
 
@@ -460,6 +461,13 @@ fn bench_deletion_text(deletion: &ImageDeletion) -> String {
             plural(deletion.endpoints_cleared, "endpoint", "endpoints")
         ));
     }
+    if deletion.vertices_moved > 0 {
+        parts.push(format!(
+            "moved {} bench edge {} in it to other images",
+            deletion.vertices_moved,
+            plural(deletion.vertices_moved, "vertex", "vertices")
+        ));
+    }
     if deletion.vertices_dropped > 0 {
         parts.push(format!(
             "removed {} bench edge {} in it",
@@ -490,24 +498,28 @@ fn bench_deletion_text(deletion: &ImageDeletion) -> String {
     text
 }
 
-/// What deleting an image did to the stored edges, as a clause of the
-/// delete's own sentence: how many of the edges' vertices and how many of the
-/// edges themselves `after` no longer holds. A vertex in the deleted image is
-/// dropped, and an edge left with fewer than two vertices is dropped whole
-/// (`SfmrReconstruction::subset_by_image_indices`). Empty when nothing was
-/// dropped, as for a reconstruction with no edges.
-fn stored_edge_deletion_text(before: &SfmrReconstruction, after: &SfmrReconstruction) -> String {
+/// What deleting an image did to the stored edges of `before`, as clauses of
+/// the delete's own sentence: how many of their vertices moved to another image
+/// that sees the same place, and how many vertices and edges the subset no
+/// longer holds ([`EdgeSubsetReport`]). Empty when it did neither, as for a
+/// reconstruction with no edges.
+fn stored_edge_deletion_text(before: &SfmrReconstruction, report: &EdgeSubsetReport) -> String {
     let vertices = before.edge_vertex_count();
     let edges = before.annotation_edge_count();
-    let dropped_vertices = vertices.saturating_sub(after.edge_vertex_count());
-    let dropped_edges = edges.saturating_sub(after.annotation_edge_count());
-    if dropped_vertices == 0 && dropped_edges == 0 {
-        return String::new();
+    let mut text = String::new();
+    if report.vertices_moved > 0 {
+        text.push_str(&format!(
+            "; moved {} of {vertices} edge vertices to other images",
+            report.vertices_moved
+        ));
     }
-    format!(
-        "; dropped {dropped_vertices} of {vertices} edge vertices and {dropped_edges} of {edges} \
-         edges"
-    )
+    if report.vertices_dropped > 0 || report.edges_dropped > 0 {
+        text.push_str(&format!(
+            "; dropped {} of {vertices} edge vertices and {} of {edges} edges",
+            report.vertices_dropped, report.edges_dropped
+        ));
+    }
+    text
 }
 
 /// How many rules [`direction_rule`] names.
@@ -1294,11 +1306,10 @@ impl AppState {
         let measurement_rows =
             crate::annotations::distance::distance_rows_after_deleting_image(source, removed);
         // So do the stored edges, and the selected one follows its row.
-        let edge_rows = crate::annotations::edge::edge_rows_after_deleting_image(source, removed);
-        let subset = {
+        let (subset, edge_report) = {
             let _phase = collector.phase("subset");
             source
-                .subset_by_image_indices(&keep, true)
+                .subset_by_image_indices_with_edge_report(&keep, true)
                 .map_err(|e| format!("Cannot delete that image: {e}"))?
         };
 
@@ -1322,10 +1333,22 @@ impl AppState {
         steps.push(PointMap::Rows(subset_map));
         let map = PointMap::Chain(steps);
 
+        let edge_rows = edge_report.edge_rows();
+        let edge_text = stored_edge_deletion_text(source, &edge_report);
+
         // The bench's observations name images by the same indexes, so they
         // move down with the image set: the observations in the deleted image are
-        // dropped, and a track left with none is discarded.
-        let (bench, deletion) = node.history.current_bench().delete_image(removed);
+        // dropped, and a track left with none is discarded. An edge's vertex in
+        // it moves to another image, read in the value the stored edges were, so
+        // that an item and the row it came from stay alike.
+        let current_bench = node.history.current_bench();
+        let (bench, deletion) = match materialised {
+            Some(value) => {
+                let before = EditedReconstruction::new(Arc::new(value));
+                current_bench.delete_image(&before, removed)
+            }
+            None => current_bench.delete_image(edited, removed),
+        };
         let bench = if deletion.changed() {
             Arc::new(bench)
         } else {
@@ -1335,7 +1358,7 @@ impl AppState {
         let label = node.label.clone();
         let text = format!(
             "Deleted image {name} from {label}{}{}",
-            stored_edge_deletion_text(source, &subset),
+            edge_text,
             bench_deletion_text(&deletion)
         );
         // Read before the new base is installed, so the photograph on screen
@@ -1344,7 +1367,10 @@ impl AppState {
         let carried = self.selected_image_name(image.recon);
         let vertex = self.held_vertex();
         let vertex_change = if vertex.as_ref().is_some_and(|v| v.recon() == image.recon) {
-            VertexMove::ImageDeleted(removed)
+            VertexMove::ImageDeleted {
+                edges: &edge_report,
+                bench: &deletion,
+            }
         } else {
             VertexMove::Other
         };

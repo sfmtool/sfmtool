@@ -978,12 +978,13 @@ edit renumbers the edges' rows, a selected edge is followed, and a selected
 measurement is moved only by the measurements'
 rows:
 
-- **Deleting an image** drops each vertex in it and each edge left with fewer
+- **Deleting an image** moves each vertex in it to another image that sees the
+  same place, or drops it, and drops each edge left with fewer
   than two vertices, and the edges after a dropped one take lower indexes. The
   selected edge moves to its new row, or the selection is cleared where its
-  edge was dropped (`annotations::edge::edge_rows_after_deleting_image`,
+  edge was dropped (core's `EdgeSubsetReport::edge_rows`,
   `AppState::follow_annotation_step`). The delete's Action Log row says how
-  many vertices and edges it dropped.
+  many vertices it moved and how many vertices and edges it dropped.
 - **Sort Images by Name** keeps every edge at its row and gives each vertex
   its image's new index, so the selection stays where it is.
 - **Deleting an annotation** moves each row after it down by one. The

@@ -749,8 +749,16 @@ fn deleting_an_image_removes_its_vertices_and_moves_later_ones_down() {
     let value = annotated();
     let item = rim(&value);
     // Image 0 holds vertices 0 and 1; vertex 2 is in image 3.
-    let (after, removed) = item.delete_image(0).unwrap();
+    // Nothing here has a patch, so no vertex has another image to go to.
+    let delete = |image| {
+        let deletion = item.delete_image(&value, image)?;
+        assert_eq!(deletion.vertices_moved, 0);
+        let removed = deletion.vertices_removed();
+        Some((deletion.annotation, removed, deletion.places))
+    };
+    let (after, removed, places) = delete(0).unwrap();
     assert_eq!(removed, 2);
+    assert_eq!(places, [None, None, Some(0)]);
     assert_eq!(
         vertices(&after),
         [EditableEdgeVertex {
@@ -760,15 +768,16 @@ fn deleting_an_image_removes_its_vertices_and_moves_later_ones_down() {
     );
     assert_eq!(after.origin, item.origin);
     // An image between the two: nothing removed, the later vertex moves.
-    let (after, removed) = item.delete_image(2).unwrap();
+    let (after, removed, places) = delete(2).unwrap();
+    assert_eq!(places, [Some(0), Some(1), Some(2)]);
     assert_eq!(removed, 0);
     assert_eq!(vertices(&after)[..2], vertices(&item)[..2]);
     assert_eq!(vertices(&after)[2].image, 2);
     assert_eq!(vertices(&after)[2].tangent, vertices(&item)[2].tangent);
     // An image past every vertex: the caller keeps the item it has.
-    assert!(item.delete_image(4).is_none());
+    assert!(delete(4).is_none());
     // The image of the last vertex: the two before it stay as neighbours.
-    let (after, removed) = item.delete_image(3).unwrap();
+    let (after, removed, _) = delete(3).unwrap();
     assert_eq!(removed, 1);
     assert_eq!(vertices(&after), &vertices(&item)[..2]);
 }
@@ -785,7 +794,7 @@ fn the_bench_follows_an_image_delete_and_discards_an_edge_left_with_no_vertex() 
     );
 
     // Image 5 holds both vertices of `fold` and none of `rim`.
-    let (after, report) = bench.delete_image(5);
+    let (after, report) = bench.delete_image(&value, 5);
     assert_eq!(report.discarded, std::slice::from_ref(&fold_label));
     assert_eq!(report.vertices_dropped, 2);
     assert!(report.moved_annotations.is_empty());
@@ -797,9 +806,15 @@ fn the_bench_follows_an_image_delete_and_discards_an_edge_left_with_no_vertex() 
     ));
 
     // Image 3 holds one vertex of `rim`; `fold` moves down from 5 to 4.
-    let (after, report) = bench.delete_image(3);
+    let (after, report) = bench.delete_image(&value, 3);
     assert_eq!(report.vertices_dropped, 1);
-    assert_eq!(report.moved_annotations, [rim_id, fold_id]);
+    let moved: Vec<ItemId> = report.moved_annotations.iter().map(|m| m.0).collect();
+    assert_eq!(moved, [rim_id, fold_id]);
+    assert_eq!(report.vertices_moved, 0);
+    assert_eq!(
+        report.vertex_map(rim_id),
+        Some(&[Some(0), Some(1), None][..])
+    );
     assert!(report.discarded.is_empty());
     // The moved annotations alone make the report one of a change.
     assert!(report.changed());
@@ -811,14 +826,14 @@ fn the_bench_follows_an_image_delete_and_discards_an_edge_left_with_no_vertex() 
     assert_eq!(after.id(&rim_label), Some(rim_id));
 
     // Image 0 holds two of `rim`'s three vertices: left with one, it stays.
-    let (after, report) = bench.delete_image(0);
+    let (after, report) = bench.delete_image(&value, 0);
     assert!(report.discarded.is_empty());
     assert_eq!(report.vertices_dropped, 2);
     assert_eq!(after.annotation(&rim_label).unwrap().vertex_count(), 1);
     assert_eq!(after.len(), 2);
 
     // An image past every vertex changes nothing.
-    let (after, report) = bench.delete_image(7);
+    let (after, report) = bench.delete_image(&value, 7);
     assert!(!report.changed());
     assert_eq!(after, bench);
 }

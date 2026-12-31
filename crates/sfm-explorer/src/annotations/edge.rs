@@ -15,7 +15,7 @@
 //! See `specs/gui/scene-graph.md` ("Annotations group row") and
 //! `specs/gui/annotation-view.md`.
 
-use sfmtool_core::{AnnotationsData, EdgeAnnotationRow, SfmrReconstruction, EDGE_MIN_VERTEX_COUNT};
+use sfmtool_core::{AnnotationsData, EdgeAnnotationRow};
 
 use super::distinct_images;
 use crate::scene::ReconId;
@@ -151,36 +151,5 @@ pub(crate) fn world_vertices(
         .iter()
         .filter_map(|reading| reading.as_ref().ok()?.position().finite())
         .map(|p| node.transform().apply_to_point(&nalgebra::Point3::from(p)))
-        .collect()
-}
-
-/// Where each stored edge of `recon` goes when image `removed` is deleted:
-/// entry `i` is `None` for an edge left with fewer than
-/// [`EDGE_MIN_VERTEX_COUNT`] vertices in the images that are kept, which the
-/// subset drops whole, and otherwise its index among the edges that survive,
-/// in stored order, as `SfmrReconstruction::subset_by_image_indices` keeps
-/// them. A vertex in an image past the set is dropped as one in the deleted
-/// image is.
-pub(crate) fn edge_rows_after_deleting_image(
-    recon: &SfmrReconstruction,
-    removed: u32,
-) -> Vec<Option<u32>> {
-    let mut next = 0;
-    let count = recon.image_count() as u32;
-    edge_rows(&recon.image_set.annotations)
-        .iter()
-        .map(|row| {
-            let kept = row
-                .vertices
-                .iter()
-                .filter(|vertex| vertex.image != removed && vertex.image < count)
-                .count();
-            if kept < EDGE_MIN_VERTEX_COUNT {
-                None
-            } else {
-                next += 1;
-                Some(next - 1)
-            }
-        })
         .collect()
 }

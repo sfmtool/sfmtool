@@ -127,7 +127,7 @@ The distances follow the same table but for what is said after it.
 | `EditedReconstruction::materialize` | The value's: its own where an edit set them (`with_annotations`), and otherwise the base's ([edited-reconstruction.md](edited-reconstruction.md#annotations-of-the-values-own)) |
 | `commit_annotation`, `delete_annotation` | One row replaced, appended or removed, the others as they are, in a value that shares its base ([../bench/editable-annotation.md](../bench/editable-annotation.md)) |
 | `add_images` | Carried as they are: the existing images keep their indexes |
-| `subset_by_image_indices` | Each vertex in a kept image takes its image's new index; a vertex in a dropped image is dropped; an edge left with fewer than two vertices is dropped whole |
+| `subset_by_image_indices` | Each vertex in a kept image takes its image's new index; a vertex in a dropped image moves to a kept image that sees the same place, and is dropped where there is none; an edge left with fewer than two vertices is dropped whole |
 | `sort_images_by_name` | Each vertex takes its image's new index, through the subset; nothing is dropped |
 | `merge_edge_annotations`, for a merge of several reconstructions | Each vertex takes its image's index among the merged images; a vertex in an image the merge leaves out is dropped, and an edge left with fewer than two vertices is dropped whole; an edge that an earlier input also holds is left out ([point-correspondence.md](point-correspondence.md#merging-edges-merge_edge_annotations)) |
 
@@ -141,18 +141,43 @@ Several reconstructions' distances are merged by `merge_distance_annotations`
 
 **An image subset.** A kept vertex keeps its pixel, its tangent and its side
 flags, which do not depend on its neighbours, and the kept vertices and
-edges keep their order. Where a vertex is dropped from within an edge, the
-vertices before and after it become neighbours, joined by a segment nobody
-drew. With no edge left, the reconstruction holds no annotations and its
-metadata no count.
+edges keep their order. A vertex in a dropped image is looked for in the kept
+images by `move_edge_vertices`
+([measurement-endpoint.md § "Moving an edge's vertex to another image"](measurement-endpoint.md#moving-an-edges-vertex-to-another-image)):
+it takes the pixel, the tangent and the flags that the same place of the same
+point has there. The search reads the reconstruction as it was before the drop,
+which still holds the image and the points that go with it. A vertex with no
+position in its image, and one no kept image sees, are dropped. Where a vertex is
+dropped from within an edge, the vertices before and after it become neighbours,
+joined by a segment nobody drew. An edge left with fewer than two vertices is
+dropped whole, with the vertices that had moved. With no edge left, the
+reconstruction holds no annotations and its metadata no count. A distance with an
+endpoint in a dropped image is dropped whole: its endpoints are not moved.
 
-`subset_by_image_indices` returns the reconstruction and no count of what it
-dropped. A caller that tells a person compares `annotation_edge_count` and
-`edge_vertex_count` before and after the call: the vertices that are gone
-are those in dropped images and those of the edges dropped whole. The
-function has more than sixty call sites, nearly all of which hold no edges
-or drop no image, so the two callers that report read two numbers and the
-rest are unchanged.
+`subset_by_image_indices` returns the reconstruction alone.
+`subset_by_image_indices_with_edge_report` also returns an `EdgeSubsetReport`:
+the vertices moved, the vertices the result no longer holds, those of the edges
+dropped whole included, the edges dropped whole, and per edge where each vertex
+is now, which SfM Explorer follows its selection by. It is a second function
+because the first has more than sixty call sites, nearly all of which hold no
+edges or drop no image. A moved vertex of an edge dropped whole counts as dropped.
+Where no vertex is in a dropped image nothing is searched or copied. Where one is,
+the reconstruction is copied once, since the search reads a value that owns it.
+
+```rust
+pub struct EdgeSubsetReport {
+    pub vertices_moved: usize,
+    pub vertices_dropped: usize,
+    pub edges_dropped: usize,
+    pub vertex_places: Vec<Option<Vec<Option<usize>>>>,
+}
+impl EdgeSubsetReport { pub fn edge_rows(&self) -> Vec<Option<u32>>; }
+impl SfmrReconstruction {
+    pub fn subset_by_image_indices_with_edge_report(
+        &self, image_indices: &[u32], drop_orphaned_points: bool,
+    ) -> Result<(Self, EdgeSubsetReport), String>;
+}
+```
 
 ## Python bindings
 
@@ -189,6 +214,10 @@ unknown kind or an unknown column raises `ValueError`, a missing column
   them against the other's images and cameras.
 - `SfmrReconstruction.annotation_distance_count`, `annotation_edge_count` and
   `edge_vertex_count` are the counts, `0` where the kind is absent.
+- `SfmrReconstruction.subset_by_image_indices_with_edge_report(image_indices,
+  drop_orphaned_points=False)` is `subset_by_image_indices` and a dict of the
+  counts `vertices_moved`, `vertices_dropped` and `edges_dropped`, all `0` for a
+  reconstruction with no edges.
 - `sfmtool.analysis.merge_edge_annotations(reconstructions, image_mapping)`
   merges the edges of several reconstructions onto one list of images, and
   returns a dict with the merged edges under `edge`, the value of that kind's key
@@ -218,11 +247,14 @@ write_sfmr("scene_with_edge.sfmr", data)
 
 - **`sfm xform`'s image filters** (`--include-range`, `--exclude-range`,
   `--include-glob`, `--exclude-glob`, `--include-by-distribution`) subset the
-  images, and print what the subset dropped of the edges
+  images, and print what the subset moved and dropped of the edges
   ([xform-command.md](../../cli/reconstruction/xform/xform-command.md#--include-range-range_expr----exclude-range-range_expr)).
-- **The viewer's image delete** subsets the images too, and its Action Log
-  row says what it dropped
-  ([gui/action-log.md](../../gui/action-log.md)).
+- **The viewer's image delete**, from its menus or over MCP
+  (`delete_camera_image`), subsets the images too, and its Action Log
+  row, which is also the tool's report, says what it moved and dropped
+  ([gui/action-log.md](../../gui/action-log.md)). An edge on the bench is treated
+  the same way
+  ([../bench/editable-annotation.md § "When an image is deleted"](../bench/editable-annotation.md#when-an-image-is-deleted)).
 - **SfM Explorer** lists a reconstruction's stored edges in the Scene tree's
   Annotations group, where a click selects one, and reads them over MCP with
   `list_annotations` and `get_annotation`
@@ -265,7 +297,9 @@ puts three edges on a demo reconstruction and checks them through the
 conversion to the file's data and back, a save and a load, the content hash,
 a transform, a point filter, a materialised overlay and three image subsets
 (every vertex kept and renumbered, a vertex dropped from within an edge, no
-edge left), each result saved, verified and read back.
+edge left), each result saved, verified and read back. That reconstruction has no
+patches, so no vertex there has another image to go to; the moves are tested in
+[`measurement_endpoint/tests/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_vertex.rs).
 [`sort_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/sort_images/tests.rs)
 and
 [`add_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/add_images/tests.rs)
@@ -289,12 +323,9 @@ with `sfm merge`'s in [`test_merge.py`](../../../tests/test_merge.py) and
 
 Outside the bench
 ([../bench/editable-annotation.md](../bench/editable-annotation.md)), nothing
-makes or edits an edge but a caller that builds the columns. SfM Explorer
-starts an edge and adds a vertex to one over MCP only: it has gestures that move,
-turn, flag and remove a vertex, and none that places one. It draws an edge in
-Image Detail and not in the 3D view. No reader
-gives a vertex a 3D position. A vertex in a dropped
-image is not looked for in another image, `sfm merge` joins no two edges
+makes or edits an edge but a caller that builds the columns, and an image
+subset, which moves the vertices of the images it drops. A vertex in an image that `sfm merge` leaves out
+is not looked for in another image, `sfm merge` joins no two edges
 that differ in any vertex, and no command maps an edge through a change of
 its images. Each of these is proposed in
 [drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#step-plan).

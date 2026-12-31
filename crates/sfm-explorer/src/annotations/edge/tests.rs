@@ -175,29 +175,26 @@ fn a_deleted_image_moves_the_selection_with_its_edge_or_clears_it() {
 /// without a panic.
 #[test]
 fn the_row_map_of_a_delete_follows_the_subset() {
+    let rows_after_deleting = |recon: &SfmrReconstruction, removed: u32| {
+        let keep: Vec<u32> = (0..recon.image_count() as u32)
+            .filter(|&i| i != removed)
+            .collect();
+        let (_, report) = recon
+            .subset_by_image_indices_with_edge_report(&keep, true)
+            .unwrap();
+        report.edge_rows()
+    };
     let mut recon = edged_reconstruction();
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 1),
-        [Some(0), None, Some(1)]
-    );
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 0),
-        [Some(0), Some(1), None]
-    );
+    assert_eq!(rows_after_deleting(&recon, 1), [Some(0), None, Some(1)]);
+    assert_eq!(rows_after_deleting(&recon, 0), [Some(0), Some(1), None]);
     // `sill`'s second vertex names an image the set does not have.
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
     edge.image_indexes[4] = 99;
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 7),
-        [Some(0), None, Some(1)]
-    );
+    assert_eq!(rows_after_deleting(&recon, 7), [Some(0), None, Some(1)]);
     // The last edge's count names more vertices than the columns hold.
     let edge = recon.image_set.annotations.edge.as_mut().unwrap();
     edge.vertex_counts[2] = 50;
-    assert_eq!(
-        edge_rows_after_deleting_image(&recon, 7),
-        [Some(0), None, Some(1)]
-    );
+    assert_eq!(rows_after_deleting(&recon, 7), [Some(0), None, Some(1)]);
 }
 
 /// An undo or a redo carries the selected edge through the row map of each

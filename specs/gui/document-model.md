@@ -301,7 +301,8 @@ version's base with an empty overlay. The image set is renumbered, so every
 image index at or past the deleted one moves down by one, and the points the
 deleted image was the only witness of are gone. The bench beside the value is
 renumbered in the same version, because its observations name images by the
-same indexes: an observation in the deleted image is dropped, and an item left
+same indexes: an observation in the deleted image is dropped, an edge's
+vertex in it moves to another image or is removed, and an item left
 with none is discarded ([bench.md](bench.md) § "One history for the pair").
 
 An edit that cannot run changes nothing and returns the sentence saying why: no

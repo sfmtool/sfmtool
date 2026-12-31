@@ -186,6 +186,124 @@ fn the_selected_vertex_follows_an_image_delete_and_a_rename() {
     assert_eq!(state.selected_item_vertex(id), None);
 }
 
+/// A vertex that an image delete moves to another photograph stays selected,
+/// on the stored edge and on the item, and through the undo and the redo. The
+/// item and the row get the same vertices, the delete's row counts both, and the
+/// undo puts back the ones there were. A vertex no other photograph sees goes.
+#[test]
+fn a_vertex_moved_by_an_image_delete_is_followed() {
+    use crate::annotations::distance::fixture::{measured_reconstruction, project, POINTS};
+    use nalgebra::Vector3;
+    use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
+
+    // A line up the object through the patch of point 0, which is on its left.
+    let mut recon = measured_reconstruction(Some("m"));
+    let on_line = |image: u32, y: f64| {
+        let at = Vector3::from(POINTS[0]) + Vector3::new(0.1, y, 0.0);
+        let [x0, y0] = project(&recon, image as usize, at, 1.0);
+        let up = at + Vector3::new(0.0, 0.01, 0.0);
+        let [x1, y1] = project(&recon, image as usize, up, 1.0);
+        let (dx, dy) = (f64::from(x1 - x0), f64::from(y1 - y0));
+        let left = project(
+            &recon,
+            image as usize,
+            at - Vector3::new(0.1, 0.0, 0.0),
+            1.0,
+        );
+        let right = dx * f64::from(left[1] - y0) - dy * f64::from(left[0] - x0) > 0.0;
+        EdgeVertex {
+            image,
+            xy: [x0, y0],
+            tangent_xy: [dx, dy].map(|c| (c / dx.hypot(dy)) as f32),
+            surface_left: !right,
+            surface_right: right,
+        }
+    };
+    let bare = EdgeVertex {
+        xy: crate::annotations::distance::fixture::BARE_PIXEL,
+        ..on_line(0, 0.0)
+    };
+    let line = vec![on_line(1, -0.1), on_line(0, 0.05), on_line(1, 0.1)];
+    let expected = on_line(1, 0.05);
+    let with_bare = [&line[..], &[bare]].concat();
+    recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[
+        EdgeAnnotationRow {
+            vertices: line.clone(),
+            label: "seam".into(),
+        },
+        EdgeAnnotationRow {
+            vertices: with_bare,
+            label: "longer".into(),
+        },
+    ]));
+    let mut state = AppState::new();
+    let node = crate::scene::SceneNode::from_path(std::path::Path::new("seam.sfmr"), recon);
+    let id = state.append_node(node);
+    let stored = |state: &AppState, row: usize| {
+        let edges = state.scene[0].recon().annotations().edge.clone();
+        edges.unwrap().rows()[row].vertices.clone()
+    };
+    let is_moved = |v: &EdgeVertex| {
+        // Image 1 is image 0 of what is left.
+        assert_eq!((v.image, v.surface_left), (0, expected.surface_left));
+        let off = [0, 1].map(|c| (v.xy[c] - expected.xy[c]).abs());
+        assert!(off[0].max(off[1]) < 0.01, "{v:?} against {expected:?}");
+    };
+
+    let seam = EdgeRef::new(id, 0);
+    state.click_vertex(seam, 1, Click::Select);
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    is_moved(&stored(&state, 0)[1]);
+    assert_eq!(stored(&state, 1).len(), 3);
+    let row = state.action_log.entries().last().unwrap().text.clone();
+    assert!(
+        row.contains(
+            "; moved 2 of 7 edge vertices to other images; dropped 1 of 7 edge vertices and 0 \
+             of 2 edges"
+        ),
+        "{row}"
+    );
+    assert_eq!(state.selected_annotation_vertex(), Some(1));
+    state.undo(id).unwrap();
+    assert_eq!(stored(&state, 0), line);
+    assert_eq!(state.selected_annotation_vertex(), Some(1), "the undo");
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_annotation_vertex(), Some(1), "the redo");
+    state.undo(id).unwrap();
+
+    // On the bench, the longer one loses its last vertex.
+    for row in [0, 1] {
+        state
+            .put_annotation_on_bench(EdgeRef::new(id, row))
+            .unwrap();
+    }
+    state.click_item_vertex(id, 1, Click::Select);
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    assert_eq!(state.selected_item_vertex(id), Some(1));
+    for (row, label) in [(0, "edge #0"), (1, "edge #1")] {
+        let item = state.bench_edge(id, label).unwrap();
+        let item: Vec<EdgeVertex> = item
+            .as_edge()
+            .unwrap()
+            .vertices
+            .iter()
+            .map(EdgeVertex::from)
+            .collect();
+        assert_eq!(item, stored(&state, row), "{label}");
+    }
+    let row = state.action_log.entries().last().unwrap().text.clone();
+    assert!(
+        row.contains("; moved 2 bench edge vertices in it to other images and removed 1 bench"),
+        "{row}"
+    );
+    state.undo(id).unwrap();
+    let item = state.bench_edge(id, "edge #0").unwrap();
+    assert_eq!(
+        EdgeVertex::from(&item.as_edge().unwrap().vertices[1]),
+        line[1]
+    );
+}
+
 /// Another image, another focused item, `clear_selection` and a closed node
 /// each clear it; a step on an item that is not focused leaves it, and an
 /// unfocus leaves it on the stored edge the item came from.
