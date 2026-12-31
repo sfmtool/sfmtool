@@ -523,7 +523,11 @@ inside the steps. A cancelled run returns `Cancelled` and writes nothing.
 rayon pool, in the bulk kernels' point order, each against the reconstruction
 the run was handed. The records are applied after the loop, in index order,
 so no point's search reads an observation the run added to another point,
-and the answer is the same for any thread count.
+and the answer is the same for any thread count. A point's descriptor search
+runs on the worker that expands the point, not on the index's own threads, so a
+worker holds one point at a time and its stack does not grow with the number of
+points
+([Where a batch runs](../features/lazy-kdforest-query.md#access-path)).
 
 **Cost.** A point's geometry search searches every image that could see its
 patch over the square its reach covers, so a run reads far more of the

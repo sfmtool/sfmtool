@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
+import os
 import platform
 import statistics
 import time
@@ -201,6 +203,26 @@ def export(forest, path: Path, chunk_bytes: int, block_bytes: int, sources):
     return time.perf_counter() - start
 
 
+def measure_on(workers: int, *args, **kwargs) -> dict:
+    """`measure` in a process of its own whose rayon pool has `workers` threads.
+
+    The pool's size is fixed when it starts, so one process cannot sweep it. The
+    index build and the in-memory reference stay in the caller's process, on all
+    its threads.
+    """
+    before = os.environ.get("RAYON_NUM_THREADS")
+    os.environ["RAYON_NUM_THREADS"] = str(workers)
+    try:
+        context = multiprocessing.get_context("spawn")
+        with context.Pool(1) as pool:
+            return pool.apply(measure, args, kwargs | {"workers": workers})
+    finally:
+        if before is None:
+            del os.environ["RAYON_NUM_THREADS"]
+        else:
+            os.environ["RAYON_NUM_THREADS"] = before
+
+
 def measure(
     path: Path,
     queries: np.ndarray,
@@ -229,7 +251,7 @@ def measure(
         max_in_flight_bytes=cache_bytes,
         max_chunk_bytes=max(cache_bytes, 64 * MIB),
         max_compressed_bytes=max(cache_bytes, 64 * MIB),
-        query_workers=1,
+        archive_readers=1,
     )
     probe.reset_io_stats()
     probe_start = time.perf_counter()
@@ -257,7 +279,7 @@ def measure(
         max_in_flight_bytes=cache_bytes,
         max_chunk_bytes=max(cache_bytes, 64 * MIB),
         max_compressed_bytes=max(cache_bytes, 64 * MIB),
-        query_workers=workers,
+        archive_readers=workers,
     )
     open_seconds = time.perf_counter() - start
     at_open = lazy.io_stats()
@@ -427,7 +449,8 @@ def run(args) -> dict:
         # being measured, so reporting a single timing would invite reading
         # noise as signal.
         runs = [
-            measure(
+            measure_on(
+                workers,
                 path,
                 queries,
                 truth,
@@ -435,7 +458,6 @@ def run(args) -> dict:
                 k=args.k,
                 budget=args.budget,
                 cache_bytes=cache_bytes,
-                workers=workers,
                 latency_samples=args.latency_samples,
             )
             for _ in range(args.repeats)
@@ -592,7 +614,12 @@ def main():
     p.add_argument("--cache-bytes", type=int, default=256 * MIB)
     p.add_argument("--chunk-bytes", type=int, default=1 * MIB, help="stages 2 and 3")
     p.add_argument("--block-bytes", type=int, default=2 * KIB, help="stages 1 and 3")
-    p.add_argument("--workers", type=int, default=1)
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="threads of the process that runs the file-backed searches",
+    )
     p.add_argument("--keep", action="store_true", help="keep the exported .kdf files")
     args = p.parse_args()
 

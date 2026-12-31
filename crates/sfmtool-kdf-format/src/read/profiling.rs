@@ -142,7 +142,7 @@ fn profile_corpus_misses() {
             Path::new(&path),
             KdfOpenOptions {
                 cache_bytes: 16 << 20,
-                query_workers: if mode == 0 { 1 } else { 4 },
+                archive_readers: if mode == 0 { 1 } else { 4 },
                 ..Default::default()
             },
         )

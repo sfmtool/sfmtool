@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import time
 from pathlib import Path
@@ -95,13 +96,21 @@ def main() -> None:
     p.add_argument("--trees", type=int, default=4)
     p.add_argument("--queries", type=int, default=1000)
     p.add_argument("--recall", type=float, default=0.60, help="iso-recall target")
-    p.add_argument("--workers", type=int, default=4)
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="threads of the whole process: the index build and the in-memory"
+        " searches as well as the file-backed ones",
+    )
     p.add_argument("--cache-mib", type=int, default=4096)
     p.add_argument("--block-bytes", type=int, default=2 * KIB)
     p.add_argument("--chunk-bytes", type=int, default=1 * MIB)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out")
     args = p.parse_args()
+    # Rayon reads this when its pool starts, at the first parallel loop.
+    os.environ["RAYON_NUM_THREADS"] = str(args.workers)
 
     if build_profile() != "release":
         raise SystemExit("refusing to benchmark a debug build of _sfmtool")
@@ -137,7 +146,7 @@ def main() -> None:
         max_in_flight_bytes=4 * GIB,
         max_chunk_bytes=4 * GIB,
         max_compressed_bytes=4 * GIB,
-        query_workers=args.workers,
+        archive_readers=args.workers,
     )
     rows = []
 

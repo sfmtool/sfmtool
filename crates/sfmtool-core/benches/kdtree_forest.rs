@@ -151,14 +151,8 @@ fn bench_persistent(c: &mut Criterion) {
         .write_kdf(&path, None, &KdfWriteOptions::default(), &Progress::none())
         .unwrap();
     let paths = [("corpus_64k", path)];
-    let workers: usize = std::env::var("KDF_BENCH_WORKERS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(4);
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(workers)
-        .build()
-        .unwrap();
+    // Both forests search on the global pool, which RAYON_NUM_THREADS sizes.
+    let workers = rayon::current_num_threads();
     let mut group = c.benchmark_group("kdforest_persistent_query_256");
     for (name, path) in &paths {
         let lazy = LazyKdForestU8::open(
@@ -168,16 +162,14 @@ fn bench_persistent(c: &mut Criterion) {
                 max_in_flight_bytes: 4 << 20,
                 max_chunk_bytes: 4 << 20,
                 max_compressed_bytes: 4 << 20,
-                query_workers: workers,
+                archive_readers: workers,
                 ..Default::default()
             },
         )
         .unwrap();
-        let expected = pool.install(|| {
-            forest
-                .search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
-                .expect("nothing asked it to stop")
-        });
+        let expected = forest
+            .search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
+            .expect("nothing asked it to stop");
         assert_eq!(
             lazy.search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
                 .unwrap(),
@@ -209,13 +201,11 @@ fn bench_persistent(c: &mut Criterion) {
     }
     group.bench_function("eager", |b| {
         b.iter(|| {
-            pool.install(|| {
-                black_box(
-                    forest
-                        .search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
-                        .expect("nothing asked it to stop"),
-                )
-            })
+            black_box(
+                forest
+                    .search_batch_with_distances(&queries, 256, 2, 128, None, &Progress::none())
+                    .expect("nothing asked it to stop"),
+            )
         })
     });
     group.finish();

@@ -10,7 +10,7 @@ fn options() -> KdfOpenOptions {
         max_in_flight_bytes: 16 << 10,
         max_chunk_bytes: 16 << 10,
         max_metadata_bytes: 1 << 20,
-        query_workers: 2,
+        archive_readers: 2,
         ..Default::default()
     }
 }
@@ -413,7 +413,7 @@ fn concurrent_small_cache_eviction_completes_with_parity() {
                 max_chunk_bytes: 700,
                 max_compressed_bytes: 1 << 20,
                 max_metadata_bytes: 1 << 20,
-                query_workers: 2,
+                archive_readers: 2,
                 ..Default::default()
             },
         )
@@ -512,6 +512,95 @@ fn the_file_backed_batches_count_their_queries_and_stop_when_asked() {
         assert_eq!(batch(call, &silent).unwrap(), expected, "call {call}");
         assert!(
             matches!(batch(call, &stopped), Err(KdfError::Cancelled(_))),
+            "call {call}"
+        );
+    }
+}
+
+/// A batch or a self-join called from a rayon worker runs on that worker alone,
+/// though the other threads of its pool are free, so the worker never waits and
+/// a parallel loop whose items each search the forest does not run one item
+/// inside another. It answers, counts and stops as it does from a thread that is
+/// no worker.
+///
+/// The count is reported from the thread that answered a step's last query. A
+/// loop that other threads took a part of would report steps from them.
+#[test]
+fn a_batch_called_from_a_rayon_worker_runs_on_that_worker_alone() {
+    use crate::progress::Event;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    let dim = 8;
+    let steps = 16;
+    let n = steps * BATCH_REPORT_EVERY;
+    let points: Vec<u8> = (0..n * dim)
+        .map(|i| ((i * 59 + i / 7) % 253) as u8)
+        .collect();
+    let forest = KdForest::build(
+        &points,
+        n,
+        dim,
+        KdForestParams::balanced(),
+        &Progress::none(),
+    )
+    .expect("nothing asked it to stop");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("worker.kdf");
+    forest
+        .write_kdf(&path, None, &KdfWriteOptions::default(), &Progress::none())
+        .unwrap();
+    let lazy = LazyKdForestU8::open(&path, KdfOpenOptions::default()).unwrap();
+    let order: Vec<u32> = (0..n as u32).rev().collect();
+
+    type Answer = Result<(Vec<u32>, Vec<f32>, Option<LazyQueryStats>), KdfError>;
+    let batch = |call: usize, progress: &Progress<'_>| -> Answer {
+        match call {
+            0 => lazy
+                .search_batch_with_stats(&points, n, 2, 2, None, progress)
+                .map(|(i, d, stats)| (i, d, Some(stats))),
+            1 => lazy
+                .search_batch_with_distances_ordered(&points, n, 2, 2, None, &order, progress)
+                .map(|(i, d)| (i, d, None)),
+            _ => lazy
+                .self_join_with_distances(2, 2, None, progress)
+                .map(|(i, d)| (i, d, None)),
+        }
+    };
+    let flag = AtomicBool::new(true);
+    let stopped = Progress::none().cancelled_by(&flag);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    for call in 0..3 {
+        let expected = batch(call, &Progress::none()).unwrap();
+        let reports = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Count { done, .. } = event {
+                let from = std::thread::current().id();
+                reports.lock().unwrap().push((done, from));
+            }
+        };
+        let (answer, caller) = pool.install(|| {
+            let answer = batch(call, &Progress::to(&sink)).unwrap();
+            (answer, std::thread::current().id())
+        });
+        assert_eq!(answer, expected, "call {call}");
+        let (counts, from): (Vec<u64>, Vec<_>) = reports.into_inner().unwrap().into_iter().unzip();
+        let elsewhere = from.iter().filter(|&&id| id != caller).count();
+        assert_eq!(elsewhere, 0, "call {call}: of {} reports", from.len());
+        let mut wanted: Vec<u64> = (1..=steps as u64)
+            .map(|step| step * BATCH_REPORT_EVERY as u64)
+            .collect();
+        // The end is reported again, for a batch that ends inside a step.
+        wanted.push(n as u64);
+        assert_eq!(counts, wanted, "call {call}");
+        assert!(
+            matches!(
+                pool.install(|| batch(call, &stopped)),
+                Err(KdfError::Cancelled(_))
+            ),
             "call {call}"
         );
     }

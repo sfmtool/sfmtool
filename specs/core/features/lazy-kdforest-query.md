@@ -48,12 +48,12 @@ pub struct KdfOpenOptions {
     pub max_compressed_bytes: usize,  // default: 384 MiB, set by the compressed row map
     pub max_metadata_bytes: usize,    // default: 384 MiB
     pub max_chunk_bytes: usize,       // default: 64 MiB decoded
-    pub query_workers: usize,         // default: 1; the caller can raise it
+    pub archive_readers: usize,       // default: 1; read handles for each corpus
 }
 impl KdfOpenOptions {
-    pub const MAX_QUERY_WORKERS: usize = 4096; // the largest `query_workers`
+    pub const MAX_ARCHIVE_READERS: usize = 4096; // the largest `archive_readers`
 }
-pub struct LazyKdForest<S: ForestScalar + KdfScalar> { /* file handle, cache, workers */ }
+pub struct LazyKdForest<S: ForestScalar + KdfScalar> { /* file handles, cache */ }
 pub type LazyKdForestU8 = LazyKdForest<u8>;
 pub type LazyKdForestF32 = LazyKdForest<f32>;
 
@@ -143,14 +143,14 @@ whose `n_queries * k` results cannot be allocated are
 `KdfError::InvalidQuery`, from the checks the in-memory forest makes
 ([randomized-kdtree-forest.md](randomized-kdtree-forest.md#rust-api)).
 
-Opening checks the options before it opens the file: a `query_workers` that is
-0 or more than `MAX_QUERY_WORKERS` is `KdfError::InvalidOptions`, naming it, and
-a byte limit of 0 is `KdfError::ResourceLimit`. `MAX_QUERY_WORKERS` exists
-because a worker costs a thread, and on Windows a file handle for each of the
-file's one or two corpora, whatever the size of the file. More workers than the
-machine has logical processors do no more work at once, and few machines have as
-many as 4096. Opening a small file with 4096 workers took 0.2 s and about 230 MB of resident
-memory on the Windows development machine.
+Opening checks the options before it opens the file: an `archive_readers` that is
+0 or more than `MAX_ARCHIVE_READERS` is `KdfError::InvalidOptions`, naming it, and
+a byte limit of 0 is `KdfError::ResourceLimit`. `MAX_ARCHIVE_READERS` exists
+because on Windows a reader costs a file handle for each of the file's one or two
+corpora, whatever the size of the file. More readers than there are threads that
+read at once speed nothing up, and few machines have as many logical processors as
+4096. Opening a small file with 4096 readers took 0.4 s and about 1 MB of memory
+on the Windows development machine, and 8,192 handles.
 
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without
 running a build: the file stores the exact topology, leaf membership and feature
@@ -487,8 +487,8 @@ cache sharding. Pin-release notifications synchronize with the admission mutex,
 and waiters register before checking capacity.
 
 The cache is split into up to 16 independently locked shards, because every node
-and descriptor a query touches takes a cache lock, and with one lock query workers
-only wait on each other. The shard count is not free to choose. Admission is per
+and descriptor a query touches takes a cache lock, and with one lock the threads
+of a batch only wait on each other. The shard count is not free to choose. Admission is per
 shard, so a shard smaller than the largest item a caller may ask for could never
 admit it and the caller would block forever; the count is therefore capped at
 `cache_bytes` divided by the largest validated item in the file, not by the
@@ -509,8 +509,12 @@ error for premature EOF. The handle's cursor is never used to choose a frame, so
 no lock is held around a seek. Each executing thread reuses a zstd decompressor
 context; its workspace is additional to decoded-cache residency and lasts with
 that thread. On Windows, positioned reads on a single synchronous handle still
-serialize, so the corpus opens a pool of independent handles, one for each of
-`query_workers`, and assigns executing threads to stable slots. It uses
+serialize, so the corpus opens `archive_readers` independent handles. A thread
+takes a number the first time it reads, one more than the thread before it, and
+keeps to the handle at that number modulo the count, so any number of threads
+share the handles about evenly. Threads on one handle wait only inside the
+operating system, for each other's reads: no lock of the process is held and no
+other job runs meanwhile. The file uses
 [ReOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-reopenfile)
 on the existing handle, which keeps the original file-system object if the path
 is atomically replaced; duplicating a handle with `try_clone` would share
@@ -521,6 +525,29 @@ Eager reload validates the reconstructed graph for cycles, duplicate or missing
 features and unreachable nodes before handing it to the unchecked in-memory
 traversal. Provenance includes the default check budget, which reload restores;
 older files without this field retain the balanced fallback.
+
+**Where a batch runs.** The forest has no threads of its own. The queries of a
+batch or a self-join run in parallel on rayon's global pool, unless the caller is
+itself a rayon worker, of any pool. Then they run one after another on the calling
+thread. The answers, the counts reported and the reads of the cancel flag are the
+same either way.
+
+A rayon worker never stops here to wait for threads that do its work for it. A
+worker that waits, for another pool or for the threads of its own that took a
+part of its loop, runs other jobs of its pool meanwhile. Expand All Track Views,
+for example, searches the forest once for each point inside a parallel loop over
+the points. If a search waited, its worker would start another point inside the
+one it was at, that point would wait in its turn, and the stack would grow with
+the number of points. On the calling thread, each worker finishes its point
+before it takes the next. Rayon does not tell a worker inside a parallel loop from
+the body of `ThreadPool::install`, so a batch called there is serial too, and a
+caller cannot give a batch a pool. `RAYON_NUM_THREADS` sets the threads of the
+whole process.
+
+What the callers share stays within its limits whatever their number: the decoded
+cache within `cache_bytes`, and the decodes in progress within
+`max_in_flight_bytes`. Each search in progress adds its scratch, whose two bitsets
+take a bit per feature and a bit per tree node, and each thread its zstd context.
 
 Batch queries write directly into preallocated result rows. Ordered batches and
 self-joins restore row order by cycling the permutation in place, avoiding a
@@ -615,7 +642,7 @@ crosses a chunk boundary, and a realistic target would put the whole fixture in
 one chunk and test nothing.
 
 [`persistent/tests.rs`](../../../crates/sfmtool-core/src/features/kdforest/persistent/tests.rs)
-holds six cases. The `u8` case exports a four-tree forest and
+holds these cases among others. The `u8` case exports a four-tree forest and
 compares eleven queries at leaf budgets of 0, 1, 7, 31 and 1000, plus a batch
 call. It asserts equal leaf-check counts as well as equal neighbors, because
 matching neighbor IDs alone would not catch a file-backed traversal that visits
@@ -630,9 +657,12 @@ with `KdForest::read_kdf`, and checks that the reloaded forest answers queries
 identically. The ordered-read case builds a forest of identical descriptors in a
 reversed storage order, checks that `search_batch_with_distances_ordered` returns
 the same ties as the in-memory batch, and checks that it rejects a schedule with
-a repeated or out-of-range query index. The last case checks that rebuilding a
+a repeated or out-of-range query index. Another case checks that rebuilding a
 tree from the file rejects a node cycle and a feature that no leaf or more than
-one leaf covers.
+one leaf covers. The worker case starts four jobs on a pool of one thread, each of
+which runs a batch or a self-join. It asserts that no job starts while another is
+running, and that each gives the answer and the counts that a caller outside the
+pool gets.
 
 [`sfmtool-kdf-format/src/tests.rs`](../../../crates/sfmtool-kdf-format/src/tests.rs)
 covers the format in isolation: a round trip down to node
@@ -687,7 +717,7 @@ from sfmtool.spatial import KdForest, LazyKdForest
 forest = KdForest(descriptors, num_trees=4, leaf_size=16, seed=7)
 write_kdf(forest, "corpus.kdf", sources=sources)  # default: 2 KiB blocks
 
-lazy = LazyKdForest("corpus.kdf", cache_bytes=256 << 20, query_workers=4)
+lazy = LazyKdForest("corpus.kdf", cache_bytes=256 << 20, archive_readers=4)
 indices, distances, stats = lazy.query_with_stats(queries, k=2, max_leaf_checks=128)
 io = lazy.io_stats()
 amplification = io["decoded_bytes"] / (stats["checks"] * lazy.dim)
@@ -719,7 +749,7 @@ same on a 5 GB file as on a 5 KB one. It attributes `descriptors`,
 
 Errors are split by what a sweep must do about them: a budget that cannot hold
 what was asked for raises `MemoryError` (try another cell), a malformed or
-damaged file raises `OSError` (stop), and a bad argument, a `query_workers` out
+damaged file raises `OSError` (stop), and a bad argument, an `archive_readers` out
 of range among them, or a file of the wrong scalar type raises `ValueError`.
 
 ## Out of scope

@@ -68,11 +68,17 @@ pub struct WorkspaceCacheOptions {
 }
 
 impl Default for WorkspaceCacheOptions {
-    /// Two open indexes, opened with [`KdfOpenOptions::default`], one loaded
-    /// cluster-patches file, and missing files built.
+    /// Two open indexes, opened with [`KdfOpenOptions::default`] but for one
+    /// archive reader for each thread of the rayon pool, since the operations
+    /// search an index from all of them; one loaded cluster-patches file; and
+    /// missing files built.
     fn default() -> Self {
         Self {
-            sift_index: KdfOpenOptions::default(),
+            sift_index: KdfOpenOptions {
+                archive_readers: rayon::current_num_threads()
+                    .min(KdfOpenOptions::MAX_ARCHIVE_READERS),
+                ..KdfOpenOptions::default()
+            },
             open_sift_indexes: 2,
             loaded_cluster_patches: 1,
             build_missing: true,

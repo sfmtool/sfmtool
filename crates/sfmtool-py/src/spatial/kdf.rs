@@ -77,21 +77,24 @@ impl PyLazyKdForest {
     ///     max_address_map_bytes: Ceiling on the storage row map, read at open
     ///         (default 768 MiB, five bytes a feature).
     ///     max_leaf_features: Ceiling on the rows one leaf may own.
-    ///     query_workers: Threads used by batch queries, from 1 to 4096
-    ///         (default 1).
+    ///     archive_readers: Read handles opened for each corpus of the file,
+    ///         from 1 to 4096 (default 1). They matter on Windows, which runs
+    ///         the reads of one handle in turn. The count does not set how
+    ///         many threads a batch query runs on: it runs on every thread of
+    ///         the process's pool, which `RAYON_NUM_THREADS` sizes.
     ///
     /// Raises:
-    ///     ValueError: `query_workers` is not from 1 to 4096, or the file's
+    ///     ValueError: `archive_readers` is not from 1 to 4096, or the file's
     ///         descriptors are not uint8.
     ///     MemoryError: Another limit is zero, or cannot hold what the file
-    ///         needs, or the threads could not be started.
+    ///         needs.
     ///     OSError: The file is malformed, two of its images have one name, or
     ///         a hash does not match.
     #[new]
     #[pyo3(signature = (path, *, cache_bytes=None, max_in_flight_bytes=None,
                         max_compressed_bytes=None, max_metadata_bytes=None,
                         max_chunk_bytes=None, max_address_map_bytes=None,
-                        max_leaf_features=None, query_workers=None))]
+                        max_leaf_features=None, archive_readers=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -103,7 +106,7 @@ impl PyLazyKdForest {
         max_chunk_bytes: Option<usize>,
         max_address_map_bytes: Option<usize>,
         max_leaf_features: Option<usize>,
-        query_workers: Option<usize>,
+        archive_readers: Option<usize>,
     ) -> PyResult<Self> {
         let mut options = KdfOpenOptions::default();
         if let Some(v) = cache_bytes {
@@ -127,8 +130,8 @@ impl PyLazyKdForest {
         if let Some(v) = max_leaf_features {
             options.max_leaf_features = v;
         }
-        if let Some(v) = query_workers {
-            options.query_workers = v;
+        if let Some(v) = archive_readers {
+            options.archive_readers = v;
         }
         let opened = path.clone();
         let inner = py

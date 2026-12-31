@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import time
 from pathlib import Path
@@ -80,7 +81,13 @@ def main() -> None:
     p.add_argument("--budget", type=int, default=128)
     p.add_argument("--block-bytes", type=int, default=2 * KIB)
     p.add_argument("--chunk-bytes", type=int, default=1 * MIB)
-    p.add_argument("--workers", type=int, default=4)
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="threads of the whole process: the index build and the in-memory"
+        " searches as well as the file-backed ones",
+    )
     p.add_argument(
         "--caches", default="64,256,1024", help="cache budgets in MiB to try"
     )
@@ -88,6 +95,8 @@ def main() -> None:
     p.add_argument("--keep", action="store_true")
     p.add_argument("--out")
     args = p.parse_args()
+    # Rayon reads this when its pool starts, at the first parallel loop.
+    os.environ["RAYON_NUM_THREADS"] = str(args.workers)
 
     if build_profile() != "release":
         raise SystemExit("refusing to benchmark a debug build of _sfmtool")
@@ -234,7 +243,7 @@ def main() -> None:
             # Not tied to the cache budget: this caps a per-entry decode buffer,
             # and the hash directory read at open grows with the block count.
             max_compressed_bytes=64 * MIB,
-            query_workers=args.workers,
+            archive_readers=args.workers,
         )
         open_ms = (time.perf_counter() - t) * 1e3
 

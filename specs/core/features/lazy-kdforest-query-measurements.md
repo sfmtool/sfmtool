@@ -25,6 +25,7 @@ file-size measurements of the same layouts are in
 | Cache recency structure | Indexed doubly linked LRU list per shard | [Cache hit cost](#cache-hit-cost) |
 | Cache sharding | Up to 16 shards | [Query workers and cache sharding](#query-workers-and-cache-sharding) |
 | How descriptor blocks are read | Positioned reads; a handle pool on Windows; a reused zstd context per thread | [Reading descriptor blocks](#reading-descriptor-blocks) |
+| Number of archive readers | 1 for a caller that opens a file itself; one per thread of the pool for the operations | [Number of archive readers](#number-of-archive-readers) |
 | Default decoded cache size | 256 MiB, with guidance to measure larger budgets | [Cache budget for repeated searches](#cache-budget-for-repeated-searches) |
 | Where to use a `.kdf` rather than an in-memory forest | Sparse queries such as patch localization; not whole-corpus algorithms | [Which workloads suit the file-backed path](#which-workloads-suit-the-file-backed-path) |
 
@@ -55,6 +56,15 @@ are stressed. A reopened file is not evidence of cold physical storage, so a
 cache state that was not controlled is labelled as such. "Cold" in this file
 means a fresh reader with an empty application cache and nothing stronger; the
 OS page cache was never flushed.
+
+**Threads.** A figure given for a number of query workers was taken with a build
+whose file-backed forest ran a batch on that many threads of its own, with a read
+handle for each. The in-memory forest and the index build ran on rayon's global
+pool. The file-backed forest runs a batch on the global pool, so the scripts named
+below take `--workers` as the thread count of the whole process, builds and
+in-memory searches included, and
+[`benchmark_kdf_layouts.py`](../../../scripts/benchmark_kdf_layouts.py) runs the
+file-backed searches in a process of that many threads.
 
 The quantities recorded are:
 - open time and resident metadata;
@@ -554,10 +564,43 @@ decoder methods produce identical bytes.
 
 **Decision.** Descriptor and geometry blocks are read with positioned reads, so
 no lock is held around a seek. On Windows, positioned reads on one synchronous
-handle still serialize, so the corpus opens a pool of independent handles sized
-by `query_workers`. Each executing thread reuses one zstd context. Why the
+handle still serialize, so the corpus opens `archive_readers` independent
+handles. Each executing thread reuses one zstd context. Why the
 handle pool uses `ReOpenFile` rather than a cloned handle is in the
 [spec](lazy-kdforest-query.md#access-path).
+
+## Number of archive readers
+
+**Question.** How many read handles does a file need when a batch, or a parallel
+loop of single searches, runs on every thread of the pool?
+
+**Why these measurements.** Reads on one synchronous handle run in turn on
+Windows, and only a search whose descriptor block is not in the cache reads. So
+the cache is varied from one that holds the whole file to one that holds the tree
+chunks and part of the corpus, and one too small for the tree chunks.
+
+A file of 212,500 descriptors (29 MB; four trees, 16-feature leaves), k = 2, a
+check budget of 128, on 32 threads. Each cell is the median of the batch after a
+fresh open, over two or three opens, with the OS cache warm. The answers are
+identical in every cell.
+
+| Decoded cache | Queries | 1 reader | 4 readers | 8 readers | 32 readers |
+|---|---:|---:|---:|---:|---:|
+| 256 MiB, the whole file, first batch | 72,500 | 0.81 s | 0.67 s | 0.64 s | 0.60 s |
+| 256 MiB, repeated batch | 72,500 | 0.54 s | 0.52 s | 0.52 s | 0.54 s |
+| 32 MiB | 10,000 | 2.76 s | 1.10 s | 0.86 s | 0.66 s |
+| 26 MiB | 10,000 | 5.53 s | 2.32 s | 1.86 s | 1.51 s |
+| 16 MiB, under the tree chunks | 2,000 | 5.57 s | 5.60 s | 5.40 s | 5.51 s |
+
+Expand All Track Views over 300 points of a reconstruction of 85 images, whose
+index the default cache holds, takes 14.9 s, 14.0 s and 15.0 s with 1, 4 and 8
+readers, which is within the noise. A reader costs one handle for each corpus and
+no memory that shows.
+
+**Decision.** `WorkspaceCacheOptions` opens the indexes of the operations with one
+reader for each thread of the rayon pool, since a large index does not fit in the
+cache. `KdfOpenOptions` itself keeps one reader, which a caller that opens a file
+itself can raise.
 
 ## End-to-end held-out images after the access-path revision
 

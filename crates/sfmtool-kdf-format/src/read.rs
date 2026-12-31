@@ -292,7 +292,7 @@ fn locate_corpus(
         )));
     }
     #[cfg(windows)]
-    let readers = (0..options.query_workers)
+    let readers = (0..options.archive_readers)
         .map(|_| independent_read_handle(file))
         .collect::<std::io::Result<Vec<_>>>()?;
     Ok(Corpus {
@@ -424,12 +424,12 @@ impl<S: KdfScalar> KdfFile<S> {
     /// open, with [`KdfError::InvalidFormat`] in the [`KdfError::InFile`] that
     /// names the file, and no query checks them again.
     ///
-    /// The options are checked before the file is touched: a `query_workers`
-    /// that is 0 or above [`KdfOpenOptions::MAX_QUERY_WORKERS`] is
+    /// The options are checked before the file is touched: an `archive_readers`
+    /// that is 0 or above [`KdfOpenOptions::MAX_ARCHIVE_READERS`] is
     /// [`KdfError::InvalidOptions`], and a byte limit of 0 is
     /// [`KdfError::ResourceLimit`].
     pub fn open(path: &Path, options: KdfOpenOptions) -> Result<Self, KdfError> {
-        options.check_query_workers()?;
+        options.check_archive_readers()?;
         if options.cache_bytes == 0
             || options.max_in_flight_bytes == 0
             || options.max_compressed_bytes == 0
