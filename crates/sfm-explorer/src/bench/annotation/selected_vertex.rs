@@ -6,7 +6,8 @@
 //! annotation under it changes. A distance's vertices are its two endpoints,
 //! 0 and 1 in stored order. See `specs/gui/bench.md` § "The selected vertex".
 
-use sfmtool_core::bench::{EditableAnnotation, ItemId, ItemKind};
+use sfmtool_core::bench::{EditableAnnotation, ImageDeletion, ItemId, ItemKind};
+use sfmtool_core::reconstruction::EdgeSubsetReport;
 use sfmtool_core::EdgeVertex;
 
 use crate::action_log::Kind;
@@ -132,8 +133,13 @@ impl Vertices {
 pub(crate) enum VertexMove<'a> {
     /// This step was made on it.
     Step(&'a EdgeStep),
-    /// This image was deleted, and with it the vertices of an edge in it.
-    ImageDeleted(u32),
+    /// An image was deleted, and each vertex of an edge in it moved to another
+    /// image or was removed, as these say of the stored edges and of the items
+    /// on the bench.
+    ImageDeleted {
+        edges: &'a EdgeSubsetReport,
+        bench: &'a ImageDeletion,
+    },
     /// One version lies between them, as after an undo or a redo. It is one
     /// step on what holds the vertex, except where it committed an item that
     /// held other vertices than its row
@@ -245,9 +251,11 @@ fn across_one_step(old: &[EdgeVertex], new: &[EdgeVertex], vertex: usize) -> Opt
 /// annotation after `change`, or `None` where it is gone or the two do not
 /// say. A distance's endpoints keep their indexes whatever happened.
 ///
-/// `one_step` says whether a [`VertexMove::OneVersion`] is one step; a version
-/// that carries several says only where a vertex none of them changed is.
+/// `of` is what holds the vertex before the change. `one_step` says whether a
+/// [`VertexMove::OneVersion`] is one step; a version that carries several says
+/// only where a vertex none of them changed is.
 fn after_move(
+    of: VertexOwner,
     old: &Vertices,
     new: &Vertices,
     vertex: usize,
@@ -261,13 +269,17 @@ fn after_move(
     };
     let to = match change {
         VertexMove::Step(step) => after_step(step, old.len(), vertex),
-        VertexMove::ImageDeleted(image) => (old[vertex].image != image).then(|| {
-            vertex
-                - old[..vertex]
-                    .iter()
-                    .filter(|before| before.image == image)
-                    .count()
-        }),
+        VertexMove::ImageDeleted { edges, bench } => {
+            let places = match of {
+                VertexOwner::Stored(AnnotationRef::Edge(edge)) => {
+                    Some(edges.vertex_places.get(edge.index())?.as_deref()?)
+                }
+                VertexOwner::Stored(AnnotationRef::Distance(_)) => None,
+                VertexOwner::Item(item) => bench.vertex_map(item.item),
+            };
+            // An edge the delete did not reach keeps its vertices in place.
+            places.map_or(Some(vertex), |places| places.get(vertex).copied().flatten())
+        }
         _ if old == new => Some(vertex),
         VertexMove::OneVersion if one_step => across_one_step(old, new, vertex),
         VertexMove::OneVersion => matching(old, new, vertex),
@@ -570,15 +582,29 @@ impl AppState {
                         | (VertexOwner::Stored(_), VertexOwner::Stored(_))
                 );
                 let change = match change {
-                    VertexMove::OneVersion if !owner_kept => VertexMove::Other,
+                    // What the delete says of the item is not of the row, and
+                    // an item it discarded has no word in it.
+                    VertexMove::OneVersion | VertexMove::ImageDeleted { .. } if !owner_kept => {
+                        VertexMove::Other
+                    }
                     change => change,
                 };
                 let one_step = before.ahead == self.items_ahead_of(of);
-                let vertex = after_move(&before.vertices, &now, was.vertex, change, one_step)?;
+                let vertex =
+                    after_move(was.of, &before.vertices, &now, was.vertex, change, one_step)?;
                 // One image index that names two photographs, across a version
-                // that renumbers them, is not one vertex.
+                // that renumbers them, is not one vertex; but a delete says
+                // itself where it moved a vertex, and across one step that
+                // keeps the count each vertex keeps its place, also where the
+                // step is a delete, or its undo, that moved it to another image.
+                let followed = match change {
+                    VertexMove::ImageDeleted { .. } => true,
+                    VertexMove::OneVersion => one_step && before.vertices.count() == now.count(),
+                    _ => false,
+                };
                 let image = |vertices: &Vertices, vertex| vertices.place(vertex).map(|p| p.0);
-                let other_photograph = matches!(now, Vertices::Edge(_))
+                let other_photograph = !followed
+                    && matches!(now, Vertices::Edge(_))
                     && image(&before.vertices, was.vertex) == image(&now, vertex)
                     && before.photograph != self.vertex_photograph(of.recon(), &now, vertex);
                 (!other_photograph).then_some(SelectedVertex { of, vertex })

@@ -11,6 +11,13 @@ use std::sync::Arc;
 use ndarray::Array3;
 
 use super::super::*;
+use crate::reconstruction::edited::EditedReconstruction;
+use crate::SfmrReconstruction;
+
+/// A reconstruction of eight images for the bench to be beside.
+fn demo() -> EditedReconstruction {
+    EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)))
+}
 
 const SHAPE: [[f64; 2]; 2] = [[1.0, 0.0], [0.0, 1.0]];
 
@@ -79,7 +86,7 @@ fn the_bench_discards_a_track_left_with_no_observations_and_shares_the_rest() {
     let bench = put(&bench, "only", cluster(&[2, 2], 0));
     let bench = put(&bench, "empty", EditableTrack::empty_cluster());
 
-    let (next, report) = bench.delete_image(2);
+    let (next, report) = bench.delete_image(&demo(), 2);
 
     assert_eq!(
         next.labels().collect::<Vec<_>>(),
@@ -109,7 +116,7 @@ fn the_bench_discards_a_track_left_with_no_observations_and_shares_the_rest() {
 #[test]
 fn deleting_an_image_no_track_reaches_changes_nothing() {
     let bench = put(&Bench::new(), "before", cluster(&[0, 1], 0));
-    let (next, report) = bench.delete_image(5);
+    let (next, report) = bench.delete_image(&demo(), 5);
     assert!(!report.changed());
     assert_eq!(report.dropped, 0);
     assert_eq!(next, bench);

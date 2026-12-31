@@ -946,6 +946,135 @@ longest track (54 views), well under a second on the largest reconstructions
 in `test-data`, so it takes no `&Progress`. A caller computes the views when
 they are asked for, not every frame.
 
+## Moving an edge's vertex to another image
+
+A command that drops images moves each edge vertex in one of them to a kept
+image that sees the same place, and drops the vertex where there is none. A
+vertex marked on the painted line of a road in one photograph is then at the same
+spot of the line in another. `move_edge_vertices`, in
+[`measurement_endpoint/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/moved_vertex.rs),
+finds that image:
+
+```rust
+/// Entry `i` is `vertices[i]` as it was where its image is kept, the moved
+/// vertex where another image was found, `None` where there is none.
+pub fn move_edge_vertices(
+    edited: &EditedReconstruction,
+    vertices: &[EdgeVertex],
+    kept: &[bool],              // by image index
+    options: &MeasurementEndpointOptions,
+) -> Vec<Option<EdgeVertex>>;
+```
+
+`SfmrReconstruction::subset_by_image_indices` calls it for the stored edges
+([stored-annotations.md](stored-annotations.md#what-each-operation-does-to-the-edges))
+and `Bench::delete_image` for the edges on the bench
+([../bench/editable-annotation.md](../bench/editable-annotation.md#when-an-image-is-deleted)).
+`edited` is the reconstruction before the drop: after it the vertex names no
+image, and the point it is on may be gone. Images are named by their indexes there, in
+the answer too, and the caller renumbers.
+
+**Which image.** The vertex is read under its side flags
+(§ "An edge's vertex"), and one with no position is dropped. The images it can
+go to are the views of the point its position is on (§ "The views of an
+endpoint"): the other observations of that point, each at the pixel where its
+square holds the same texel. With both flags that is the point of the chosen
+side. A view is taken only if its image is kept and the moved vertex, read there
+under its flags, is at the same place, to within a hundredth of the width of the
+patch it was read from. With one flag it has to be read from the same point too.
+
+With both flags the place is enough: the position may be read there from the
+other side, or from another point on the same side, and one of the two sides may
+have no patch in reach. The vertex keeps both flags, which say where there is a
+surface and not what a photograph's patches show of it. A view where both sides
+have a position is taken before any where one has none, whatever the angles. The
+place is compared with the one before this drop, so a vertex moved by several
+drops, one after another, can end more than a hundredth of a width from where it
+was drawn.
+
+Among the views that are otherwise equal, the one with the smallest viewing angle
+is taken, and of equal angles the one with the lower image index, so the answer
+does not depend on the order of the observations or on threads. A place read past
+a patch's border or on a measured surface has views as an endpoint's does, and so
+has one at infinity.
+
+**The tangent and the flags.** The tangent is carried by the mapping that carries
+the pixel. The rays half a pixel before and after the vertex along its tangent
+meet the plane of the square it is read from in two places, on a measured
+surface the plane at the height of the vertex's place. The two are projected
+through the view's square into its image, and the direction from one to the other, made
+a unit vector, is the tangent there. Each camera's own rays are used, so lens
+distortion is accounted for. The driver's right is carried the same way. Where it
+comes out on the left of the carried tangent the two flags are exchanged. That
+happens only between two images of opposite handedness, such as a photograph and a
+mirrored one: a camera held upside down turns the tangent and the right round
+together, and an observation that sees the back of a patch is no view of it.
+
+**What it is worth.** On two of the reconstructions in `test-data` and two
+larger ones with measured surfaces, about 2,000 vertices were placed at random
+in every image, 0.5 to 1.2 half-widths from the keypoint of a patch seen in at
+least three images, with the keypoint on a flagged side. Each image was then
+dropped in turn. The position each moved vertex reads in the result was compared
+with the one it read before, in widths of the patch:
+
+| Reconstruction | Flags | Read a position | Moved | Median error | Largest error |
+|---|---|---|---|---|---|
+| `dino_dog_toy_ground_truth_v01` | one | 2040 | 2038 (99.9%) | 7e-7 | 5e-6 |
+| | both | 2040 | 2024 (99.2%) | 7e-7 | 0.0099 |
+| `seoul_bull_sculpture_ground_truth_v02` | one | 2005 | 1984 (99.0%) | 2e-7 | 2e-6 |
+| | both | 2005 | 1959 (97.7%) | 2e-7 | 0.0098 |
+| a tabletop, 62,376 observations | one | 1989 | 1790 (90.0%) | 6e-7 | 2e-5 |
+| | both | 2006 | 1787 (89.1%) | 6e-7 | 0.0100 |
+| a railing, 49,415 observations | one | 2060 | 1858 (90.2%) | 5e-7 | 8e-6 |
+| | both | 2069 | 1857 (89.8%) | 5e-7 | 0.0100 |
+
+The error is small because the pixel is worked out from the place, and a view
+that reads another place is not taken. The largest errors with both flags, up to
+the hundredth of a width allowed, are of vertices read from another point after
+the move, on either side. The table shows that the vertex stays on the
+reconstruction's own surface. It does not show that the pixel is on the same
+mark of the object in the second photograph: that depends on how well the patch,
+the poses and the keypoints fit, and no photograph is read. One measure of that is
+how far the moved pixel is from the plain projection of the position into the
+new image, which does not use the keypoint there: a median of 0.1 pixels on the
+two test reconstructions and 0.4 to 0.5 on the other two. The vertices were also
+not drawn by a person on real edges, where fewer patches lie on the flagged
+side, and no tangent was compared. The tests compare tangents, with a line in
+space.
+
+**Vertices with a patch on both sides.** These moved, beside those that would
+have moved with the chosen side's flag alone:
+
+| Reconstruction | Both sides had a patch | Moved | Of those, one side reads after | With one flag |
+|---|---|---|---|---|
+| `dino_dog_toy_ground_truth_v01` | 1182 | 1173 (99.2%) | 5 | 1181 (99.9%) |
+| `seoul_bull_sculpture_ground_truth_v02` | 771 | 755 (97.9%) | 30 | 765 (99.2%) |
+| the tabletop | 1288 | 1148 (89.1%) | 115 | 1167 (90.6%) |
+| the railing | 1308 | 1179 (90.1%) | 113 | 1220 (93.3%) |
+
+Of the vertices that one flag moves, 8, 12, 65 and 61, in the table's order, do not
+move with both. In the view that the one flag takes, their position is read from
+the other side at another place, which can be a surface far behind the edge. Those
+stay refused, since the vertex would be put there. Another 0, 2, 46 and 20 move
+only with both flags, read from another point. A vertex that one side reads after
+the move has lost the other side's reading and the distance between the two in its
+new image.
+
+About 1,430 of these vertices were also followed through a chain of drops, the
+image each was in dropped again and again until it had nowhere to go. 47 of them were
+at some time more than a hundredth of a width from where they began, and the
+farthest was 0.04 widths away, in a chain of 44 drops.
+
+**Cost of a call.** One pass over the reconstruction gathers the observations of
+every image, whatever the number of vertices, and none is made where every
+vertex's image is kept. Each vertex then costs its own reading and one per view
+tried, in parallel. On a reconstruction of 368 images with 472,227 observations,
+dropping the image with the most observations took 108 ms with no edges and 136
+ms with 100 vertices to move, 11 ms of that the search and 9 ms the copy of the
+reconstruction that the search reads (medians of 7 runs, 32 cores). On the
+tabletop, whose surfaces are read for each vertex, the 100 took 0.07 s. So it
+takes no `&Progress`.
+
 ## Python bindings
 
 `SfmrReconstruction.resolve_measurement_endpoint(image, xy, **options)`,
@@ -1089,6 +1218,17 @@ on synthetic reconstructions of two posed cameras and a few patches:
 - A tangent that is no direction, no flag, and a pixel or setting the rule itself
   refuses are refused as such, and the stored edges read as their vertices do one
   by one.
+- A vertex moved to another image is where a line in space projects there, with
+  the line's direction and its flags, for one flag and both, for a camera rolled
+  upside down, a mirrored one, whose flags are exchanged, and one with lens
+  distortion; the view with the smallest angle is taken; with one flag one that
+  reads another point is not; with both flags one where both sides read is taken
+  before one where one does, and the other side is read within a hundredth of a
+  width and no farther; a
+  vertex with no other view, no position or no patch frames is dropped; an edge
+  across several dropped images keeps what moves and goes whole with one vertex
+  left; places past a border, on a measured surface and at infinity move too
+  ([`measurement_endpoint/tests/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_vertex.rs)).
 
 [`tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py)
 checks the bindings on the seoul_bull ground truth, the views of an

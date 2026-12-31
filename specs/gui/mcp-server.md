@@ -5344,6 +5344,10 @@ The two edits the document model was built on
 ([document-model.md](document-model.md) § "Two kinds of edit"): a **point edit**,
 which leaves every other index where it was, and a **bulk edit**, which produces
 a whole new base. Deleting the only image is refused: it would leave nothing.
+A vertex of an edge annotation in the deleted image, stored or on the bench, moves to
+another image that sees the same place, or is dropped
+([measurement-endpoint.md § "Moving an edge's vertex to another image"](../core/reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)),
+and the reply's log text says how many moved and how many were dropped.
 
 **A point and a reconstruction named in one call have to agree.** A bare index
 is a coordinate in the reconstruction the call named, not in the selected one; a

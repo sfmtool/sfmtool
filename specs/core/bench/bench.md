@@ -120,7 +120,8 @@ impl Bench {
     pub fn discard(&self, label: &str) -> Result<Bench, BenchError>;
     pub fn rename(&self, label: &str, to: &str) -> Result<Bench, BenchError>;
 
-    pub fn delete_image(&self, image: u32) -> (Bench, ImageDeletion);
+    pub fn delete_image(&self, edited: &EditedReconstruction, image: u32)
+        -> (Bench, ImageDeletion);
     pub fn renumber_images(&self, new_indexes: &[u32]) -> (Bench, bool);
 }
 
@@ -136,19 +137,23 @@ pub struct ImageDeletion {
     /// Measurement endpoints that were in the deleted image, over every
     /// measurement.
     pub endpoints_cleared: usize,
-    /// Annotations still on the bench whose vertices changed.
-    pub moved_annotations: Vec<ItemId>,
-    /// Annotation vertices that were in the deleted image, over every
+    /// Annotations still on the bench whose vertices changed, with where each
+    /// vertex is now (`None` for one removed).
+    pub moved_annotations: Vec<(ItemId, Vec<Option<usize>>)>,
+    /// Annotation vertices in the deleted image that moved to another one.
+    pub vertices_moved: usize,
+    /// Annotation vertices in the deleted image that were removed, over every
     /// annotation.
     pub vertices_dropped: usize,
     /// Items discarded because every observation, endpoint or vertex they had
-    /// was in the deleted image.
+    /// was in the deleted image, and no vertex moved to another.
     pub discarded: Vec<String>,
 }
 
 impl ImageDeletion {
     pub fn changed(&self) -> bool;
     pub fn observation_map(&self, id: ItemId) -> Option<&[Option<usize>]>;
+    pub fn vertex_map(&self, id: ItemId) -> Option<&[Option<usize>]>;
 }
 ```
 
@@ -270,7 +275,8 @@ An item names its reconstruction's images by index, and deleting an image from
 the reconstruction moves every later image down by one. So whatever deletes an
 image has to give the bench the same renumbering, or every observation past the
 deleted image would name the photograph after the one it was sighted in.
-`Bench::delete_image(image)` is the bench as it reads after the delete: each
+`Bench::delete_image(edited, image)` is the bench as it reads after the delete,
+`edited` being the reconstruction as it was before it: each
 track goes through `EditableTrack::delete_image`
 ([editable-track.md](editable-track.md) § "When an image is deleted"), which
 drops its observations in `image` and moves those in later images down by one,
@@ -282,7 +288,8 @@ reason a track left with no observation is, and one with no endpoint placed to
 begin with is left alone. Each annotation goes through
 `EditableAnnotation::delete_image`
 ([editable-annotation.md](editable-annotation.md) § "When an image is
-deleted"), which removes a vertex in `image` and moves one in a later image
+deleted"), which moves a vertex in `image` to another image that sees the same
+place, or removes it where there is none, and moves one in a later image
 down by one, and **an annotation left with no vertex is discarded**.
 
 **A track left with no observations is discarded.** When every observation a
@@ -304,10 +311,11 @@ Every item the delete does not reach (one whose observations, endpoints or
 vertices are all in earlier images) is the same `Arc` in both benches, and every item keeps
 its `ItemId`. The report carries, per track it renumbered, where each
 observation went, so a caller holding observation indexes can follow them; how
-many observations were dropped; the measurements whose endpoints changed and
-how many endpoints were cleared; the annotations whose vertices changed and
-how many vertices were removed; and the labels it discarded. `changed()` is
-false when no item reached the deleted image or any after it.
+many observations were dropped; the measurements whose endpoints changed and how
+many endpoints were cleared; the annotations whose vertices changed, where each
+vertex is now, and how many moved to another image and how many were removed;
+and the labels it discarded. `changed()` is false when no item reached the
+deleted image or any after it.
 
 ## Putting the images in another order
 

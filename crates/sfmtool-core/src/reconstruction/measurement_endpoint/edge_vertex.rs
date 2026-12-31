@@ -346,7 +346,7 @@ pub fn resolve_edge_annotations(
 
 /// [`resolve_edge_vertex`] with the observations in the vertex's image given,
 /// as [`resolve_among`] takes them.
-fn resolve_vertex_among(
+pub(super) fn resolve_vertex_among(
     edited: &EditedReconstruction,
     vertex: &EdgeVertex,
     options: &MeasurementEndpointOptions,

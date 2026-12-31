@@ -22,6 +22,7 @@ use std::sync::Arc;
 use sfmtool_sfmr_format::{validate_edge_annotations, SfmrCamera};
 
 use crate::reconstruction::edited::EditedReconstruction;
+use crate::reconstruction::measurement_endpoint::{move_edge_vertices, MeasurementEndpointOptions};
 use crate::{
     validate_stored_label, AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex,
     StoredLabelError, EDGE_MIN_VERTEX_COUNT, EDGE_TANGENT_LENGTH_TOLERANCE,
@@ -148,6 +149,21 @@ pub struct EditableEdgeVertex {
     pub sides: EdgeSides,
 }
 
+impl From<&EdgeVertex> for EditableEdgeVertex {
+    /// The stored vertex as an item holds it.
+    fn from(v: &EdgeVertex) -> Self {
+        EditableEdgeVertex {
+            image: v.image,
+            pixel: v.xy.map(f64::from),
+            tangent: v.tangent_xy,
+            sides: EdgeSides {
+                left: v.surface_left,
+                right: v.surface_right,
+            },
+        }
+    }
+}
+
 impl From<&EditableEdgeVertex> for EdgeVertex {
     /// The vertex as a commit writes it: its pixel narrowed to the file's
     /// `float32`.
@@ -212,6 +228,26 @@ pub struct EditableAnnotation {
     pub label: String,
     /// What it marks.
     pub body: EditableAnnotationBody,
+}
+
+/// An annotation item after an image was deleted from its reconstruction
+/// ([`EditableAnnotation::delete_image`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnnotationImageDeletion {
+    /// The item as it now reads.
+    pub annotation: EditableAnnotation,
+    /// Where each vertex the item had is among those it has now, `None` for one
+    /// removed.
+    pub places: Vec<Option<usize>>,
+    /// How many of its vertices were in the image and moved to another.
+    pub vertices_moved: usize,
+}
+
+impl AnnotationImageDeletion {
+    /// How many of the item's vertices were removed.
+    pub fn vertices_removed(&self) -> usize {
+        self.places.iter().filter(|place| place.is_none()).count()
+    }
 }
 
 /// A stored annotation that is not there.
@@ -281,15 +317,7 @@ impl EditableAnnotation {
                 let vertices = stored
                     .vertices
                     .iter()
-                    .map(|v| EditableEdgeVertex {
-                        image: v.image,
-                        pixel: v.xy.map(f64::from),
-                        tangent: v.tangent_xy,
-                        sides: EdgeSides {
-                            left: v.surface_left,
-                            right: v.surface_right,
-                        },
-                    })
+                    .map(EditableEdgeVertex::from)
                     .collect();
                 (
                     EditableAnnotationBody::Edge(EditableEdge { vertices }),
@@ -350,36 +378,64 @@ impl EditableAnnotation {
         }
     }
 
-    /// This item as it reads after image `image` is deleted from its
-    /// reconstruction, which moves every later image down by one: a vertex in
-    /// `image` is removed, the vertices around it keeping their order, their
-    /// tangents and their flags, and one in a later image moves down by one.
+    /// This item as it reads after image `image` is deleted from `edited`, the
+    /// reconstruction it is beside as it was before the delete, which moves
+    /// every later image down by one.
+    ///
+    /// A vertex in `image` moves to another image that sees the same place, as a
+    /// stored edge's does
+    /// ([`move_edge_vertices`]), and is removed where there is none. The vertices
+    /// keep their order, and one in another image its pixel, its tangent and its
+    /// flags; one in a later image moves down by one.
     ///
     /// `None` when no vertex is in `image` or after it, so the caller keeps
-    /// the item it has. Otherwise the item and how many vertices were
-    /// removed; the item has no vertex left where every one it had was in
-    /// `image`. The origin is left alone: it names a row at a version, and
-    /// the caller follows it through the delete's own row map.
-    pub fn delete_image(&self, image: u32) -> Option<(EditableAnnotation, usize)> {
+    /// the item it has. The item may be left with one vertex, or with none. The
+    /// origin is left alone: it names a row at a version, and the caller
+    /// follows it through the delete's own row map.
+    pub fn delete_image(
+        &self,
+        edited: &EditedReconstruction,
+        image: u32,
+    ) -> Option<AnnotationImageDeletion> {
         let EditableAnnotationBody::Edge(edge) = &self.body;
         if !edge.vertices.iter().any(|v| v.image >= image) {
             return None;
         }
-        let vertices: Vec<EditableEdgeVertex> = edge
+        let leaving: Vec<EdgeVertex> = edge
             .vertices
             .iter()
-            .filter(|v| v.image != image)
-            .map(|v| EditableEdgeVertex {
-                image: if v.image > image {
-                    v.image - 1
-                } else {
-                    v.image
-                },
-                ..*v
-            })
+            .filter(|v| v.image == image)
+            .map(EdgeVertex::from)
             .collect();
-        let removed = edge.vertices.len() - vertices.len();
-        Some((self.with_vertices(vertices), removed))
+        let mut kept = vec![true; edited.image_count()];
+        if let Some(deleted) = kept.get_mut(image as usize) {
+            *deleted = false;
+        }
+        let options = MeasurementEndpointOptions::default();
+        let mut moved = move_edge_vertices(edited, &leaving, &kept, &options).into_iter();
+
+        let mut vertices = Vec::with_capacity(edge.vertices.len());
+        let mut places = Vec::with_capacity(edge.vertices.len());
+        let mut vertices_moved = 0;
+        for vertex in &edge.vertices {
+            let vertex = if vertex.image == image {
+                let moved = moved.next().flatten();
+                vertices_moved += usize::from(moved.is_some());
+                moved.as_ref().map(EditableEdgeVertex::from)
+            } else {
+                Some(*vertex)
+            };
+            places.push(vertex.map(|_| vertices.len()));
+            vertices.extend(vertex.map(|v| EditableEdgeVertex {
+                image: v.image - u32::from(v.image > image),
+                ..v
+            }));
+        }
+        Some(AnnotationImageDeletion {
+            annotation: self.with_vertices(vertices),
+            places,
+            vertices_moved,
+        })
     }
 
     /// This item as it reads after its reconstruction's images are put in

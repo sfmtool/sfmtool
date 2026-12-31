@@ -1550,6 +1550,11 @@ impl PySfmrReconstruction {
     /// whose reference observation was in a dropped image gets ``-1`` and
     /// keeps its patch bitmap, which is then the render of an observation the
     /// point no longer has.
+    ///
+    /// A stored edge's vertex in a dropped image moves to a kept image that
+    /// sees the same place, and is dropped where there is none; an edge left
+    /// with fewer than two vertices is dropped whole.
+    /// :meth:`subset_by_image_indices_with_edge_report` says how many.
     #[pyo3(signature = (image_indices, drop_orphaned_points=false))]
     fn subset_by_image_indices(
         &self,
@@ -1562,6 +1567,38 @@ impl PySfmrReconstruction {
             .subset_by_image_indices(&indices, drop_orphaned_points)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         Ok(Self::new(filtered))
+    }
+
+    /// :meth:`subset_by_image_indices`, with what it did to the stored edges:
+    /// a tuple of the new reconstruction and a dict.
+    ///
+    /// The dict holds ``vertices_moved``, the number of the edges' vertices
+    /// that were in a dropped image and are now in a kept one that sees the
+    /// same place; ``vertices_dropped``, the number the result no longer holds,
+    /// those of the edges dropped whole included; and ``edges_dropped``, the
+    /// number of edges dropped whole because fewer than two of their vertices
+    /// were left. All three are 0 for a reconstruction that stores no edge.
+    /// ``text`` says the same in the words of SfM Explorer's Action Log
+    /// (``edges: 3 of 4 vertices moved to other images, 1 dropped``), and is
+    /// ``None`` where the three are 0.
+    #[pyo3(signature = (image_indices, drop_orphaned_points=false))]
+    fn subset_by_image_indices_with_edge_report<'py>(
+        &self,
+        py: Python<'py>,
+        image_indices: PyReadonlyArray1<u32>,
+        drop_orphaned_points: bool,
+    ) -> PyResult<(Self, Bound<'py, PyDict>)> {
+        let indices = to_contiguous!(image_indices);
+        let (filtered, report) = self
+            .inner
+            .subset_by_image_indices_with_edge_report(&indices, drop_orphaned_points)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let dict = PyDict::new(py);
+        dict.set_item("vertices_moved", report.vertices_moved)?;
+        dict.set_item("vertices_dropped", report.vertices_dropped)?;
+        dict.set_item("edges_dropped", report.edges_dropped)?;
+        dict.set_item("text", report.text(&self.inner))?;
+        Ok((Self::new(filtered), dict))
     }
 
     /// Filter 3D points by a boolean mask, returning a new reconstruction.

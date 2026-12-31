@@ -621,7 +621,11 @@ So the bench goes through core's `Bench::delete_image`
   image moves down by one, and an item left with neither endpoint is discarded
   as a track with no observation left is; a measurement item's origin is
   followed through the delete's measurement row map (§ "Measurement items");
-- an annotation item's vertices in the deleted image are removed, one in a
+- an annotation item's vertex in the deleted image moves to another image that
+  sees the same place, as a stored edge's does, and is removed where there is
+  none
+  ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)
+  § "When an image is deleted"), one in a
   later image moves down by one, and an item left with no vertex is discarded;
   an item left with one vertex stays on the bench, where its commit is refused
   until it has two. An annotation item's origin is followed through the
@@ -629,16 +633,20 @@ So the bench goes through core's `Bench::delete_image`
   stored edge (§ "Annotation items"). The selected vertex follows its vertex
   (§ "The selected vertex").
 
-The changed items get a new `Arc` and the version a new document serial, so
-the live evaluation reads them again on the next frame. The delete's Action Log
-row says what it did to the bench when any bench observation was in the image:
+The changed items get a new `Arc` and the version a new document serial, so the
+live evaluation reads them again on the next frame. The delete's Action Log row
+says what it did to the bench when any bench observation was in the image:
 `Deleted image IMG_0007.jpg from run_a; dropped 3 bench observations in it and
 discarded IMG_0007@142,198, which had no other observations`, and names the
-measurement endpoints it cleared and the edge vertices it removed the same way
-(`cleared 1 bench measurement endpoint in it`, `removed 2 bench edge vertices
-in it`). A delete that reaches no bench observation, endpoint or vertex says
-nothing about the bench, and a delete no item reaches an image at or after
-leaves the bench the same `Arc`.
+measurement endpoints it cleared the same way (`cleared 1 bench measurement
+endpoint in it`). The edge vertices come first, after those of the stored edges:
+`Deleted image IMG_0007.jpg from run_a; edges: 3 of 4 vertices moved to other
+images, 1 dropped; on the bench: 3 moved, 1 removed`, or, where no stored edge has
+a vertex in the image, `; edges on the bench: 3 vertices moved to other images, 1
+removed`. A delete
+that reaches no bench observation, endpoint or vertex says nothing about the
+bench, and a delete no item reaches an image at or after leaves the bench the
+same `Arc`.
 
 ---
 
@@ -1095,24 +1103,28 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
   keep it;
 - **an undo or a redo of one version**: the edges before and after are compared
   (`selected_vertex::after_move`). Where the version is one step on the edge, an
-  edge with as many vertices keeps the index, or takes the mirrored one where one
-  edge is the other reversed. Where the counts differ, the index goes to the
+  edge with as many vertices keeps the index, or takes the mirrored one where
+  one edge is the other reversed. Where the counts differ, the index goes to the
   vertex that equals the selected one, and the selection is cleared where none
   does or where either edge has two that do. An undo that puts a removed vertex
   back therefore does not select it. A version is one step on an item, and on a
   stored edge unless it committed an item that held other vertices than the row:
-  that may be several steps, so only a vertex that equals the selected one, as it
-  is or turned by a reversal, keeps the selection. Where the move also changes
-  whether the vertex is the item's or the stored edge's, it is kept only where
-  the two hold the same vertices, as above. A vertex in another photograph is
-  never taken for the selected one, whatever its image index. Vertices are
-  compared by image index, so an undo that puts a deleted image and its vertices
+  that may be several steps, so only a vertex that equals the selected one, as
+  it is or turned by a reversal, keeps the selection. Where the move also
+  changes whether the vertex is the item's or the stored edge's, it is kept only
+  where the two hold the same vertices, as above. Where the counts differ, or
+  the version may be several steps, a vertex in another photograph is never
+  taken for the selected one, whatever its image index. Vertices are compared by
+  image index, so an undo that puts a deleted image and its removed vertices
   back clears the selection from a vertex whose image it renumbers;
 - **a move of the cursor over several versions**: it is kept only where the edge
   has the same vertices at both ends of the move, and cleared otherwise;
-- **deleting an image**: the index leaves out the removed vertices before it, and
-  a vertex in the deleted image is deselected. An image sort keeps it, since the
-  vertices keep their order;
+- **deleting an image**: the index leaves out the removed vertices before it. A
+  vertex that moved to another image stays selected, also through an undo of the
+  delete where it removed no other vertex, and one that was removed is
+  deselected. An item the delete discards passes the selection to the stored edge
+  it came from only where the two hold the same vertices, as above. An image sort
+  keeps it, since the vertices keep their order;
 - **another image selected**, another annotation selected or focused,
   `clear_selection` and closing the node clear it, for both kinds. A Ctrl-click
   that deselects the stored annotation clears its vertex, and leaves the vertex of a

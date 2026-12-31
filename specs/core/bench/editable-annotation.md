@@ -116,9 +116,21 @@ impl EditableAnnotation {
     pub fn as_edge(&self) -> Option<&EditableEdge>;
     pub fn vertex_count(&self) -> usize;
     pub fn with_origin(&self, version: u64, index: u32) -> Self;
-    pub fn delete_image(&self, image: u32) -> Option<(EditableAnnotation, usize)>;
+    pub fn delete_image(
+        &self, edited: &EditedReconstruction, image: u32,
+    ) -> Option<AnnotationImageDeletion>;
     pub fn renumber_images(&self, new_indexes: &[u32]) -> Option<EditableAnnotation>;
 }
+
+/// What `EditableAnnotation::delete_image` made of an item.
+pub struct AnnotationImageDeletion {
+    pub annotation: EditableAnnotation,
+    /// Where each vertex it had is now, `None` for one removed.
+    pub places: Vec<Option<usize>>,
+    /// How many of its vertices were in the image and moved to another.
+    pub vertices_moved: usize,
+}
+impl AnnotationImageDeletion { pub fn vertices_removed(&self) -> usize; }
 
 pub fn put_annotation(
     bench: &Bench,
@@ -538,15 +550,19 @@ left with none, so its commit appends the edge back.
 
 Deleting an image from the reconstruction moves every later image down by
 one, and a vertex names its image by index.
-`EditableAnnotation::delete_image` is the item as it reads after the delete:
-a vertex in the deleted image is removed, the vertices before and after it
-becoming neighbours with their tangents and flags as they were, and a vertex
-in a later image moves down by one. It returns `None` when no vertex is in
-the deleted image or after it, so the caller keeps the same `Arc`, and
-otherwise the item and how many vertices it removed. The origin is left
-alone. `Bench::delete_image` discards an item left with no vertex
-([bench.md](bench.md) § "Deleting an image"); an item left with one stays on
-the bench, as a new edge with one vertex does.
+`EditableAnnotation::delete_image` is the item as it reads after the delete. It
+takes the reconstruction as it was before, in which a vertex in the deleted image
+is looked for in the other images
+([measurement-endpoint.md § "Moving an edge's vertex to another image"](../reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)).
+The vertex moves to the one it is found in, and is removed where there is none,
+the vertices before and after it then becoming neighbours. The other vertices
+keep their tangents and flags, and one in a later image moves down by one. It
+returns `None` when no vertex is in the deleted image or after it, so the caller
+keeps the same `Arc`, and otherwise the item, where each of its vertices is now
+and how many moved to another image. The origin is left alone.
+`Bench::delete_image` discards an item left with no vertex ([bench.md](bench.md)
+§ "Deleting an image"); an item left with one stays on the bench, as a new edge
+with one vertex does.
 
 This is what a stored edge's vertex in a dropped image gets too
 ([`../reconstruction/stored-annotations.md`](../reconstruction/stored-annotations.md)),
@@ -644,7 +660,6 @@ that has one, and an edge made from Python saved to a file and read back.
   points against it is kept and committed.
 - **A tangent offered from a neighbour in another image.** That needs the
   neighbour's 3D position.
-- **A vertex in a deleted image switched to another image.** It is removed.
 
 ## Open questions
 

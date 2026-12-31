@@ -439,75 +439,76 @@ fn release_clause(cameras: &[sfmtool_core::CameraAdjustment]) -> String {
         .collect()
 }
 
-/// What deleting an image did to the bench, as a clause the delete's own
-/// sentence ends with: empty when no bench observation, measurement endpoint
-/// or edge vertex was in the image, since
-/// moving the later ones down by one is bookkeeping a reader need not be told.
-fn bench_deletion_text(deletion: &ImageDeletion) -> String {
+/// What deleting an image did to the edges, stored and on the bench, and to the
+/// rest of the bench, as clauses the delete's own sentence ends with: empty when
+/// no edge vertex, bench observation or measurement endpoint was in the image,
+/// since moving the later ones down by one is bookkeeping a reader need not be
+/// told. `stored` is what core's `EdgeSubsetReport::text` gives.
+fn image_deletion_text(stored: Option<String>, deletion: &ImageDeletion) -> String {
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
-    let mut parts = Vec::new();
+    let mut clauses = Vec::new();
+    let mut on_bench = Vec::new();
+    if deletion.vertices_moved > 0 {
+        on_bench.push((deletion.vertices_moved, "moved", " to other images"));
+    }
+    if deletion.vertices_dropped > 0 {
+        on_bench.push((deletion.vertices_dropped, "removed", ""));
+    }
+    // The stored edges' clause says what the numbers count, where there is one.
+    let after_stored = stored.is_some();
+    clauses.extend(stored);
+    if !on_bench.is_empty() {
+        let counts: Vec<String> = on_bench
+            .iter()
+            .enumerate()
+            .map(|(i, &(n, done, to))| match (after_stored, i) {
+                (false, 0) => format!("{n} {} {done}{to}", plural(n, "vertex", "vertices")),
+                _ => format!("{n} {done}"),
+            })
+            .collect();
+        let of = if after_stored {
+            "on the bench"
+        } else {
+            "edges on the bench"
+        };
+        clauses.push(format!("{of}: {}", counts.join(", ")));
+    }
+
+    let mut others = Vec::new();
     if deletion.dropped > 0 {
-        parts.push(format!(
+        others.push(format!(
             "dropped {} bench {} in it",
             deletion.dropped,
             plural(deletion.dropped, "observation", "observations")
         ));
     }
     if deletion.endpoints_cleared > 0 {
-        parts.push(format!(
+        others.push(format!(
             "cleared {} bench measurement {} in it",
             deletion.endpoints_cleared,
             plural(deletion.endpoints_cleared, "endpoint", "endpoints")
         ));
     }
-    if deletion.vertices_dropped > 0 {
-        parts.push(format!(
-            "removed {} bench edge {} in it",
-            deletion.vertices_dropped,
-            plural(deletion.vertices_dropped, "vertex", "vertices")
-        ));
-    }
-    if parts.is_empty() {
-        return String::new();
-    }
-    let mut text = format!("; {}", parts.join(" and "));
-    let left = match (
-        deletion.dropped > 0,
-        deletion.endpoints_cleared > 0,
-        deletion.vertices_dropped > 0,
-    ) {
-        (true, false, false) => "no other observations",
-        (false, true, false) => "no other endpoint",
-        (false, false, true) => "no other vertex",
-        _ => "nothing in another image",
-    };
     if !deletion.discarded.is_empty() {
-        text.push_str(&format!(
-            " and discarded {}, which had {left}",
+        let left = match (
+            deletion.dropped > 0,
+            deletion.endpoints_cleared > 0,
+            deletion.vertices_dropped > 0,
+        ) {
+            (true, false, false) => "no other observations",
+            (false, true, false) => "no other endpoint",
+            (false, false, true) => "no other vertex",
+            _ => "nothing in another image",
+        };
+        others.push(format!(
+            "discarded {}, which had {left}",
             deletion.discarded.join(", ")
         ));
     }
-    text
-}
-
-/// What deleting an image did to the stored edges, as a clause of the
-/// delete's own sentence: how many of the edges' vertices and how many of the
-/// edges themselves `after` no longer holds. A vertex in the deleted image is
-/// dropped, and an edge left with fewer than two vertices is dropped whole
-/// (`SfmrReconstruction::subset_by_image_indices`). Empty when nothing was
-/// dropped, as for a reconstruction with no edges.
-fn stored_edge_deletion_text(before: &SfmrReconstruction, after: &SfmrReconstruction) -> String {
-    let vertices = before.edge_vertex_count();
-    let edges = before.annotation_edge_count();
-    let dropped_vertices = vertices.saturating_sub(after.edge_vertex_count());
-    let dropped_edges = edges.saturating_sub(after.annotation_edge_count());
-    if dropped_vertices == 0 && dropped_edges == 0 {
-        return String::new();
+    if !others.is_empty() {
+        clauses.push(others.join(" and "));
     }
-    format!(
-        "; dropped {dropped_vertices} of {vertices} edge vertices and {dropped_edges} of {edges} \
-         edges"
-    )
+    clauses.iter().map(|clause| format!("; {clause}")).collect()
 }
 
 /// How many rules [`direction_rule`] names.
@@ -1294,11 +1295,10 @@ impl AppState {
         let measurement_rows =
             crate::annotations::distance::distance_rows_after_deleting_image(source, removed);
         // So do the stored edges, and the selected one follows its row.
-        let edge_rows = crate::annotations::edge::edge_rows_after_deleting_image(source, removed);
-        let subset = {
+        let (subset, edge_report) = {
             let _phase = collector.phase("subset");
             source
-                .subset_by_image_indices(&keep, true)
+                .subset_by_image_indices_with_edge_report(&keep, true)
                 .map_err(|e| format!("Cannot delete that image: {e}"))?
         };
 
@@ -1322,10 +1322,22 @@ impl AppState {
         steps.push(PointMap::Rows(subset_map));
         let map = PointMap::Chain(steps);
 
+        let edge_rows = edge_report.edge_rows();
+        let edge_text = edge_report.text(source);
+
         // The bench's observations name images by the same indexes, so they
         // move down with the image set: the observations in the deleted image are
-        // dropped, and a track left with none is discarded.
-        let (bench, deletion) = node.history.current_bench().delete_image(removed);
+        // dropped, and a track left with none is discarded. An edge's vertex in
+        // it moves to another image, read in the value the stored edges were, so
+        // that an item and the row it came from stay alike.
+        let current_bench = node.history.current_bench();
+        let (bench, deletion) = match materialised {
+            Some(value) => {
+                let before = EditedReconstruction::new(Arc::new(value));
+                current_bench.delete_image(&before, removed)
+            }
+            None => current_bench.delete_image(edited, removed),
+        };
         let bench = if deletion.changed() {
             Arc::new(bench)
         } else {
@@ -1334,9 +1346,8 @@ impl AppState {
 
         let label = node.label.clone();
         let text = format!(
-            "Deleted image {name} from {label}{}{}",
-            stored_edge_deletion_text(source, &subset),
-            bench_deletion_text(&deletion)
+            "Deleted image {name} from {label}{}",
+            image_deletion_text(edge_text, &deletion)
         );
         // Read before the new base is installed, so the photograph on screen
         // can be found again in it. Deleting the selected image itself leaves
@@ -1344,7 +1355,10 @@ impl AppState {
         let carried = self.selected_image_name(image.recon);
         let vertex = self.held_vertex();
         let vertex_change = if vertex.as_ref().is_some_and(|v| v.recon() == image.recon) {
-            VertexMove::ImageDeleted(removed)
+            VertexMove::ImageDeleted {
+                edges: &edge_report,
+                bench: &deletion,
+            }
         } else {
             VertexMove::Other
         };

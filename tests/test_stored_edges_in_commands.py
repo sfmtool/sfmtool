@@ -6,7 +6,7 @@ about the edges a reconstruction stores, and what their output holds."""
 
 import numpy as np
 
-from sfmtool._stored_edges import dropped_edges_note, edges_left_out_note
+from sfmtool._stored_edges import edges_left_out_note
 from sfmtool._undistort_images import undistort_reconstruction_images
 from sfmtool.fileio import read_sfmr, verify_sfmr
 from sfmtool.reconstruction import RangeExpr, SfmrReconstruction
@@ -32,21 +32,7 @@ def edges_in(images, labels) -> dict:
     }
 
 
-def test_the_notes_count_what_was_dropped_and_say_nothing_of_nothing():
-    class Counts:
-        def __init__(self, edges, vertices):
-            self.annotation_edge_count = edges
-            self.edge_vertex_count = vertices
-
-    assert dropped_edges_note(Counts(3, 8), Counts(3, 8)) is None
-    assert dropped_edges_note(Counts(0, 0), Counts(0, 0)) is None
-    assert dropped_edges_note(Counts(3, 8), Counts(2, 5)) == (
-        "Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed "
-        "image is dropped, and so is an edge left with fewer than two vertices"
-    )
-    assert dropped_edges_note(Counts(1, 3), Counts(1, 2)).startswith(
-        "Dropped 1 of 3 edge vertices and 0 of 1 edge:"
-    )
+def test_the_note_counts_the_edges_left_out():
     assert edges_left_out_note(0, "sfm undistort") is None
     assert edges_left_out_note(1, "sfm undistort") == (
         "Note: `sfm undistort` does not carry edges over, so the output leaves "
@@ -68,8 +54,7 @@ def test_an_image_filter_says_what_it_dropped_of_the_edges(
     kept = apply_transforms(recon, [IncludeRangeFilter(RangeExpr("1-6"))])
     out = capsys.readouterr().out
     assert (
-        "  Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed "
-        "image is dropped, and so is an edge left with fewer than two vertices\n"
+        "observations)\n  Edges: 3 of 8 vertices dropped, 1 of 3 edges dropped\n"
     ) in out
     assert (kept.annotation_edge_count, kept.edge_vertex_count) == (2, 5)
 
@@ -83,7 +68,38 @@ def test_an_image_filter_says_what_it_dropped_of_the_edges(
 
     # A filter that drops no vertex says nothing about the edges.
     apply_transforms(recon, [ExcludeRangeFilter(RangeExpr("17"))])
-    assert "Dropped" not in capsys.readouterr().out
+    assert "Edges:" not in capsys.readouterr().out
+
+
+def test_an_image_filter_moves_a_vertex_to_a_kept_image(
+    seoul_bull_ground_truth_sfmr, capsys
+):
+    """A vertex just beside the keypoint of the longest track, in the first of
+    its images, which the filter removes."""
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    points = recon.track_point_indexes
+    rows = np.flatnonzero(points == np.bincount(points).argmax())
+    image = int(recon.track_image_indexes[rows[0]])
+    x, y = recon.keypoints_xy[rows[0]]
+    last = int(recon.track_image_indexes[rows[-1]])
+    edges = edges_in([[image, last, last]], ["seam"])
+    # The line goes down the image, and right of a driver going down is the
+    # smaller x: the keypoint, two pixels off.
+    edges["edge"]["vertices_xy"][0] = (x + 2.0, y)
+    edges["edge"]["vertex_tangents_xy"][:] = (0.0, 1.0)
+    edges["edge"]["vertex_sides_left_right"][:] = (0, 1)
+    recon = recon.clone_with_changes(annotations=edges)
+    before = recon.resolve_edge_vertex(
+        image, (x + 2.0, y), (0.0, 1.0), surface_left=False, surface_right=True
+    )["chosen"]
+    capsys.readouterr()
+
+    kept = apply_transforms(recon, [ExcludeRangeFilter(RangeExpr(str(image + 1)))])
+    out = capsys.readouterr().out
+    assert "\n  Edges: 1 of 3 vertices moved to other images\n" in out
+    assert (kept.annotation_edge_count, kept.edge_vertex_count) == (1, 3)
+    after = kept.resolve_edge_annotations()[0]["vertices"][0]["chosen"]
+    np.testing.assert_allclose(after["position"], before["position"], atol=1e-3)
 
 
 def test_undistort_leaves_the_edges_out_and_says_so(

@@ -683,8 +683,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           deleted image is dropped and those in later images move down by one, \
                           so observation positions read from get_bench_track before the call may \
                           name other observations after it, and an item whose observations were \
-                          all in the deleted image is discarded. Deleting the only image is \
-                          refused.",
+                          all in the deleted image is discarded. A vertex of an edge annotation in \
+                          the image, stored or on the bench, moves to another image that sees the \
+                          same place, or is dropped where there is none, and a stored edge left \
+                          with fewer than two vertices is dropped; the report says how many. \
+                          Deleting the only image is refused.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(

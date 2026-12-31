@@ -103,9 +103,10 @@ pub use annotation::{
     default_edge_label, delete_annotation, offer_edge_vertex_tangent, put_annotation,
     remove_edge_vertex, reverse_edge, set_annotation_label, set_edge_sides, set_edge_vertex,
     set_edge_vertex_sides, set_edge_vertex_tangent, start_edge, AnnotationCommit,
-    AnnotationCommitRefusal, AnnotationKind, AnnotationOrigin, EdgeSides, EdgeStepRefusal,
-    EdgeTangentOffer, EdgeTangentSource, EditableAnnotation, EditableAnnotationBody, EditableEdge,
-    EditableEdgeVertex, NoSuchAnnotation, EDGE_DOUBLE_BACK_TURN_DEG,
+    AnnotationCommitRefusal, AnnotationImageDeletion, AnnotationKind, AnnotationOrigin, EdgeSides,
+    EdgeStepRefusal, EdgeTangentOffer, EdgeTangentSource, EditableAnnotation,
+    EditableAnnotationBody, EditableEdge, EditableEdgeVertex, NoSuchAnnotation,
+    EDGE_DOUBLE_BACK_TURN_DEG,
 };
 pub use classify::{classify_track_rays, ClassificationReason, TrackClassification, TrackRays};
 pub(crate) use cluster_patches::make_and_write_cluster_patches;
@@ -609,8 +610,9 @@ impl Bench {
         Ok(next)
     }
 
-    /// The bench as it reads after image `image` is deleted from its
-    /// reconstruction, which moves every later image down by one.
+    /// The bench as it reads after image `image` is deleted from `edited`, the
+    /// reconstruction it is beside as it was before the delete, which moves
+    /// every later image down by one.
     ///
     /// Each track is put through [`EditableTrack::delete_image`]: its
     /// observations in `image` are dropped and those in later images are
@@ -629,14 +631,19 @@ impl Bench {
     /// past `image`, keeps the same `Arc`.
     ///
     /// Each annotation is put through [`EditableAnnotation::delete_image`]: a
-    /// vertex in `image` is removed and one in a later image moves down by
+    /// vertex in `image` moves to another image that sees the same place, or is
+    /// removed where there is none, one in a later image moves down by
     /// one, and **an annotation left with no vertex is discarded**. One with
     /// no vertex at or past `image` keeps the same `Arc`.
     ///
     /// The report says what changed, so a caller can follow its own indexes
     /// into the observation lists and say in a sentence what the delete did
     /// to the bench.
-    pub fn delete_image(&self, image: u32) -> (Bench, ImageDeletion) {
+    pub fn delete_image(
+        &self,
+        edited: &crate::reconstruction::EditedReconstruction,
+        image: u32,
+    ) -> (Bench, ImageDeletion) {
         let mut next = Bench::new();
         let mut report = ImageDeletion::default();
         for entry in &self.entries {
@@ -661,16 +668,18 @@ impl Bench {
                     continue;
                 }
                 BenchItem::Annotation(annotation) => {
-                    let Some((annotation, removed)) = annotation.delete_image(image) else {
+                    let Some(deletion) = annotation.delete_image(edited, image) else {
                         next.entries.push(entry.clone());
                         continue;
                     };
-                    report.vertices_dropped += removed;
+                    report.vertices_moved += deletion.vertices_moved;
+                    report.vertices_dropped += deletion.vertices_removed();
+                    let annotation = deletion.annotation;
                     if annotation.vertex_count() == 0 {
                         report.discarded.push(entry.label.clone());
                         continue;
                     }
-                    report.moved_annotations.push(entry.id);
+                    report.moved_annotations.push((entry.id, deletion.places));
                     next.entries.push(BenchEntry {
                         id: entry.id,
                         label: entry.label.clone(),
@@ -762,14 +771,19 @@ pub struct ImageDeletion {
     /// How many measurement endpoints were in the deleted image, over the
     /// measurements kept and the measurements discarded.
     pub endpoints_cleared: usize,
-    /// Each annotation still on the bench whose vertices changed: one was
-    /// removed, or moved down with its image.
-    pub moved_annotations: Vec<ItemId>,
-    /// How many annotation vertices were in the deleted image, over the
+    /// Each annotation still on the bench whose vertices changed, one of them
+    /// removed, moved to another image or moved down with its image, and where
+    /// each of its vertices is now: `None` for one removed.
+    pub moved_annotations: Vec<(ItemId, Vec<Option<usize>>)>,
+    /// How many annotation vertices in the deleted image moved to another one
+    /// that sees the same place.
+    pub vertices_moved: usize,
+    /// How many annotation vertices in the deleted image were removed, over the
     /// annotations kept and the annotations discarded.
     pub vertices_dropped: usize,
     /// The labels of the items discarded because every observation, endpoint
-    /// or vertex they had was in the deleted image, in bench order.
+    /// or vertex they had was in the deleted image and none of the vertices
+    /// moved to another, in bench order.
     pub discarded: Vec<String>,
 }
 
@@ -786,6 +800,16 @@ impl ImageDeletion {
     /// moved none of them, which is also the answer for an item it discarded.
     pub fn observation_map(&self, id: ItemId) -> Option<&[Option<usize>]> {
         self.renumbered
+            .iter()
+            .find(|(item, _)| *item == id)
+            .map(|(_, map)| map.as_slice())
+    }
+
+    /// Where the delete left the vertices of annotation `id`, as
+    /// [`Self::moved_annotations`] says: `None` when it changed none of them,
+    /// which is also the answer for an item it discarded.
+    pub fn vertex_map(&self, id: ItemId) -> Option<&[Option<usize>]> {
+        self.moved_annotations
             .iter()
             .find(|(item, _)| *item == id)
             .map(|(_, map)| map.as_slice())

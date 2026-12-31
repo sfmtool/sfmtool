@@ -141,12 +141,15 @@ is dropped, and partially-kept frames are retained with the surviving sensors.
 
 A stored edge follows the images
 ([stored-annotations.md](../../../core/reconstruction/stored-annotations.md)):
-a vertex in a removed image is dropped, and an edge left with fewer than two
-vertices is dropped whole. When an image filter drops any, it prints what it
-dropped after its line about the points, and nothing otherwise:
+a vertex in a removed image moves to a kept image that sees the same place, and
+is dropped where there is none, and an edge left with fewer than two
+vertices is dropped whole. When an image filter moves or drops any, it prints how
+many after its line about the points, each part only where its count is not
+zero, and nothing otherwise. The dropped vertices include those of the edges
+dropped whole:
 
 ```
-  Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed image is dropped, and so is an edge left with fewer than two vertices
+  Edges: 2 of 8 vertices moved to other images, 3 dropped, 1 of 3 edges dropped
 ```
 
 The other image filters below do the same.
