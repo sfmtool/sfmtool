@@ -33,3 +33,17 @@ where the scene's origin is. They are outside that change.
 - Problem: each raises `λ` fourfold per rejected step and stops after a fixed count, as the bundle solve did, so a solve can end where a step at a larger damping would lower its cost. `pose_refinement.rs` then reports `SolveEnd::Converged`. Continuing each exhausted ladder to `λ = 10¹²` over the tests of `sfmtool-core`, without taking the step found, 321 of the 786 ladders of `pose_refinement.rs` that found no downhill step had one that lowers the cost by more than 1%, by 92% at the most. All 321 are first ladders, which start at `λ = 10⁻³` and end at 1.7·10⁴, from poses far from the answer, in two tests of `image_subset`, `an_image_refined_again_from_its_carried_pose_can_come_to_fit` and `a_cancel_leaves_no_carried_pose_that_the_report_does_not_name`. `pose_refine.rs` had one such ladder of 5404, by 0.8%, and `finite.rs` none of 405. The last two solvers were read and not measured.
 - Proposed fix: run each ladder to the cap `λ = 10¹²`, ended earlier only by steps that leave the cost where it was, as the bundle solve does. Measure on image subsets whether the images that then move come to fit or are placed wrongly.
 - Effort: small. Risk: medium, because a pose that now stays at its start can move to another minimum.
+
+**A round ends settled at the guard where a shorter full step lowers the cost**
+- Location: `crates/sfmtool-core/src/geometry/bundle_adjust.rs`, `solve_lm`, the count `tiny_held`.
+- Problem: two accepted held steps in a row that each lower the cost by less than `1e-8` relative end the round as `RoundEnd::SettledAtGuard`. An accepted step ends its ladder, so no larger damping is tried, though there the full step can be short enough to pass the guard and lower the cost. The change on this branch stopped rejected held steps from ending a ladder for that reason, and left the accepted ones as they were before it. Confirmed by a run that, in place of ending, refused held steps until a full step was accepted, with 200 iterations at the most:
+
+  | Starts that end on two accepted held steps | A full step lowers the cost | Final cost more than 1% lower | Final cost, median ratio and least | Iterations |
+  |---|---|---|---|---|
+  | the scene of `a_round_settled_at_the_guard_is_not_converged`, trend on, 181 of 200 | 177 | 174 | 0.92, 0.83 | 15196 → 34626 |
+  | the scene of `an_unsupported_tail_that_would_fold_is_held`, trend off, exact pixels, 99 of 100 | 99 | 95 | 0.87, 0.39 | 6426 → 17805 |
+  | the same with 0.3 px of noise, 98 of 100 | 98 | 25 | 0.996, 0.91 | 7044 → 15757 |
+
+  No final cost was higher. With the trend on, no start of the second scene ends this way. Many of the longer rounds ran out of iterations, 214 of the 378, because a full step is followed by held ones again.
+- Proposed fix: after two such held steps, raise the damping until a full step passes the guard and lowers the cost, and end the round only when none does or when the full step's own fall is below a bound. Measure the iterations on solves of real files, and whether the lower cost brings better cameras.
+- Effort: small. Risk: medium, because a round at the guard takes two to three times the iterations.

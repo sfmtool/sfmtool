@@ -2135,14 +2135,16 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   - *Settled at the guard*: two accepted held steps in a row each improve the
     cost by less than `1e-8` relative; an accepted full step ends the run. The
     poses and points have settled with the distortion held, so the round
-    stops, but the step that would lower the cost further is one the guard
-    forbids, and the round does not count as converged.
+    stops, but the full step at that damping is one the guard forbids. The
+    round does not try a larger damping, where a shorter full step can pass
+    the guard and lower the cost, and it does not count as converged.
   - *No downhill step*: the ladder ends without one, either on two rejected
     full steps in a row that each raise the cost by less than `1e-8` relative
     or past the cap, `λ = 10¹²`. A rejected held step ends the run of full
     steps: once the poses and points have settled for the held distortion, a
     held step leaves the cost level at any damping, while a few rungs higher
-    the full step can be short enough to pass the guard and lower the cost. The
+    the full step can be short enough to pass the guard and lower the cost. A
+    step refused before its cost is computed leaves the run as it is. The
     round ends settled at the guard if any rung of that ladder made a held
     retry, and converged otherwise. The rungs, each four times the damping of
     the last, are not counted: an accepted step halves `λ`, so a long run of

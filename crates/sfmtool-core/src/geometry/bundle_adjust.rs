@@ -695,10 +695,10 @@ pub struct FreePointDecision {
     /// Whether the final round met its convergence test, rather than stopping
     /// on its iteration budget or settling with a camera's distortion held at
     /// its step guard (a `k1` at the fold of the imaged field, a spline at its
-    /// monotonicity limit) while the step that would lower the cost further was
-    /// one the guard forbids. The decision is read either way; a round that
-    /// stopped short measures a level that still carries pose error, which errs
-    /// toward a direction, and this says so.
+    /// monotonicity limit) while the full step was one the guard forbids. The
+    /// decision is read either way; a round that stopped short measures a level
+    /// that still carries pose error, which errs toward a direction, and this
+    /// says so.
     pub converged: bool,
     /// Free points the caller handed in as directions that are stored finite.
     pub to_finite: usize,
@@ -3423,8 +3423,9 @@ pub enum RoundEnd {
     /// The poses and points settled with a camera's distortion held at its
     /// step guard: two accepted held steps in a row each improved the cost by
     /// less than `1e-8` relative, or no rung of a ladder in which some rung
-    /// held a distortion found a downhill step. Not converged: the step that
-    /// would lower the cost further is one the guard forbids.
+    /// held a distortion found a downhill step. Not converged: the full step
+    /// is one the guard forbids, and after two accepted held steps a shorter
+    /// one, which the round does not try, can still lower the cost.
     SettledAtGuard,
     /// The iteration budget ran out, or the solve was cancelled.
     Stopped,
