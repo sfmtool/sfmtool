@@ -1123,7 +1123,8 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
   vertex that moved to another image stays selected, also through an undo of the
   delete where it removed no other vertex, and one that was removed is
   deselected. An item the delete discards passes the selection to the stored edge
-  it came from only where the two hold the same vertices, as above. An image sort keeps it, since the vertices keep their order;
+  it came from only where the two hold the same vertices, as above. An image sort
+  keeps it, since the vertices keep their order;
 - **another image selected**, another annotation selected or focused,
   `clear_selection` and closing the node clear it, for both kinds. A Ctrl-click
   that deselects the stored annotation clears its vertex, and leaves the vertex of a

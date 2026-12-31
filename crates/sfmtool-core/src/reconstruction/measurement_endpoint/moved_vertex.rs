@@ -23,8 +23,9 @@ use super::{
 
 /// How far apart, in widths of the patch, the places a vertex reads before and
 /// after a move may be and still be one place: a quarter of a texel at the patch
-/// resolution 24. It is there for the pixel's rounding to `float32`, which
-/// a square seen nearly edge-on magnifies.
+/// resolution 24. With one flag it is there for the pixel's rounding to
+/// `float32`, which a square seen nearly edge-on magnifies. With both it is also
+/// how closely another point the position is then read from has to agree.
 const SAME_PLACE_PATCH_WIDTHS: f64 = 0.01;
 
 /// How far to each side of the vertex, in pixels of the image it is in, the two
@@ -45,9 +46,9 @@ const PIXEL_STEP: f64 = 0.5;
 /// one with the smallest viewing angle, a tie going to the lower image index,
 /// among the images that are kept and where the moved vertex, read under its
 /// flags, is at the same place. With one flag it has to be read from the same
-/// point there. With both it may be read from either side, and a view where both
-/// sides have a position is taken before any where one has none, whatever the
-/// angles; the vertex keeps both flags in either.
+/// point there. With both it may be read from another point, on either side, and
+/// a view where both sides have a position is taken before any where one has
+/// none, whatever the angles; the vertex keeps both flags in each case.
 ///
 /// The tangent is carried by the mapping that carries the pixel, through the
 /// plane of the patch, and is of unit length again. The two flags are exchanged
@@ -245,7 +246,8 @@ impl PlaneCarrier {
     }
 
     /// `vertex` at the pixel of `sighting` in image `image`, with its tangent
-    /// carried and its flags on the sides they were on. `None` where a direction does not carry.
+    /// carried and its flags on the sides they were on. `None` where a direction
+    /// does not carry.
     fn carry(
         &self,
         vertex: &EdgeVertex,

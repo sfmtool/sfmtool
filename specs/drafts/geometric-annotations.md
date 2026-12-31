@@ -1936,8 +1936,8 @@ available."
   smallest viewing angle, and of equal angles the one with the lower image index.
   "The same place" is within a hundredth of the patch's width.
 - *With both flags* the point is the one the vertex's one position is on. A view
-  counts wherever the vertex reads the same place, whichever side the position is
-  then taken from, and also where only one side has a patch in reach. The
+  counts wherever the vertex reads the same place, whichever side or point the
+  position is then taken from, and also where only one side has a patch in reach. The
   vertex keeps both flags. A view where both sides read is taken before any where
   one does, whatever the angle. A view that reads another place stays refused.
   This is the second form of the rule. The first asked for the same side and for a
