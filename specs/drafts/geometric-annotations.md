@@ -317,13 +317,14 @@ distances:
   [gui/annotation-view.md § "MCP"](../gui/annotation-view.md#mcp) and
   specified in [gui/mcp-server.md](../gui/mcp-server.md#list_annotations--get_annotation).
 - **What happens to measurements when the reconstruction changes.**
-  `SfmrReconstruction::subset_by_image_indices` keeps a stored row whose
-  present endpoints all lie in images that are kept, gives them their new
-  indexes, and drops every other row; the viewer's image delete does the
-  same to the stored rows
+  `SfmrReconstruction::subset_by_image_indices` gives an endpoint in a kept
+  image its image's new index, moves one in a dropped image to a kept image
+  that sees the same place, and drops a row with an endpoint that has no such
+  image; the viewer's image delete does the same to the stored rows
   ([gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection)).
-  An item on the bench has an endpoint in the deleted image cleared, and is
-  discarded when it is left with none
+  An item on the bench has an endpoint in the deleted image moved in the same
+  way, or cleared where there is no such image, and is discarded when it is
+  left with none
   ([core/bench/editable-measurement.md § "When an image is deleted"](../core/bench/editable-measurement.md#when-an-image-is-deleted)).
   Sorting the images gives each endpoint its image's new index
   ([core/reconstruction/sort-images.md](../core/reconstruction/sort-images.md)),

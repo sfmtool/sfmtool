@@ -22,12 +22,12 @@ use super::{
     EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
 };
 
-/// How far apart the places a vertex or an endpoint reads before and after a move may be and
-/// still be one place, in widths of the patch it is read from before: a quarter
-/// of a texel at the patch resolution 24. It is how closely another point the
-/// position is then read from has to agree. Read from the same point, the places
-/// differ only by the pixel's rounding to `float32`, which a square seen nearly
-/// edge-on magnifies.
+/// How far apart the places a vertex or an endpoint reads before and after a
+/// move may be and still be one place, in widths of the patch it is read from
+/// before: a quarter of a texel at the patch resolution 24. It is how closely
+/// another point the position is then read from has to agree. Read from the same
+/// point, the places differ only by the pixel's rounding to `float32`, which a
+/// square seen nearly edge-on magnifies.
 const SAME_PLACE_PATCH_WIDTHS: f64 = 0.01;
 
 /// How far to each side of the vertex, in pixels of the image it is in, the two

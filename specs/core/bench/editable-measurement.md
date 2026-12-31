@@ -410,10 +410,9 @@ The endpoint moves to the one it is found in, at the pixel the stored distance
 gets, and is cleared where there is none, and one in a later image moves down by
 one. The stated distance, its unit and the label stay. It returns `None` when no
 endpoint is in the deleted image or after it, so the caller keeps the same
-`Arc`, and otherwise a `MeasurementImageDeletion`: the item, how many endpoints moved
-and how many were cleared. The origin is
-left alone: it names a row at a version, and the caller follows it through the
-delete's own row map. `Bench::delete_image` discards an item left with no
+`Arc`, and otherwise a `MeasurementImageDeletion`: the item, how many endpoints
+moved and how many were cleared. The origin is left alone: it names a row at a
+version, and the caller follows it through the delete's own row map. `Bench::delete_image` discards an item left with no
 endpoint ([bench.md](bench.md) § "Deleting an image").
 
 A stored distance is dropped with an endpoint that has no other image, and an item is
@@ -478,8 +477,8 @@ absent and appending a row, an image past the image set and a pixel outside
 the image refused in the commit's sentence), the default label skipping the
 labels stored rows and bench items hold, the kind's names, deleting
 an image (an endpoint moved to another image as the stored distance's is, one
-cleared, one moved down, an item left with none discarded, an item the delete does not reach keeping its `Arc` and every item
-its ID), the commit (a replaced row and the rows around it, an appended row, a
+cleared, one moved down, an item left with none discarded, an item the delete does
+not reach keeping its `Arc` and every item its ID), the commit (a replaced row and the rows around it, an appended row, a
 first row of a kind, the no-effect case, each refusal with the preconditions
 giving the same sentence, a re-seated item committing to no effect), the
 pointer equality of the shared base and point column, the direct delete and

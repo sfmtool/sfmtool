@@ -613,8 +613,8 @@ fn a_ctrl_click_on_the_focused_item_s_selected_endpoint_deselects_it() {
 }
 
 /// Deleting an image drops the measurements with an endpoint in it that no other
-/// image reads and renumbers the rest: a selection on a later row moves with its measurement,
-/// and one on a dropped row is cleared.
+/// image reads and renumbers the rest: a selection on a later row moves with its
+/// measurement, and one on a dropped row is cleared.
 #[test]
 fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
     let (mut state, id) = bare_in_image_1_state();

@@ -148,7 +148,7 @@ pub struct ImageDeletion {
     /// annotation.
     pub vertices_dropped: usize,
     /// Items discarded because every observation, endpoint or vertex they had
-    /// was in the deleted image, and no vertex moved to another.
+    /// was in the deleted image, and no endpoint or vertex moved to another.
     pub discarded: Vec<String>,
 }
 
@@ -314,10 +314,10 @@ Every item the delete does not reach (one whose observations, endpoints or
 vertices are all in earlier images) is the same `Arc` in both benches, and every item keeps
 its `ItemId`. The report carries, per track it renumbered, where each
 observation went, so a caller holding observation indexes can follow them; how
-many observations were dropped; the measurements whose endpoints changed and how
-many endpoints moved to another image and how many were cleared; the annotations whose vertices changed, where each
-vertex is now, and how many moved to another image and how many were removed;
-and the labels it discarded. `changed()` is false when no item reached the
+many observations were dropped; the measurements whose endpoints changed, and how
+many endpoints moved to another image and how many were cleared; the annotations
+whose vertices changed, where each vertex is now, and how many moved to another
+image and how many were removed; and the labels it discarded. `changed()` is false when no item reached the
 deleted image or any after it.
 
 ## Putting the images in another order
@@ -400,8 +400,8 @@ changing nothing.
 [bench/tests/measurement.rs](../../../crates/sfmtool-core/src/bench/tests/measurement.rs)
 covers the measurement item on the bench: its label and the collision suffix,
 `Bench::measurement` and the item's kind, and `Bench::delete_image` on it (an
-endpoint moved to another image, one cleared, one moved down, an item left with none discarded, an item
-the delete does not reach keeping its `Arc`).
+endpoint moved to another image, one cleared, one moved down, an item left with
+none discarded, an item the delete does not reach keeping its `Arc`).
 [bench/tests/annotation.rs](../../../crates/sfmtool-core/src/bench/tests/annotation.rs)
 covers the annotation item on the bench: its label and the collision suffix,
 `Bench::annotation` and the item's kind, and `Bench::delete_image` and

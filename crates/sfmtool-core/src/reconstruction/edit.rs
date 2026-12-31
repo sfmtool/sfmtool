@@ -448,13 +448,14 @@ impl SfmrReconstruction {
     /// ([`move_measurement_endpoints`]), read in the reconstruction as it was. A
     /// distance with an endpoint that has nowhere to go is dropped whole.
     ///
-    /// A stored edge follows the images vertex by
-    /// vertex: a vertex in a kept image takes its image's new index; a vertex
-    /// in a dropped image moves to a kept image that sees the same place
-    /// ([`move_edge_vertices`]), read there too, and is
-    /// dropped where there is none; and an edge left with fewer than two
-    /// vertices is dropped whole. The result says nothing of what was moved or
-    /// dropped; [`Self::subset_by_image_indices_with_report`] does.
+    /// A stored edge follows the images vertex by vertex: a vertex in a kept
+    /// image takes its image's new index; a vertex in a dropped image moves to a
+    /// kept image that sees the same place ([`move_edge_vertices`]), also read in
+    /// the reconstruction as it was, and is dropped where there is none; and an
+    /// edge left with fewer than two vertices is dropped whole.
+    ///
+    /// The result says nothing of what was moved or dropped;
+    /// [`Self::subset_by_image_indices_with_report`] does.
     ///
     /// # Errors
     /// Returns an error if any index is out of bounds, if `image_indices`

@@ -666,7 +666,8 @@ fn a_subset_of_measurement_columns_of_different_lengths_does_not_panic() {
 
 /// An absent endpoint lies in no image, so no image subset drops its row: the
 /// present endpoint is remapped and the absent one stays absent. A present
-/// endpoint in a dropped image still drops the row.
+/// endpoint in a dropped image, which has no other image to go to where there are
+/// no patches, drops the row.
 #[test]
 fn a_subset_keeps_an_absent_endpoint_absent() {
     use crate::{DistanceAnnotationRow, DistanceAnnotationsData, DistanceEndpoint};

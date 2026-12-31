@@ -1102,8 +1102,8 @@ stored annotation the focused item came from selects the item's vertex at that
 index.
 
 **It stays on its vertex.** A distance's endpoint keeps its index through
-whatever changes the distance, a commit, a move to another image and its undo included. An edge's index
-follows the vertex, of a stored edge as of an item, or the selection is cleared:
+whatever changes the distance, a commit, a move to another image and the undo of
+either included. An edge's index follows the vertex, of a stored edge as of an item, or the selection is cleared:
 
 - **a step on the item**: a vertex added before it and one removed before it
   move the index, a reversal maps it to the other end's count, and the removal
@@ -2850,8 +2850,8 @@ delete and its undo, and what clears it; and for both kinds a stored annotation'
 vertex selected with no item, the vertex going to the item and back, a stored
 edge's vertex through an undo and an image delete, and a distance item's endpoint
 kept through its commit and the undo of it, followed to another photograph by an
-image delete, and deselected where the delete discards the item; and that no move of the cursor
-selects another vertex: the undo and redo of a commit of several steps, of a step
+image delete, and deselected where the delete discards the item; and that no move
+of the cursor selects another vertex: the undo and redo of a commit of several steps, of a step
 auto-committed over earlier ones and of a commit that carries a reversal, the redo
 of a discard, and an undo that leaves two equal vertices or one in another
 photograph. The test of an image sort in
