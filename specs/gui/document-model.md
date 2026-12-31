@@ -178,8 +178,8 @@ the Action Log names a step by, and what a map is keyed on.
 
 **Each step keeps a measurement map beside its point map.** A stored
 measurement has no portable id, so its row is its only name, and two edits
-renumber rows: deleting an image drops the measurements with an endpoint in it,
-and deleting a measurement drops one row. Each pushes its row map as the step's
+renumber rows: deleting an image drops the measurements with an endpoint in it that
+no other image sees, and deleting a measurement drops one row. Each pushes its row map as the step's
 `MeasurementMap` (`push_renumbering`); every other step's is the identity,
 including a measurement commit that appends a row, since no row moves and the
 item seated on the new row lives only in the commit's descendants.
@@ -302,7 +302,7 @@ image index at or past the deleted one moves down by one, and the points the
 deleted image was the only witness of are gone. The bench beside the value is
 renumbered in the same version, because its observations name images by the
 same indexes: an observation in the deleted image is dropped, an edge's
-vertex in it moves to another image or is removed, and an item left
+vertex or a distance's endpoint in it moves to another image or is removed, and an item left
 with none is discarded ([bench.md](bench.md) § "One history for the pair").
 
 An edit that cannot run changes nothing and returns the sentence saying why: no

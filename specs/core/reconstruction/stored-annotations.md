@@ -133,9 +133,11 @@ The distances follow the same table but for what is said after it.
 
 **The distances.** `commit_measurement` and `delete_measurement`
 ([../bench/editable-measurement.md](../bench/editable-measurement.md)) change
-one of their rows. An image subset keeps a distance whose placed endpoints are
-all in kept images, each with its image's new index, and drops every other one
-whole, since a distance with an endpoint lost states nothing about the scene.
+one of their rows. In an image subset an endpoint in a kept image takes its
+image's new index, and one in a dropped image moves to a kept image that sees the
+same place. Where one has no such image, the distance is dropped whole, since a
+distance with an endpoint lost states nothing about the scene. An endpoint that is
+not placed is in no image and drops nothing.
 Several reconstructions' distances are merged by `merge_distance_annotations`
 ([point-correspondence.md](point-correspondence.md#merging-distances-merge_distance_annotations)).
 
@@ -151,23 +153,48 @@ position in its image, and one no kept image sees, are dropped. Where a vertex i
 dropped from within an edge, the vertices before and after it become neighbours,
 joined by a segment nobody drew. An edge left with fewer than two vertices is
 dropped whole, with the vertices that had moved. With no edge left, the
-reconstruction holds no annotations and its metadata no count. A distance with an
-endpoint in a dropped image is dropped whole: its endpoints are not moved.
+reconstruction holds no edges, and with no distance left either, no annotations.
+
+An endpoint of a distance in a dropped image is looked for in the same way, by
+`move_measurement_endpoints`
+([measurement-endpoint.md § "Moving a distance's endpoint to another image"](measurement-endpoint.md#moving-a-distances-endpoint-to-another-image)).
+The two endpoints are looked for each by itself, so both can move, to different
+images, and one in a kept image stays at its pixel. The stated length, the unit, the
+label and the order of the distances stay as they are. A distance is dropped whole
+where an endpoint in a dropped image has no position there or no other image.
 
 `subset_by_image_indices` returns the reconstruction alone.
-`subset_by_image_indices_with_edge_report` also returns an `EdgeSubsetReport`:
-the vertices moved, the vertices the result no longer holds, those of the edges
+`subset_by_image_indices_with_report` also returns an `AnnotationSubsetReport`, with
+one part for each kind. Of the distances it holds the endpoints moved, the distances
+dropped, and the row each one now has, and of the edges the vertices moved, the
+vertices the result no longer holds, those of the edges
 dropped whole included, the edges dropped whole, and per edge where each vertex
-is now, which SfM Explorer follows its selection by. `text` says the counts in the
-words `sfm xform` and SfM Explorer both use: *edges: 3 of 4 vertices moved to
-other images, 1 dropped, 1 of 2 edges dropped*, or *moved to another image* for one
-vertex, each part only where its count is not zero. It is a second function
-because the first has more than sixty call sites, nearly all of which hold no
-edges or drop no image. A moved vertex of an edge dropped whole counts as dropped.
-Where no vertex is in a dropped image nothing is searched or copied. Where one is,
-the reconstruction is copied once, since the search reads a value that owns it.
+is now. SfM Explorer follows its selection by the rows and the places. The `text` of
+each part says its counts in the words `sfm xform` and SfM Explorer both use:
+*distances: 2 endpoints moved to other images, 1 of 3 distances dropped*, and *edges:
+3 of 4 vertices moved to other images, 1 dropped, 1 of 2 edges dropped*, or *moved to
+another image* for one, each part only where its count is not zero. It is a second
+function because the first has more than sixty call sites, nearly all of which hold no
+annotations or drop no image. A moved vertex of an edge dropped whole counts as
+dropped, and an endpoint that could move, of a distance dropped for its other one, is
+not counted as moved.
+Where nothing is in a dropped image nothing is searched or copied. Where an endpoint
+or a vertex is, the reconstruction is copied once for both kinds, since the search
+reads a value that owns it.
 
 ```rust
+pub struct AnnotationSubsetReport {
+    pub distances: DistanceSubsetReport,
+    pub edges: EdgeSubsetReport,
+}
+pub struct DistanceSubsetReport {
+    pub endpoints_moved: usize,
+    pub distances_dropped: usize,
+    pub rows: Vec<Option<u32>>, // by row before: the row now, None where dropped
+}
+impl DistanceSubsetReport {
+    pub fn text(&self, before: &SfmrReconstruction) -> Option<String>; // None: nothing to say
+}
 pub struct EdgeSubsetReport {
     pub vertices_moved: usize,
     pub vertices_dropped: usize,
@@ -179,9 +206,9 @@ impl EdgeSubsetReport {
     pub fn text(&self, before: &SfmrReconstruction) -> Option<String>; // None: nothing to say
 }
 impl SfmrReconstruction {
-    pub fn subset_by_image_indices_with_edge_report(
+    pub fn subset_by_image_indices_with_report(
         &self, image_indices: &[u32], drop_orphaned_points: bool,
-    ) -> Result<(Self, EdgeSubsetReport), String>;
+    ) -> Result<(Self, AnnotationSubsetReport), String>;
 }
 ```
 
@@ -220,10 +247,12 @@ unknown kind or an unknown column raises `ValueError`, a missing column
   them against the other's images and cameras.
 - `SfmrReconstruction.annotation_distance_count`, `annotation_edge_count` and
   `edge_vertex_count` are the counts, `0` where the kind is absent.
-- `SfmrReconstruction.subset_by_image_indices_with_edge_report(image_indices,
-  drop_orphaned_points=False)` is `subset_by_image_indices` and a dict of the
-  counts `vertices_moved`, `vertices_dropped` and `edges_dropped`, all `0` for a
-  reconstruction with no edges, and `text`, the sentence above or `None`.
+- `SfmrReconstruction.subset_by_image_indices_with_report(image_indices,
+  drop_orphaned_points=False)` is `subset_by_image_indices` and a dict of two, under
+  `distances` the counts `endpoints_moved` and `distances_dropped`, and under `edges`
+  `vertices_moved`, `vertices_dropped` and `edges_dropped`, all `0` for a
+  reconstruction with none of the kind, each with `text`, its sentence above or
+  `None`.
 - `sfmtool.analysis.merge_edge_annotations(reconstructions, image_mapping)`
   merges the edges of several reconstructions onto one list of images, and
   returns a dict with the merged edges under `edge`, the value of that kind's key
@@ -253,14 +282,16 @@ write_sfmr("scene_with_edge.sfmr", data)
 
 - **`sfm xform`'s image filters** (`--include-range`, `--exclude-range`,
   `--include-glob`, `--exclude-glob`, `--include-by-distribution`) subset the
-  images, and print what the subset moved and dropped of the edges
+  images, and print what the subset moved and dropped of the distances and of the edges
   ([xform-command.md](../../cli/reconstruction/xform/xform-command.md#--include-range-range_expr----exclude-range-range_expr)).
 - **The viewer's image delete**, from its menus or over MCP
   (`delete_camera_image`), subsets the images too, and its Action Log
   row, which is also the tool's report, says what it moved and dropped
-  ([gui/action-log.md](../../gui/action-log.md)). An edge on the bench is treated
-  the same way
-  ([../bench/editable-annotation.md § "When an image is deleted"](../bench/editable-annotation.md#when-an-image-is-deleted)).
+  ([gui/action-log.md](../../gui/action-log.md)). An edge or a distance on the bench
+  is treated the same way, but that what has no other image is taken off the item and
+  the rest of the item stays
+  ([../bench/editable-annotation.md § "When an image is deleted"](../bench/editable-annotation.md#when-an-image-is-deleted),
+  [../bench/editable-measurement.md § "When an image is deleted"](../bench/editable-measurement.md#when-an-image-is-deleted)).
 - **SfM Explorer** lists a reconstruction's stored edges in the Scene tree's
   Annotations group, where a click selects one, and reads them over MCP with
   `list_annotations` and `get_annotation`
@@ -292,7 +323,7 @@ write_sfmr("scene_with_edge.sfmr", data)
   ([inspect-command.md](../../cli/reconstruction/inspect-command.md#default-summary)).
 - **The range options of `sfm to-colmap-bin` and `sfm to-nerfstudio`, and
   `sfm panorama`**, subset the images on the way to an output that is not a
-  `.sfmr` and holds no edges, and print nothing about them.
+  `.sfmr` and holds no annotations, and print nothing about them.
 - Every other command that saves a loaded reconstruction carries the edges
   by the table above.
 
@@ -305,7 +336,9 @@ a transform, a point filter, a materialised overlay and three image subsets
 (every vertex kept and renumbered, a vertex dropped from within an edge, no
 edge left), each result saved, verified and read back. That reconstruction has no
 patches, so no vertex there has another image to go to; the moves are tested in
-[`measurement_endpoint/tests/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_vertex.rs).
+[`measurement_endpoint/tests/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_vertex.rs),
+and a distance's in
+[`moved_endpoint.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_endpoint.rs).
 [`sort_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/sort_images/tests.rs)
 and
 [`add_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/add_images/tests.rs)

@@ -9,7 +9,7 @@
 //! is tested here.
 
 use super::*;
-use crate::annotations::distance::fixture::measured_state;
+use crate::annotations::distance::fixture::{bare_in_image_1_state, measured_state};
 use crate::state::AppState;
 
 mod crops;
@@ -589,11 +589,11 @@ fn the_edited_mode_shows_the_item_s_live_readings() {
 /// there is no distance, and Commit is greyed with the refusal.
 #[test]
 fn an_unplaced_endpoint_says_so_and_leaves_commit_enabled() {
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     state
         .put_annotation_on_bench(DistanceRef::new(id, 1))
         .unwrap();
-    // Deleting image 1 clears endpoint B, which was in it.
+    // Deleting image 1 clears endpoint B, which was in it and on no patch.
     state.delete_image(ImageRef::new(id, 1)).unwrap();
     let (mut panel, ctx) = settled(&state);
     let texts = painted(&mut panel, &ctx, &state);
@@ -984,7 +984,7 @@ fn the_endpoint_blocks_never_overlap() {
 /// while a task holds the node.
 #[test]
 fn switch_image_is_greyed_where_there_is_nothing_to_offer() {
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     state.select_annotation(DistanceRef::new(id, 2));
     let (panel, _ctx) = settled(&state);
     assert!(panel.switch_button(EndpointSide::A).is_none());

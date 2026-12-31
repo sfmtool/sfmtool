@@ -1551,10 +1551,11 @@ impl PySfmrReconstruction {
     /// keeps its patch bitmap, which is then the render of an observation the
     /// point no longer has.
     ///
-    /// A stored edge's vertex in a dropped image moves to a kept image that
-    /// sees the same place, and is dropped where there is none; an edge left
-    /// with fewer than two vertices is dropped whole.
-    /// :meth:`subset_by_image_indices_with_edge_report` says how many.
+    /// A stored distance's endpoint in a dropped image moves to a kept image
+    /// that reads the same place, and the distance is dropped where there is
+    /// none. A stored edge's vertex moves the same way, and is dropped where
+    /// there is none; an edge left with fewer than two vertices is dropped whole.
+    /// :meth:`subset_by_image_indices_with_report` says how many.
     #[pyo3(signature = (image_indices, drop_orphaned_points=false))]
     fn subset_by_image_indices(
         &self,
@@ -1569,20 +1570,26 @@ impl PySfmrReconstruction {
         Ok(Self::new(filtered))
     }
 
-    /// :meth:`subset_by_image_indices`, with what it did to the stored edges:
-    /// a tuple of the new reconstruction and a dict.
+    /// :meth:`subset_by_image_indices`, with what it did to the stored
+    /// annotations: a tuple of the new reconstruction and a dict with one dict
+    /// per kind, ``distances`` and ``edges``.
     ///
-    /// The dict holds ``vertices_moved``, the number of the edges' vertices
+    /// ``distances`` holds ``endpoints_moved``, the number of the kept
+    /// distances' endpoints that were in a dropped image and are now in a kept
+    /// one that reads the same place, and ``distances_dropped``, the number of
+    /// distances dropped because an endpoint in a dropped image had none to move
+    /// to. ``edges`` holds ``vertices_moved``, the number of the edges' vertices
     /// that were in a dropped image and are now in a kept one that sees the
     /// same place; ``vertices_dropped``, the number the result no longer holds,
     /// those of the edges dropped whole included; and ``edges_dropped``, the
     /// number of edges dropped whole because fewer than two of their vertices
-    /// were left. All three are 0 for a reconstruction that stores no edge.
-    /// ``text`` says the same in the words of SfM Explorer's Action Log
-    /// (``edges: 3 of 4 vertices moved to other images, 1 dropped``), and is
-    /// ``None`` where the three are 0.
+    /// were left. All are 0 for a reconstruction that stores none of the kind.
+    /// ``text`` in each says the same in the words of SfM Explorer's Action Log
+    /// (``distances: 1 endpoint moved to another image``,
+    /// ``edges: 3 of 4 vertices moved to other images, 1 dropped``), and is
+    /// ``None`` where the counts are 0.
     #[pyo3(signature = (image_indices, drop_orphaned_points=false))]
-    fn subset_by_image_indices_with_edge_report<'py>(
+    fn subset_by_image_indices_with_report<'py>(
         &self,
         py: Python<'py>,
         image_indices: PyReadonlyArray1<u32>,
@@ -1591,13 +1598,20 @@ impl PySfmrReconstruction {
         let indices = to_contiguous!(image_indices);
         let (filtered, report) = self
             .inner
-            .subset_by_image_indices_with_edge_report(&indices, drop_orphaned_points)
+            .subset_by_image_indices_with_report(&indices, drop_orphaned_points)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let distances = PyDict::new(py);
+        distances.set_item("endpoints_moved", report.distances.endpoints_moved)?;
+        distances.set_item("distances_dropped", report.distances.distances_dropped)?;
+        distances.set_item("text", report.distances.text(&self.inner))?;
+        let edges = PyDict::new(py);
+        edges.set_item("vertices_moved", report.edges.vertices_moved)?;
+        edges.set_item("vertices_dropped", report.edges.vertices_dropped)?;
+        edges.set_item("edges_dropped", report.edges.edges_dropped)?;
+        edges.set_item("text", report.edges.text(&self.inner))?;
         let dict = PyDict::new(py);
-        dict.set_item("vertices_moved", report.vertices_moved)?;
-        dict.set_item("vertices_dropped", report.vertices_dropped)?;
-        dict.set_item("edges_dropped", report.edges_dropped)?;
-        dict.set_item("text", report.text(&self.inner))?;
+        dict.set_item("distances", distances)?;
+        dict.set_item("edges", edges)?;
         Ok((Self::new(filtered), dict))
     }
 

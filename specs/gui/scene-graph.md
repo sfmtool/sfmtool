@@ -982,9 +982,11 @@ rows:
   same place, or drops it, and drops each edge left with fewer
   than two vertices, and the edges after a dropped one take lower indexes. The
   selected edge moves to its new row, or the selection is cleared where its
-  edge was dropped (core's `EdgeSubsetReport::edge_rows`,
+  edge was dropped (core's `EdgeSubsetReport::edge_rows`, and
+  `DistanceSubsetReport::rows` for a measurement,
   `AppState::follow_annotation_step`). The delete's Action Log row says how
-  many vertices it moved and how many vertices and edges it dropped.
+  many vertices it moved and how many vertices and edges it dropped, and the same of
+  the distances and their endpoints.
 - **Sort Images by Name** keeps every edge at its row and gives each vertex
   its image's new index, so the selection stays where it is.
 - **Deleting an annotation** moves each row after it down by one. The

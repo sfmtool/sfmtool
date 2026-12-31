@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """What the commands that drop images, or build their output from parts, say
-about the edges a reconstruction stores, and what their output holds."""
+about the annotations a reconstruction stores, and what their output holds."""
 
 import numpy as np
 
@@ -100,6 +100,39 @@ def test_an_image_filter_moves_a_vertex_to_a_kept_image(
     assert (kept.annotation_edge_count, kept.edge_vertex_count) == (1, 3)
     after = kept.resolve_edge_annotations()[0]["vertices"][0]["chosen"]
     np.testing.assert_allclose(after["position"], before["position"], atol=1e-3)
+
+
+def test_an_image_filter_moves_a_distances_endpoints(
+    seoul_bull_ground_truth_sfmr, capsys
+):
+    """A distance between two keypoints of the longest track, in the first and the
+    last of its images, both removed, and one from there to a corner no patch
+    reaches."""
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    points = recon.track_point_indexes
+    rows = np.flatnonzero(points == np.bincount(points).argmax())
+    images = recon.track_image_indexes[rows]
+    ends = [rows[images.argmin()], rows[images.argmax()]]
+    first, last = (int(recon.track_image_indexes[row]) for row in ends)
+    a, b = recon.keypoints_xy[ends]
+    recon = recon.clone_with_changes(
+        annotations={
+            "distance": {
+                "distances": np.array([0.25, 0.5], dtype=np.float32),
+                "units": np.array([0, 0], dtype=np.uint8),
+                "image_indexes": np.array([[first, last]] * 2, dtype=np.uint32),
+                "endpoints_xy": np.array([[a, b], [a, (2, 2)]], dtype=np.float32),
+                "labels": ["ear", "paw"],
+            }
+        }
+    )
+    capsys.readouterr()
+    dropped = RangeExpr(f"{first + 1},{last + 1}")
+    kept = apply_transforms(recon, [ExcludeRangeFilter(dropped)])
+    assert (
+        "\n  Distances: 2 endpoints moved to other images, 1 of 2 distances dropped\n"
+    ) in capsys.readouterr().out
+    assert kept.annotations["distance"]["labels"] == ["ear"]
 
 
 def test_undistort_leaves_the_edges_out_and_says_so(

@@ -686,7 +686,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           all in the deleted image is discarded. A vertex of an edge annotation in \
                           the image, stored or on the bench, moves to another image that sees the \
                           same place, or is dropped where there is none, and a stored edge left \
-                          with fewer than two vertices is dropped; the report says how many. \
+                          with fewer than two vertices is dropped. An endpoint of a distance \
+                          moves the same way; where there is no such image a stored distance \
+                          is dropped whole and an item on the bench has the endpoint cleared. \
+                          The report says how many. \
                           Deleting the only image is refused.",
             kind: Write,
             category: ToolCategory::Editing,

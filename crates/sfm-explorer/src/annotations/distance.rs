@@ -855,35 +855,3 @@ pub(crate) fn world_endpoints(
         .map(|p| node.transform().apply_to_point(&nalgebra::Point3::from(p)))
         .collect()
 }
-
-/// Where each distance measurement of `recon` goes when image `removed` is
-/// deleted: `None` for a row with an endpoint in it or past the image set,
-/// which the subset drops, and otherwise its index among the rows that
-/// survive, in stored order, as
-/// `SfmrReconstruction::subset_by_image_indices` keeps them. An endpoint not
-/// placed is in no image, so it drops no row.
-pub(crate) fn distance_rows_after_deleting_image(
-    recon: &SfmrReconstruction,
-    removed: u32,
-) -> Vec<Option<u32>> {
-    let mut next = 0;
-    // A row survives where the image of each placed endpoint does, as the
-    // subset keeps it: an image past the set survives no delete.
-    let count = recon.image_count() as u32;
-    distance_rows(&recon.image_set.annotations)
-        .iter()
-        .map(|row| {
-            if row
-                .endpoints
-                .iter()
-                .flatten()
-                .any(|e| e.image == removed || e.image >= count)
-            {
-                None
-            } else {
-                next += 1;
-                Some(next - 1)
-            }
-        })
-        .collect()
-}

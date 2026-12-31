@@ -233,7 +233,7 @@ Python names from the binding sources that
 | Edit | MCP tool | Python call | Gap |
 |------|----------|-------------|-----|
 | Delete points (also the eraser brush's stroke) | `delete_point`, `delete_points` | `ER.delete_point(index)`, `ER.delete_points(indices)` | Both surfaces take indexes (the tool also a point ID); by decision 7 each has to accept point references, `delete_points` an array of them ([The argument for many points](#the-argument-for-many-points)) |
-| Delete image | `delete_camera_image` | `ER.materialize()`, then `SR.subset_by_image_indices(image_indices, drop_orphaned_points=True)` | The viewer's edit also renumbers the bench and drops measurements with an endpoint in the image; no one Python call does all of it or returns the map |
+| Delete image | `delete_camera_image` | `ER.materialize()`, then `SR.subset_by_image_indices(image_indices, drop_orphaned_points=True)` | The viewer's edit also renumbers the bench; no one Python call does all of it or returns the map |
 | Delete measurement | `delete_annotation` | `SR.clone_with_changes(annotations=...)` replaces the whole section | No Python call deletes one row; `ER` has no binding of `with_annotations`. The tool names the row by `annotation_kind` and `annotation_index`; by decisions 2 and 12 both surfaces have to accept a measurement reference |
 | Move camera | `move_camera_image` (`camera_image`, `world_from_camera` with `rotation_wxyz` and `translation`) | `ER.move_camera(image, quaternion_wxyz, translation)` | Same world-from-camera pose under different parameter names; Python takes the image index only |
 | Resect image | `resect_camera_image` (`camera_image`) | `ER.resect_image_in_place(image, *, cluster_patches_path, min_obs, accept_gate, seed, max_cluster_residual_px)` | The tool's documented call names the image only; it reads the workspace's cluster patches of the images, which Python names by path |
@@ -814,6 +814,7 @@ wire name it by `annotation_kind`, `distance`, and `annotation_index`
 ([gui/mcp-server.md](../gui/mcp-server.md) § "`list_annotations` /
 `get_annotation`"), and two edits renumber the rows: deleting a measurement,
 and deleting an image, which drops the measurements with an endpoint in it
+that no other image sees
 ([gui/bench.md](../gui/bench.md) § "Measurement items").
 
 ### Which calls take a measurement reference

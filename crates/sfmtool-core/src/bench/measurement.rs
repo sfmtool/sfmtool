@@ -22,6 +22,9 @@
 use std::sync::Arc;
 
 use crate::reconstruction::edited::EditedReconstruction;
+use crate::reconstruction::measurement_endpoint::{
+    move_measurement_endpoints, MeasurementEndpointOptions,
+};
 use crate::{
     validate_stored_label, AnnotationsData, DistanceAnnotationRow, DistanceAnnotationsData,
     DistanceEndpoint, LengthUnit, StoredLabelError,
@@ -98,7 +101,7 @@ pub struct MeasurementEndpoint {
 pub struct EditableDistance {
     /// Endpoints A and B (the format's endpoint 0 and 1). `None` for an
     /// endpoint that is not placed: deleting the image an endpoint was in
-    /// clears it.
+    /// clears it where no other image reads the same place.
     pub endpoints: [Option<MeasurementEndpoint>; 2],
     /// The stated length in [`Self::unit`], once given.
     pub distance: Option<f64>,
@@ -148,6 +151,18 @@ pub struct EditableMeasurement {
     pub label: String,
     /// What it measures.
     pub body: EditableMeasurementBody,
+}
+
+/// A measurement item after an image was deleted from its reconstruction
+/// ([`EditableMeasurement::delete_image`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeasurementImageDeletion {
+    /// The item as it now reads.
+    pub measurement: EditableMeasurement,
+    /// How many of its endpoints were in the image and moved to another.
+    pub endpoints_moved: usize,
+    /// How many were in the image and were cleared.
+    pub endpoints_cleared: usize,
 }
 
 /// A stored measurement that is not there.
@@ -269,47 +284,62 @@ impl EditableMeasurement {
         }
     }
 
-    /// This item as it reads after image `image` is deleted from its
-    /// reconstruction, which moves every later image down by one: an endpoint
-    /// in `image` is cleared, and one in a later image moves down by one.
+    /// This item as it reads after image `image` is deleted from `edited`, the
+    /// reconstruction it is beside as it was before the delete, which moves
+    /// every later image down by one.
+    ///
+    /// An endpoint in `image` moves to another image that reads the same place, as
+    /// a stored distance's does ([`move_measurement_endpoints`]), and is cleared
+    /// where there is none; one in a later image moves down by one.
     ///
     /// `None` when no endpoint is in `image` or after it, so the caller keeps
-    /// the item it has. Otherwise the item and how many endpoints were
-    /// cleared. The origin is left alone: it names a row at a version, and the
-    /// caller follows it through the delete's own row map.
-    pub fn delete_image(&self, image: u32) -> Option<(EditableMeasurement, usize)> {
+    /// the item it has. The item may be left with no endpoint. The origin is left
+    /// alone: it names a row at a version, and the caller follows it through the
+    /// delete's own row map.
+    pub fn delete_image(
+        &self,
+        edited: &EditedReconstruction,
+        image: u32,
+    ) -> Option<MeasurementImageDeletion> {
         let EditableMeasurementBody::Distance(distance) = &self.body;
-        let reached = distance
-            .endpoints
-            .iter()
-            .flatten()
-            .any(|endpoint| endpoint.image >= image);
-        if !reached {
+        let placed = || distance.endpoints.iter().flatten();
+        if !placed().any(|endpoint| endpoint.image >= image) {
             return None;
         }
-        let mut cleared = 0;
+        let leaving: Vec<(u32, [f64; 2])> = placed()
+            .filter(|endpoint| endpoint.image == image)
+            .map(|endpoint| (endpoint.image, endpoint.pixel))
+            .collect();
+        let mut kept = vec![true; edited.image_count()];
+        if let Some(deleted) = kept.get_mut(image as usize) {
+            *deleted = false;
+        }
+        let options = MeasurementEndpointOptions::default();
+        let moved = move_measurement_endpoints(edited, &leaving, &kept, &options);
+        let endpoints_moved = moved.iter().flatten().count();
+        let endpoints_cleared = moved.len() - endpoints_moved;
+
+        let mut moved = moved.into_iter();
         let endpoints = distance.endpoints.map(|endpoint| {
-            let endpoint = endpoint?;
-            match endpoint.image.cmp(&image) {
-                std::cmp::Ordering::Less => Some(endpoint),
-                std::cmp::Ordering::Equal => {
-                    cleared += 1;
-                    None
-                }
-                std::cmp::Ordering::Greater => Some(MeasurementEndpoint {
-                    image: endpoint.image - 1,
-                    ..endpoint
-                }),
+            let mut endpoint = endpoint?;
+            if endpoint.image == image {
+                let (image, pixel) = moved.next().flatten()?;
+                endpoint = MeasurementEndpoint { image, pixel };
             }
+            endpoint.image -= u32::from(endpoint.image > image);
+            Some(endpoint)
         });
-        let next = Self {
-            body: EditableMeasurementBody::Distance(EditableDistance {
-                endpoints,
-                ..*distance
-            }),
-            ..self.clone()
-        };
-        Some((next, cleared))
+        Some(MeasurementImageDeletion {
+            measurement: Self {
+                body: EditableMeasurementBody::Distance(EditableDistance {
+                    endpoints,
+                    ..*distance
+                }),
+                ..self.clone()
+            },
+            endpoints_moved,
+            endpoints_cleared,
+        })
     }
 
     /// This item as it reads after its reconstruction's images are put in

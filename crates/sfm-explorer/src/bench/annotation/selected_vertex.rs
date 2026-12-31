@@ -135,7 +135,7 @@ pub(crate) enum VertexMove<'a> {
     Step(&'a EdgeStep),
     /// An image was deleted, and each vertex of an edge in it moved to another
     /// image or was removed, as these say of the stored edges and of the items
-    /// on the bench.
+    /// on the bench. A distance's endpoint moved or was cleared at its own index.
     ImageDeleted {
         edges: &'a EdgeSubsetReport,
         bench: &'a ImageDeletion,
@@ -249,7 +249,7 @@ fn across_one_step(old: &[EdgeVertex], new: &[EdgeVertex], vertex: usize) -> Opt
 
 /// Where the vertex at index `vertex` of `old` is in `new`, the same
 /// annotation after `change`, or `None` where it is gone or the two do not
-/// say. A distance's endpoints keep their indexes whatever happened.
+/// say. A distance's endpoints keep their indexes whatever happened to it.
 ///
 /// `of` is what holds the vertex before the change. `one_step` says whether a
 /// [`VertexMove::OneVersion`] is one step; a version that carries several says
@@ -581,6 +581,12 @@ impl AppState {
                     (VertexOwner::Item(_), VertexOwner::Item(_))
                         | (VertexOwner::Stored(_), VertexOwner::Stored(_))
                 );
+                // The delete discarded the item with every endpoint it had, so
+                // the row it came from is there with others.
+                let discarded = matches!(change, VertexMove::ImageDeleted { .. }) && !owner_kept;
+                if discarded && matches!(now, Vertices::Distance(_)) {
+                    return None;
+                }
                 let change = match change {
                     // What the delete says of the item is not of the row, and
                     // an item it discarded has no word in it.

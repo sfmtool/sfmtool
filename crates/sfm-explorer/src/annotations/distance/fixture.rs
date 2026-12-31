@@ -275,6 +275,26 @@ pub(crate) fn measured_state(
     (state, id)
 }
 
+/// [`measured_state`] with the endpoints in image 1, B of measurement 1 and A of
+/// measurement 4, at [`BARE_PIXEL`] there, which no square reaches: deleting image
+/// 1 drops those two measurements, where the fixture's own endpoints would move to
+/// image 0.
+pub(crate) fn bare_in_image_1_state() -> (crate::state::AppState, crate::scene::ReconId) {
+    let mut recon = measured_reconstruction(Some("m"));
+    let stored = recon.image_set.annotations.distance.as_mut();
+    let stored = stored.expect("the fixture stores distance measurements");
+    for [row, k] in [[1, 1], [4, 0]] {
+        assert_eq!(stored.image_indexes[[row, k]], 1);
+        for (c, xy) in BARE_PIXEL.into_iter().enumerate() {
+            stored.endpoints_xy[[row, k, c]] = xy;
+        }
+    }
+    let mut state = crate::state::AppState::new();
+    let node = crate::scene::SceneNode::from_path(std::path::Path::new("measured.sfmr"), recon);
+    let id = state.append_node(node);
+    (state, id)
+}
+
 /// How far past point 0's border [`extrapolated_state`] puts an endpoint, in
 /// patch widths.
 pub(crate) const PAST_BORDER: f64 = 0.05;

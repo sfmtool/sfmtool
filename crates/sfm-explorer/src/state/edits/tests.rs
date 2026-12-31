@@ -4155,17 +4155,53 @@ fn an_adjusted_solve_keeps_every_point_and_its_medians_are_over_all_of_them() {
     );
 }
 
-/// The clause of the vertices moved on the bench, for one and for several.
+/// The clauses of what moved on the bench, for one and for several, alone and after
+/// the clause of the stored ones of its kind, the distances first.
 #[test]
-fn a_deletion_names_the_images_its_vertices_moved_to() {
-    for (vertices_moved, expected) in [
-        (1, "; edges on the bench: 1 vertex moved to another image"),
-        (2, "; edges on the bench: 2 vertices moved to other images"),
+fn a_deletion_names_the_images_its_endpoints_and_vertices_moved_to() {
+    use sfmtool_core::bench::ImageDeletion;
+    let text = super::image_deletion_text;
+    for (n, endpoints, vertices) in [
+        (
+            1,
+            "1 endpoint moved to another image",
+            "1 vertex moved to another image",
+        ),
+        (
+            2,
+            "2 endpoints moved to other images",
+            "2 vertices moved to other images",
+        ),
     ] {
-        let deletion = sfmtool_core::bench::ImageDeletion {
-            vertices_moved,
+        let distances = ImageDeletion {
+            endpoints_moved: n,
             ..Default::default()
         };
-        assert_eq!(super::image_deletion_text(None, &deletion), expected);
+        assert_eq!(
+            text(None, None, &distances),
+            format!("; distances on the bench: {endpoints}")
+        );
+        let edges = ImageDeletion {
+            vertices_moved: n,
+            ..Default::default()
+        };
+        assert_eq!(
+            text(None, None, &edges),
+            format!("; edges on the bench: {vertices}")
+        );
     }
+    let deletion = ImageDeletion {
+        endpoints_moved: 1,
+        endpoints_cleared: 1,
+        vertices_moved: 2,
+        vertices_dropped: 1,
+        ..Default::default()
+    };
+    let stored = |text: &str| Some(text.to_string());
+    assert_eq!(
+        text(stored("distances: D"), stored("edges: E"), &deletion),
+        "; distances: D; on the bench: 1 moved; edges: E; on the bench: 2 moved, 1 removed; \
+         cleared 1 bench measurement endpoint in it"
+    );
+    assert_eq!(text(None, None, &ImageDeletion::default()), "");
 }

@@ -159,13 +159,14 @@ def _filter_images(
     force ``w = 1`` — it preserves points at infinity (``w = 0`` directions),
     rather than silently materialising them.
 
-    A stored edge follows the images: a vertex in a removed image moves to a
-    kept image that sees the same place, or is dropped where there is none, and
-    an edge left with fewer than two vertices is dropped whole. What was moved
-    and dropped is printed.
+    The stored distances and edges follow the images: an endpoint or a vertex in
+    a removed image moves to a kept image that reads the same place. Where there
+    is none, a distance is dropped whole, and a vertex is dropped, with its edge
+    where that is left with fewer than two. What was moved and dropped is
+    printed.
     """
     before = recon.point_count
-    result, edge_report = recon.subset_by_image_indices_with_edge_report(
+    result, report = recon.subset_by_image_indices_with_report(
         np.ascontiguousarray(images_to_keep, dtype=np.uint32),
         drop_orphaned_points=True,
     )
@@ -174,6 +175,7 @@ def _filter_images(
         f"  Keeping {result.point_count} of {before} points "
         f"(removed {removed} points with no remaining observations)"
     )
-    if (text := edge_report["text"]) is not None:
-        print(f"  {text[0].upper()}{text[1:]}")
+    for kind in ("distances", "edges"):
+        if (text := report[kind]["text"]) is not None:
+            print(f"  {text[0].upper()}{text[1:]}")
     return result

@@ -1083,6 +1083,98 @@ reconstruction that the search reads (medians of 7 runs, 32 cores). On the
 tabletop, whose surfaces are read for each vertex, the 100 took 0.07 s. So it
 takes no `&Progress`.
 
+## Moving a distance's endpoint to another image
+
+A command that drops images moves each endpoint of a distance in one of them to a
+kept image that sees the same place. `move_measurement_endpoints`, beside
+`move_edge_vertices` in
+[`measurement_endpoint/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/moved_vertex.rs),
+finds that image:
+
+```rust
+/// Entry `i` is `endpoints[i]`, an image and a pixel in it, as it was where its
+/// image is kept, the moved endpoint where another image was found, `None` where
+/// there is none.
+pub fn move_measurement_endpoints(
+    edited: &EditedReconstruction,
+    endpoints: &[(u32, [f64; 2])],
+    kept: &[bool],              // by image index
+    options: &MeasurementEndpointOptions,
+) -> Vec<Option<(u32, [f64; 2])>>;
+```
+
+`SfmrReconstruction::subset_by_image_indices` calls it for the stored distances
+([stored-annotations.md](stored-annotations.md#what-each-operation-does-to-the-edges))
+and `Bench::delete_image` for the distances on the bench
+([../bench/editable-measurement.md](../bench/editable-measurement.md#when-an-image-is-deleted)).
+What becomes of a distance whose endpoint has no other image is theirs to say.
+
+**The search is the one an edge's vertex has** (§ "Moving an edge's vertex to
+another image"), in the same code: the views of the point the endpoint is read
+from, in kept images, where the moved pixel is at the same place to within a
+hundredth of a patch's width, whichever point it is then read from, the smallest
+viewing angle first and of equal angles the lower image index. An endpoint has no
+tangent and no flags, so there is no side to test and nothing else to carry. The
+pixel is rounded to the `float32` the file stores before it is read, so what is
+tested is what is stored.
+
+**An endpoint that is read without extension stays so where it can.** Alignment by
+points and the artificial measurements read a distance with
+`max_past_border_patch_widths` at zero, which refuses a pixel no square holds. The
+rule extends a patch only to such a pixel, and a view's pixel is where its own
+square holds the same texel, so a moved endpoint is held there too, but at the very
+border of a square, where rounding the pixel can put it outside. Of the views of
+an endpoint that a square holds, one where a square still holds it is therefore
+taken before any where none does, whatever the angles. Where every view is of the
+second kind the smallest angle is taken: the endpoint is still read at the default
+limit, and the distance would be lost otherwise.
+
+**What it is worth.** On the same four reconstructions as for the vertices, about
+2,000 endpoints were placed at random, spread over all the images, evenly over a square 1.2 times
+as wide as the patch of a point seen in at least three images, and each was moved with
+its image alone dropped:
+
+| Reconstruction | Read a position | Moved | Then read from another point | Median error | Largest error |
+|---|---|---|---|---|---|
+| `dino_dog_toy_ground_truth_v01` | 2040 | 2031 (99.6%) | 96 | 7e-7 | 0.0100 |
+| `seoul_bull_sculpture_ground_truth_v02` | 2002 | 1953 (97.6%) | 27 | 2e-7 | 0.0098 |
+| the tabletop | 1995 | 1798 (90.1%) | 219 | 6e-7 | 0.0100 |
+| the railing | 2073 | 1887 (91.0%) | 157 | 5e-7 | 0.0100 |
+
+The error is the change of place in widths of the patch. Then 1,000 distances were
+made, each between two of those endpoints in different images, and the image of the
+first was dropped, or the images of both at once. The change is that of the distance
+between the two places in the reconstruction, as a fraction of it:
+
+| Reconstruction | Dropped | Distances kept | Median change | 99th percentile | Largest |
+|---|---|---|---|---|---|
+| `dino_dog_toy_ground_truth_v01` | one image | 99.7% | 2e-8 | 0.04% | 0.55% |
+| | both | 99.3% | 3e-8 | 0.05% | 0.55% |
+| `seoul_bull_sculpture_ground_truth_v02` | one image | 98.0% | 5e-9 | 0.004% | 0.29% |
+| | both | 95.0% | 1e-8 | 0.07% | 0.29% |
+| the tabletop | one image | 90.5% | 3e-8 | 0.04% | 0.08% |
+| | both | 80.9% | 5e-8 | 0.07% | 0.77% |
+| the railing | one image | 90.9% | 1e-8 | 0.05% | 0.26% |
+| | both | 82.2% | 2e-8 | 0.06% | 0.55% |
+
+The change of place is at most a hundredth of a patch's width, so the change is large
+only for a distance that is short beside the patches of its ends. A scale set from a
+kept distance therefore hardly depends on the drop. The figures do not show that the
+new pixel is on the same mark of the object: no photograph was read, and that depends
+on how well the patches, poses and keypoints fit, as for a vertex. The endpoints were
+placed at random on patches with three images or more, and a person places one on a
+mark, where there may be no such patch, so the share of real distances that is kept can
+be smaller. Nor do they measure a series of drops one after another, where the changes
+can add up. Of the 6,779 moved endpoints that a square held before, all were still
+held by one after. The case at the border is too rare for such a sample, and a test
+makes it.
+
+**Cost of a call** is that of the vertices' search. On the reconstruction of 368 images
+with 472,227 observations, dropping the image with the most observations took 94 ms
+with no annotations and 120 ms with 100 distances whose endpoints were all in it, 15
+ms of that the search and 8 ms the copy. On the tabletop, whose surfaces are read for
+each endpoint, it took 30 ms and 96 ms (medians of 7 runs, 32 cores).
+
 ## Python bindings
 
 `SfmrReconstruction.resolve_measurement_endpoint(image, xy, **options)`,
@@ -1237,6 +1329,14 @@ on synthetic reconstructions of two posed cameras and a few patches:
   across several dropped images keeps what moves and goes whole with one vertex
   left; places past a border, on a measured surface and at infinity move too
   ([`measurement_endpoint/tests/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_vertex.rs)).
+- One endpoint of a distance or both move to where the place projects in the new
+  image, with the length, unit, label and order of the distances kept; a distance
+  with an end that no kept image sees, or that reads no position, is dropped, and one
+  with an endpoint not placed is not; with several images dropped the endpoint goes to
+  a kept one; another point is read within a hundredth of a width and no farther; and
+  an endpoint a square holds goes to a view where one holds it before a nearer one
+  where rounding puts it outside
+  ([`measurement_endpoint/tests/moved_endpoint.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_endpoint.rs)).
 
 [`tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py)
 checks the bindings on the seoul_bull ground truth, the views of an

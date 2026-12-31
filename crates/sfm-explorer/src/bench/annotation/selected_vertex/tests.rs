@@ -16,6 +16,7 @@ use super::*;
 use crate::annotations::distance::DistanceRef;
 use crate::annotations::edge::fixture::{editable_edged_state, measured_and_edged_state};
 use crate::annotations::EdgeRef;
+use crate::bench::annotation::distance::EndpointMove;
 use crate::bench::annotation::tests::Edit;
 
 /// Edge 2 of the fixture on the bench, `eave`: vertices at `x` 15 and 16 of
@@ -257,7 +258,7 @@ fn a_vertex_moved_by_an_image_delete_is_followed() {
     assert_eq!(stored(&state, 1).len(), 3);
     let row = state.action_log.entries().last().unwrap().text.clone();
     assert!(
-        row.contains("from seam; edges: 2 of 7 vertices moved to other images, 1 dropped (v"),
+        row.contains("; edges: 2 of 7 vertices moved to other images, 1 dropped (v"),
         "{row}"
     );
     assert_eq!(state.selected_annotation_vertex(), Some(1));
@@ -299,6 +300,104 @@ fn a_vertex_moved_by_an_image_delete_is_followed() {
         EdgeVertex::from(&item.as_edge().unwrap().vertices[1]),
         line[1]
     );
+}
+
+/// A distance's endpoint that an image delete moves to another photograph stays
+/// selected, on the stored distance and on the item, and through the undo and the
+/// redo. The item and the row get the same endpoints, the delete's row counts both,
+/// and the undo puts back the ones there were. An item's endpoint that no other
+/// photograph shows is cleared.
+#[test]
+fn an_endpoint_moved_by_an_image_delete_is_followed() {
+    use crate::annotations::distance::fixture::{measured_reconstruction, measured_state};
+    use sfmtool_core::{DistanceAnnotationRow, DistanceEndpoint};
+
+    let given = measured_reconstruction(Some("m"));
+    let given = given.annotations().distance.as_ref().unwrap().rows();
+    // Endpoint A of measurement 4 is where its place is in image 1.
+    let expected = given[4].endpoints[0].unwrap();
+    let (mut state, id) = measured_state(Some("m"));
+    let stored = |state: &AppState| -> Vec<DistanceAnnotationRow> {
+        let recon = state.scene[0].recon();
+        recon.annotations().distance.as_ref().unwrap().rows()
+    };
+    let is_moved = |end: Option<DistanceEndpoint>| {
+        let end = end.unwrap();
+        // Image 1 is image 0 of what is left.
+        assert_eq!(end.image, 0);
+        let off = [0, 1].map(|c| (end.xy[c] - expected.xy[c]).abs());
+        assert!(off[0].max(off[1]) < 0.01, "{end:?} against {expected:?}");
+    };
+
+    // Measurement 2's other endpoint is on no patch, so it goes.
+    let first = DistanceRef::new(id, 0);
+    state.click_vertex(first, 0, Click::Select);
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    assert_eq!(stored(&state).len(), 4);
+    is_moved(stored(&state)[0].endpoints[0]);
+    let text = "from measured; distances: 6 endpoints moved to other images, \
+                1 of 5 distances dropped";
+    let row = last_row(&state);
+    assert!(row.contains(&format!("{text} (v")), "{row}");
+    assert_eq!(state.selected_annotation, Some(first.into()));
+    assert_eq!(state.selected_annotation_vertex(), Some(0));
+    state.undo(id).unwrap();
+    assert_eq!(stored(&state), given);
+    assert_eq!(state.selected_annotation_vertex(), Some(0), "the undo");
+    state.redo(id).unwrap();
+    assert_eq!(state.selected_annotation_vertex(), Some(0), "the redo");
+    state.undo(id).unwrap();
+
+    for row in [2, 0] {
+        let distance = DistanceRef::new(id, row);
+        state.put_annotation_on_bench(distance).unwrap();
+    }
+    let labels = ["distance #0", "distance #2"];
+    let items = |state: &AppState| labels.map(|l| (**state.bench_distance(id, l).unwrap()).clone());
+    let before = items(&state);
+    state.click_item_vertex(id, 0, Click::Select);
+    state.delete_image(ImageRef::new(id, 0)).unwrap();
+    assert_eq!(state.selected_item_vertex(id), Some(0));
+    let after = items(&state).map(|item| item.as_distance().unwrap().endpoints);
+    let row = stored(&state).remove(0).endpoints;
+    let as_stored = |end: sfmtool_core::bench::MeasurementEndpoint| DistanceEndpoint {
+        image: end.image,
+        xy: end.pixel.map(|c| c as f32),
+    };
+    assert_eq!(after[0].map(|end| end.map(as_stored)), row);
+    assert!(after[1][0].is_some() && after[1][1].is_none());
+    let row = last_row(&state);
+    let bench = "; on the bench: 3 moved; cleared 1 bench measurement endpoint in it (v";
+    assert!(row.contains(&format!("{text}{bench}")), "{row}");
+    state.undo(id).unwrap();
+    assert_eq!(items(&state), before);
+    assert_eq!(state.selected_item_vertex(id), Some(0), "the undo");
+}
+
+/// A distance item that an image delete discards leaves no endpoint selected on the
+/// stored distance it came from, which has other endpoints than the item had.
+#[test]
+fn a_distance_item_discarded_by_an_image_delete_leaves_no_endpoint_selected() {
+    use crate::annotations::distance::fixture::{measured_state, BARE_PIXEL};
+    let (mut state, id) = measured_state(Some("m"));
+    state.set_annotation_auto_commit(false);
+    let paw = DistanceRef::new(id, 4);
+    let bare = BARE_PIXEL.map(f64::from);
+    state.put_annotation_on_bench(paw).unwrap();
+    for side in EndpointSide::BOTH {
+        state
+            .set_bench_distance_endpoint(id, "distance #4", side, 1, bare, EndpointMove::Set)
+            .unwrap();
+    }
+    state.click_item_vertex(id, 1, Click::Select);
+    state.delete_image(ImageRef::new(id, 1)).unwrap();
+    assert!(state.bench(id).unwrap().is_empty());
+    assert_eq!(
+        state.selected_distance(),
+        Some(paw),
+        "the row is still selected, with both its endpoints in image 0"
+    );
+    assert_eq!(state.selected_annotation_vertex(), None);
 }
 
 /// An item that an image delete discards leaves no vertex selected on the stored

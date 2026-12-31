@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 use sfmtool_core::LengthUnit;
 
-use super::fixture::{measured_reconstruction, measured_state, BAD_SCALE, GOOD_SCALE, POINTS, SKY};
+use super::fixture::{
+    bare_in_image_1_state, measured_reconstruction, measured_state, BAD_SCALE, GOOD_SCALE, POINTS,
+    SKY,
+};
 use super::*;
 use crate::click::Click;
 use crate::scene::ImageRef;
@@ -609,12 +612,12 @@ fn a_ctrl_click_on_the_focused_item_s_selected_endpoint_deselects_it() {
     assert_eq!(last_row(&state).as_deref(), Some("Deselected endpoint"));
 }
 
-/// Deleting an image drops the measurements with an endpoint in it and
-/// renumbers the rest: a selection on a later row moves with its measurement,
-/// and one on a dropped row is cleared.
+/// Deleting an image drops the measurements with an endpoint in it that no other
+/// image reads and renumbers the rest: a selection on a later row moves with its
+/// measurement, and one on a dropped row is cleared.
 #[test]
 fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     // Image 1 holds an endpoint of measurements 1 and 4, so measurement 2
     // becomes row 1.
     state.select_annotation(DistanceRef::new(id, 2));
@@ -629,7 +632,7 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
         "bare pixel"
     );
 
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     state.select_annotation(DistanceRef::new(id, 4));
     state
         .delete_image(ImageRef::new(id, 1))
@@ -643,7 +646,7 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
 /// leaves it cleared.
 #[test]
 fn undo_and_redo_carry_the_selection_with_its_measurement() {
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     state
         .delete_image(ImageRef::new(id, 1))
         .expect("the delete runs");

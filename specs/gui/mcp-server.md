@@ -5347,7 +5347,11 @@ a whole new base. Deleting the only image is refused: it would leave nothing.
 A vertex of an edge annotation in the deleted image, stored or on the bench, moves to
 another image that sees the same place, or is dropped
 ([measurement-endpoint.md § "Moving an edge's vertex to another image"](../core/reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)),
-and the reply's log text says how many moved and how many were dropped.
+and the reply's log text says how many moved and how many were dropped. An endpoint
+of a distance moves the same way
+([measurement-endpoint.md § "Moving a distance's endpoint to another image"](../core/reconstruction/measurement-endpoint.md#moving-a-distances-endpoint-to-another-image)).
+Where there is no such image a stored distance is dropped whole, and an item on the
+bench has that endpoint cleared.
 
 **A point and a reconstruction named in one call have to agree.** A bare index
 is a coordinate in the reconstruction the call named, not in the selected one; a
