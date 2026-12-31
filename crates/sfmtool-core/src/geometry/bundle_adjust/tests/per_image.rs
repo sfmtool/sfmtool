@@ -296,6 +296,7 @@ fn image_adjustment_columns_match_a_central_difference() {
             ci_cam: &[0],
             q: &[UnitQuaternion::identity()],
             t: &[Vector3::zeros()],
+            pivots: &[Vector3::zeros()],
             xp: &[point],
             bases: &[(Vector3::zeros(), Vector3::zeros())],
             cp_dir: &[false],
@@ -628,6 +629,13 @@ fn a_narrow_prior_leaves_the_images_mean_free() {
     // than on zero, so it holds the images to each other and not to the
     // starting camera: the images move together, and the re-centring hands
     // their common offset to the camera.
+    //
+    // The prior's weight holds that common offset back until the damping has
+    // halved many times, and the step after it moves needs far more damping
+    // again. A ladder of twelve rungs ended below that damping and the round
+    // reported that it converged, 1.8 px off here. Over 200 sets of poses with
+    // five draws of the noise each, 26 of the 1000 solves then ended over the
+    // bound below, and 12 when a camera turned about the world's origin.
     let truth = wide_pinhole(326.0, 236.0);
     let planted = vec![IntrinsicAdjustment::default(); 20];
     let mut s = per_image_scene(&truth, 20, 400, &planted, 0.3, 21, |_| 60);
@@ -642,18 +650,39 @@ fn a_narrow_prior_leaves_the_images_mean_free() {
         fixed: Some(narrow),
         ..ImagePriorOptions::default()
     };
+    // Sixty iterations are too few for some starts to settle.
+    let long = BundleSolveOptions {
+        max_iters: 200,
+        ..settings()
+    };
     let out = run_image(
         &mut s,
         &wide_pinhole(320.0, 240.0),
         &[],
         IMAGE_PP,
         Some(&options),
-        &settings(),
+        &long,
     );
     let (cx, cy) = out.cameras[0].principal_point();
     assert!(
         (cx - 326.0).abs() < 1.5 && (cy - 236.0).abs() < 1.5,
         "principal point ({cx}, {cy}), the images' (326, 236)"
+    );
+    // The round ended at its optimum: a second solve from there, which starts
+    // from the first damping again, finds nothing more to gain.
+    let cost = out.rounds[0].cost;
+    let again = run_image(
+        &mut s,
+        &out.cameras[0],
+        &out.image_adjustments,
+        IMAGE_PP,
+        Some(&options),
+        &long,
+    );
+    assert!(
+        again.rounds[0].cost > 0.99 * cost,
+        "a second solve lowers the cost from {cost} to {}",
+        again.rounds[0].cost
     );
 }
 

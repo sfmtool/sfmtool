@@ -29,8 +29,10 @@ const LENGTH_FLOOR_FRACTION: f64 = 1e-12;
 
 /// The rounding error of a camera centre computed from its pose, as a share of
 /// the length of its translation: a few units in the last place for the
-/// quaternion's norm, and as many for the rotation.
-const CENTRE_ROUNDING: f64 = 16.0 * f64::EPSILON;
+/// quaternion's norm, and as many for the rotation, at each step of the solves
+/// that turned the camera about that centre. The errors of the steps add up as
+/// a random walk does, to some tens of units after a thousand steps.
+const CENTRE_ROUNDING: f64 = 256.0 * f64::EPSILON;
 
 /// The floor of the three entries `diag` of one position or translation.
 ///
