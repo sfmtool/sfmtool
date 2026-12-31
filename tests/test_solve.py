@@ -42,9 +42,8 @@ def sift_workspace_once(tmp_path_factory) -> Path:
     The images have 1954 to 2349 features each at the default cap of 8192. A cap
     of 1500 makes the solves from exhaustive matches faster and no less stable:
     in repeated runs the incremental mapper always registered 7 of the 17
-    images (8 at the default cap), the global one all 17, and `--range 5-12`
-    gave a model of 3 images, as at the default cap. A cap of 500 is too low:
-    `--range 5-12` gives no model.
+    images (8 at the default cap), the global one all 17, and `--range 1-8` 7
+    or 8 of its 8. A cap of 500 is too low: `--range 5-12` gives no model.
     """
     return _extracted_workspace(
         tmp_path_factory.mktemp("sift_workspace"), "--max-features", "1500"
@@ -324,34 +323,51 @@ def test_solve_from_matches(exhaustive_matches: Path):
     assert output_path.exists()
 
 
-def test_solve_from_matches_with_range(exhaustive_matches: Path):
+def test_solve_from_matches_with_range(exhaustive_matches: Path, tmp_path: Path):
     """`--range` on the .matches solve path restricts which images/pairs are
-    written to the COLMAP DB."""
+    written to the COLMAP DB.
+
+    The range is images 1-8, of which the mapper registers at least 6. Of images
+    5-12 it registers 2 or 3 on most runs, and with small changes of the pixels
+    it can find no model at all."""
+    import re
+
+    import pycolmap
+
+    colmap_dir = tmp_path / "colmap"
     output_path = exhaustive_matches.parent / "from_matches_range.sfmr"
-    # The 17 images are numbered 1..17; keep 5..12 (8 images).
+    # The 17 images are numbered 1..17; keep 1..8 (8 images).
     result = CliRunner().invoke(
         main,
         [
             "solve",
             "-i",
             "--range",
-            "5-12",
+            "1-8",
+            "--colmap-dir",
+            str(colmap_dir),
             "--output",
             str(output_path),
             str(exhaustive_matches),
         ],
     )
     assert result.exit_code == 0, result.output
+    assert output_path.exists()
     # Summary line reflects the filtered counts, not the full .matches payload.
     assert "filtered from 17" in result.output
     # 8 images → C(8, 2) = 28 possible pairs (upper bound).
-    import re
-
     m = re.search(r"Pairs: (\d+) \(filtered from (\d+)\)", result.output)
     assert m is not None, result.output
     kept_pairs, full_pairs = int(m.group(1)), int(m.group(2))
     assert 0 < kept_pairs <= 28
     assert kept_pairs < full_pairs
+
+    # The database holds the images of the range and the pairs between them.
+    with pycolmap.Database.open(colmap_dir / "database.db") as db:
+        names = sorted(Path(image.name).name for image in db.read_all_images())
+        pair_ids, _ = db.read_two_view_geometries()
+    assert names == [f"seoul_bull_sculpture_{i:02d}.jpg" for i in range(1, 9)]
+    assert len(pair_ids) == kept_pairs
 
 
 def test_solve_from_derived_cluster_matches(
