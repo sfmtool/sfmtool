@@ -34,8 +34,9 @@ vertex, start an edge and add vertices to it
 its Annotation View has a field for the label and shows the 3D position each
 vertex reads
 ([`../reconstruction/measurement-endpoint.md`](../reconstruction/measurement-endpoint.md#an-edges-vertex)).
-No gesture reverses an edge. The drawing in the 3D view and a tangent offered from
-a neighbour in another image are in
+Its 3D view draws an edge through those positions
+([`../../gui/annotation-view.md`](../../gui/annotation-view.md#edges-in-the-3d-view)).
+No gesture reverses an edge. A tangent offered from a neighbour in another image is in
 [`../../drafts/geometric-annotations.md`](../../drafts/geometric-annotations.md),
 whose step plan this spec is step 3 of.
 

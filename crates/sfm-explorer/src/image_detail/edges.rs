@@ -26,9 +26,9 @@ use crate::annotations::{edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::{EdgeStep, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
-    self, MeasurementGesture, Press, Role, Target, VertexTarget, EMPHASISED_LINE_WIDTH, HALO,
-    HALO_EXTRA_WIDTH, ITEM_LINE_WIDTH, LINE_REACH, LINE_WIDTH, MARK_RADIUS, MARK_REACH,
-    OTHER_OPACITY, SELECTED_MARK_SCALE, STORED_RGB,
+    self, nearest_vertex, MeasurementGesture, Press, Role, Target, VertexTarget,
+    EMPHASISED_LINE_WIDTH, HALO, HALO_EXTRA_WIDTH, ITEM_LINE_WIDTH, LINE_REACH, LINE_WIDTH,
+    MARK_RADIUS, OTHER_OPACITY, SELECTED_MARK_SCALE, STORED_RGB,
 };
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
@@ -232,25 +232,6 @@ pub(crate) struct EdgeLayer {
     names: HashMap<u32, String>,
 }
 
-/// The one of `vertices` nearest to a pointer within [`MARK_REACH`], each
-/// given with its distance in panel points. Of several at one place, `selected`
-/// is taken, and otherwise the last, which is drawn over the others.
-fn nearest<'a>(
-    vertices: impl Iterator<Item = (&'a DrawnVertex, f32)>,
-    selected: Option<usize>,
-) -> Option<&'a DrawnVertex> {
-    vertices
-        .filter(|(_, distance)| *distance <= MARK_REACH)
-        .min_by(|(a, a_distance), (b, b_distance)| {
-            let is_selected = |v: &DrawnVertex| selected == Some(v.index);
-            a_distance
-                .total_cmp(b_distance)
-                .then_with(|| is_selected(b).cmp(&is_selected(a)))
-                .then_with(|| b.index.cmp(&a.index))
-        })
-        .map(|(vertex, _)| vertex)
-}
-
 impl EdgeLayer {
     /// Add `edge` with `vertices`, each with its image, an image of
     /// `images`. A vertex whose pixel is not finite, which only a value built
@@ -352,11 +333,7 @@ impl EdgeLayer {
                 DrawnEdge {
                     stored: None,
                     role: Role::Item,
-                    hover: format!(
-                        "{label}  {}  {}",
-                        item.label,
-                        edge::count_text(vertices.iter().map(|v| v.image))
-                    ),
+                    hover: edge::item_text(label, item),
                     color: crate::bench::verdict_color(sfmtool_core::bench::Verdict::In),
                     width: ITEM_LINE_WIDTH,
                 },
@@ -424,8 +401,8 @@ impl EdgeLayer {
             let marks = edge
                 .vertices
                 .iter()
-                .map(|v| (v, at.to_panel(v.pixel).distance(pos)));
-            nearest(marks, self.selected_in(stored)).map(|vertex| Target::Edge {
+                .map(|v| (v, v.index, at.to_panel(v.pixel).distance(pos)));
+            nearest_vertex(marks, self.selected_in(stored)).map(|vertex| Target::Edge {
                 edge: stored,
                 vertex: Some(vertex.target(at.image, false)),
             })
@@ -437,9 +414,9 @@ impl EdgeLayer {
     pub(super) fn tip_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
         let tips = self.item_in_image(at)?.vertices.iter().filter_map(|v| {
             let tip = at.to_panel(v.pixel) + v.along()? * TANGENT_LENGTH;
-            Some((v, tip.distance(pos)))
+            Some((v, v.index, tip.distance(pos)))
         });
-        nearest(tips, self.selected_in(None)).map(|vertex| Target::Edge {
+        nearest_vertex(tips, self.selected_in(None)).map(|vertex| Target::Edge {
             edge: None,
             vertex: Some(vertex.target(at.image, true)),
         })

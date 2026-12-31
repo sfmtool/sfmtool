@@ -5,7 +5,7 @@
 //! overlay figure the 3D view draws, a region per producer.
 //!
 //! A producer is the code that builds one overlay's instances: the track
-//! rays, the bench figure, and the drawn measurements. Each writes its
+//! rays, the bench figure, the drawn edges and the drawn measurements. Each writes its
 //! instances into its own region with [`OverlayRibbons::write`], and each
 //! target's pass draws its regions out of the one buffer in the fixed region
 //! order ([`ProducerId`]'s). `specs/gui/viewer-3d-bench-layer.md` § "The
@@ -39,13 +39,16 @@ const MIN_BUFFER_CAPACITY: u32 = 256;
 ///
 /// The variants are in the fixed order the regions lie in and are drawn in:
 /// on the scene target the track rays and then the bench figure; on the
-/// measurements' layer the measurements.
+/// measurements' layer the edges and then the measurements, as Image Detail
+/// draws the edges under the measurements.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ProducerId {
     /// The selected point's observation rays.
     TrackRays,
     /// The focused bench item's figure.
     BenchFigure,
+    /// The selected and shown edges, and the focused edge item.
+    Edges,
     /// The selected and shown measurements.
     Measurements,
 }
@@ -251,7 +254,8 @@ impl OverlayRibbons {
 
     /// Bind the buffer to vertex slot 1 of `pass` and draw each of
     /// `target`'s regions, four strip corners an instance, in region order:
-    /// a segment's ribbon, or the square a ring or a disc is cut out of.
+    /// a segment's ribbon, the square a ring or a disc is cut out of, or a
+    /// parallelogram.
     ///
     /// The caller has set the pipeline, the bind group and the quad corners in
     /// slot 0.

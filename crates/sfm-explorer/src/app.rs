@@ -904,6 +904,10 @@ impl App {
             self.scene_renderer
                 .upload_measurements(device, queue, &instances);
         }
+        // The edges' pieces, likewise.
+        if let Some(instances) = self.viewer_3d.edges.take_upload() {
+            self.scene_renderer.upload_edges(device, queue, &instances);
+        }
 
         // Upload/clear background image for camera view mode. The background is
         // a singleton too, serving the camera view's own node — whose transform
@@ -1699,11 +1703,11 @@ fn apply_bench_edit(
 /// menu: put the annotation on the bench and focus it, or focus its item
 /// where it is on the bench already
 /// ([`crate::state::AppState::put_annotation_on_bench`], which selects it),
-/// and raise Annotation View beside the tree. A distance's finite endpoints
-/// are framed in the 3D view, keeping its orientation
-/// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]); a distance
-/// with none leaves the view where it is, and so does an edge, which the 3D
-/// view does not draw. A refused put (a busy node) is one failed row, and
+/// and raise Annotation View beside the tree. A distance's finite endpoints, or
+/// an edge's vertices that have a finite position, are framed in the 3D view,
+/// keeping its orientation
+/// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]); an annotation
+/// with none leaves the view where it is. A refused put (a busy node) is one failed row, and
 /// nothing is raised or framed.
 ///
 /// Applied by the frame once the dock is back in the state, since the raise is
@@ -1723,10 +1727,13 @@ pub(crate) fn apply_annotation_open(
         crate::dock::Tab::AnnotationView,
         crate::dock::Tab::SceneGraph,
     );
-    if let AnnotationRef::Distance(distance) = annotation {
-        let points = crate::annotations::distance::world_endpoints(&state.scene, distance);
-        viewer_3d.frame_keeping_orientation(&points, current_time);
-    }
+    let points = match annotation {
+        AnnotationRef::Distance(distance) => {
+            crate::annotations::distance::world_endpoints(&state.scene, distance)
+        }
+        AnnotationRef::Edge(edge) => crate::annotations::edge::world_vertices(&state.scene, edge),
+    };
+    viewer_3d.frame_keeping_orientation(&points, current_time);
 }
 
 /// The Colour Model panel's *List in Track Table*: the Track Table's query is

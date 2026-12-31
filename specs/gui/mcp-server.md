@@ -2912,6 +2912,8 @@ patches are a way of drawing points, so `show_points` governs them, and
     "show_points_at_infinity": true,
     "show_target_indicator": false,
     "show_all_measurements": false,   // every stored measurement, not only the selected one
+    "show_all_edges": false,          // every stored edge, not only the selected one
+    "show_edge_vertex_annotations": true,  // each vertex's tangent and flagged sides
     "point_size_log2": 0.0,           // Size: -3 to 3, 1 decimal
     "infinity_point_px": 3.0,         //       1 to 16 px, 1 decimal
     "length_scale": 0.655,            //       0.001 to 100, 3 decimals; set from the points at load
@@ -3057,6 +3059,7 @@ the HUD's widgets record through too, so the texts are one definition:
 | `show_points` / `show_camera_images` / `show_grid` | `Points {on|off}` / `Camera Images {on|off}` / `Grid {on|off}` |
 | `show_points_at_infinity` / `show_target_indicator` | `Points at ∞ {on|off}` / `Target indicator {on|off}` |
 | `show_all_measurements` | `Show all measurements {on|off}` |
+| `show_all_edges` / `show_edge_vertex_annotations` | `Show all edges {on|off}` / `Edge vertex annotations {on|off}` |
 | `point_size_log2` / `infinity_point_px` / `length_scale` | `Point size {v:.1}` / `∞ point size {v:.1} px` / `Scene scale {v:.3}` |
 | `patch_opacity` / `patch_size_log2` / `patch_alpha_cutoff` | `Patch opacity {v:.2}` / `Patch size {v:.1}` / `Patch edge cutoff {v:.2}` |
 | `patch_colour_correction` / `patch_view_direction` | `Colour Correction {on|off}` / `View Direction {on|off}` |

@@ -941,7 +941,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           Display HUD, as one flat document named by the fields they are stored \
                           in: the layer toggles (show_points, show_camera_images, show_grid, \
                           show_points_at_infinity, show_target_indicator, \
-                          show_all_measurements), the \
+                          show_all_measurements, show_all_edges, \
+                          show_edge_vertex_annotations), the \
                           sizes (point_size_log2, infinity_point_px, length_scale), the patch \
                           sliders, patch_colour_correction (patches drawn in the common colour \
                           space), patch_view_direction (patches drawn at the brightness their \

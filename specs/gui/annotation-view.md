@@ -19,13 +19,17 @@ endpoint comes from
 [core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md).
 
 An **edge** states no quantity and says only where something is: a polyline
-along an edge of the scene, each of its vertices a pixel in one image. The
+along an edge of the scene, each of its vertices a pixel in one image. It is a
+line fixed on the object, such as a table's border, and not the outline of a
+rounded surface, which moves with the camera
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#edges-annotationsedge)). The
 panel lists its vertices, and sets the label of, commits, renames or discards one that is
 on the bench (§ "The edge"). Image Detail draws the selected edge and the one
 being edited on the photograph, with the direction of the edge at each vertex
 and the sides that have a surface. On the one being edited a person drags a
 vertex or the arrow of its direction, removes a vertex and sets its sides (§
-"Drawing edges", § "The side controls").
+"Drawing edges", § "The side controls"). The 3D view draws the same edges at
+the positions read from their vertices (§ "Edges in the 3D view").
 
 A measurement is edited on the bench, as a track is ([bench.md](bench.md)): a
 double-click on its row puts it on the bench as an item and focuses it, the
@@ -68,6 +72,8 @@ reference, the readings and their text, and an item's live readings),
 panel and a measurement's body),
 [annotation_view/edge.rs](../../crates/sfm-explorer/src/annotation_view/edge.rs)
 (what it shows of an edge),
+[viewer_3d/edges.rs](../../crates/sfm-explorer/src/viewer_3d/edges.rs)
+(the edges the 3D view draws),
 [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
 (putting an annotation on the bench, its label, the commit and the delete),
 [bench/annotation/distance.rs](../../crates/sfm-explorer/src/bench/annotation/distance.rs)
@@ -545,7 +551,8 @@ The gestures on a distance's row follow the interaction rules of
   its finite endpoints are inside the middle half of the viewport, the orbit
   target on their centroid (`Viewer3D::frame_keeping_orientation`). A
   measurement with one finite endpoint centres it at the orbit distance the
-  view had, and one with none leaves the view where it is. The raise is a
+  view had, and one with none leaves the view where it is. An edge's vertices
+  that have a finite position are framed in the same way. The raise is a
   layout operation, so the double-click is kept for
   `SceneGraphPanel::take_annotation_open` and applied by `app.rs` once the
   dock is back in the state (`app::apply_annotation_open`). A put refused
@@ -802,9 +809,12 @@ with core's default options.
 
   A vertex with no position says so in the warning colour, in a few words (`No
   position: no patch on the left reaches the pixel`), and under it which point
-  answers without the flags (`Without the side flags: pt3d_1a2b_9, on the right`).
-  The hover text gives the whole name, the pixel and the tangent unrounded, each
-  side's position and patch, and the whole sentence of a refusal.
+  would give a position without the flags (`Without the flags: a position from
+  pt3d_1a2b_9, on the right`).
+  The hover text gives the whole name, the pixel and the tangent unrounded, the
+  whole sentence of a refusal, and two lines for each side: its position (`Left:
+  (0.2200, 0.0000, 0.0000) m`), and its patch (`From pt3d_1a2b_17, which holds the
+  pixel`).
 
   The readings are taken on the GUI thread the first time a version, or an item's
   value, is asked for, and kept on the node
@@ -865,10 +875,11 @@ under the same rules. The whole row is the target.
 A vertex whose image index is past the image set, which only a value built by
 hand holds, is drawn as `image #99` and takes no gesture.
 
-**The rows' cost.** Each row of an edge is the same height, of five lines, or six where
-any of its vertices has both sides flagged, and only the rows the panel
+**The rows' cost.** A row is as high as its own lines, four to six, so the space
+between any two rows is the same. Only the rows the panel
 shows are laid out, drawn and tested against the pointer, however many
-vertices the edge has. The rows are placed by
+vertices the edge has; a frame counts the lines of the others from their cached
+readings. The rows are placed by
 hand inside the panel's one vertical scroll area rather than with
 `ScrollArea::show_rows`, since the header scrolls with them. That needs the
 height of a row before it is drawn, which is why a name too long for the panel
@@ -1670,7 +1681,8 @@ others are clipped as any scene geometry is.
 ## Drawing edges
 
 Image Detail draws edges on the photograph it shows, on the model of the
-measurements above. The 3D view draws none. The code is
+measurements above, and the 3D view draws them in the scene (§ "Edges in the 3D
+view"). The code of Image Detail's is
 [image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs).
 
 **Which edges are drawn.** The selected edge, where its reconstruction is
@@ -1813,6 +1825,85 @@ neither builds the layer again. A frame reads the vertices of the image shown
 in place, so panning, zooming and going to another image build nothing, and
 what lies outside the panel is not painted.
 A drag changes one vertex as it is drawn, and copies nothing else.
+
+## Edges in the 3D view
+
+The 3D view draws an edge in the scene, as it draws a measurement (§ "Drawing
+measurements"). The code is
+[viewer_3d/edges.rs](../../crates/sfm-explorer/src/viewer_3d/edges.rs), and the
+arrows and surfaces at a vertex are worked out in
+[annotations/edge/shape.rs](../../crates/sfm-explorer/src/annotations/edge/shape.rs).
+
+**Which edges are drawn.** The selected edge, where its reconstruction is
+visible, and the focused edge item. A **Show all edges** checkbox in the HUD's
+Layers section, off by default and beside *Show all measurements*, draws every
+other stored edge of every visible reconstruction as well. A hidden
+reconstruction draws none of its stored edges, and the focused item is drawn
+whatever the node's eye says. The option is the 3D view's own, apart from Image
+Detail's of the same name.
+
+**The marks and the lines.** A mark at each vertex that has a finite position
+under its side flags, and a line between two vertices that follow each other in
+the edge where both have one. A vertex with none is not drawn, and the edge is
+broken there; its row in Annotation View says why it has none. The marks, the
+lines, their halo, the widths and the colours are the measurements', as in Image
+Detail. A selected vertex's mark is 1.6 times as large as the others. The edges
+are drawn under the measurements.
+
+**The arrow.** At each vertex drawn, an arrow points along the vertex's tangent, in the plane
+of the patch the position is read from. The rays of the vertex's camera through
+the pixels half a pixel after and half a pixel before the vertex along the
+tangent are met with the plane through the position, and the arrow has the
+direction from the second place to the first. So, seen from that camera, it
+covers the tangent drawn in the photograph.
+
+**The flagged sides.** For each side flagged as having a surface, a small
+translucent rectangle has one side on the arrow's line, starting at the vertex,
+and reaches out toward the flagged side. It is
+in the plane of the patch that side's own position is read from, and starts at
+that side's position. Where both sides are flagged and one surface is behind the
+other, one rectangle is therefore at the vertex and the other apart from it, on
+the other surface. The right is at a right angle to the arrow in the plane, on the
+side that a person looking from the vertex's camera sees as the driver's right.
+A flagged side with no patch in reach has no rectangle.
+
+**The plane** is the patch's own, also for a patch with a measured surface: the
+position is then on the measured surface, and the arrow and the rectangle lie as
+the patch does. Neither is drawn on a plane that the camera sees at less than 5
+degrees, the bar the bench's plane handles have
+(`bench::geometry::MIN_PLANE_ANGLE_DEG`), since there a small error in the normal
+turns the arrow by a large angle.
+
+**Their size** is in the scene, not on the screen. An arrow is as long as its
+patch's half-extent (the geometric mean of the two), and at most a twentieth of
+the distance from the vertex's camera, so a very large patch gives no very long
+arrow. A rectangle is as long as an arrow on its own patch and 0.6 of that wide.
+The arrowhead is 0.35 of the arrow. The arrow starts at the outer edge of the
+vertex's ring, and where the view is so far away that the whole arrow is inside the ring,
+neither it nor its head is drawn.
+
+**Edge vertex annotations**, a checkbox beside *Show all edges* and on by
+default, shows or hides the arrows and the rectangles, and leaves the marks and
+the lines. It covers the focused item too, unlike Image Detail's, since the 3D
+view has no handles.
+
+**Hover, click and the indicator** are the measurements'. Hovering a mark or a
+line shows the text Image Detail shows for it. A click on a stored edge's line
+selects the edge; a click on a mark selects that vertex and its image; a
+Ctrl-click clears either (G1); and a double-click on a mark enters camera view
+through the vertex's image, turned toward its pixel (G2). A click on the item's
+line asks for nothing. A mark and a line own their press (G7) and the arrows and
+the rectangles take none. The order is Image Detail's: a measurement's mark, an
+edge's mark, a measurement's line, an edge's line. When no part of the selected
+edge's marks and lines is in view, an arrow at the view's edge labelled `Edge #2`
+points toward the mean of its vertices' positions, and a click on it frames them.
+
+**The layer is built when it changes.** `EdgeLayerCache` builds the layer, and
+the instances of the overlay ribbon store with it, only when what they are drawn
+from changes: the two options, the selected edge and vertex, the focused item,
+and each drawn node's document serial, display transform and tint. The readings
+are the node's cached ones and are read only then. Orbiting, zooming and resizing
+the panel build and write nothing.
 
 ## Adding vertices
 
@@ -2024,10 +2115,11 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   a track.
 - `screenshot` accepts `annotation_view` as a `panel_name`.
 - `get_viewer_3d_display` and `set_viewer_3d_display` carry the 3D view's
-  *Show all measurements* as `show_all_measurements`, and
+  *Show all measurements* as `show_all_measurements`, *Show all edges* as
+  `show_all_edges` and *Edge vertex annotations* as
+  `show_edge_vertex_annotations`, and
   `get_image_detail_display` and `set_image_detail_display` carry Image
-  Detail's under the same name, with *Show all edges* as `show_all_edges` and
-  *Edge vertex annotations* as `show_edge_vertex_annotations`. No tool sets an
+  Detail's three under the same names. No tool sets an
   endpoint's 3D position.
 
 ## Artificial measurements
@@ -2130,7 +2222,8 @@ at-infinity case is covered by the Rust tests.
   drawn as selected on both; a vertex
   of an image past the image set taking none of them; an empty, blank, very
   long or two-line label taking one line; an edge of 600 vertices drawing only
-  the rows in view, and its last row clicked after a scroll; a row's text
+  the rows in view, and its last row clicked after a scroll; rows of five and of
+  six lines with the same space between them; a row's text
   shortened to a narrow panel; an open *Rename* field closed by the focus of
   another item of either kind; the empty state's links, the last of a long list
   clicked after a scroll, and its line for a reconstruction that stores neither
@@ -2156,6 +2249,19 @@ at-infinity case is covered by the Rust tests.
   `dock/tests.rs` covers the gestures' effect, the item staying focused after a
   double-click on its mark, and the two checkboxes in a narrow toolbar, and
   `mcp/tests/display.rs` the two fields and their Action Log rows.
+- **Edges in the 3D view** (`viewer_3d/edges/tests.rs`): the edge broken at a
+  vertex with no position; the pieces drawn with *Edge vertex annotations* on and
+  off, the rectangles under the lines; what *Show all edges* draws, on and off,
+  and what a hidden node draws; a click, a double-click and the hover on a mark
+  and on a line, a click where the edge is broken, and one where a measurement
+  and the edge are at one place; the indicator, and the framing its click asks
+  for; the display transform; and the layer built once for each change and not
+  for the camera. `annotations/edge/shape/tests.rs` covers the arrow and the
+  rectangles: each side on its own patch and on the driver's side of the arrow,
+  on a patch turned away from the camera, and under a fisheye lens; a patch
+  seen nearly edge-on, a huge patch, and a measured surface. `app/tests.rs`
+  covers the framing by a double-click on the row, and `mcp/tests/display.rs` the
+  two fields.
 - **The edge item's handles** (`image_detail/edges/tests/handles.rs`): a drag of
   a mark, inside the photograph and past its edge, and of a tip, at zoom 1 and
   under a zoom and a pan with *Edge vertex annotations* off, each one version
@@ -2478,7 +2584,8 @@ at-infinity case is covered by the Rust tests.
 - **`ui_basic`, drawing**: on the measured copy, endpoint A of the focused item
   dragged in Image Detail moves to the pixel under the release in one version,
   and Image Detail's *Show all measurements*, *Show all edges* and *Edge vertex
-  annotations* checkboxes each switch their option.
+  annotations* checkboxes each switch their option, as do *Show all edges* and *Edge vertex
+  annotations* in the 3D view's HUD.
 - **The script** (`tests/test_add_artificial_measurements.py`): every case
   with its known scale read back through the resolver, the copy without a
   unit, the recorded workspace, and a path under `test-data/` refused with
@@ -2486,5 +2593,6 @@ at-infinity case is covered by the Rust tests.
 
 ## Non-goals
 
-An endpoint's 3D position, point and texel are never set directly: they always
-follow from its image and pixel, so the 3D view draws no handle.
+The 3D position, point and texel of an endpoint or an edge's vertex are never set
+directly: they always follow from its image and pixel, so the 3D view draws no
+handle.

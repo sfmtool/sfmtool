@@ -382,7 +382,7 @@ pub(crate) fn record_image_detail_changes(
             on_off("Tracked only", now.tracked_only),
         );
     }
-    // The 3D view's HUD has a checkbox of the same name, so this one's row
+    // The 3D view's HUD has checkboxes of these three names, so a row here
     // says which view it is and folds under a run of its own.
     if was.show_all_measurements != now.show_all_measurements {
         log.record_run(
@@ -766,6 +766,18 @@ pub(crate) struct AppState {
     /// measurement item: the HUD's **Show all measurements** checkbox. Off at
     /// launch. Image Detail has its own, in [`FeatureDisplaySettings`].
     pub(crate) show_all_measurements: bool,
+
+    /// Whether the 3D view draws every stored edge of every visible
+    /// reconstruction, rather than only the selected one and the focused edge
+    /// item: the HUD's **Show all edges** checkbox. Off at launch. Image Detail
+    /// has its own, in [`FeatureDisplaySettings`].
+    pub(crate) show_all_edges: bool,
+
+    /// Whether the 3D view draws, at each vertex of a drawn edge, its tangent
+    /// as an arrow and a small surface on each flagged side: the HUD's **Edge
+    /// vertex annotations** checkbox. On at launch. Image Detail has its own,
+    /// in [`FeatureDisplaySettings`].
+    pub(crate) show_edge_vertex_annotations: bool,
 
     /// Whether each step on an annotation item is
     /// committed with it, as one version: Annotation View's **Auto-Commit**
@@ -1257,6 +1269,8 @@ impl AppState {
             show_points_at_infinity: true,
             show_target_indicator: false,
             show_all_measurements: false,
+            show_all_edges: false,
+            show_edge_vertex_annotations: true,
             annotation_auto_commit: true,
             infinity_point_px: 3.0,
             show_controls_help: true,

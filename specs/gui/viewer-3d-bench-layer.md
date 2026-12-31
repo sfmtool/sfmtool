@@ -257,9 +257,16 @@ and no depth, and a click is decided by the measurements' and the handles'
 own hit tests on the CPU and otherwise by the scene under
 them.
 
+**The edges the 3D view draws** ([`annotation-view.md`](annotation-view.md)
+§ "Edges in the 3D view") are drawn into the same layer in the same way, before the
+measurements, from a region of their own (`viewer_3d::edges::instances`): marks
+and lines as a measurement's, each arrow a segment and two barbs, and each flagged
+side's surface a parallelogram.
+
 ### The overlay ribbon store
 
-The track rays, the figure's edges and the measurements' marks and lines are
+The track rays, the figure's edges, the edges the 3D view draws and the
+measurements' marks and lines are
 held in one GPU buffer, the **overlay ribbon store**
 ([scene_renderer/overlay_ribbons.rs](../../crates/sfm-explorer/src/scene_renderer/overlay_ribbons.rs)),
 which the scene renderer owns. Each overlay figure is written by one
@@ -267,7 +274,7 @@ which the scene renderer owns. Each overlay figure is written by one
 region of the buffer:
 
 ```rust
-pub(crate) enum ProducerId { TrackRays, BenchFigure, Measurements } // the region order
+pub(crate) enum ProducerId { TrackRays, BenchFigure, Edges, Measurements } // the region order
 pub(crate) enum OverlayTarget { Scene, MeasurementLayer }
 
 impl OverlayRibbons {
@@ -287,15 +294,18 @@ built from nothing that depends on the camera
 ```rust
 #[repr(C)]
 pub(crate) struct OverlayInstance {
-    pub(crate) a: [f32; 4],     // a segment's one end; a barb's tip; a ring's or a disc's centre
-    pub(crate) b: [f32; 4],     // a segment's other end; a barb's foot
+    pub(crate) a: [f32; 4],     // a segment's one end; a barb's tip; a ring's or a disc's centre;
+                                // a parallelogram's corner
+    pub(crate) b: [f32; 4],     // a segment's other end; a barb's foot; a parallelogram's next corner
     pub(crate) color: u32,      // four bytes, R first: sRGB with straight alpha on the
                                 // scene, egui's premultiplied bytes in the measurements' layer
     pub(crate) half_width: f32, // half the stroke's width, in panel points
     pub(crate) radius: f32,     // a ring's or a disc's radius, in panel points; a barb's signed tan angle
-    pub(crate) kind: u32,       // SEGMENT, RING, DISC or BARB
+    pub(crate) kind: u32,       // SEGMENT, RING, DISC, BARB or PARALLELOGRAM
     pub(crate) flags: u32,      // HOLD or FADE, and PULL_TOWARD_EYE
-    pub(crate) inset: [f32; 2], // how far in from a and from b a segment is drawn, in panel points
+    pub(crate) inset: [f32; 2], // how far in from a and from b a segment is drawn, in panel points;
+                                // for a barb, the shortest shaft on screen it is drawn on, and 0
+    pub(crate) side: [f32; 3],  // from a to a parallelogram's corner on its other side
 }
 
 // A measurement's ring about its endpoint, which the pass turns to face the eye.
@@ -370,7 +380,15 @@ nothing:
   either end draws nothing. The side is the only thing about a barb that
   depends on the eye, so an arrowhead turned this way needs no camera in its
   instances. The kind keeps `radius`, which a segment does not use, rather than
-  widening every instance by a field of its own.
+  widening every instance by a field of its own. A barb can be hidden where its
+  shaft, from foot to tip, is shorter on screen than a number of points
+  (`OverlayInstance::hidden_under`), which an edge's arrowhead is so that it goes
+  with its shaft when both are inside the mark's ring.
+- **Parallelograms** are filled, and are the one kind with an area in the scene
+  and no size in points. Each of the instance's four vertices is one corner,
+  `a`, `b`, `a + side` and `b + side`. One with a corner behind the near plane
+  draws nothing. Its edge is anti-aliased over a pixel inside it, from the
+  derivatives of its own coordinates.
 - **Rings and discs** are one instance each. The shader projects the centre and
   expands a square of `radius + half_width` points, plus the anti-aliasing's
   point, aligned to the screen around it; the fragment shader draws the annulus
@@ -405,13 +423,13 @@ nothing:
   `draw(0..4, offset..offset + count)`, four corners of a strip per instance
   whatever its kind. The regions lie in the buffer, and are drawn, in a fixed
   order, `ProducerId`'s: the track rays and then the bench figure on the scene
-  target, and the measurements on their layer. The scene target's pass draws
+  target, and the edges and then the measurements on the measurements' layer. The scene target's pass draws
   its regions one at a time (`draw_producer`), since the figure's centre disc,
   which is not in the store, is drawn between them: the rays, then the disc,
   then the figure's segments and barbs.
 - **Order within a region.** A producer lays out its own instances with every
-  halo first, then every stroke, then every dot, so one item's halo never
-  crosses another's stroke.
+  parallelogram first, then every halo, then every stroke, then every dot, so
+  one item's halo never crosses another's stroke and no parallelogram tints one.
 
 **The producers.** Each producer writes its region when what it draws from
 changes, which is what it keys its instances on:
@@ -421,10 +439,11 @@ changes, which is what it keys its instances on:
 | Track rays | `Scene` | when its key changes: the selected point and the version that holds it (`app::selected_point_source`), whether that point is live and its node visible (`app::track_ray_source`), and the node's display transform |
 | Bench figure | `Scene` | when the figure changes: the figure itself is the key (`viewer_3d::bench_track::Figure`), handed to the upload every frame and compared with the figure last written, its centre disc's buffer included |
 | Measurements | `MeasurementLayer` | when the 3D view's layer is built again, which is when the layer's key changes: each drawn node's document serial, display transform and tint, the selected measurement and endpoint, the focused item (its node, label, `Arc` and whether its bench takes edits), *Show all measurements*, and the visible nodes (`measurement_marks::MeasurementLayerKey`, held with the layer in a `MeasurementLayerCache`) |
+| Edges | `MeasurementLayer` | when the 3D view's edge layer is built again, on a key of the same nodes with the selected edge and vertex, the focused edge item, *Show all edges* and *Edge vertex annotations* (`viewer_3d::edges::EdgeLayerCache`) |
 
-The measurements' key and the track rays' cover everything their instances are
-built from, so orbiting, zooming and resizing the panel build nothing and write
-nothing for either ([`annotation-view.md`](annotation-view.md) § "Drawing
+The measurements' key, the edges' and the track rays' cover everything their
+instances are built from, so orbiting, zooming and resizing the panel build
+nothing and write nothing for any of them ([`annotation-view.md`](annotation-view.md) § "Drawing
 measurements"). The bench figure is built every frame, since the handles read
 it ([`viewer_3d/mod.rs`](../../crates/sfm-explorer/src/viewer_3d/mod.rs)), from
 the focused item, the preview a held handle draws, the node's edited
@@ -882,11 +901,12 @@ validation error there rather than a blank pass on a real GPU. The same tests
 check that the figure's pieces are segments and two barbs at the bench's width
 in points with the `FADE` flag and no pull, that an upload of the figure last
 written writes neither its region nor its disc while a changed figure is
-written, that the measurements' upload holds the instances
-it is handed and empties its region for none, and that the camera block carries
+written, that the measurements' upload and the edges' hold the instances
+they are handed and empty their region for none, and that the camera block carries
 the projection, the pixels per point and the pull fraction the frame handed it.
-The pass contract runs the renderer's own pass over all three producers'
-regions in one store, a segment, a ring and a disc among the measurements', at
+The pass contract runs the renderer's own pass over every producer's
+region in one store, a segment, a ring and a disc among the measurements', a parallelogram among
+the edges', at
 an offset past the figure's, and a track ray to a place and one to a direction
 drawn first on the scene target; with the rays shown and with them left out. What
 the shader does with them, the depth-aware blend with and without the fade, the

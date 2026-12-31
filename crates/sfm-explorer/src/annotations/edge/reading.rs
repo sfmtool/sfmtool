@@ -13,6 +13,7 @@ use sfmtool_core::bench::EditableAnnotation;
 use sfmtool_core::reconstruction::measurement_endpoint::{
     resolve_edge_annotations, resolve_edge_vertices, EdgeSide, EdgeVertexRefusal,
     EdgeVertexResolution, EndpointPosition, EndpointRefusal, MeasurementEndpointOptions,
+    UnrestrictedResolution,
 };
 use sfmtool_core::reconstruction::EditedReconstruction;
 use sfmtool_core::{EdgeVertex, LengthUnit};
@@ -101,6 +102,14 @@ fn place_text(position: EndpointPosition, unit: Option<&str>) -> String {
     }
 }
 
+/// How many lines [`reading_lines`] gives, without writing them.
+pub(crate) fn reading_line_count(reading: &VertexReading, both: bool) -> usize {
+    match reading {
+        Ok(_) => 2 + usize::from(both),
+        Err(refusal) => 1 + usize::from(unrestricted(refusal).is_some()),
+    }
+}
+
 /// The lines a vertex's row draws of its reading: its position, or that it has
 /// none and why; the patch the position is on, with how far past that patch's
 /// edge it is where it was extrapolated, or without a position the patch that
@@ -114,7 +123,10 @@ pub(crate) fn reading_lines(node: &SceneNode, reading: &VertexReading, both: boo
         Err(refusal) => {
             let mut lines = vec![format!("No position: {}", refusal_short(refusal))];
             if let Some((point, side)) = unrestricted_pick(refusal) {
-                lines.push(format!("Without the side flags: {}, {side}", id(point)));
+                let point = id(point);
+                lines.push(format!(
+                    "Without the flags: a position from {point}, {side}"
+                ));
             }
             return lines;
         }
@@ -156,13 +168,17 @@ pub(crate) fn reading_lines(node: &SceneNode, reading: &VertexReading, both: boo
     lines
 }
 
-/// The point the endpoint rule answers with where the side flags leave no
-/// position, and where its keypoint is: `on the right`.
-fn unrestricted_pick(refusal: &EdgeVertexRefusal) -> Option<(u32, String)> {
+/// What the endpoint rule answers where the side flags leave no position.
+fn unrestricted(refusal: &EdgeVertexRefusal) -> Option<&UnrestrictedResolution> {
     let EdgeVertexRefusal::NoPatchOnFlaggedSides(refused) = refusal else {
         return None;
     };
-    let unrestricted = refused.unrestricted.as_ref().ok()?;
+    refused.unrestricted.as_ref().ok()
+}
+
+/// The point of [`unrestricted`], and where its keypoint is: `on the right`.
+fn unrestricted_pick(refusal: &EdgeVertexRefusal) -> Option<(u32, String)> {
+    let unrestricted = unrestricted(refusal)?;
     let side = unrestricted.side.map_or_else(
         || "on the edge's line".to_string(),
         |side| format!("on the {side}"),
@@ -191,9 +207,14 @@ pub(crate) fn reading_hover(node: &SceneNode, reading: &VertexReading) -> String
                 let chosen = there.chosen();
                 let past = distance::extrapolated_text(chosen)
                     .unwrap_or_else(|| "which holds the pixel".to_string());
+                let place = match chosen.position {
+                    EndpointPosition::Finite { position } => {
+                        crate::annotation_view::position_text(position, unit)
+                    }
+                    at_infinity => place_text(at_infinity, unit).replacen('D', "d", 1),
+                };
                 lines.push(format!(
-                    "{title}: {}\nfrom {}, {past}",
-                    place_text(chosen.position, unit),
+                    "{title}: {place}\nFrom {}, {past}",
                     point_id(node, chosen.point as usize),
                 ));
             }

@@ -222,7 +222,7 @@ Debug closed.
 
 | Section | Contents |
 |---------|----------|
-| **Layers** | Show Points, Show Camera Images, Show Grid, Show Points at Infinity, Target indicator ([viewport-navigation.md](viewport-navigation.md#the-target-indicator-checkbox)), Show all measurements ([annotation-view.md](annotation-view.md#drawing-measurements)) |
+| **Layers** | Show Points, Show Camera Images, Show Grid, Show Points at Infinity, Target indicator ([viewport-navigation.md](viewport-navigation.md#the-target-indicator-checkbox)), Show all measurements ([annotation-view.md](annotation-view.md#drawing-measurements)), Show all edges and Edge vertex annotations ([annotation-view.md](annotation-view.md#edges-in-the-3d-view)) |
 | **Size** | Point Size (log₂, −3…+3) + reset, Infinity Point Size (1–16 px), Length Scale (0.001–100, log) |
 | **Patches** | Patch Opacity, Patch Size, Patch Edge Cutoff, Colour Correction ([patch-rendering.md](patch-rendering.md#colour-correction)), View Direction ([patch-rendering.md](patch-rendering.md#view-direction)); drawn while some node draws patches |
 | **Camera** | Maintain Z-up ([viewport-navigation.md](viewport-navigation.md#maintain-z-up)), Field of View (10°–120°) + reset |

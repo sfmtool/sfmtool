@@ -268,10 +268,20 @@ fn the_pass_pipelines_agree_with_the_buffers_the_upload_writes() {
     r.edl_output_view = Some(output);
     r.measurement_layer_view = Some(encoded);
 
-    // All three producers' instances in the one store, the measurements
+    // A flagged side's surface, among the edges under the measurements.
+    let surface = OverlayInstance::parallelogram(
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 0.0],
+        [60, 0, 0, 90],
+        OverlayInstance::HOLD,
+    );
+
+    // Every producer's instances in the one store, the measurements
     // written first so that the later writes move their region along: each
     // pass then draws ranges of the shared buffer away from its start.
     r.upload_measurements(&device, &queue, &measurements);
+    r.upload_edges(&device, &queue, &[surface]);
     r.upload_bench_track(&device, &queue, Some(&figure));
     r.overlay_ribbons.write(
         &device,
@@ -298,9 +308,14 @@ fn the_pass_pipelines_agree_with_the_buffers_the_upload_writes() {
         .overlay_ribbons
         .draws(OverlayTarget::MeasurementLayer)
         .collect();
-    assert_eq!(layer.len(), 1);
-    assert!(layer[0].1.start > 0, "{layer:?}");
-    assert_eq!(layer[0].1.len(), measurements.len());
+    let layer: Vec<_> = layer.into_iter().map(|(p, r)| (p, r.len())).collect();
+    assert_eq!(
+        layer,
+        [
+            (ProducerId::Edges, 1),
+            (ProducerId::Measurements, measurements.len())
+        ]
+    );
 
     // With the rays, and with the preview leaving them out.
     for show_track_rays in [true, false] {

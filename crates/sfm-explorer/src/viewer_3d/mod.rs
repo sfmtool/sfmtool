@@ -17,6 +17,7 @@ mod camera;
 /// Crate-visible because the MCP surface reads and writes the fields the HUD
 /// draws, through the same list.
 pub(crate) mod display;
+pub(crate) mod edges;
 mod framing;
 mod hud;
 mod input;
@@ -510,13 +511,18 @@ pub(crate) struct Viewer3D {
     /// frame with the HUD's *Show all measurements* and built again only when
     /// what they are built from changes ([`crate::measurement_marks`]).
     pub(crate) measurements: crate::measurement_marks::MeasurementLayerCache,
-    /// A press a measurement's mark, line or the off-screen indicator holds,
+    /// The edges this view draws, brought up to date as the measurements are,
+    /// with their instances for the scene pass ([`edges`]).
+    pub(crate) edges: edges::EdgeLayerCache,
+    /// A press a mark or line of a measurement or an edge, or the off-screen
+    /// indicator, holds,
     /// from the press until the button comes up. Held here for the reason
     /// [`Self::bench_drag`] is.
     pub(crate) measurement_press: Option<crate::measurement_marks::Press>,
-    /// What the pointer is over among the measurements, for the hover text.
+    /// What the pointer is over among the measurements and the edges, for the
+    /// hover text.
     measurement_hover: Option<crate::measurement_marks::Target>,
-    /// What a click on a measurement asked of the app, drained by `dock.rs`
+    /// What a click on a measurement or an edge asked of the app, drained by `dock.rs`
     /// after the frame for the reason [`Self::bench_gesture`] is.
     pub(crate) measurement_gesture: Option<crate::measurement_marks::MeasurementGesture>,
     /// The layer the measurements' instances in the scene pass were last
@@ -717,6 +723,7 @@ impl Viewer3D {
             measurement_start: Default::default(),
             surfel_scale: Some(1.0),
             measurements: Default::default(),
+            edges: Default::default(),
             measurement_press: None,
             measurement_hover: None,
             measurement_gesture: None,
@@ -1901,8 +1908,8 @@ impl Viewer3D {
     /// ([`framing::keeping_orientation`]), with the animated transition the
     /// other target moves use. A single point keeps the orbit distance.
     ///
-    /// What a Scene tree double-click on a measurement's row does with the
-    /// measurement's finite endpoints. Returns whether a transition was
+    /// What a Scene tree double-click on an annotation's row does with the
+    /// finite positions of its vertices. Returns whether a transition was
     /// started: not for no points, and not while a camera is in hand, for
     /// the reason [`Self::move_target_to`] gives.
     pub(crate) fn frame_keeping_orientation(

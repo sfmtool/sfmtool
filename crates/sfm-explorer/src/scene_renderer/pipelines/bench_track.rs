@@ -29,9 +29,9 @@ pub(in crate::scene_renderer) const MEASUREMENT_VERTEX_ENTRY: &str = "vs_measure
 
 /// [`OverlayInstance`]'s fields as `vs_overlay` reads them, each at the
 /// offset the struct puts it at.
-const OVERLAY_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 8] = {
+const OVERLAY_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 9] = {
     use std::mem::offset_of;
-    use wgpu::VertexFormat::{Float32, Float32x2, Float32x4, Uint32};
+    use wgpu::VertexFormat::{Float32, Float32x2, Float32x3, Float32x4, Uint32};
     const fn attribute(
         format: wgpu::VertexFormat,
         offset: usize,
@@ -52,6 +52,7 @@ const OVERLAY_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 8] = {
         attribute(Uint32, offset_of!(OverlayInstance, kind), 6),
         attribute(Uint32, offset_of!(OverlayInstance, flags), 7),
         attribute(Float32x2, offset_of!(OverlayInstance, inset), 8),
+        attribute(Float32x3, offset_of!(OverlayInstance, side), 9),
     ]
 };
 
@@ -61,8 +62,8 @@ pub(in crate::scene_renderer) struct BenchTrackPipelineResources {
     /// normal, the barbs and the marks, each a segment.
     pub(crate) edge_pipeline: wgpu::RenderPipeline,
     /// The same pieces into the measurements' layer
-    /// ([`MEASUREMENT_TARGET_FORMAT`]): the drawn measurements' rings, dots and
-    /// lines, which egui composites as it composites its own painting.
+    /// ([`MEASUREMENT_TARGET_FORMAT`]): the drawn measurements' and edges'
+    /// pieces, which egui composites as it composites its own painting.
     pub(crate) measurement_pipeline: wgpu::RenderPipeline,
     /// The filled centre disc, a triangle list.
     pub(crate) disc_pipeline: wgpu::RenderPipeline,

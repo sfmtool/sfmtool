@@ -23,6 +23,7 @@ use crate::scene::ReconId;
 #[cfg(test)]
 pub(crate) mod fixture;
 pub(crate) mod reading;
+pub(crate) mod shape;
 #[cfg(test)]
 mod tests;
 
@@ -118,6 +119,39 @@ pub(crate) fn row_text(annotation: EdgeRef, row: &EdgeAnnotationRow) -> String {
         "{text}  {}",
         count_text(row.vertices.iter().map(|vertex| vertex.image))
     )
+}
+
+/// The hover text of an edge item drawn in a view: its label on the bench, its
+/// own label, and how many vertices it has in how many images.
+pub(crate) fn item_text(label: &str, item: &sfmtool_core::bench::EditableAnnotation) -> String {
+    let vertices = item.as_edge().map_or(&[][..], |edge| &edge.vertices);
+    format!(
+        "{label}  {}  {}",
+        item.label,
+        count_text(vertices.iter().map(|v| v.image))
+    )
+}
+
+/// Where the vertices of `annotation` that have a finite position are drawn, in
+/// the shared world space, as [`super::distance::world_endpoints`] gives a
+/// distance's endpoints. What a Scene tree double-click on the edge's row
+/// frames.
+pub(crate) fn world_vertices(
+    scene: &[crate::scene::SceneNode],
+    annotation: EdgeRef,
+) -> Vec<nalgebra::Point3<f64>> {
+    let Some(node) = crate::scene::node_by_id(scene, annotation.recon) else {
+        return Vec::new();
+    };
+    let readings = node.edge_readings();
+    let Some(vertices) = readings.get(annotation.index()) else {
+        return Vec::new();
+    };
+    vertices
+        .iter()
+        .filter_map(|reading| reading.as_ref().ok()?.position().finite())
+        .map(|p| node.transform().apply_to_point(&nalgebra::Point3::from(p)))
+        .collect()
 }
 
 /// Where each stored edge of `recon` goes when image `removed` is deleted:

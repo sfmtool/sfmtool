@@ -213,6 +213,17 @@ fn description(field: Field) -> &'static str {
              measurements). Off by default, when only the selected measurement and the focused \
              measurement item are drawn."
         }
+        Field::ShowAllEdges => {
+            "Draw every stored edge of every visible reconstruction (Show all edges). Off by \
+             default, when only the selected edge and the focused edge item are drawn. A vertex \
+             with no 3D position is not drawn and the edge is broken there."
+        }
+        Field::ShowEdgeVertexAnnotations => {
+            "Draw, at each vertex of a drawn edge, its tangent as an arrow and a small surface on \
+             each flagged side, on the plane of the patch that side's position is read from (Edge \
+             vertex annotations). On by default. A plane the vertex's image sees nearly edge-on \
+             has neither."
+        }
         Field::PointSizeLog2 => {
             "Point size as log2 of a multiplier on the automatic size: 0 is the automatic size, \
              1 twice it (the HUD's Points slider)."

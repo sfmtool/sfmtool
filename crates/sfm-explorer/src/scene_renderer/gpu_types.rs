@@ -144,9 +144,11 @@ pub(crate) const fn pack_rgba8(rgba: [u8; 4]) -> u32 {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct OverlayInstance {
-    /// A segment's one end; a barb's tip; a ring's or a disc's centre.
+    /// A segment's one end; a barb's tip; a ring's or a disc's centre; a
+    /// parallelogram's corner.
     pub(crate) a: [f32; 4],
-    /// A segment's other end; a barb's foot; unused by a ring or a disc.
+    /// A segment's other end; a barb's foot; the corner of a parallelogram next
+    /// to `a`; unused by a ring or a disc.
     pub(crate) b: [f32; 4],
     /// Four bytes packed by [`pack_rgba8`], as the target it is drawn into
     /// takes them. On the scene texture, an sRGB-encoded colour with straight
@@ -163,15 +165,20 @@ pub(crate) struct OverlayInstance {
     /// of its angle to the line from its foot to its tip, signed by the side
     /// it stands on ([`Self::barb`]); 0 for a segment.
     pub(crate) radius: f32,
-    /// [`Self::SEGMENT`], [`Self::RING`], [`Self::DISC`] or [`Self::BARB`].
+    /// [`Self::SEGMENT`], [`Self::RING`], [`Self::DISC`], [`Self::BARB`] or
+    /// [`Self::PARALLELOGRAM`].
     pub(crate) kind: u32,
     /// How its part behind the scene is drawn, [`Self::HOLD`] or
     /// [`Self::FADE`], with [`Self::PULL_TOWARD_EYE`] or not.
     pub(crate) flags: u32,
     /// How many panel points in from `a` and from `b` a segment starts and
-    /// stops on screen ([`Self::inset`]); `[0, 0]` for a barb, a ring or a
-    /// disc.
+    /// stops on screen ([`Self::inset`]); for a barb, how long on screen its
+    /// shaft from foot to tip must be for it to be drawn, and 0
+    /// ([`Self::hidden_under`]); `[0, 0]` for the rest.
     pub(crate) inset: [f32; 2],
+    /// From `a` to a parallelogram's corner on its other side, in world units;
+    /// zero for the rest.
+    pub(crate) side: [f32; 3],
 }
 
 impl OverlayInstance {
@@ -187,6 +194,11 @@ impl OverlayInstance {
     /// shaft, a ribbon facing the eye, whose side the shader chooses each
     /// frame ([`Self::barb`]).
     pub(crate) const BARB: u32 = 3;
+
+    /// A filled parallelogram in the scene, with the corners `a`, `b`,
+    /// `a + side` and `b + side`: the one piece with an area in the world and
+    /// not a size on screen.
+    pub(crate) const PARALLELOGRAM: u32 = 4;
 
     /// Behind the scene it is held at `BEHIND_OPACITY`, however far behind,
     /// as a measurement and a track ray are and as a highlighted surfel's
@@ -216,6 +228,7 @@ impl OverlayInstance {
             kind: Self::SEGMENT,
             flags,
             inset: [0.0; 2],
+            side: [0.0; 3],
         }
     }
 
@@ -265,6 +278,41 @@ impl OverlayInstance {
             kind: Self::BARB,
             flags,
             inset: [0.0; 2],
+            side: [0.0; 3],
+        }
+    }
+
+    /// This barb, drawn only where the line from its foot to its tip is at
+    /// least `points` long on screen: the head of an arrow whose shaft starts
+    /// at a mark's ring goes with the shaft, when from afar both fall inside
+    /// the ring.
+    pub(crate) fn hidden_under(self, points: f32) -> Self {
+        Self {
+            inset: [points, 0.0],
+            ..self
+        }
+    }
+
+    /// The filled parallelogram with the corners `a`, `b`, `a + side` and
+    /// `b + side`. `a` and `b` are places, `w = 1`. One with a corner behind
+    /// the near plane draws nothing.
+    pub(crate) fn parallelogram(
+        a: [f32; 4],
+        b: [f32; 4],
+        side: [f32; 3],
+        color: [u8; 4],
+        flags: u32,
+    ) -> Self {
+        Self {
+            a,
+            b,
+            color: pack_rgba8(color),
+            half_width: 0.0,
+            radius: 0.0,
+            kind: Self::PARALLELOGRAM,
+            flags,
+            inset: [0.0; 2],
+            side,
         }
     }
 
@@ -286,6 +334,7 @@ impl OverlayInstance {
             kind: Self::RING,
             flags,
             inset: [0.0; 2],
+            side: [0.0; 3],
         }
     }
 
@@ -300,6 +349,7 @@ impl OverlayInstance {
             kind: Self::DISC,
             flags,
             inset: [0.0; 2],
+            side: [0.0; 3],
         }
     }
 }

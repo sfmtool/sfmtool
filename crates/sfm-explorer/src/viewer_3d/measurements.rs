@@ -25,7 +25,7 @@ use crate::scene_renderer::OverlayInstance;
 use super::{Viewer3D, ViewportCamera};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// How far toward the eye a measurement's pieces are drawn, in panel points
 /// at each piece's own depth: the selected ring's radius and its halo. Why,
@@ -63,7 +63,7 @@ pub(crate) fn toward_eye_fraction(camera: &ViewportCamera, rect: Rect) -> f64 {
 
 /// How every piece of a measurement is drawn: held at `BEHIND_OPACITY` behind
 /// the scene, and pulled toward the eye.
-const FLAGS: u32 = OverlayInstance::HOLD | OverlayInstance::PULL_TOWARD_EYE;
+pub(super) const FLAGS: u32 = OverlayInstance::HOLD | OverlayInstance::PULL_TOWARD_EYE;
 
 /// The rings, dots and lines of `layer` as the scene pass draws them, in draw
 /// order, built from nothing that depends on the camera.
@@ -132,7 +132,7 @@ pub(crate) fn instances(layer: &MeasurementLayer) -> Vec<OverlayInstance> {
 }
 
 /// A finite world point as the pass takes it.
-fn homogeneous(p: &Point3<f64>) -> [f32; 4] {
+pub(super) fn homogeneous(p: &Point3<f64>) -> [f32; 4] {
     [p.x as f32, p.y as f32, p.z as f32, 1.0]
 }
 
@@ -227,11 +227,13 @@ impl Viewer3D {
         screen
     }
 
-    /// The off-screen indicator for the selected measurement, or `None` while
-    /// any part of it is in view or it has no finite endpoint.
+    /// The off-screen indicator for the selected annotation, a measurement or an
+    /// edge, or `None` while any part of it is in view or it has no finite
+    /// position.
     ///
-    /// It points toward the projection of the midpoint of the two endpoints,
-    /// or of the one finite endpoint. The direction on screen is the point's
+    /// It points toward the projection of the mean of its finite positions:
+    /// the midpoint of a measurement's two endpoints, or the one that is
+    /// finite. The direction on screen is the point's
     /// view-space `(x, -y)`: in front of the eye that is the direction of its
     /// projection from the view's centre, and behind it, where a projection
     /// lands on the opposite side, it is that projection reflected through
@@ -243,14 +245,18 @@ impl Viewer3D {
         rect: Rect,
     ) -> Option<Indicator> {
         let layer = self.measurements.layer();
-        let selected = layer.selected()?;
-        if screen
-            .of(layer, &selected.id)
-            .is_some_and(|m| m.in_view(rect))
-        {
+        let (title, in_view) = match (layer.selected(), self.edges.layer().selected()) {
+            (Some(selected), _) => {
+                let drawn = screen.of(layer, &selected.id);
+                (&selected.title, drawn.is_some_and(|m| m.in_view(rect)))
+            }
+            (None, Some(edge)) => (&edge.title, edge.in_view(&self.camera, rect)),
+            (None, None) => return None,
+        };
+        if in_view {
             return None;
         }
-        let points = selected.world_points();
+        let points = self.selected_annotation_points();
         if points.is_empty() {
             return None;
         }
@@ -260,18 +266,20 @@ impl Viewer3D {
             / points.len() as f64;
         let view = self.camera.world_to_view(&nalgebra::Point3::from(centroid));
         let toward = Vec2::new(view.x as f32, -view.y as f32);
-        let size = measurement_marks::label_size(painter, &selected.title);
-        Indicator::new(rect, toward, &selected.title, size)
+        let size = measurement_marks::label_size(painter, title);
+        Indicator::new(rect, toward, title, size)
     }
 
-    /// Follow a press over the measurements for this frame, against what the
+    /// Follow a press over the measurements and the edges for this frame, against what the
     /// last camera showed, and say whether the pointer is theirs (G7).
     ///
     /// `taken` is a press something that takes it first already holds: the
     /// bench figure's handle or the brush's stroke. A click on a mark or a line
     /// becomes the gesture the dock applies ([`Viewer3D::measurement_gesture`]);
-    /// a click on the indicator frames the selected measurement here, with
-    /// [`Viewer3D::frame_keeping_orientation`].
+    /// a click on the indicator frames the selected annotation here, with
+    /// [`Viewer3D::frame_keeping_orientation`]. The order the two kinds are
+    /// tried in is Image Detail's: a measurement's mark, an edge's mark, a
+    /// measurement's line, an edge's line.
     pub(super) fn update_measurement_press(
         &mut self,
         ui: &egui::Ui,
@@ -286,20 +294,20 @@ impl Viewer3D {
             return false;
         }
         let screen = self.measurement_screen(painter, rect);
+        let (layer, edges, camera) = (self.measurements.layer(), self.edges.layer(), &self.camera);
         let followed =
             measurement_marks::follow(&mut self.measurement_press, ui, response, |pos| {
-                screen.hit(self.measurements.layer(), pos)
+                screen
+                    .hit_mark(layer, pos)
+                    .or_else(|| edges.hit_mark(camera, rect, pos))
+                    .or_else(|| screen.hit_line(layer, pos))
+                    .or_else(|| edges.hit_line(camera, rect, pos))
             });
         if let Some((press, double)) = &followed.released {
             if !press.cancelled && !press.moved {
                 match &press.target {
                     Target::Indicator => {
-                        let points = self
-                            .measurements
-                            .layer()
-                            .selected()
-                            .map(|d| d.world_points())
-                            .unwrap_or_default();
+                        let points = self.selected_annotation_points();
                         self.frame_keeping_orientation(&points, current_time);
                     }
                     target => {
@@ -321,8 +329,8 @@ impl Viewer3D {
         followed.owns
     }
 
-    /// Draw the off-screen indicator and the hovered measurement's text over
-    /// the scene. The marks and lines are the scene pass's ([`instances`]).
+    /// Draw the off-screen indicator and the text of the hovered measurement or
+    /// edge over the scene. The marks and lines are the scene pass's ([`instances`]).
     pub(super) fn draw_measurements(
         &self,
         painter: &egui::Painter,
@@ -330,11 +338,14 @@ impl Viewer3D {
         rect: Rect,
     ) {
         let screen = self.measurement_screen(painter, rect);
-        screen.draw_indicator(painter, self.measurements.layer());
-        let text = self
-            .measurement_hover
-            .as_ref()
-            .and_then(|target| measurement_marks::hover_text(self.measurements.layer(), target));
+        match (&screen.indicator, self.edges.layer().selected()) {
+            (Some(indicator), Some(edge)) => indicator.draw(painter, edge.color),
+            _ => screen.draw_indicator(painter, self.measurements.layer()),
+        }
+        let text = self.measurement_hover.as_ref().and_then(|target| {
+            measurement_marks::hover_text(self.measurements.layer(), target)
+                .or_else(|| self.edges.layer().hover_text(target))
+        });
         if let (Some(text), Some(pos)) = (text, response.hover_pos()) {
             measurement_marks::draw_hover_text(painter, pos, text, rect);
         }

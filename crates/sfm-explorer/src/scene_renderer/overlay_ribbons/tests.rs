@@ -278,6 +278,13 @@ fn regions_are_drawn_in_the_fixed_order_whatever_order_they_were_written_in() {
     store.write(
         &device,
         &queue,
+        ProducerId::Edges,
+        OverlayTarget::Scene,
+        &instances(4, 4.0),
+    );
+    store.write(
+        &device,
+        &queue,
         ProducerId::BenchFigure,
         OverlayTarget::Scene,
         &instances(7, 1.0),
@@ -295,10 +302,11 @@ fn regions_are_drawn_in_the_fixed_order_whatever_order_they_were_written_in() {
         [
             (ProducerId::TrackRays, 0..5),
             (ProducerId::BenchFigure, 64..71),
-            (ProducerId::Measurements, 128..131),
+            (ProducerId::Edges, 128..132),
+            (ProducerId::Measurements, 192..195),
         ]
     );
-    assert_eq!(store.drawn_count(OverlayTarget::Scene), 15);
+    assert_eq!(store.drawn_count(OverlayTarget::Scene), 19);
     assert_eq!(store.draws(OverlayTarget::MeasurementLayer).count(), 0);
 
     // Each target draws only its own regions.
@@ -315,9 +323,10 @@ fn regions_are_drawn_in_the_fixed_order_whatever_order_they_were_written_in() {
         scene,
         [
             (ProducerId::TrackRays, 0..5),
-            (ProducerId::BenchFigure, 64..71)
+            (ProducerId::BenchFigure, 64..71),
+            (ProducerId::Edges, 128..132),
         ]
     );
-    assert_eq!(layer, [(ProducerId::Measurements, 128..131)]);
+    assert_eq!(layer, [(ProducerId::Measurements, 192..195)]);
     device.poll(wgpu::PollType::Poll).expect("device poll");
 }

@@ -886,7 +886,10 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
     assert_eq!(state.focused_edge_label(id), Some("edge #1"));
     assert_eq!(state.selected_edge(), Some(EdgeRef::new(id, 1)));
     assert!(state.panel_is_in_front(Tab::AnnotationView));
-    assert!(viewer.transition_end().is_none(), "an edge moved the view");
+    assert!(
+        viewer.transition_end().is_none(),
+        "no vertex has a position to frame"
+    );
 
     state.hide_panel(Tab::AnnotationView);
     state
@@ -904,6 +907,27 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
     assert!(state.action_log.entries().count() > rows);
     assert!(last.failed);
     assert_eq!(Some(last.text.clone()), state.busy_refusal(id));
+}
+
+/// A double-click on an edge's row frames its vertices that have a position in
+/// the 3D view, as a measurement's row frames its finite endpoints: centred on
+/// them, with the view's orientation kept.
+#[test]
+fn opening_an_edge_frames_its_vertices_that_have_a_position() {
+    use crate::annotations::EdgeRef;
+    let (mut state, id) = crate::annotations::edge::fixture::cliff_state();
+    let mut viewer = crate::viewer_3d::Viewer3D::new();
+    let orientation = viewer.camera.camera.orientation;
+    let edge = EdgeRef::new(id, 0);
+    super::apply_annotation_open(&mut state, &mut viewer, edge.into(), 0.0);
+    let (position, end_orientation, distance, _) = viewer.transition_end().expect("a move");
+    assert!(end_orientation.angle_to(&orientation) < 1e-12);
+    let points = crate::annotations::edge::world_vertices(&state.scene, edge);
+    assert_eq!(points.len(), 3, "of the four vertices");
+    for p in points {
+        let local = end_orientation * (p - position);
+        assert!(-local.z > 0.0 && local.xy().norm() < distance, "{local:?}");
+    }
 }
 
 /// A double-click on an edge's row raises Annotation View beside the
