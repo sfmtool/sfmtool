@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::*;
 use crate::camera::CameraModel;
 use crate::geometry::bundle_adjust::{StuckResectionEnd, DEFAULT_PROTECTED_LOSS_SCALE};
+use crate::geometry::rotation_only::test_scenes::similarity_residuals;
 use crate::progress::Event;
 
 mod consensus_start;
@@ -518,8 +519,9 @@ fn injected_mismatches_are_set_aside_and_kept_out() {
 /// A point moved 2 scene units off at the start has every observation over
 /// the guard: it is not solved, the first pass sets aside its observations
 /// and the point, and the next pass re-triangulates it from them, re-admits
-/// it, and the last solves it where its pixels put it. The consensus start, which
-/// would place it again before the first solve, is off.
+/// it, and the last solves it where its pixels put it, up to the similarity
+/// that no observation reads. The consensus start, which would place it again
+/// before the first solve, is off.
 #[test]
 fn a_misplaced_point_is_re_triangulated_and_re_admitted() {
     let victim = 10;
@@ -539,9 +541,14 @@ fn a_misplaced_point_is_re_triangulated_and_re_admitted() {
     assert!((0..s.uv.len())
         .filter(|&o| s.obs_pt[o] as usize == victim)
         .all(|o| out.inclusion.observations[o] == ObservationInclusion::Included));
-    let truth = solved_from_truth();
-    let gap = (Vector3::from(s.points[victim]) - Vector3::from(truth.points[victim])).norm();
-    assert!(gap < 0.01, "{gap}");
+    let finite = |s: &Scene| {
+        s.points[..N_FINITE]
+            .iter()
+            .map(|&x| x.into())
+            .collect::<Vec<_>>()
+    };
+    let (gaps, _) = similarity_residuals(&finite(&s), &finite(&solved_from_truth()));
+    assert!(gaps[victim] < 1e-5, "{}", gaps[victim]);
 }
 
 /// The re-triangulation moves only the set-aside points, each from its

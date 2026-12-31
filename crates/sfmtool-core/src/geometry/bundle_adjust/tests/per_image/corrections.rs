@@ -234,6 +234,7 @@ fn correction_columns_match_a_central_difference() {
                 ci_cam: &[0],
                 q: &[UnitQuaternion::identity()],
                 t: &[Vector3::zeros()],
+                pivots: &[Vector3::zeros()],
                 xp: &[point],
                 bases: &[(Vector3::zeros(), Vector3::zeros())],
                 cp_dir: &[false],

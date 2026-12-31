@@ -236,8 +236,9 @@ not a second camera model: the pixel and `∂(u, v)/∂p_cam` come from
 `project_with_jac`, which is the camera's `ray_to_pixel_with_jacobian` (with the rolling shutter, when the
 image has rates) or a central difference for a model without an analytic
 Jacobian. The pose block is that of the pose refinements' step,
-`Jπ · [−[x_cam]ₓ | I]` from `compose_pose_jacobian`, where the adjuster's step
-holds `t` and has `−[R·X]ₓ`; the translation columns are zero for a direction.
+`Jπ · [−[x_cam]ₓ | I]` from `compose_pose_jacobian`, where the adjuster turns a
+camera about [the scene's middle](bundle-adjustment.md#the-point-a-camera-turns-about)
+rather than its own centre; the translation columns are zero for a direction.
 The loss and its scaling are the adjuster's `rho` and `robust_scales`. Whether the camera sees a point
 is the rule of `pose_residual`, the one the stuck resection's keep test and
 `refine_absolute_pose` read: never for a pixel with no ray, and otherwise

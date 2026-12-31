@@ -7,6 +7,7 @@
 use nalgebra::{UnitQuaternion, Vector3, Vector6};
 
 use super::*;
+use crate::geometry::pose_refine::step_pose;
 
 /// Powers of two, so that restating a length changes no rounding. The largest
 /// put every length's entry below under an absolute floor of `1e-12`.
@@ -114,6 +115,25 @@ fn centres_that_differ_by_rounding_alone_have_no_spread() {
         .map(|i| {
             let q = UnitQuaternion::from_euler_angles(0.1 * i as f64, 0.7, -0.3 * i as f64);
             -(q.inverse() * -(q * centre))
+        })
+        .collect();
+    assert!(turned.iter().any(|c| *c != turned[0]));
+    assert_eq!(centre_spread_sq(&turned), 0.0);
+}
+
+#[test]
+fn cameras_a_solve_turns_about_one_centre_have_no_spread() {
+    let centre = Vector3::new(4.8e5, -6.0e5, 6.4e5);
+    let turned: Vec<Vector3<f64>> = (0..50)
+        .map(|i| {
+            let mut q = UnitQuaternion::from_euler_angles(0.1 * i as f64, 0.7, -0.3 * i as f64);
+            let mut t = -(q * centre);
+            for k in 0..60 {
+                let turn = 1e-3 * Vector3::new(k as f64, (i * k % 7) as f64, 3.0 - i as f64);
+                let step = Vector6::new(turn.x, turn.y, turn.z, 0.0, 0.0, 0.0);
+                (q, t) = step_pose(&q, &t, &step);
+            }
+            -(q.inverse() * t)
         })
         .collect();
     assert!(turned.iter().any(|c| *c != turned[0]));

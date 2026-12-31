@@ -514,7 +514,10 @@ proportion to those entries, or a ridge that holds back a translation `D` times
 the turn, then outweighs the residuals, and the refinement stops short of its
 optimum. The turn is about the camera centre rather than the mean of the points
 because the centre needs no choice of points: a point far behind the others, or
-a wrong match, would move the mean.
+a wrong match, would move the mean. The bundle adjustment, whose poses and
+points move together, does turn its cameras about
+[a mean of the points](bundle-adjustment.md#the-point-a-camera-turns-about),
+weighted so that a far point moves it little.
 
 An observation of a point at infinity reads the rotation alone, so a refit over
 such observations alone turns the camera and leaves its centre where it is.

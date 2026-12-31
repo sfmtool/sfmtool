@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::camera::CameraModel;
+use nalgebra::Vector6;
 
 /// The focal of the one camera a single-camera solve returns.
 fn ba_focal(out: &BundleAdjustment) -> f64 {
@@ -987,7 +988,7 @@ fn unobserved_direction_row_does_not_perturb_finite_results() {
     // The direction machinery must not leak into a finite solve. Appending a
     // marked direction row that no observation references exercises every
     // direction branch's guard — `normalized_dir` on input, the `cp_dir`
-    // lookups, the tangent bases, the frozen-translation scan — while
+    // lookups, the tangent bases, the translation-support scan — while
     // changing nothing the solve is allowed to see. Every finite result must
     // come back bit-identical.
     //
@@ -1065,7 +1066,7 @@ fn direction_observations_fixpoint() {
 #[test]
 fn perturbed_rotations_recover_against_directions() {
     // Directions-only scene: every image observes directions exclusively, so
-    // every translation is frozen. Run with the floor lifted entirely
+    // every camera centre stays where it is. Run with the floor lifted entirely
     // (`min_obs = 0`); `directions_only_scene_runs_at_default_min_obs` is the
     // same recovery at the default floor.
     let mut s = make_scene(6, 4);
@@ -1076,7 +1077,6 @@ fn perturbed_rotations_recover_against_directions() {
     let ids = add_direction_tracks(&mut s, 25, 400, 0.0);
     let mask = dir_mask(&s, &ids);
     let q_true = s.quats.clone();
-    let t0 = s.trans.clone();
     for i in 0..s.quats.len() {
         let d = Vector3::new(
             0.015 * jitter(i, 421),
@@ -1085,20 +1085,15 @@ fn perturbed_rotations_recover_against_directions() {
         );
         s.quats[i] = UnitQuaternion::from_scaled_axis(d) * s.quats[i];
     }
+    let start = centres_of(&s);
     let options = settings_at(1.0, 50.0);
-    // The frozen translation is a property of marked directions, which the
+    // The held centre is a property of marked directions, which the
     // crossing does not keep: under it a marked free point is solved in
     // inverse depth, where a translation column is `ρ·J` rather than absent.
     let out = run_masked_with(&mut s, &mask, FreePointPolicy::NO_CROSS, false, &options, 0);
-    // Translations are frozen: bit-identical pass-through.
-    for (i, (t, t_orig)) in s.trans.iter().zip(&t0).enumerate() {
-        for c in 0..3 {
-            assert_eq!(
-                t[c].to_bits(),
-                t_orig[c].to_bits(),
-                "image {i} translation moved"
-            );
-        }
+    // Nothing reads the centres, which stay where they started.
+    for (i, centre) in start.iter().enumerate() {
+        assert_centre_kept((&s.quats[i], &s.trans[i]), centre, &format!("image {i}"));
     }
     // Sub-pixel reprojection against the direction set.
     let max_res = out.residual_norms.iter().cloned().fold(0.0f64, f64::max);
@@ -1197,8 +1192,30 @@ fn directions_carry_a_scene_whose_finite_survivors_are_below_the_floor() {
     }
 }
 
+/// The camera centre of every image of `s`.
+fn centres_of(s: &Scene) -> Vec<Vector3<f64>> {
+    s.quats
+        .iter()
+        .zip(&s.trans)
+        .map(|(q, t)| camera_centre(q, t))
+        .collect()
+}
+
+/// The camera at `pose` has the centre `start`, to the rounding of the poses:
+/// a solve near the origin turns a camera whose centre nothing reads at most
+/// 60 times, and each turn rounds the centre by a few units in the last place
+/// of its distance from the origin, about 8.
+fn assert_centre_kept(
+    pose: (&UnitQuaternion<f64>, &Vector3<f64>),
+    start: &Vector3<f64>,
+    what: &str,
+) {
+    let moved = (camera_centre(pose.0, pose.1) - start).norm();
+    assert!(moved <= 1e-11, "{what}: the camera centre moved {moved:e}");
+}
+
 #[test]
-fn all_direction_image_translation_frozen_rotation_refines() {
+fn an_image_of_directions_alone_turns_about_its_own_centre() {
     let mut s = make_scene(6, 40);
     // An extra image on the arc that observes only directions.
     let extra_center = Vector3::new(8.0 * 0.5f64.sin(), 0.2, 8.0 * 0.5f64.cos());
@@ -1214,11 +1231,11 @@ fn all_direction_image_translation_frozen_rotation_refines() {
     let mask = dir_mask(&s, &ids);
     let q_true = s.quats.clone();
     // Perturb the extra image's pose; the rotation must refine back while the
-    // translation (unconstrained by directions) passes through bit-identical.
+    // centre, which directions do not read, stays where it started.
     s.quats[extra] =
         UnitQuaternion::from_scaled_axis(Vector3::new(0.01, -0.008, 0.006)) * s.quats[extra];
     s.trans[extra] += Vector3::new(0.3, -0.2, 0.1);
-    let t_frozen = s.trans[extra];
+    let start = camera_centre(&s.quats[extra], &s.trans[extra]);
     let init_ang =
         (s.quats[extra] * s.quats[0].inverse()).angle_to(&(q_true[extra] * q_true[0].inverse()));
     // Single round: no re-estimation, so the directions stay anchored by the
@@ -1234,17 +1251,10 @@ fn all_direction_image_translation_frozen_rotation_refines() {
         &options,
         12,
     );
-    for c in 0..3 {
-        assert_eq!(
-            s.trans[extra][c].to_bits(),
-            t_frozen[c].to_bits(),
-            "frozen translation moved"
-        );
-    }
-    // The solve's global rotation gauge is free (a world rotation about the
-    // origin moves every quaternion while leaving all translations and
-    // residuals unchanged), so compare the gauge-invariant relative rotation
-    // against image 0.
+    assert_centre_kept((&s.quats[extra], &s.trans[extra]), &start, "extra");
+    // The solve's global rotation gauge is free (a rotation of the world moves
+    // every pose and leaves every residual unchanged), so compare the
+    // gauge-invariant relative rotation against image 0.
     let ang =
         (s.quats[extra] * s.quats[0].inverse()).angle_to(&(q_true[extra] * q_true[0].inverse()));
     assert!(
@@ -4539,6 +4549,16 @@ fn an_unsupported_tail_that_would_fold_is_held() {
     let c = ba_bspline(&out);
     assert!(bspline_is_monotone(&c, RHO_MAX, RHO_MAX), "{c:?}");
     assert!(off_linear_continuation(&c, 4) > 0.01, "{c:?}");
+    // The guard holds the first steps only while they are long: with more
+    // damping they pass it, and the tail bends from the truth's zero towards
+    // the line. A round that ends on held steps that leave the cost level
+    // leaves the last coefficient at zero and the cost at its start, 0.370. The
+    // solve ends at one of two splines by the last bits of its start, at a last
+    // coefficient of -0.156 and a cost of 0.083 or at -0.206 and 0.067.
+    let round = &out.rounds[0];
+    assert_eq!(round.end, RoundEnd::SettledAtGuard);
+    assert!(c[5] < -0.015, "{c:?}");
+    assert!(round.cost < 0.5 * round.start_cost, "{round:?}");
     let mut s = scene;
     let on = ba_bspline(&run_bspline(&mut s, false, true, &settings()));
     assert!(
@@ -4879,17 +4899,28 @@ fn fd_poses() -> (Vec<UnitQuaternion<f64>>, Vec<Vector3<f64>>) {
     (quats, trans)
 }
 
+/// The point each camera of [`fd_poses`] turns about, in its own frame: two
+/// points off the optical axis, and the centre of the third camera.
+fn fd_pivots() -> Vec<Vector3<f64>> {
+    vec![
+        Vector3::new(0.7, -0.4, 5.0),
+        Vector3::new(-1.3, 0.9, 3.0),
+        Vector3::zeros(),
+    ]
+}
+
 /// One case of the ranged-point Jacobian check: the analytic blocks of every
 /// observation, assembled into a dense Jacobian, against a central difference
 /// of the residual vector they claim to differentiate.
 ///
 /// The parameter vector is the reduced camera system's own, `[f, k1, cx, cy, six per
 /// image]` with the point's three slots appended, and the perturbations are
-/// applied exactly as an accepted step applies them: `exp(δθ)·R`, `t + δt`, and
+/// applied exactly as an accepted step applies them: [`step_pose_about`], and
 /// `normalize(d + B(d)·δ)` for the direction the distance carries.
 fn check_ranged_jacobian(refs: &[usize], observers: &[usize], what: &str) {
     let cam = simple_pinhole(500.0);
     let (quats, trans) = fd_poses();
+    let pivots = fd_pivots();
     let n_im = quats.len();
     let d_sys = 4 + 6 * n_im;
     let mean_centre = |q: &[UnitQuaternion<f64>], t: &[Vector3<f64>]| {
@@ -4922,9 +4953,8 @@ fn check_ranged_jacobian(refs: &[usize], observers: &[usize], what: &str) {
         let mut tt = trans.clone();
         for i in 0..n_im {
             let o = 4 + 6 * i;
-            let dth = Vector3::new(delta[o], delta[o + 1], delta[o + 2]);
-            qq[i] = UnitQuaternion::from_scaled_axis(dth) * quats[i];
-            tt[i] = trans[i] + Vector3::new(delta[o + 3], delta[o + 4], delta[o + 5]);
+            let step = Vector6::from_column_slice(&delta[o..o + 6]);
+            (qq[i], tt[i]) = step_pose_about(&pivots[i], &quats[i], &trans[i], &step);
         }
         let dd = (d0 + b1 * delta[d_sys] + b2 * delta[d_sys + 1]).normalize();
         let x = mean_centre(&qq, &tt) + distance * dd;
@@ -4978,6 +5008,7 @@ fn check_ranged_jacobian(refs: &[usize], observers: &[usize], what: &str) {
         ci_cam: &vec![0; n_im],
         q: &quats,
         t: &trans,
+        pivots: &pivots,
         xp: &xp,
         bases: &[(b1, b2)],
         cp_dir: &[false],
@@ -5625,6 +5656,7 @@ fn a_far_point_from_a_wrong_depth_reaches_the_verdict_a_direction_does() {
 fn inverse_depth_jacobian_matches_a_difference_of_the_residual() {
     let cam = simple_pinhole(500.0);
     let (quats, trans) = fd_poses();
+    let pivots = fd_pivots();
     let n_im = quats.len();
     let d_sys = 4 + 6 * n_im;
     let mut anchor = Vector3::zeros();
@@ -5646,7 +5678,7 @@ fn inverse_depth_jacobian_matches_a_difference_of_the_residual() {
         let project = |q: &[UnitQuaternion<f64>], t: &[Vector3<f64>], u: &Vector3<f64>, rho| {
             (0..n_im)
                 .map(|i| {
-                    let (_, p) = inverse_depth_ray(&q[i], &t[i], u, rho, &anchor);
+                    let p = inverse_depth_ray(&q[i], &t[i], u, rho, &anchor);
                     cam.ray_to_pixel([p.x, p.y, p.z]).expect("in domain")
                 })
                 .collect::<Vec<_>>()
@@ -5661,9 +5693,8 @@ fn inverse_depth_jacobian_matches_a_difference_of_the_residual() {
             let mut tt = trans.clone();
             for i in 0..n_im {
                 let o = 4 + 6 * i;
-                let dth = Vector3::new(delta[o], delta[o + 1], delta[o + 2]);
-                qq[i] = UnitQuaternion::from_scaled_axis(dth) * quats[i];
-                tt[i] = trans[i] + Vector3::new(delta[o + 3], delta[o + 4], delta[o + 5]);
+                let step = Vector6::from_column_slice(&delta[o..o + 6]);
+                (qq[i], tt[i]) = step_pose_about(&pivots[i], &quats[i], &trans[i], &step);
             }
             let u = (u0 + b1 * delta[d_sys] + b2 * delta[d_sys + 1]).normalize();
             let rho = rho0 + delta[d_sys + 2];
@@ -5702,6 +5733,7 @@ fn inverse_depth_jacobian_matches_a_difference_of_the_residual() {
             ci_cam: &vec![0; n_im],
             q: &quats,
             t: &trans,
+            pivots: &pivots,
             xp: &[u0],
             bases: &[(b1, b2)],
             cp_dir: &[false],
@@ -5882,9 +5914,9 @@ fn held_points_keep_their_coordinates_and_their_residuals() {
 
 /// An image whose only finite evidence is one held point solves its
 /// translation; with the same landmark a direction, nothing carries a
-/// translation Jacobian and the translation is frozen to the bit.
+/// translation Jacobian and the camera keeps its centre.
 #[test]
-fn one_held_finite_point_unfreezes_a_translation() {
+fn one_held_finite_point_moves_a_camera_centre() {
     // Every track of the scene is a far-field direction except one landmark,
     // which every image sees.
     let build = || {
@@ -5914,7 +5946,7 @@ fn one_held_finite_point_unfreezes_a_translation() {
     let (mut held_scene, mask, p) = build();
     let mut cons = PointConstraints::all_free(held_scene.points.len());
     cons.hold(p);
-    let before = held_scene.trans[1];
+    let before = centres_of(&held_scene)[1];
     let out = run_constrained(
         &mut held_scene,
         Some(&mask),
@@ -5925,8 +5957,8 @@ fn one_held_finite_point_unfreezes_a_translation() {
         &settings(),
     );
     assert!(
-        held_scene.trans[1] != before,
-        "the translation stayed frozen with a held finite point in view"
+        (centres_of(&held_scene)[1] - before).norm() > 1e-3,
+        "the camera kept its centre with a held finite point in view"
     );
     let res: Vec<f64> = (0..held_scene.uv.len())
         .filter(|&k| held_scene.obs_pt[k] as usize == p && held_scene.obs_img[k] == 1)
@@ -5938,12 +5970,12 @@ fn one_held_finite_point_unfreezes_a_translation() {
     );
 
     // The control: the same landmark as a direction carries no translation
-    // Jacobian, so the image is frozen.
+    // Jacobian, so the camera keeps its centre.
     let (mut dir_scene, mut all_dirs, p) = build();
     all_dirs[p] = true;
     let mut cons = PointConstraints::all_free(dir_scene.points.len());
     cons.hold(p);
-    let before = dir_scene.trans[1];
+    let before = centres_of(&dir_scene)[1];
     run_constrained(
         &mut dir_scene,
         Some(&all_dirs),
@@ -5953,10 +5985,10 @@ fn one_held_finite_point_unfreezes_a_translation() {
         false,
         &settings(),
     );
-    assert_eq!(
-        pose_bits(&dir_scene.quats, &dir_scene.trans)[1][4..],
-        [before.x.to_bits(), before.y.to_bits(), before.z.to_bits()],
-        "an all-direction image moved its translation"
+    assert_centre_kept(
+        (&dir_scene.quats[1], &dir_scene.trans[1]),
+        &before,
+        "an all-direction image",
     );
 }
 
@@ -7128,11 +7160,11 @@ fn crossing_off_matches_its_recorded_output() {
     let res: f64 = out.residual_norms.iter().filter(|r| r.is_finite()).sum();
     let got = [points, quats, trans, res, ba_focal(&out)];
     let want = [
-        -1.954_851_053_705_078_6e3,
-        5.913_125_165_242_827,
-        -1.440_258_240_468_701_3e2,
-        5.669_449_675_149_055_4e1,
-        4.999_239_097_227_147_7e2,
+        -1.954_310_874_188_656_3e3,
+        5.915_807_506_427_151,
+        -1.440_353_166_599_755_4e2,
+        5.669_449_677_167_189e1,
+        4.999_239_100_435_084_4e2,
     ];
     for (k, (g, w)) in got.iter().zip(&want).enumerate() {
         assert!(
@@ -7924,7 +7956,9 @@ fn an_inadmissible_k1_step_is_retried_with_k1_held() {
 
 /// A round whose poses and points settle while the spline is held at its step
 /// guard is not reported as converged, and the progress stream names the held
-/// camera, both at the round and in the decision line.
+/// camera, both at the round and in the decision line. Within the round's
+/// budget, 200 iterations, 181 of 200 starts drawn as this one is settle; the
+/// others run out of iterations.
 #[test]
 fn a_round_settled_at_the_guard_is_not_converged() {
     let f = 130.0;
@@ -7933,7 +7967,7 @@ fn a_round_settled_at_the_guard_is_not_converged() {
     fold_the_rim(&mut s, |_| true, 170.0);
     perturb_scene(&mut s);
     let image_camera = vec![0u32; s.quats.len()];
-    let (out, said) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 60);
+    let (out, said) = run_at_the_guard(&mut s, std::slice::from_ref(&cam), &image_camera, 200);
     let decision = out.free_point_decision.expect("a decision");
     assert!(!decision.converged, "{decision:?}");
     assert_eq!(out.rounds.len(), 1);
@@ -8402,6 +8436,7 @@ fn principal_point_columns_match_a_central_difference_on_every_model() {
             ci_cam: &[0],
             q: &[UnitQuaternion::identity()],
             t: &[Vector3::zeros()],
+            pivots: &[Vector3::zeros()],
             xp: &[point],
             bases: &[(Vector3::zeros(), Vector3::zeros())],
             cp_dir: &[false],
@@ -8907,6 +8942,7 @@ fn check_released_lens_columns<const CAM_COLS: usize>(
         ci_cam: &ci_cam,
         q: &vec![UnitQuaternion::identity(); cams.len()],
         t: &vec![Vector3::zeros(); cams.len()],
+        pivots: &vec![Vector3::zeros(); cams.len()],
         xp: &xp,
         bases: &vec![(Vector3::zeros(), Vector3::zeros()); n_obs],
         cp_dir: &vec![false; n_obs],
@@ -9511,6 +9547,7 @@ fn two_cameras_recover_their_own_lenses_under_interleaved_held_adjustments() {
 
 mod parallel;
 mod per_image;
+mod scene_origin;
 mod scene_unit;
 mod solve;
 mod trend;

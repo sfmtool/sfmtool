@@ -542,7 +542,7 @@ def test_directions_recover_focal_on_low_parallax_scene():
     )
 
 
-def test_translation_frozen_for_direction_only_image():
+def test_direction_only_image_keeps_its_camera_centre():
     s = _scene(n_img=6, n_pt=40)
     # An extra image on the arc that observes only directions.
     c = np.array([8.0 * np.sin(0.5), 0.2, 8.0 * np.cos(0.5)])
@@ -552,20 +552,21 @@ def test_translation_frozen_for_direction_only_image():
     extra = len(s["quats"]) - 1
     mask = _add_direction_tracks(s, 15, np.random.default_rng(9))
     assert np.any(s["obs_image"] == extra)
-    # Perturb its pose: the rotation must refine back while the translation
-    # (unconstrained by directions) passes through bit-identical.
+    # Perturb its pose: the rotation must refine back while the camera centre,
+    # which directions do not read, stays where it started.
     s["quats"][extra] = _matrix_to_quat_wxyz(
         _rotvec_to_matrix(np.array([0.01, -0.008, 0.006])) @ r
     )
     s["trans"][extra] = s["trans"][extra] + np.array([0.3, -0.2, 0.1])
-    t_frozen = s["trans"][extra].copy()
+    centre = -_quat_to_matrix(s["quats"][extra]).T @ s["trans"][extra]
     r0_true = _quat_to_matrix(s["quats"][0])
-    # The frozen translation is a property of marked directions held as
+    # The held centre is a property of marked directions held as
     # directions; under the default crossing they are solved in inverse depth.
     out = _run(s, point_at_infinity=mask, free_points_cross=False)
-    npt.assert_array_equal(out["translations"][extra], t_frozen)
-    # The global rotation gauge is free (translations are invariant under a
-    # world rotation about the origin), so compare the relative rotation
+    rotation = _quat_to_matrix(out["quaternions_wxyz"][extra])
+    # To the rounding of the pose, some 1e-15 of its 8 units at each step.
+    npt.assert_allclose(-rotation.T @ out["translations"][extra], centre, atol=1e-11)
+    # The global rotation gauge is free, so compare the relative rotation
     # against image 0.
     rel_est = (
         _quat_to_matrix(out["quaternions_wxyz"][extra])
@@ -898,7 +899,9 @@ def test_opt_f_accepts_the_sfmtool_fisheye_model():
     s["cam"] = _sfmtool_fisheye_cam(f_start, _PLANTED_BSPLINE)
     s["points"] = s["points"] * (f_start / f_true)
     s["trans"] = s["trans"] * (f_start / f_true)
-    out = _run(s, opt_f=True)
+    # The default budget of 60 iterations runs out before the focal arrives
+    # from about one start in twenty of this kind.
+    out = _run(s, opt_f=True, max_iters=200)
     assert abs(_focal(out) - f_true) / f_true < 0.01, _focal(out)
     npt.assert_array_equal(
         _bspline(out),
@@ -1279,6 +1282,15 @@ def test_infinite_distance_is_reported_as_a_direction():
     assert not out["point_at_infinity"][0]
 
 
+def _in_cameras(out, p):
+    """Point ``p`` in the first camera's frame, in units of the distance from
+    the first camera to the last."""
+    rots = [_quat_to_matrix(q) for q in out["quaternions_wxyz"]]
+    centres = [-r.T @ t for r, t in zip(rots, out["translations"])]
+    baseline = np.linalg.norm(centres[-1] - centres[0])
+    return rots[0] @ (out["points"][p] - centres[0]) / baseline
+
+
 def test_crossing_promotes_a_direction_whose_rays_carry_parallax():
     # A near point handed in marked as a direction: with the crossing off the
     # mark stands for the whole solve, and with it on the solve carries the
@@ -1287,6 +1299,11 @@ def test_crossing_promotes_a_direction_whose_rays_carry_parallax():
     s = _scene(n_img=8, n_pt=40)
     mask = np.zeros(len(s["points"]), dtype=bool)
     mask[7] = True
+    given = {
+        "quaternions_wxyz": s["quats"].copy(),
+        "translations": s["trans"].copy(),
+        "points": s["points"].copy(),
+    }
 
     kept = _run(s, point_at_infinity=mask, free_points_cross=False)
     assert kept["point_at_infinity"][7]
@@ -1295,7 +1312,9 @@ def test_crossing_promotes_a_direction_whose_rays_carry_parallax():
     # The crossing is the default.
     crossed = _run(s, point_at_infinity=mask)
     assert not crossed["point_at_infinity"][7]
-    npt.assert_allclose(crossed["points"][7], s["points"][7], atol=1e-3)
+    # The place and the scale of the world are free, so the point is compared in
+    # the first camera's frame, in units of the baseline.
+    npt.assert_allclose(_in_cameras(crossed, 7), _in_cameras(given, 7), atol=1e-6)
     # One storage decision at the end of the solve, at the noise level the
     # final round's residuals of finite points measure.
     decision = crossed["free_point_decision"]
