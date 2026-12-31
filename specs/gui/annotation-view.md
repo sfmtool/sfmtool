@@ -2251,13 +2251,14 @@ at-infinity case is covered by the Rust tests.
   `mcp/tests/display.rs` the two fields and their Action Log rows.
 - **Edges in the 3D view** (`viewer_3d/edges/tests.rs`): the edge broken at a
   vertex with no position; the pieces drawn with *Edge vertex annotations* on and
-  off, the rectangles under the lines; what *Show all edges* draws, and what a
-  hidden node draws; a click, a double-click and the hover on a mark and on a
-  line, and a click where the edge is broken; the indicator, and the framing its click asks
+  off, the rectangles under the lines; what *Show all edges* draws, on and off,
+  and what a hidden node draws; a click, a double-click and the hover on a mark
+  and on a line, a click where the edge is broken, and one where a measurement
+  and the edge are at one place; the indicator, and the framing its click asks
   for; the display transform; and the layer built once for each change and not
   for the camera. `annotations/edge/shape/tests.rs` covers the arrow and the
   rectangles: each side on its own patch and on the driver's side of the arrow,
-  on a patch turned away from the camera, a patch
+  on a patch turned away from the camera, and under a fisheye lens; a patch
   seen nearly edge-on, a huge patch, and a measured surface. `app/tests.rs`
   covers the framing by a double-click on the row, and `mcp/tests/display.rs` the
   two fields.

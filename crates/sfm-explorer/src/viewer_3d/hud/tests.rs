@@ -476,9 +476,10 @@ fn widget_names(
 }
 
 /// The Layers section's checkboxes are Points, Camera Images, Grid, Points at
-/// ∞, Target indicator and the three of the drawn annotations, and there is no Patches checkbox, even with a node
-/// that draws patches: how a node draws its points is its own point style,
-/// in the Scene panel, and Points is the one master switch over them.
+/// ∞, Target indicator and the three of the drawn annotations, and there is no
+/// Patches checkbox, even with a node that draws patches: how a node draws its
+/// points is its own point style, in the Scene panel, and Points is the one
+/// master switch over them.
 #[test]
 fn the_layers_section_has_no_patches_checkbox() {
     let mut state = patch_state();

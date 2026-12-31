@@ -10,12 +10,13 @@
 use eframe::egui;
 use nalgebra::Point3;
 
-use crate::annotations::edge::fixture::cliff_state;
+use crate::annotations::distance::fixture::measured_reconstruction;
+use crate::annotations::edge::fixture::{cliff_state, edged_state};
 use crate::annotations::edge::world_vertices;
 use crate::annotations::EdgeRef;
 use crate::click::Click;
 use crate::measurement_marks::{MeasurementGesture, VertexTarget};
-use crate::scene::{ImageRef, ReconId};
+use crate::scene::{ImageRef, ReconId, SceneNode};
 use crate::scene_renderer::{pack_rgba8, OverlayInstance};
 use crate::state::AppState;
 use crate::viewer_3d::measurements::tests::{click, eye, frame, looking_from, projected};
@@ -118,6 +119,21 @@ fn the_selected_edge_and_the_item_are_drawn_whatever_the_option_says() {
     );
 }
 
+/// With *Show all edges* off, the other edges of the selected edge's own
+/// reconstruction are not drawn; with it on, they are, under the selected one.
+#[test]
+fn the_selected_edge_s_neighbours_are_drawn_only_with_show_all_edges() {
+    let (mut state, id) = edged_state();
+    let [first, second, third] = [0, 1, 2].map(|index| EdgeRef::new(id, index));
+    state.select_annotation(second);
+    let drawn = |show_all: bool| -> Vec<Option<EdgeRef>> {
+        let layer = layer(&state, show_all, true);
+        layer.drawn.iter().map(|d| d.stored).collect()
+    };
+    assert_eq!(drawn(false), [Some(second)]);
+    assert_eq!(drawn(true), [Some(first), Some(third), Some(second)]);
+}
+
 /// A mark names its vertex by its index in the edge, which is not its place
 /// among the drawn ones, and a line names the edge alone; a double-click looks
 /// through the vertex. Hovering either shows the row's text. Where the line is
@@ -174,6 +190,47 @@ fn a_click_on_an_edge_s_mark_or_line_is_the_edge_s() {
     click(&mut viewer, &ctx, &mut state, gap, 1);
     assert_eq!(viewer.measurement_gesture, None);
     assert!(viewer.pending_click.is_some(), "a click in the gap picks");
+}
+
+/// Where a measurement and an edge are at one place, a press takes a
+/// measurement's mark, then an edge's mark, then a measurement's line, then an
+/// edge's line. The measurements are a second node's, moved so that one meets
+/// the edge at its vertex 0 or on the line below it.
+#[test]
+fn a_press_takes_marks_before_lines_and_a_measurement_before_an_edge() {
+    let (mut state, id) = cliff_state();
+    let measured = measured_reconstruction(Some("m"));
+    let node = SceneNode::from_path(std::path::Path::new("measured.sfmr"), measured);
+    state.append_node(node);
+    state.show_all_edges = true;
+    state.show_all_measurements = true;
+    let (mut viewer, ctx) = looking_from(&mut state, eye(), CORNER);
+    let vertices = world_vertices(&state.scene, EdgeRef::new(id, 0));
+    let mut taken = |[x, z]: [f64; 2], at: Point3<f64>| {
+        state.scene[1].history.transform_mut().translation = nalgebra::Vector3::new(x, 0.0, z);
+        let rect = frame(&mut viewer, &ctx, &mut state, Vec::new(), CORNER).rect;
+        let at = projected(&viewer, rect, at);
+        click(&mut viewer, &ctx, &mut state, at, 1);
+        viewer.measurement_gesture.take().expect("a gesture")
+    };
+    // Its endpoint on the vertex, the two lines crossing, and its line over
+    // the vertex.
+    let on_mark = taken([vertices[0].x, 0.0], vertices[0]);
+    assert!(
+        matches!(on_mark, MeasurementGesture::SelectEndpoint(..)),
+        "{on_mark:?}"
+    );
+    let middle = nalgebra::center(&vertices[0], &vertices[1]);
+    let crossing = taken([0.0, middle.z], middle);
+    assert!(
+        matches!(crossing, MeasurementGesture::Select(..)),
+        "{crossing:?}"
+    );
+    let on_vertex = taken([0.0, 0.0], vertices[0]);
+    assert!(
+        matches!(on_vertex, MeasurementGesture::SelectVertex(..)),
+        "{on_vertex:?}"
+    );
 }
 
 /// With the selected edge out of view the indicator names it, and a click on

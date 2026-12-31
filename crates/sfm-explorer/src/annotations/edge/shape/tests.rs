@@ -169,6 +169,40 @@ fn the_arrow_projects_back_along_the_tangent_on_a_turned_patch() {
     }
 }
 
+/// Under a fisheye lens the tangent is carried by the lens's own rays: far from
+/// the image's centre, a step along the arrow is seen along the tangent, which
+/// it is not when the lens is taken for a pinhole.
+#[test]
+fn the_arrow_projects_back_along_the_tangent_under_a_fisheye_lens() {
+    use sfmtool_core::{CameraIntrinsics, CameraModel};
+    let fisheye = |recon: &mut SfmrReconstruction| {
+        let set = &mut recon.image_set;
+        let CameraIntrinsics { width, height, .. } = set.cameras[0];
+        set.cameras[0].model = CameraModel::SimpleRadialFisheye {
+            focal_length: 200.0,
+            principal_point_x: f64::from(width) / 2.0,
+            principal_point_y: f64::from(height) / 2.0,
+            radial_distortion_k1: 0.0,
+        };
+        // Turned about its own centre, so that the patch is a radian off its axis.
+        let image = &mut set.images[0];
+        let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 1.0);
+        image.quaternion_wxyz = turn * image.quaternion_wxyz;
+        image.translation_xyz = turn * image.translation_xyz;
+        let keypoint = project(recon, 0, Vector3::zeros(), 1.0);
+        let keypoints = recon.point_set.keypoints_xy.as_mut().unwrap();
+        for c in 0..2 {
+            keypoints[[0, c]] = keypoint[c];
+        }
+    };
+    let (node, xy, shape) = shape_at([0.5, 0.3], [0.6, 0.8], fisheye);
+    let [start, tip] = shape.arrow.expect("an arrow");
+    let [x, y] = project(node.recon(), 0, start.coords + (tip - start) * 0.05, 1.0);
+    let [dx, dy] = [f64::from(x - xy[0]), f64::from(y - xy[1])];
+    let (forward, across) = (dx * 0.6 + dy * 0.8, (dy * 0.6 - dx * 0.8).abs());
+    assert!(forward > 0.0 && across < 0.02 * forward, "[{dx}, {dy}]");
+}
+
 /// A patch seen at 8 degrees has an arrow, and one seen at 3 degrees has
 /// neither an arrow nor a surface.
 #[test]

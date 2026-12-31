@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the 3D view draws at an edge's vertex besides its mark: the tangent as
-//! an arrow, and a small square of surface on each flagged side, both on the
+//! an arrow, and a small rectangle of surface on each flagged side, both on the
 //! planes of the patches the vertex is read from.
 //!
 //! The tangent is a direction in the vertex's image. It is carried into the
 //! scene by the camera's own rays: the rays through the pixels just before and
 //! just after the vertex along the tangent are met with the plane, and the
 //! arrow runs from the first place toward the second. The driver's right is
-//! square to it in the plane, the right a person sees from that camera. See `specs/gui/annotation-view.md` § "Edges in the 3D view".
+//! square to it in the plane, the right a person sees from that camera. See
+//! `specs/gui/annotation-view.md` § "Edges in the 3D view".
 
 use nalgebra::{Point3, Vector3};
 use sfmtool_core::reconstruction::measurement_endpoint::{
