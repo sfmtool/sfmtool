@@ -142,8 +142,8 @@ pub use measurement::{
     delete_measurement, measurement_title, parse_stated_distance, put_measurement,
     set_measurement_endpoint, set_measurement_label, set_stated_distance, start_measurement,
     EditableDistance, EditableMeasurement, EditableMeasurementBody, EndpointPlacementRefusal,
-    MeasurementCommit, MeasurementCommitRefusal, MeasurementEndpoint, MeasurementKind,
-    MeasurementOrigin, NoSuchMeasurement, StatedDistanceRefusal,
+    MeasurementCommit, MeasurementCommitRefusal, MeasurementEndpoint, MeasurementImageDeletion,
+    MeasurementKind, MeasurementOrigin, NoSuchMeasurement, StatedDistanceRefusal,
 };
 pub use nearby::{
     camera_spread, classify_range, constellation_seeds, depth_layers, distance_range,
@@ -625,7 +625,8 @@ impl Bench {
     /// or past `image`; those keep the same `Arc`.
     ///
     /// Each measurement is put through [`EditableMeasurement::delete_image`]
-    /// the same way: an endpoint in `image` is cleared and one in a later image
+    /// the same way: an endpoint in `image` moves to another image that reads the
+    /// same place, or is cleared where there is none, one in a later image
     /// moves down by one, and **a measurement left with neither endpoint is
     /// discarded**. One with no endpoint placed to begin with, or none at or
     /// past `image`, keeps the same `Arc`.
@@ -650,11 +651,13 @@ impl Bench {
             let track = match &entry.item {
                 BenchItem::Track(track) => track,
                 BenchItem::Measurement(measurement) => {
-                    let Some((measurement, cleared)) = measurement.delete_image(image) else {
+                    let Some(deletion) = measurement.delete_image(edited, image) else {
                         next.entries.push(entry.clone());
                         continue;
                     };
-                    report.endpoints_cleared += cleared;
+                    report.endpoints_moved += deletion.endpoints_moved;
+                    report.endpoints_cleared += deletion.endpoints_cleared;
+                    let measurement = deletion.measurement;
                     if measurement.placed_endpoints() == 0 {
                         report.discarded.push(entry.label.clone());
                         continue;
@@ -766,9 +769,12 @@ pub struct ImageDeletion {
     /// and the tracks discarded.
     pub dropped: usize,
     /// Each measurement still on the bench whose endpoints changed: one was
-    /// cleared, or moved down with its image.
+    /// cleared, moved to another image, or moved down with its image.
     pub moved_measurements: Vec<ItemId>,
-    /// How many measurement endpoints were in the deleted image, over the
+    /// How many measurement endpoints in the deleted image moved to another one
+    /// that reads the same place.
+    pub endpoints_moved: usize,
+    /// How many measurement endpoints in the deleted image were cleared, over the
     /// measurements kept and the measurements discarded.
     pub endpoints_cleared: usize,
     /// Each annotation still on the bench whose vertices changed, one of them
@@ -782,7 +788,7 @@ pub struct ImageDeletion {
     /// annotations kept and the annotations discarded.
     pub vertices_dropped: usize,
     /// The labels of the items discarded because every observation, endpoint
-    /// or vertex they had was in the deleted image and none of the vertices
+    /// or vertex they had was in the deleted image and no endpoint or vertex
     /// moved to another, in bench order.
     pub discarded: Vec<String>,
 }

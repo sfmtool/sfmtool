@@ -134,7 +134,9 @@ pub struct ImageDeletion {
     pub dropped: usize,
     /// Measurements still on the bench whose endpoints changed.
     pub moved_measurements: Vec<ItemId>,
-    /// Measurement endpoints that were in the deleted image, over every
+    /// Measurement endpoints in the deleted image that moved to another one.
+    pub endpoints_moved: usize,
+    /// Measurement endpoints in the deleted image that were cleared, over every
     /// measurement.
     pub endpoints_cleared: usize,
     /// Annotations still on the bench whose vertices changed, with where each
@@ -282,8 +284,9 @@ track goes through `EditableTrack::delete_image`
 drops its observations in `image` and moves those in later images down by one,
 and each measurement through `EditableMeasurement::delete_image`
 ([editable-measurement.md](editable-measurement.md) § "When an image is
-deleted"), which clears an endpoint in `image` and moves one in a later image
-down by one. **A measurement left with neither endpoint is discarded** for the
+deleted"), which moves an endpoint in `image` to another image that sees the same
+place, or clears it where there is none, and moves one in a later image down by
+one. **A measurement left with neither endpoint is discarded** for the
 reason a track left with no observation is, and one with no endpoint placed to
 begin with is left alone. Each annotation goes through
 `EditableAnnotation::delete_image`
@@ -312,7 +315,7 @@ vertices are all in earlier images) is the same `Arc` in both benches, and every
 its `ItemId`. The report carries, per track it renumbered, where each
 observation went, so a caller holding observation indexes can follow them; how
 many observations were dropped; the measurements whose endpoints changed and how
-many endpoints were cleared; the annotations whose vertices changed, where each
+many endpoints moved to another image and how many were cleared; the annotations whose vertices changed, where each
 vertex is now, and how many moved to another image and how many were removed;
 and the labels it discarded. `changed()` is false when no item reached the
 deleted image or any after it.
@@ -397,7 +400,7 @@ changing nothing.
 [bench/tests/measurement.rs](../../../crates/sfmtool-core/src/bench/tests/measurement.rs)
 covers the measurement item on the bench: its label and the collision suffix,
 `Bench::measurement` and the item's kind, and `Bench::delete_image` on it (an
-endpoint cleared, one moved down, an item left with none discarded, an item
+endpoint moved to another image, one cleared, one moved down, an item left with none discarded, an item
 the delete does not reach keeping its `Arc`).
 [bench/tests/annotation.rs](../../../crates/sfmtool-core/src/bench/tests/annotation.rs)
 covers the annotation item on the bench: its label and the collision suffix,

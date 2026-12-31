@@ -1045,5 +1045,6 @@ fn the_gathered_observations_resolve_as_the_resolver_does() {
 mod continued;
 mod edge_vertex;
 mod extrapolate;
+mod moved_endpoint;
 mod moved_vertex;
 mod surface;

@@ -306,9 +306,10 @@ class TestSfmrReconstructionMeasurements:
         assert verify_sfmr(out) == (True, [])
         _assert_measurements_equal(read_sfmr(out)["annotations"], expected)
 
-        # Subset with zero surviving measurements drops the section to None.
+        # Subset with zero surviving measurements drops the section to None: no
+        # endpoint's place is seen in these two images.
         no_m = with_m.subset_by_image_indices(
-            np.array([1, 4], dtype=np.uint32), drop_orphaned_points=True
+            np.array([15, 16], dtype=np.uint32), drop_orphaned_points=True
         )
         assert no_m.annotation_distance_count == 0
         assert no_m.annotations is None

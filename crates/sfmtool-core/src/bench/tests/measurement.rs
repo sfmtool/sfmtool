@@ -192,7 +192,7 @@ fn deleting_an_image_clears_its_endpoints_and_moves_later_ones_down() {
     // down to 4.
     assert_eq!(images_of(&next, "distance #0"), [Some(0), None]);
     assert_eq!(images_of(&next, "distance #2"), [Some(4), Some(4)]);
-    assert_eq!(report.endpoints_cleared, 1);
+    assert_eq!((report.endpoints_moved, report.endpoints_cleared), (0, 1));
     assert_eq!(report.moved_measurements.len(), 2);
     assert!(report.discarded.is_empty());
     assert!(report.changed());
@@ -202,6 +202,54 @@ fn deleting_an_image_clears_its_endpoints_and_moves_later_ones_down() {
         next.measurement("distance #0").unwrap().origin,
         bench.measurement("distance #0").unwrap().origin
     );
+}
+
+/// An endpoint in the deleted image that another image shows moves there, as the
+/// stored distance's does, and one that none shows is cleared, its item staying
+/// with the other.
+#[test]
+fn deleting_an_image_moves_an_endpoint_that_another_image_reads() {
+    use crate::reconstruction::measurement_endpoint::tests::{pixel_of_texel, pt, scene};
+
+    // Images 0 and 1 see both points, and no patch reaches the corner.
+    let mut recon = scene(&[pt(0.0, 0.0, 0.0, 0.2), pt(1.5, 0.0, 0.0, 0.2)]);
+    let [a, b] = [0, 1].map(|p| pixel_of_texel(&recon, p, 0, 0.5, -0.25));
+    let end = |xy: [f64; 2]| {
+        Some(crate::DistanceEndpoint {
+            image: 0,
+            xy: xy.map(|c| c as f32),
+        })
+    };
+    let corner = end([5.0, 5.0]);
+    let rows = [
+        ("both", [end(a), end(b)]),
+        ("one", [end(b), corner]),
+        ("none", [corner, None]),
+    ]
+    .map(|(label, endpoints)| crate::DistanceAnnotationRow {
+        endpoints,
+        distance: Some(2.5),
+        unit: LengthUnit::Inch,
+        label: label.into(),
+    });
+    recon.image_set.annotations.distance = Some(DistanceAnnotationsData::from_rows(&rows));
+    let value = EditedReconstruction::new(Arc::new(recon));
+    let bench = put_rows(&value, &[0, 1, 2]);
+    let (next, report) = bench.delete_image(&value, 0);
+
+    let (stored, stored_report) = value
+        .base
+        .subset_by_image_indices_with_report(&[1, 2], true)
+        .unwrap();
+    assert_eq!(stored_report.distances.rows, [Some(0), None, None]);
+    let stored = EditedReconstruction::new(Arc::new(stored));
+    let both = next.measurement("distance #0").unwrap();
+    assert_eq!(both.body, item_of(&stored, 0).body);
+    assert_eq!(images_of(&next, "distance #0"), [Some(0), Some(0)]);
+    assert_eq!(images_of(&next, "distance #1"), [Some(0), None]);
+    assert_eq!(report.discarded, ["distance #2"]);
+    assert_eq!((report.endpoints_moved, report.endpoints_cleared), (3, 2));
+    assert_eq!(report.moved_measurements.len(), 2);
 }
 
 #[test]

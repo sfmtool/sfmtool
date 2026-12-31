@@ -50,7 +50,8 @@ flagged sides (step 9,
 [gui/annotation-view.md § "Edges in the 3D view"](../gui/annotation-view.md#edges-in-the-3d-view)).
 A vertex in an image that a command drops moves to a kept image that sees the same
 place, and is dropped where there is none (step 10,
-[core/reconstruction/measurement-endpoint.md § "Moving an edge's vertex to another image"](../core/reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)).
+[core/reconstruction/measurement-endpoint.md § "Moving an edge's vertex to another image"](../core/reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)),
+and a distance's endpoint moves by the same search.
 Nothing else here is built: no tangent is offered from a neighbour in another image.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
@@ -1658,7 +1659,8 @@ tangent carried into that image (below).
 
 - **An image is dropped** (`SfmrReconstruction::subset_by_image_indices`,
   which the viewer's image delete, `sfm xform`'s image-range filter and the
-  range options of other commands use). *The measurement rule today:* a
+  range options of other commands use). *The measurement rule when this was
+  written*, changed since (§ "[What step 10 took](#what-step-10-took)"): a
   stored distance row is kept where every endpoint it has placed is in a
   kept image, with the images' new indexes, and a row with an endpoint in a
   dropped image is dropped whole; an absent endpoint drops no row
@@ -1742,9 +1744,9 @@ tangent carried into that image (below).
   `get_distance_endpoint_views` and by Python's
   `SfmrReconstruction.measurement_endpoint_views`, and the step the popup
   then makes is `set_measurement_endpoint`, which sets the image and the
-  pixel and nothing else. No command that drops an image calls it: a
-  stored measurement with an endpoint in a dropped image is dropped whole,
-  and a measurement item's endpoint is cleared, as above.
+  pixel and nothing else. When this was written no command that drops an image
+  called it, and a stored measurement with an endpoint in a dropped image was
+  dropped whole, as above.
 
   **What the switch needs that this code does not give** was this draft's
   proposal, written before step 10. § "[What step 10 took](#what-step-10-took)"
@@ -1841,8 +1843,8 @@ tangent carried into that image (below).
     ([STANDARDS.md § "Long-running functions take a Progress"](../STANDARDS.md#long-running-functions-take-a-progress)).
   - *A stored measurement's endpoint.* The maintainer's sentence is about an
     edge's vertex. A stored measurement with an endpoint in a dropped image
-    is dropped whole today, and this draft proposes no change to that.
-    Whether it should be switched in the same way is noted as a question.
+    was dropped whole when this was written. Since 2026-12-31 its endpoint is moved
+    in the same way (§ "[What step 10 took](#what-step-10-took)").
 
   **How far the switch reached before steps 6 to 8.** A view exists only for
   a vertex whose own pixel resolves, and § 8 expects a vertex on an edge to
@@ -1971,8 +1973,35 @@ there: "Let's keep it strict for now, and see how it fares".
 - *The report.* `sfm xform`'s image filters, the viewer's Action Log row and the
   MCP tool's report say how many vertices moved, how many were dropped and how
   many edges went whole, and nothing where there are none.
-- *A distance* keeps its rule: a stored one with an endpoint in a dropped image
-  is dropped whole, and an item's endpoint is cleared.
+- *A distance* kept its rule in step 10: a stored one with an endpoint in a dropped
+  image was dropped whole, and an item's endpoint cleared. That has changed since, as
+  follows.
+
+**Decided by the maintainer on 2026-12-31:** "fix up the distance end points for
+dropping an image too." An endpoint in a dropped image moves to a kept image that
+reads the same place
+([core/reconstruction/measurement-endpoint.md § "Moving a distance's endpoint to another image"](../core/reconstruction/measurement-endpoint.md#moving-a-distances-endpoint-to-another-image)).
+Settled when it was built, each the maintainer's to change:
+
+- *One rule and one search* for an endpoint and a vertex: the same place within a
+  hundredth of a patch's width, whichever point it is read from, the smallest viewing
+  angle first and ties by image index, read in the reconstruction before the drop.
+  An endpoint has no tangent, flags or sides, so nothing of those applies.
+- *A distance is dropped whole* when an endpoint in a dropped image has no such view or
+  read no position, since one end alone is no distance. Otherwise the other endpoint
+  stays where it is, or moves by itself. An endpoint not placed drops nothing.
+- *The stated length, the unit, the label and the order* stay.
+- *An endpoint a square holds* goes to a view where one holds it before a view where
+  none does, so that a command that reads no extrapolated endpoint still reads it.
+  This is a preference: with no such view the endpoint moves all the same.
+- *A distance on the bench* gets the same search. Where an endpoint has no other image
+  it is cleared and the item stays with its other one, as before, and as an edge's item
+  stays with one vertex; the item is discarded when neither endpoint is left. Undo
+  restores it. A selected endpoint stays selected when it moves, and no endpoint is
+  selected when its item is discarded.
+- *The report* counts the endpoints moved and the distances dropped, in a line of its
+  own before the edges' line. An endpoint that could have moved, of a distance dropped
+  for its other one, is not counted.
 
 **Found while building it:** the flags are exchanged only between a camera and a
 mirrored one, whose pixels are of opposite handedness, such as one with a
@@ -1988,7 +2017,7 @@ and not by assuming the cameras are alike.
 `--include-by-distribution`; the viewer's image delete, from its menus, and the
 MCP tool `delete_camera_image`. The range and list options of `sfm
 to-colmap-bin` and `sfm to-nerfstudio`, and `sfm panorama`, use it too, and
-their outputs hold no edges, so they say nothing. *Sort Images by Name* uses it
+their outputs hold no annotations, so they say nothing. *Sort Images by Name* uses it
 and drops no image. No command drops images from a `.sfmr` by another path. `sfm
 merge`, which leaves out an edge's vertices with an image it does not take, `sfm
 undistort`, which writes new images, and `sfm densify`, which leaves the edges
@@ -3475,9 +3504,8 @@ proposes none. That is the one part of question 12 still open.
    step 10 and open to change (§ "[What step 10 took](#what-step-10-took)"): what is
    dropped is the vertex, and an edge left with fewer than two goes whole; which view is
    taken, with one flag and with both; how the tangent is carried and the flags
-   tested; an item on the bench; and what the command reports. Open: whether a
-   stored measurement's endpoint in a dropped image should be
-   switched too. Its row is dropped whole, and an item's endpoint is cleared.
+   tested; an item on the bench; and what the command reports. A
+   stored measurement's endpoint in a dropped image moves too, decided on 2026-12-31.
 
    Also open here: `sfm merge`'s rule for the same edge in two inputs, and
    the commands that write new images, which have to map each tangent.

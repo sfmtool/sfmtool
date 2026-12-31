@@ -11,7 +11,9 @@ use std::sync::Arc;
 use sfmtool_core::bench::{BenchItem, EditableMeasurement, EditableMeasurementBody, ItemKind};
 use sfmtool_core::LengthUnit;
 
-use crate::annotations::distance::fixture::{measured_reconstruction, measured_state};
+use crate::annotations::distance::fixture::{
+    bare_in_image_1_state, measured_reconstruction, measured_state,
+};
 use crate::annotations::distance::{DistanceRef, EndpointSide};
 use crate::bench::annotation::AnnotationItem;
 use crate::bench::ViewOnlyStep;
@@ -227,10 +229,10 @@ fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
 
 /// Deleting an image that drops an earlier measurement moves the origin with
 /// the rows, and the bench's endpoints in later images move down with it; an
-/// endpoint in the deleted image is cleared.
+/// endpoint in the deleted image that no other image reads is cleared.
 #[test]
 fn the_origin_and_the_endpoints_follow_an_image_delete() {
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     // Row 2 is in image 0 alone; row 4 has endpoint A in image 1.
     state
         .put_annotation_on_bench(DistanceRef::new(id, 2))
@@ -406,7 +408,7 @@ fn an_item_endpoint_click_selects_its_image_and_the_endpoint() {
 /// it down again; the same across an image delete that drops rows.
 #[test]
 fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
-    let (mut state, id) = measured_state(Some("m"));
+    let (mut state, id) = bare_in_image_1_state();
     state.select_annotation(DistanceRef::new(id, 2));
     state.delete_annotation(DistanceRef::new(id, 1)).unwrap();
     assert_eq!(state.selected_distance(), Some(DistanceRef::new(id, 1)));

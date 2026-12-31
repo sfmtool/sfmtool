@@ -39,8 +39,9 @@
 //!
 //! [`resolve_edge_vertex`] reads the vertex of an edge, which says on which
 //! sides of the edge there is a surface: the same rule, run on the observations
-//! of one side at a time. [`move_edge_vertices`] moves a vertex to another image
-//! that sees the same place, for a command that drops the vertex's own.
+//! of one side at a time. [`move_edge_vertices`] moves a vertex, and
+//! [`move_measurement_endpoints`] an endpoint, to another image that sees the
+//! same place, for a command that drops the image it is in.
 //!
 //! `specs/core/reconstruction/measurement-endpoint.md` is the design.
 
@@ -65,7 +66,7 @@ pub use edge_vertex::{
     resolve_edge_annotations, resolve_edge_vertex, resolve_edge_vertices, EdgeSide,
     EdgeVertexRefusal, EdgeVertexResolution, NoPatchOnFlaggedSides, UnrestrictedResolution,
 };
-pub use moved_vertex::move_edge_vertices;
+pub use moved_vertex::{move_edge_vertices, move_measurement_endpoints};
 
 use continued_surface::{continue_surface, least_past_border, Photograph};
 

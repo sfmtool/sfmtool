@@ -1,10 +1,11 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! An edge's vertex moved to another image that sees the same place, for a
-//! command that drops the image the vertex is in
+//! An edge's vertex, or a distance's endpoint, moved to another image that sees
+//! the same place, for a command that drops the image it is in
 //! (`specs/core/reconstruction/measurement-endpoint.md` § "Moving an edge's
-//! vertex to another image").
+//! vertex to another image" and § "Moving a distance's endpoint to another
+//! image").
 
 use nalgebra::{Point3, Vector3};
 
@@ -17,11 +18,11 @@ use crate::{EdgeVertex, RotQuaternion};
 
 use super::edge_vertex::resolve_vertex_among;
 use super::{
-    meet_plane, observations_by_image, texel_sighting, EdgeSide, EndpointCandidate,
+    meet_plane, observations_by_image, resolve_among, texel_sighting, EdgeSide, EndpointCandidate,
     EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
 };
 
-/// How far apart the places a vertex reads before and after a move may be and
+/// How far apart the places a vertex or an endpoint reads before and after a move may be and
 /// still be one place, in widths of the patch it is read from before: a quarter
 /// of a texel at the patch resolution 24. It is how closely another point the
 /// position is then read from has to agree. Read from the same point, the places
@@ -87,61 +88,148 @@ pub fn move_edge_vertices(
     kept: &[bool],
     options: &MeasurementEndpointOptions,
 ) -> Vec<Option<EdgeVertex>> {
+    move_each(
+        edited,
+        vertices,
+        |v| v.image,
+        kept,
+        |vertex, search| moved_vertex(vertex, search, options),
+    )
+}
+
+/// Move each endpoint of a distance, an image and a pixel, whose image is not
+/// kept to a kept image that reads the same place: entry `i` is `endpoints[i]`
+/// itself where `kept[endpoints[i].0]` is `true`, the moved endpoint where
+/// another image was found, its pixel one the file's `float32` holds, and `None`
+/// where there is none. An image past the end of `kept` is not kept. The images
+/// are named by their indexes in `edited` throughout.
+///
+/// It is [`move_edge_vertices`]' search, with an endpoint read as
+/// [`resolve_measurement_endpoint`](super::resolve_measurement_endpoint) reads
+/// it. A view where no square is extended to the pixel is taken before any where
+/// one is, whatever the angles, for an endpoint that a square holds: a reader
+/// that extends none
+/// ([`MeasurementEndpointOptions::max_past_border_patch_widths`] `0`) could read
+/// it before, and can after.
+///
+/// ```
+/// use std::sync::Arc;
+/// use sfmtool_core::reconstruction::measurement_endpoint::{
+///     move_measurement_endpoints, MeasurementEndpointOptions,
+/// };
+/// use sfmtool_core::reconstruction::EditedReconstruction;
+/// use sfmtool_core::SfmrReconstruction;
+///
+/// // The demo reconstruction stores no patch frames, so no endpoint has a position.
+/// let edited = EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)));
+/// let mut kept = vec![true; edited.image_count()];
+/// kept[1] = false;
+/// let (staying, leaving) = ((0, [960.0, 540.0]), (1, [960.0, 540.0]));
+/// let options = MeasurementEndpointOptions::default();
+/// let moved = move_measurement_endpoints(&edited, &[staying, leaving], &kept, &options);
+/// assert_eq!(moved, [Some(staying), None]);
+/// ```
+pub fn move_measurement_endpoints(
+    edited: &EditedReconstruction,
+    endpoints: &[(u32, [f64; 2])],
+    kept: &[bool],
+    options: &MeasurementEndpointOptions,
+) -> Vec<Option<(u32, [f64; 2])>> {
+    move_each(
+        edited,
+        endpoints,
+        |e| e.0,
+        kept,
+        |endpoint, search| moved_endpoint(endpoint, search, options),
+    )
+}
+
+/// What the search for one vertex or endpoint reads.
+struct Search<'a> {
+    edited: &'a EditedReconstruction,
+    /// By image index; an image past the end is not kept.
+    kept: &'a [bool],
+    /// [`observations_by_image`].
+    by_image: Vec<Vec<(u32, usize)>>,
+}
+
+impl Search<'_> {
+    /// The observations in `image`.
+    fn observed(&self, image: u32) -> &[(u32, usize)] {
+        self.by_image
+            .get(image as usize)
+            .map_or(&[][..], Vec::as_slice)
+    }
+}
+
+/// Whether `kept` holds `true` for `image`.
+fn is_kept(kept: &[bool], image: u32) -> bool {
+    kept.get(image as usize) == Some(&true)
+}
+
+/// Each of `items` as it is where its image is kept, and otherwise as `moved`
+/// gives it.
+fn move_each<T: Copy + Send + Sync>(
+    edited: &EditedReconstruction,
+    items: &[T],
+    image: impl Fn(&T) -> u32 + Sync,
+    kept: &[bool],
+    moved: impl Fn(&T, &Search<'_>) -> Option<T> + Sync,
+) -> Vec<Option<T>> {
     use rayon::prelude::*;
 
-    let is_kept = |image: u32| kept.get(image as usize) == Some(&true);
-    if vertices.iter().all(|v| is_kept(v.image)) {
-        return vertices.iter().copied().map(Some).collect();
+    let stays = |item: &T| is_kept(kept, image(item));
+    if items.iter().all(stays) || !edited.has_patch_frames() {
+        return items.iter().map(|i| stays(i).then_some(*i)).collect();
     }
-    if !edited.has_patch_frames() {
-        return vertices
-            .iter()
-            .map(|v| is_kept(v.image).then_some(*v))
-            .collect();
-    }
-    let by_image = observations_by_image(edited, None);
-    vertices
+    let search = Search {
+        edited,
+        kept,
+        by_image: observations_by_image(edited, None),
+    };
+    items
         .par_iter()
-        .map(|vertex| {
-            if is_kept(vertex.image) {
-                Some(*vertex)
+        .map(|item| {
+            if stays(item) {
+                Some(*item)
             } else {
-                moved_vertex(edited, vertex, &is_kept, &by_image, options)
+                moved(item, &search)
             }
         })
         .collect()
 }
 
-/// `vertex` in the best image `is_kept` accepts, or `None` where there is none.
-fn moved_vertex(
-    edited: &EditedReconstruction,
-    vertex: &EdgeVertex,
-    is_kept: &impl Fn(u32) -> bool,
-    by_image: &[Vec<(u32, usize)>],
-    options: &MeasurementEndpointOptions,
-) -> Option<EdgeVertex> {
-    let read = |v: &EdgeVertex| {
-        let observed = by_image
-            .get(v.image as usize)
-            .map_or(&[][..], Vec::as_slice);
-        resolve_vertex_among(edited, v, options, observed).ok()
-    };
-    let before = read(vertex)?;
-    let from = before.chosen();
-    let view = edited.point(from.point)?;
-    let patch = view.patch_frame()?;
-    let carrier = PlaneCarrier::new(edited, vertex, &view, &patch, from)?;
+/// A vertex or an endpoint put in one view.
+struct Tried<T> {
+    moved: T,
+    /// Where it reads there.
+    after: EndpointCandidate,
+    /// Whether it is taken before every one of which this is `false`.
+    preferred: bool,
+}
 
+/// The best of the views of the place `from` reads, a texel of `patch`, the
+/// patch of the point `view`: the other observations of the point in kept
+/// images, the smallest viewing angle first and then the lowest image index.
+/// `put` puts the vertex or endpoint in one, or gives `None` where it reads no
+/// position there. One that reads another place is passed over.
+fn best_view<T>(
+    search: &Search<'_>,
+    from: &EndpointCandidate,
+    view: &PointView<'_>,
+    patch: &OrientedPatch,
+    put: impl Fn(u32, &TexelSighting) -> Option<Tried<T>>,
+) -> Option<T> {
     let texel = from.extrapolated_from.and_then(ExtrapolatedFrom::texel);
     let mut views: Vec<(f64, u32, TexelSighting)> = view
         .observations()
         .iter()
         .enumerate()
-        .filter(|(k, obs)| *k != from.observation && is_kept(obs.image_index))
+        .filter(|(k, obs)| *k != from.observation && is_kept(search.kept, obs.image_index))
         .filter_map(|(k, obs)| {
             let image = obs.image_index;
-            let sighting =
-                texel_sighting(edited, &view, &patch, k, image, from.patch_coords, texel)?;
+            let coords = from.patch_coords;
+            let sighting = texel_sighting(search.edited, view, patch, k, image, coords, texel)?;
             let angle = viewing_angle(&sighting.square, &sighting.cam_from_world)
                 .map_or(f64::INFINITY, |a| a.angle_deg);
             Some((angle, image, sighting))
@@ -149,26 +237,75 @@ fn moved_vertex(
         .collect();
     // Stable, so two observations of the point in one image stay in track order.
     views.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut with_one_side = None;
+    let mut otherwise = None;
     for (_, image, sighting) in &views {
-        let intrinsics = edited.base.image_set.image_intrinsics(*image as usize);
-        let Some(moved) = carrier.carry(vertex, *image, sighting, &intrinsics) else {
+        let Some(tried) = put(*image, sighting) else {
             continue;
         };
-        let Some(after) = read(&moved) else { continue };
-        if !same_place(from, after.chosen(), &patch) {
+        if !same_place(from, &tried.after, patch) {
             continue;
         }
-        // Every flagged side has a position, as the one side of one flag has.
-        if EdgeSide::BOTH
-            .iter()
-            .all(|&s| after.side(s).is_none_or(Result::is_ok))
-        {
-            return Some(moved);
+        if tried.preferred {
+            return Some(tried.moved);
         }
-        with_one_side.get_or_insert(moved);
+        otherwise.get_or_insert(tried.moved);
     }
-    with_one_side
+    otherwise
+}
+
+/// `endpoint` in the best kept image, or `None` where there is none.
+fn moved_endpoint(
+    &(image, pixel): &(u32, [f64; 2]),
+    search: &Search<'_>,
+    options: &MeasurementEndpointOptions,
+) -> Option<(u32, [f64; 2])> {
+    let edited = search.edited;
+    let read = |image: u32, pixel: [f64; 2]| {
+        resolve_among(edited, image, pixel, options, search.observed(image)).ok()
+    };
+    let before = read(image, pixel)?;
+    let from = before.chosen();
+    let view = edited.point(from.point)?;
+    let patch = view.patch_frame()?;
+    best_view(search, from, &view, &patch, |image, sighting| {
+        // The pixel the file will hold.
+        let pixel = sighting.pixel.map(|c| f64::from(c as f32));
+        let after = read(image, pixel)?.chosen().clone();
+        Some(Tried {
+            moved: (image, pixel),
+            preferred: from.is_extrapolated() || !after.is_extrapolated(),
+            after,
+        })
+    })
+}
+
+/// `vertex` in the best kept image, or `None` where there is none.
+fn moved_vertex(
+    vertex: &EdgeVertex,
+    search: &Search<'_>,
+    options: &MeasurementEndpointOptions,
+) -> Option<EdgeVertex> {
+    let edited = search.edited;
+    let read =
+        |v: &EdgeVertex| resolve_vertex_among(edited, v, options, search.observed(v.image)).ok();
+    let before = read(vertex)?;
+    let from = before.chosen();
+    let view = edited.point(from.point)?;
+    let patch = view.patch_frame()?;
+    let carrier = PlaneCarrier::new(edited, vertex, &view, &patch, from)?;
+    best_view(search, from, &view, &patch, |image, sighting| {
+        let intrinsics = edited.base.image_set.image_intrinsics(image as usize);
+        let moved = carrier.carry(vertex, image, sighting, &intrinsics)?;
+        let after = read(&moved)?;
+        Some(Tried {
+            moved,
+            // Every flagged side has a position, as the one side of one flag has.
+            preferred: EdgeSide::BOTH
+                .iter()
+                .all(|&s| after.side(s).is_none_or(Result::is_ok)),
+            after: after.chosen().clone(),
+        })
+    })
 }
 
 /// Whether two readings are of one place: within [`SAME_PLACE_PATCH_WIDTHS`] of

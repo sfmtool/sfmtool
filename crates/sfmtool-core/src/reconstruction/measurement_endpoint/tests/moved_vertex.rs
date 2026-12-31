@@ -42,8 +42,8 @@ fn two_sides(images: &[usize]) -> Vec<Pt> {
         .into()
 }
 
-struct Rig {
-    recon: SfmrReconstruction,
+pub(super) struct Rig {
+    pub(super) recon: SfmrReconstruction,
 }
 
 impl Rig {
@@ -76,11 +76,11 @@ impl Rig {
     }
 
     /// Three pinhole images at these angles, not rolled.
-    fn level(points: &[Pt], angles: [f64; IMAGES]) -> Self {
+    pub(super) fn level(points: &[Pt], angles: [f64; IMAGES]) -> Self {
         Self::new(points, angles.map(|angle| (angle, 0.0, plain())))
     }
 
-    fn pixel(&self, i: usize, xyz: Vector3<f64>, w: f64) -> [f64; 2] {
+    pub(super) fn pixel(&self, i: usize, xyz: Vector3<f64>, w: f64) -> [f64; 2] {
         let image = &self.recon.image_set.images[i];
         let local = image.quaternion_wxyz * xyz + image.translation_xyz * w;
         let (x, y) = self.recon.image_set.cameras[i]
@@ -143,13 +143,13 @@ impl Rig {
             .collect();
         recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&rows));
         let (subset, report) = recon
-            .subset_by_image_indices_with_edge_report(keep, true)
+            .subset_by_image_indices_with_report(keep, true)
             .unwrap();
         let kept = subset.annotations().edge.as_ref();
         let kept = kept.map_or_else(Vec::new, |e| {
             e.rows().into_iter().map(|row| row.vertices).collect()
         });
-        (kept, report, subset)
+        (kept, report.edges, subset)
     }
 
     /// `vertex` on the subset that keeps `keep`, or `None` where it was

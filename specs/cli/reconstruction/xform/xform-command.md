@@ -152,6 +152,14 @@ dropped whole:
   Edges: 2 of 8 vertices moved to other images, 3 dropped, 1 of 3 edges dropped
 ```
 
+A stored distance follows them too: an endpoint in a removed image moves to a kept
+image that sees the same place, with the stated length and the label unchanged, and
+where one has none the distance is dropped whole. This line comes before the edges':
+
+```
+  Distances: 2 endpoints moved to other images, 1 of 3 distances dropped
+```
+
 The other image filters below do the same.
 
 ```bash

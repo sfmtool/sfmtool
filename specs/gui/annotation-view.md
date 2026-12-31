@@ -421,7 +421,8 @@ annotation item or else of the selected annotation, and
 [bench.md](bench.md) § "The selected vertex" says what keeps, moves and clears it.
 
 **The selection follows the version.** Measurements are never renumbered by a
-point edit. Deleting an image drops the measurements with an endpoint in it and
+point edit. Deleting an image moves each endpoint in it to another image that sees
+the same place, drops the measurements with an endpoint that has none, and
 renumbers the rows after them, as `SfmrReconstruction::subset_by_image_indices`
 does, and deleting a measurement drops its row and renumbers the rows after
 it; the selection moves with its measurement, or is cleared where its
@@ -2187,7 +2188,9 @@ at-infinity case is covered by the Rust tests.
   nothing else and clears the selected vertex; selecting an endpoint selects its image
   with a reveal of its pixel and keeps the selected point, and another image
   clears it; deleting an image moves the selection with its measurement or
-  clears it; undo and redo keep or clear it as § "The selection" says.
+  clears it; undo and redo keep or clear it as § "The selection" says. An endpoint
+  that the delete moves to another image stays selected
+  (`bench/annotation/selected_vertex/tests.rs`).
 - **An extrapolated endpoint** (`annotation_view/tests.rs`,
   `scene_graph/tests.rs`, `measurement_scale_prompt/tests.rs`,
   `mcp/tests/annotations/distance.rs`): its block, its row's hover text, the

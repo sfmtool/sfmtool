@@ -173,7 +173,7 @@ impl Version {
 /// stored annotations ([`AnnotationMap`]).
 ///
 /// Few edits renumber rows: deleting an image drops the measurements with an
-/// endpoint in it and the edges left with too few vertices, and deleting an
+/// endpoint in it that no other image reads and the edges left with too few vertices, and deleting an
 /// annotation drops one row. Every other step leaves every
 /// row where it was, which is the identity, the empty map. A commit that
 /// appends a row is the identity too: no row moves, and the appended row

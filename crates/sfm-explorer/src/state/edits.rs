@@ -439,45 +439,36 @@ fn release_clause(cameras: &[sfmtool_core::CameraAdjustment]) -> String {
         .collect()
 }
 
-/// What deleting an image did to the edges, stored and on the bench, and to the
-/// rest of the bench, as clauses the delete's own sentence ends with: empty when
-/// no edge vertex, bench observation or measurement endpoint was in the image,
-/// since moving the later ones down by one is bookkeeping a reader need not be
-/// told. `stored` is what core's `EdgeSubsetReport::text` gives.
-fn image_deletion_text(stored: Option<String>, deletion: &ImageDeletion) -> String {
+/// What deleting an image did to the distances and the edges, stored and on the
+/// bench, and to the rest of the bench, as clauses the delete's own sentence ends
+/// with: empty when no edge vertex, bench observation or measurement endpoint was
+/// in the image, since moving the later ones down by one is bookkeeping a reader
+/// need not be told. `distances` and `edges` are what core's
+/// `DistanceSubsetReport::text` and `EdgeSubsetReport::text` give.
+fn image_deletion_text(
+    distances: Option<String>,
+    edges: Option<String>,
+    deletion: &ImageDeletion,
+) -> String {
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
     let mut clauses = Vec::new();
-    let mut on_bench = Vec::new();
-    if deletion.vertices_moved > 0 {
-        let to = plural(
-            deletion.vertices_moved,
-            " to another image",
-            " to other images",
-        );
-        on_bench.push((deletion.vertices_moved, "moved", to));
-    }
-    if deletion.vertices_dropped > 0 {
-        on_bench.push((deletion.vertices_dropped, "removed", ""));
-    }
-    // The stored edges' clause says what the numbers count, where there is one.
-    let after_stored = stored.is_some();
-    clauses.extend(stored);
-    if !on_bench.is_empty() {
-        let counts: Vec<String> = on_bench
-            .iter()
-            .enumerate()
-            .map(|(i, &(n, done, to))| match (after_stored, i) {
-                (false, 0) => format!("{n} {} {done}{to}", plural(n, "vertex", "vertices")),
-                _ => format!("{n} {done}"),
-            })
-            .collect();
-        let of = if after_stored {
-            "on the bench"
-        } else {
-            "edges on the bench"
-        };
-        clauses.push(format!("{of}: {}", counts.join(", ")));
-    }
+    // Bench endpoints that were cleared are said below, with the observations.
+    clauses.extend(distances.iter().cloned());
+    clauses.extend(on_bench_text(
+        distances.is_some(),
+        "distances",
+        ["endpoint", "endpoints"],
+        deletion.endpoints_moved,
+        0,
+    ));
+    clauses.extend(edges.iter().cloned());
+    clauses.extend(on_bench_text(
+        edges.is_some(),
+        "edges",
+        ["vertex", "vertices"],
+        deletion.vertices_moved,
+        deletion.vertices_dropped,
+    ));
 
     let mut others = Vec::new();
     if deletion.dropped > 0 {
@@ -514,6 +505,39 @@ fn image_deletion_text(stored: Option<String>, deletion: &ImageDeletion) -> Stri
         clauses.push(others.join(" and "));
     }
     clauses.iter().map(|clause| format!("; {clause}")).collect()
+}
+
+/// What deleting an image did to one kind of annotation on the bench, or `None`
+/// where it did nothing to one: how many of its `[one, many]` parts moved to
+/// another image and how many were removed. `after_stored` is whether the clause
+/// of that kind's stored annotations comes before it, which then says what the
+/// numbers count.
+fn on_bench_text(
+    after_stored: bool,
+    kind: &str,
+    [one, many]: [&str; 2],
+    moved: usize,
+    removed: usize,
+) -> Option<String> {
+    let to = match moved {
+        1 => " to another image",
+        _ => " to other images",
+    };
+    let counts: Vec<String> = [(moved, "moved", to), (removed, "removed", "")]
+        .into_iter()
+        .filter(|&(n, _, _)| n > 0)
+        .enumerate()
+        .map(|(i, (n, done, to))| match (after_stored, i) {
+            (false, 0) => format!("{n} {} {done}{to}", if n == 1 { one } else { many }),
+            _ => format!("{n} {done}"),
+        })
+        .collect();
+    let of = if after_stored {
+        "on the bench".to_string()
+    } else {
+        format!("{kind} on the bench")
+    };
+    (!counts.is_empty()).then(|| format!("{of}: {}", counts.join(", ")))
 }
 
 /// How many rules [`direction_rule`] names.
@@ -1295,15 +1319,12 @@ impl AppState {
         let keep: Vec<u32> = (0..source.image_count() as u32)
             .filter(|&i| i != removed)
             .collect();
-        // The measurements move with the image set, which the selected one
-        // follows below.
-        let measurement_rows =
-            crate::annotations::distance::distance_rows_after_deleting_image(source, removed);
-        // So do the stored edges, and the selected one follows its row.
-        let (subset, edge_report) = {
+        // The stored distances and edges move with the image set, and the
+        // selected one follows its row below.
+        let (subset, report) = {
             let _phase = collector.phase("subset");
             source
-                .subset_by_image_indices_with_edge_report(&keep, true)
+                .subset_by_image_indices_with_report(&keep, true)
                 .map_err(|e| format!("Cannot delete that image: {e}"))?
         };
 
@@ -1327,14 +1348,14 @@ impl AppState {
         steps.push(PointMap::Rows(subset_map));
         let map = PointMap::Chain(steps);
 
-        let edge_rows = edge_report.edge_rows();
-        let edge_text = edge_report.text(source);
+        let edge_rows = report.edges.edge_rows();
+        let (distance_text, edge_text) = (report.distances.text(source), report.edges.text(source));
 
         // The bench's observations name images by the same indexes, so they
         // move down with the image set: the observations in the deleted image are
-        // dropped, and a track left with none is discarded. An edge's vertex in
-        // it moves to another image, read in the value the stored edges were, so
-        // that an item and the row it came from stay alike.
+        // dropped, and a track left with none is discarded. A distance's endpoint
+        // and an edge's vertex in it move to another image, read in the value the
+        // stored ones were, so that an item and the row it came from stay alike.
         let current_bench = node.history.current_bench();
         let (bench, deletion) = match materialised {
             Some(value) => {
@@ -1352,7 +1373,7 @@ impl AppState {
         let label = node.label.clone();
         let text = format!(
             "Deleted image {name} from {label}{}",
-            image_deletion_text(edge_text, &deletion)
+            image_deletion_text(distance_text, edge_text, &deletion)
         );
         // Read before the new base is installed, so the photograph on screen
         // can be found again in it. Deleting the selected image itself leaves
@@ -1361,7 +1382,7 @@ impl AppState {
         let vertex = self.held_vertex();
         let vertex_change = if vertex.as_ref().is_some_and(|v| v.recon() == image.recon) {
             VertexMove::ImageDeleted {
-                edges: &edge_report,
+                edges: &report.edges,
                 bench: &deletion,
             }
         } else {
@@ -1378,7 +1399,7 @@ impl AppState {
                 crate::document::StoredRowMaps {
                     measurements: crate::document::MeasurementMap::of(
                         sfmtool_core::bench::MeasurementKind::Distance,
-                        measurement_rows.clone(),
+                        report.distances.rows.clone(),
                     ),
                     annotations: crate::document::AnnotationMap::of(
                         sfmtool_core::bench::AnnotationKind::Edge,

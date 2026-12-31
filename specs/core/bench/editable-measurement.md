@@ -93,7 +93,11 @@ impl EditableMeasurement {
     pub fn kind(&self) -> MeasurementKind;
     pub fn as_distance(&self) -> Option<&EditableDistance>;
     pub fn with_origin(&self, version: u64, index: u32) -> Self;
-    pub fn delete_image(&self, image: u32) -> Option<(EditableMeasurement, usize)>;
+    pub fn delete_image(
+        &self,
+        edited: &EditedReconstruction, // before the delete
+        image: u32,
+    ) -> Option<MeasurementImageDeletion>;
     pub fn renumber_images(&self, new_indexes: &[u32]) -> Option<EditableMeasurement>;
     pub fn placed_endpoints(&self) -> usize;
 }
@@ -399,13 +403,22 @@ so its commit appends the measurement back.
 
 Deleting an image from the reconstruction moves every later image down by one,
 and an endpoint names its image by index. `EditableMeasurement::delete_image`
-is the item as it reads after the delete: an endpoint in the deleted image is
-cleared, and one in a later image moves down by one. It returns `None` when no
+is the item as it reads after the delete. It takes the reconstruction as it was
+before, in which an endpoint in the deleted image is looked for in the other images
+([measurement-endpoint.md § "Moving a distance's endpoint to another image"](../reconstruction/measurement-endpoint.md#moving-a-distances-endpoint-to-another-image)).
+The endpoint moves to the one it is found in, at the pixel the stored distance
+gets, and is cleared where there is none, and one in a later image moves down by
+one. The stated distance, its unit and the label stay. It returns `None` when no
 endpoint is in the deleted image or after it, so the caller keeps the same
-`Arc`, and otherwise the item and how many endpoints it cleared. The origin is
+`Arc`, and otherwise a `MeasurementImageDeletion`: the item, how many endpoints moved
+and how many were cleared. The origin is
 left alone: it names a row at a version, and the caller follows it through the
 delete's own row map. `Bench::delete_image` discards an item left with no
 endpoint ([bench.md](bench.md) § "Deleting an image").
+
+A stored distance is dropped with an endpoint that has no other image, and an item is
+not: it keeps its other endpoint, as an item may have one endpoint placed, and the
+person places the second again.
 
 ## When the images are put in another order
 
@@ -464,8 +477,8 @@ default label, the next free default label for a second one, the
 absent and appending a row, an image past the image set and a pixel outside
 the image refused in the commit's sentence), the default label skipping the
 labels stored rows and bench items hold, the kind's names, deleting
-an image (an endpoint cleared, one moved down, an item left with none
-discarded, an item the delete does not reach keeping its `Arc` and every item
+an image (an endpoint moved to another image as the stored distance's is, one
+cleared, one moved down, an item left with none discarded, an item the delete does not reach keeping its `Arc` and every item
 its ID), the commit (a replaced row and the rows around it, an appended row, a
 first row of a kind, the no-effect case, each refusal with the preconditions
 giving the same sentence, a re-seated item committing to no effect), the

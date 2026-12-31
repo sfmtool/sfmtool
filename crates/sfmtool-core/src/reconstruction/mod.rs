@@ -38,7 +38,7 @@ pub use bundle_adjust::{
     CameraAdjustment,
 };
 
-pub use edit::EdgeSubsetReport;
+pub use edit::{AnnotationSubsetReport, DistanceSubsetReport, EdgeSubsetReport};
 pub use patch_surfaces::DroppedSurfaces;
 
 pub use move_camera::{move_camera, MoveCameraError, MoveCameraReport, ReprojectionSample};

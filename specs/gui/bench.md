@@ -617,7 +617,11 @@ So the bench goes through core's `Bench::delete_image`
 - the selected observations of the focused item follow their observations to
   their new indexes, and one in the deleted image is deselected
   (§ "The selected observations");
-- a measurement item's endpoint in the deleted image is cleared, one in a later
+- a measurement item's endpoint in the deleted image moves to another image that
+  sees the same place, as a stored distance's does, and is cleared where there is
+  none
+  ([`../core/bench/editable-measurement.md`](../core/bench/editable-measurement.md)
+  § "When an image is deleted"), one in a later
   image moves down by one, and an item left with neither endpoint is discarded
   as a track with no observation left is; a measurement item's origin is
   followed through the delete's measurement row map (§ "Measurement items");
@@ -639,11 +643,15 @@ says what it did to the bench when any bench observation was in the image:
 `Deleted image IMG_0007.jpg from run_a; dropped 3 bench observations in it and
 discarded IMG_0007@142,198, which had no other observations`, and names the
 measurement endpoints it cleared the same way (`cleared 1 bench measurement
-endpoint in it`). The edge vertices come first, after those of the stored edges:
+endpoint in it`). What moved comes first, after what moved of the stored annotations
+of the same kind, the distances before the edges: `Deleted image IMG_0007.jpg from
+run_a; distances: 3 endpoints moved to other images, 1 of 5 distances dropped; on the
+bench: 2 moved`, or, where no stored distance has an endpoint in the image, `;
+distances on the bench: 2 endpoints moved to other images`. The edges read
 `Deleted image IMG_0007.jpg from run_a; edges: 3 of 4 vertices moved to other
 images, 1 dropped; on the bench: 3 moved, 1 removed`, or, where no stored edge has
 a vertex in the image, `; edges on the bench: 3 vertices moved to other images, 1
-removed`. One vertex is `moved to another image`. A delete
+removed`. One endpoint or vertex is `moved to another image`. A delete
 that reaches no bench observation, endpoint or vertex says nothing about the
 bench, and a delete no item reaches an image at or after leaves the bench the
 same `Arc`.
@@ -1094,7 +1102,7 @@ stored annotation the focused item came from selects the item's vertex at that
 index.
 
 **It stays on its vertex.** A distance's endpoint keeps its index through
-whatever changes the distance, a commit and its undo included. An edge's index
+whatever changes the distance, a commit, a move to another image and its undo included. An edge's index
 follows the vertex, of a stored edge as of an item, or the selection is cleared:
 
 - **a step on the item**: a vertex added before it and one removed before it
@@ -1123,7 +1131,9 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
   vertex that moved to another image stays selected, also through an undo of the
   delete where it removed no other vertex, and one that was removed is
   deselected. An item the delete discards passes the selection to the stored edge
-  it came from only where the two hold the same vertices, as above. An image sort
+  it came from only where the two hold the same vertices, as above. A distance's
+  endpoint keeps its index too, moved or not, and is deselected where the item it is
+  of is discarded or the stored distance dropped. An image sort
   keeps it, since the vertices keep their order;
 - **another image selected**, another annotation selected or focused,
   `clear_selection` and closing the node clear it, for both kinds. A Ctrl-click
@@ -1795,7 +1805,7 @@ read from. The viewer follows it with `History::follow_measurement`, a walk of
 the version graph over each step's measurement row map, as it follows a track's
 origin over the point maps ([`document-model.md`](document-model.md)). Two
 edits renumber rows and push a map: deleting an image drops the measurements
-with an endpoint in it, and deleting a measurement drops one row. An origin
+with an endpoint in it that no other image sees, and deleting a measurement drops one row. An origin
 whose row was dropped resolves to none, and the item's commit then appends.
 
 **The commit** (`AppState::commit_bench_annotation`) writes the focused item,
@@ -2770,7 +2780,7 @@ headless, over the measurement fixture of
 measurement items: a put and a second put of the same row, the selection a
 focused measurement keeps and the one that unfocuses it, each panel's label
 naming its own kind, the origin following a measurement delete and an image
-delete with their undo and redo, the endpoints following an image delete, a
+delete with their undo and redo, the endpoints cleared by an image delete, a
 commit that replaces its row sharing the base and its undo, a commit that
 appends, one that changes nothing, the refusals and the view-only bench, and
 setting the label and the stated distance: one step each with its label, its
@@ -2839,7 +2849,8 @@ redo, with Auto-Commit ticked and clear, a jump over several versions, an image
 delete and its undo, and what clears it; and for both kinds a stored annotation's
 vertex selected with no item, the vertex going to the item and back, a stored
 edge's vertex through an undo and an image delete, and a distance item's endpoint
-kept through its commit and the undo of it; and that no move of the cursor
+kept through its commit and the undo of it, followed to another photograph by an
+image delete, and deselected where the delete discards the item; and that no move of the cursor
 selects another vertex: the undo and redo of a commit of several steps, of a step
 auto-committed over earlier ones and of a commit that carries a reversal, the redo
 of a discard, and an undo that leaves two equal vertices or one in another

@@ -180,9 +180,9 @@ fn the_row_map_of_a_delete_follows_the_subset() {
             .filter(|&i| i != removed)
             .collect();
         let (_, report) = recon
-            .subset_by_image_indices_with_edge_report(&keep, true)
+            .subset_by_image_indices_with_report(&keep, true)
             .unwrap();
-        report.edge_rows()
+        report.edges.edge_rows()
     };
     let mut recon = edged_reconstruction();
     assert_eq!(rows_after_deleting(&recon, 1), [Some(0), None, Some(1)]);

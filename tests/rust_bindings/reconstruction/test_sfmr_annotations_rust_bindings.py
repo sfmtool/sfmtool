@@ -254,8 +254,11 @@ def test_the_edge_report_of_an_image_subset(seoul_bull_ground_truth_sfmr):
     recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     keep = np.array([7, 5, 0], dtype=np.uint32)
     counts = ("vertices_moved", "vertices_dropped", "edges_dropped")
-    subset, report = recon.subset_by_image_indices_with_edge_report(keep)
-    assert report == dict.fromkeys(counts, 0) | {"text": None}
+    subset, report = recon.subset_by_image_indices_with_report(keep)
+    assert report == {
+        "distances": {"endpoints_moved": 0, "distances_dropped": 0, "text": None},
+        "edges": dict.fromkeys(counts, 0) | {"text": None},
+    }
     assert subset.image_count == 3
 
     # The vertex in image 3 is on a patch that one of the three images sees, and
@@ -270,11 +273,37 @@ def test_the_edge_report_of_an_image_subset(seoul_bull_ground_truth_sfmr):
         (corner, (0, 1, 0, "edges: 1 of 5 vertices dropped"), 4),
     ]:
         with_edges = recon.clone_with_changes(annotations={"edge": edges})
-        subset, report = with_edges.subset_by_image_indices_with_edge_report(keep)
-        assert report == dict(zip((*counts, "text"), expected))
+        subset, report = with_edges.subset_by_image_indices_with_report(keep)
+        assert report["edges"] == dict(zip((*counts, "text"), expected))
         assert subset.edge_vertex_count == left
     with pytest.raises(ValueError):
-        recon.subset_by_image_indices_with_edge_report(np.array([99], dtype=np.uint32))
+        recon.subset_by_image_indices_with_report(np.array([99], dtype=np.uint32))
+
+
+def test_the_distance_report_of_an_image_subset(seoul_bull_ground_truth_sfmr):
+    """The first distance's endpoint in image 3 is on a patch that one of the
+    three images sees, and the second's is in the corner, on none."""
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    x, y = _sample_edges()["vertices_xy"][1]
+    distances = {
+        "distances": np.array([2.5, 1.0], dtype=np.float32),
+        "units": np.array([0, 0], dtype=np.uint8),
+        "image_indexes": np.array([[3, 0], [0, 3]], dtype=np.uint32),
+        "endpoints_xy": np.array(
+            [[[x, y], [50, 60]], [[70, 80], [2, 2]]], dtype=np.float32
+        ),
+        "labels": ["ear to ear", "paw"],
+    }
+    subset, report = recon.clone_with_changes(
+        annotations={"distance": distances}
+    ).subset_by_image_indices_with_report(np.array([7, 5, 0], dtype=np.uint32))
+    assert report["distances"] == {
+        "endpoints_moved": 1,
+        "distances_dropped": 1,
+        "text": "distances: 1 endpoint moved to another image, 1 of 2 distances dropped",
+    }
+    assert report["edges"]["text"] is None
+    assert subset.annotations["distance"]["labels"] == ["ear to ear"]
 
 
 def test_the_annotations_getter_gives_the_dict_form(seoul_bull_ground_truth_sfmr):
