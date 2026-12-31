@@ -158,7 +158,10 @@ endpoint in a dropped image is dropped whole: its endpoints are not moved.
 `subset_by_image_indices_with_edge_report` also returns an `EdgeSubsetReport`:
 the vertices moved, the vertices the result no longer holds, those of the edges
 dropped whole included, the edges dropped whole, and per edge where each vertex
-is now, which SfM Explorer follows its selection by. It is a second function
+is now, which SfM Explorer follows its selection by. `text` says the counts in the
+words `sfm xform` and SfM Explorer both use: *edges: 3 of 4 vertices moved to
+other images, 1 dropped, 1 of 2 edges dropped*, each part only where its count is
+not zero. It is a second function
 because the first has more than sixty call sites, nearly all of which hold no
 edges or drop no image. A moved vertex of an edge dropped whole counts as dropped.
 Where no vertex is in a dropped image nothing is searched or copied. Where one is,
@@ -171,7 +174,10 @@ pub struct EdgeSubsetReport {
     pub edges_dropped: usize,
     pub vertex_places: Vec<Option<Vec<Option<usize>>>>,
 }
-impl EdgeSubsetReport { pub fn edge_rows(&self) -> Vec<Option<u32>>; }
+impl EdgeSubsetReport {
+    pub fn edge_rows(&self) -> Vec<Option<u32>>;
+    pub fn text(&self, before: &SfmrReconstruction) -> Option<String>; // None: nothing to say
+}
 impl SfmrReconstruction {
     pub fn subset_by_image_indices_with_edge_report(
         &self, image_indices: &[u32], drop_orphaned_points: bool,
@@ -217,7 +223,7 @@ unknown kind or an unknown column raises `ValueError`, a missing column
 - `SfmrReconstruction.subset_by_image_indices_with_edge_report(image_indices,
   drop_orphaned_points=False)` is `subset_by_image_indices` and a dict of the
   counts `vertices_moved`, `vertices_dropped` and `edges_dropped`, all `0` for a
-  reconstruction with no edges.
+  reconstruction with no edges, and `text`, the sentence above or `None`.
 - `sfmtool.analysis.merge_edge_annotations(reconstructions, image_mapping)`
   merges the edges of several reconstructions onto one list of images, and
   returns a dict with the merged edges under `edge`, the value of that kind's key

@@ -296,7 +296,7 @@ fn deleting_an_image_drops_its_edge_vertices_and_says_so() {
     state.delete_image(ImageRef::new(id, 1)).expect("an image");
     let text = &newest(&state).text;
     assert!(
-        text.contains("; dropped 3 of 5 edge vertices and 1 of 2 edges"),
+        text.contains("; edges: 3 of 5 vertices dropped, 1 of 2 edges dropped ("),
         "{text}"
     );
     let rows = state.scene[0]

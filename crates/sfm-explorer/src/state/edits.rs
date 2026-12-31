@@ -36,7 +36,6 @@ use sfmtool_core::reconstruction::triangulation::{
     retriangulate_points, PointVerdict, RetriangulateOptions, RetriangulateReport,
     RetriangulateWhich,
 };
-use sfmtool_core::reconstruction::EdgeSubsetReport;
 use sfmtool_core::workspace::cache::{ReadViews, WorkspaceCache, WorkspaceCacheError};
 use sfmtool_core::{EditedReconstruction, RowMap, SfmrReconstruction};
 
@@ -440,86 +439,76 @@ fn release_clause(cameras: &[sfmtool_core::CameraAdjustment]) -> String {
         .collect()
 }
 
-/// What deleting an image did to the bench, as a clause the delete's own
-/// sentence ends with: empty when no bench observation, measurement endpoint
-/// or edge vertex was in the image, since
-/// moving the later ones down by one is bookkeeping a reader need not be told.
-fn bench_deletion_text(deletion: &ImageDeletion) -> String {
+/// What deleting an image did to the edges, stored and on the bench, and to the
+/// rest of the bench, as clauses the delete's own sentence ends with: empty when
+/// no edge vertex, bench observation or measurement endpoint was in the image,
+/// since moving the later ones down by one is bookkeeping a reader need not be
+/// told. `stored` is what core's `EdgeSubsetReport::text` gives.
+fn image_deletion_text(stored: Option<String>, deletion: &ImageDeletion) -> String {
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
-    let mut parts = Vec::new();
+    let mut clauses = Vec::new();
+    let mut on_bench = Vec::new();
+    if deletion.vertices_moved > 0 {
+        on_bench.push((deletion.vertices_moved, "moved", " to other images"));
+    }
+    if deletion.vertices_dropped > 0 {
+        on_bench.push((deletion.vertices_dropped, "removed", ""));
+    }
+    // The stored edges' clause says what the numbers count, where there is one.
+    let after_stored = stored.is_some();
+    clauses.extend(stored);
+    if !on_bench.is_empty() {
+        let counts: Vec<String> = on_bench
+            .iter()
+            .enumerate()
+            .map(|(i, &(n, done, to))| match (after_stored, i) {
+                (false, 0) => format!("{n} {} {done}{to}", plural(n, "vertex", "vertices")),
+                _ => format!("{n} {done}"),
+            })
+            .collect();
+        let of = if after_stored {
+            "on the bench"
+        } else {
+            "edges on the bench"
+        };
+        clauses.push(format!("{of}: {}", counts.join(", ")));
+    }
+
+    let mut others = Vec::new();
     if deletion.dropped > 0 {
-        parts.push(format!(
+        others.push(format!(
             "dropped {} bench {} in it",
             deletion.dropped,
             plural(deletion.dropped, "observation", "observations")
         ));
     }
     if deletion.endpoints_cleared > 0 {
-        parts.push(format!(
+        others.push(format!(
             "cleared {} bench measurement {} in it",
             deletion.endpoints_cleared,
             plural(deletion.endpoints_cleared, "endpoint", "endpoints")
         ));
     }
-    if deletion.vertices_moved > 0 {
-        parts.push(format!(
-            "moved {} bench edge {} in it to other images",
-            deletion.vertices_moved,
-            plural(deletion.vertices_moved, "vertex", "vertices")
-        ));
-    }
-    if deletion.vertices_dropped > 0 {
-        parts.push(format!(
-            "removed {} bench edge {} in it",
-            deletion.vertices_dropped,
-            plural(deletion.vertices_dropped, "vertex", "vertices")
-        ));
-    }
-    if parts.is_empty() {
-        return String::new();
-    }
-    let mut text = format!("; {}", parts.join(" and "));
-    let left = match (
-        deletion.dropped > 0,
-        deletion.endpoints_cleared > 0,
-        deletion.vertices_dropped > 0,
-    ) {
-        (true, false, false) => "no other observations",
-        (false, true, false) => "no other endpoint",
-        (false, false, true) => "no other vertex",
-        _ => "nothing in another image",
-    };
     if !deletion.discarded.is_empty() {
-        text.push_str(&format!(
-            " and discarded {}, which had {left}",
+        let left = match (
+            deletion.dropped > 0,
+            deletion.endpoints_cleared > 0,
+            deletion.vertices_dropped > 0,
+        ) {
+            (true, false, false) => "no other observations",
+            (false, true, false) => "no other endpoint",
+            (false, false, true) => "no other vertex",
+            _ => "nothing in another image",
+        };
+        others.push(format!(
+            "discarded {}, which had {left}",
             deletion.discarded.join(", ")
         ));
     }
-    text
-}
-
-/// What deleting an image did to the stored edges of `before`, as clauses of
-/// the delete's own sentence: how many of their vertices moved to another image
-/// that sees the same place, and how many vertices and edges the subset no
-/// longer holds ([`EdgeSubsetReport`]). Empty when it did neither, as for a
-/// reconstruction with no edges.
-fn stored_edge_deletion_text(before: &SfmrReconstruction, report: &EdgeSubsetReport) -> String {
-    let vertices = before.edge_vertex_count();
-    let edges = before.annotation_edge_count();
-    let mut text = String::new();
-    if report.vertices_moved > 0 {
-        text.push_str(&format!(
-            "; moved {} of {vertices} edge vertices to other images",
-            report.vertices_moved
-        ));
+    if !others.is_empty() {
+        clauses.push(others.join(" and "));
     }
-    if report.vertices_dropped > 0 || report.edges_dropped > 0 {
-        text.push_str(&format!(
-            "; dropped {} of {vertices} edge vertices and {} of {edges} edges",
-            report.vertices_dropped, report.edges_dropped
-        ));
-    }
-    text
+    clauses.iter().map(|clause| format!("; {clause}")).collect()
 }
 
 /// How many rules [`direction_rule`] names.
@@ -1334,7 +1323,7 @@ impl AppState {
         let map = PointMap::Chain(steps);
 
         let edge_rows = edge_report.edge_rows();
-        let edge_text = stored_edge_deletion_text(source, &edge_report);
+        let edge_text = edge_report.text(source);
 
         // The bench's observations name images by the same indexes, so they
         // move down with the image set: the observations in the deleted image are
@@ -1357,9 +1346,8 @@ impl AppState {
 
         let label = node.label.clone();
         let text = format!(
-            "Deleted image {name} from {label}{}{}",
-            edge_text,
-            bench_deletion_text(&deletion)
+            "Deleted image {name} from {label}{}",
+            image_deletion_text(edge_text, &deletion)
         );
         // Read before the new base is installed, so the photograph on screen
         // can be found again in it. Deleting the selected image itself leaves

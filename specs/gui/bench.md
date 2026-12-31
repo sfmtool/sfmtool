@@ -638,9 +638,12 @@ live evaluation reads them again on the next frame. The delete's Action Log row
 says what it did to the bench when any bench observation was in the image:
 `Deleted image IMG_0007.jpg from run_a; dropped 3 bench observations in it and
 discarded IMG_0007@142,198, which had no other observations`, and names the
-measurement endpoints it cleared and the edge vertices it moved and removed the
-same way (`cleared 1 bench measurement endpoint in it`, `moved 1 bench edge
-vertex in it to other images`, `removed 2 bench edge vertices in it`). A delete
+measurement endpoints it cleared the same way (`cleared 1 bench measurement
+endpoint in it`). The edge vertices come first, after those of the stored edges:
+`Deleted image IMG_0007.jpg from run_a; edges: 3 of 4 vertices moved to other
+images, 1 dropped; on the bench: 3 moved, 1 removed`, or, where no stored edge has
+a vertex in the image, `; edges on the bench: 3 vertices moved to other images, 1
+removed`. A delete
 that reaches no bench observation, endpoint or vertex says nothing about the
 bench, and a delete no item reaches an image at or after leaves the bench the
 same `Arc`.
@@ -1119,7 +1122,8 @@ follows the vertex, of a stored edge as of an item, or the selection is cleared:
 - **deleting an image**: the index leaves out the removed vertices before it. A
   vertex that moved to another image stays selected, also through an undo of the
   delete where it removed no other vertex, and one that was removed is
-  deselected. An image sort keeps it, since the vertices keep their order;
+  deselected. An item the delete discards passes the selection to the stored edge
+  it came from only where the two hold the same vertices, as above. An image sort keeps it, since the vertices keep their order;
 - **another image selected**, another annotation selected or focused,
   `clear_selection` and closing the node clear it, for both kinds. A Ctrl-click
   that deselects the stored annotation clears its vertex, and leaves the vertex of a

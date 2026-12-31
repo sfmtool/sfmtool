@@ -1931,25 +1931,20 @@ available."
   with fewer than two vertices, the least a stored edge may have, is dropped
   whole, and a vertex that had moved goes with it and counts as dropped.
 - *The view taken* is one of the views of the point the vertex is read from, in
-  a kept image where the moved pixel reads, under the same flags, the same place
-  on the same point. Of those it is the one with the smallest viewing angle, and
-  of equal angles the one with the lower image index. "The same place" is within
-  a hundredth of the patch's width.
-- *With both flags* the point is the one the vertex's one position is on, and a
-  view counts only where the position is still read from that side and each side
-  that had a patch still has one. This leaves out views that show the right
-  place. Of the vertices that had a patch on both sides, 93% and 99% moved on
-  two test reconstructions, and 72% and 80% on two larger ones with measured
-  surfaces, where 99%, 100%, 91% and 94% would have with the chosen side's flag
-  alone. Two ways to take more views are *open, and not built*. One is to accept
-  a view where the position goes to the other side, if the place read there is
-  within the same hundredth of a width. That is a small part of the difference,
-  3 of 16, 5 of 47 and 31 of 234 on the first three, because the patches of the
-  two sides seldom agree so closely. The other is to accept a view where the
-  other side has no patch. That is 2 of 16, 25 of 47 and 112 of 234. The
-  position there is the same place on the same point, and what is lost is the
-  other side's reading. The rest read another place from the other side and
-  would put the vertex there, so they are to stay refused.
+  a kept image where the moved pixel reads, under the same flags, the same
+  place, and with one flag from the same point. Of those it is the one with the
+  smallest viewing angle, and of equal angles the one with the lower image index.
+  "The same place" is within a hundredth of the patch's width.
+- *With both flags* the point is the one the vertex's one position is on. A view
+  counts wherever the vertex reads the same place, whichever side the position is
+  then taken from, and also where only one side has a patch in reach. The
+  vertex keeps both flags. A view where both sides read is taken before any where
+  one does, whatever the angle. A view that reads another place stays refused.
+  This is the second form of the rule. The first asked for the same side and for a
+  patch on each side that had one, and left out views that show the right place:
+  of the vertices with a patch on both sides it moved 93% and 99% on two test
+  reconstructions and 72% on a larger one with measured surfaces, where the
+  rule moves 98%, 99% and 89%, and the chosen side's flag alone 99%, 100% and 91%.
 - *A vertex with no position* in its image is dropped.
 - *The tangent* is carried by the mapping that carries the pixel, through the
   plane of the patch the reading took, by the cameras' own rays, and made a unit
@@ -3469,11 +3464,9 @@ proposes none. That is the one part of question 12 still open.
    step 10 and open to change (§ "[What step 10 took](#what-step-10-took)"): what is
    dropped is the vertex, and an edge left with fewer than two goes whole; which view is
    taken, with one flag and with both; how the tangent is carried and the flags
-   tested; an item on the bench; and what the command reports. Open:
-   - whether, with both flags, a view should count where the other side has no patch, or
-     where the vertex's position goes to the other side at the same place;
-   - whether a stored measurement's endpoint in a dropped image should be
-     switched too. Its row is dropped whole, and an item's endpoint is cleared.
+   tested; an item on the bench; and what the command reports. Open: whether a
+   stored measurement's endpoint in a dropped image should be
+   switched too. Its row is dropped whole, and an item's endpoint is cleared.
 
    Also open here: `sfm merge`'s rule for the same edge in two inputs, and
    the commands that write new images, which have to map each tangent.
@@ -4155,8 +4148,7 @@ can carry the edges.
      edge's title: `Put edge #2 on the bench`, `Put edge from
      IMG_0042@142,198 on the bench`, `Committed edge #2 in dino`, `Added
      edge #4 in dino`, `Deleted edge #2 in dino`. An image delete's row says
-     `removed N bench edge vertices in it` where it removed vertices of
-     annotation items.
+     how many vertices of annotation items it removed.
    - *What the tools answer.* `get_bench` lists an annotation item with
      `kind: "annotation"`, `annotation_kind`, `origin`, `label` and
      `counts` (`vertices`, `camera_images`), and `get_annotation` with

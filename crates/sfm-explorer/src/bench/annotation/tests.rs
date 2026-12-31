@@ -500,7 +500,7 @@ fn an_image_delete_moves_the_items_with_the_stored_rows() {
     assert_eq!(state.selected_edge(), None);
     let texts = log_texts(&state);
     let row = texts.last().unwrap();
-    assert!(row.contains("; removed 1 bench edge vertex in it"), "{row}");
+    assert!(row.contains("; on the bench: 1 removed"), "{row}");
 
     state.undo(id).expect("an undo");
     assert_eq!(item_images(&state, id, "edge #2"), [0, 0, 2]);
@@ -530,7 +530,7 @@ fn an_image_delete_discards_an_item_with_no_vertex_left() {
     let row = texts.last().unwrap();
     assert!(
         row.contains(&format!(
-            "; removed 1 bench edge vertex in it and discarded {label}, which had no other vertex"
+            "; edges on the bench: 1 vertex removed; discarded {label}, which had no other vertex"
         )),
         "{row}"
     );

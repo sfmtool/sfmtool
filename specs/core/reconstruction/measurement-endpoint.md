@@ -979,16 +979,19 @@ the answer too, and the caller renumbers.
 go to are the views of the point its position is on (§ "The views of an
 endpoint"): the other observations of that point, each at the pixel where its
 square holds the same texel. With both flags that is the point of the chosen
-side. A view is taken only if its image is kept and the moved vertex, read there under
-its flags, is
+side. A view is taken only if its image is kept and the moved vertex, read there
+under its flags, is at the same place, to within a hundredth of the width of the
+patch it was read from. With one flag it has to be read from the same point too.
 
-- on the same point and the same side of the edge,
-- at the same place, to within a hundredth of the patch's width, and
-- still has a position on each flagged side that had one.
+With both flags the place is enough: the position may be read from the other
+side there, and one of the two sides may have no patch in reach. The vertex keeps
+both flags, which say where there is a surface and not what a photograph's patches
+show of it. A view where both sides have a position is taken before any where one
+has none, whatever the angles.
 
-Of the views left, the one with the smallest viewing angle is taken, and of equal
-angles the one with the lower image index, so the answer does not depend on
-the order of the observations or on threads. A place read past a patch's border or on a
+Among the views that are otherwise equal, the one with the smallest viewing angle
+is taken, and of equal angles the one with the lower image index, so the answer
+does not depend on the order of the observations or on threads. A place read past a patch's border or on a
 measured surface has views as an endpoint's does, and so has one at infinity.
 
 **The tangent and the flags.** The tangent is carried by the mapping that carries
@@ -1013,16 +1016,17 @@ with the one it read before, in widths of the patch:
 | Reconstruction | Flags | Read a position | Moved | Median error | Largest error |
 |---|---|---|---|---|---|
 | `dino_dog_toy_ground_truth_v01` | one | 2040 | 2038 (99.9%) | 7e-7 | 5e-6 |
-| | both | 2040 | 2014 (98.7%) | 7e-7 | 5e-6 |
+| | both | 2040 | 2024 (99.2%) | 7e-7 | 0.0099 |
 | `seoul_bull_sculpture_ground_truth_v02` | one | 2005 | 1984 (99.0%) | 2e-7 | 2e-6 |
-| | both | 2005 | 1922 (95.9%) | 2e-7 | 2e-6 |
+| | both | 2005 | 1959 (97.7%) | 2e-7 | 0.0098 |
 | a tabletop, 62,376 observations | one | 1989 | 1790 (90.0%) | 6e-7 | 2e-5 |
-| | both | 2006 | 1554 (77.5%) | 6e-7 | 2e-5 |
-| a railing, 60,031 observations | one | 2038 | 1852 (90.9%) | 5e-7 | 6e-6 |
-| | both | 2065 | 1701 (82.4%) | 5e-7 | 6e-6 |
+| | both | 2006 | 1787 (89.1%) | 6e-7 | 0.0100 |
+| a railing, 49,415 observations | one | 2060 | 1858 (90.2%) | 5e-7 | 8e-6 |
+| | both | 2069 | 1857 (89.8%) | 5e-7 | 0.0100 |
 
 The error is small because the pixel is worked out from the place, and a view
-that reads another place is not taken. It shows that the vertex stays on the
+that reads another place is not taken. The largest errors with both flags, up to the
+hundredth of a width allowed, are vertices read from the other side. It shows that the vertex stays on the
 reconstruction's own surface. It does not show that the pixel is on the same
 mark of the object in the second photograph: that depends on how well the patch,
 the poses and the keypoints fit, and no photograph is read. One measure of it is
@@ -1033,34 +1037,29 @@ not drawn by a person on real edges, where fewer patches lie on the flagged
 side, and no tangent was compared. The tests compare tangents, with a line in
 space.
 
-**What the both-sides rule leaves out.** Of the vertices with a patch on both sides,
-these moved, beside those that would have moved with the chosen side's flag alone:
+**Vertices with a patch on both sides.** These moved, beside those that would
+have moved with the chosen side's flag alone:
 
-| Reconstruction | Both sides had a patch | Moved | With one flag |
-|---|---|---|---|
-| `dino_dog_toy_ground_truth_v01` | 1182 | 98.6% | 99.9% |
-| `seoul_bull_sculpture_ground_truth_v02` | 771 | 93.1% | 99.2% |
-| the tabletop | 1288 | 72.4% | 90.6% |
-| the railing | 1296 | 79.9% | 94.2% |
+| Reconstruction | Both sides had a patch | Moved | Of those, one side reads after | With one flag |
+|---|---|---|---|---|
+| `dino_dog_toy_ground_truth_v01` | 1182 | 1173 (99.2%) | 5 | 1181 (99.9%) |
+| `seoul_bull_sculpture_ground_truth_v02` | 771 | 755 (97.9%) | 30 | 765 (99.2%) |
+| the tabletop | 1288 | 1148 (89.1%) | 115 | 1167 (90.6%) |
+| the railing | 1308 | 1179 (90.1%) | 113 | 1220 (93.3%) |
 
-The vertices of the difference are of two kinds, by what the view that the one
-flag takes shows. In the first the other side has no patch in reach there: 2 of
-16, 25 of 47, 112 of 234 and 86 of 186, in the table's order. The position is
-still read from the vertex's own point, at the same place. In the second the
-other side has a patch and the position is read from it. The two sides' patches
-seldom agree closely: that place is within a hundredth of a width of the
-vertex's in 3 of 14, 5 of 22 and 31 of 122 on the first three, and up to five
-widths away. What to accept of either kind is open in
-[drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#what-step-10-took).
+In the difference the position is read from the other side at another place, which
+can be a surface far behind the edge. Those stay refused, since the vertex would
+be put there. A vertex that one side reads after the move has lost the other side's
+reading and the distance between the two in its new image.
 
 **Cost of a call.** One pass over the reconstruction gathers the observations of
 every image, whatever the number of vertices, and none is made where every
 vertex's image is kept. Each vertex then costs its own reading and one per view
 tried, in parallel. On a reconstruction of 368 images with 472,227 observations,
-dropping the image with the most observations took 115 ms with no edges and 150
-ms with 100 vertices to move, 17 ms of that the search and 10 ms the copy of the
+dropping the image with the most observations took 108 ms with no edges and 136
+ms with 100 vertices to move, 11 ms of that the search and 9 ms the copy of the
 reconstruction that the search reads (medians of 7 runs, 32 cores). On the
-tabletop, whose surfaces are read for each vertex, the 100 took 0.13 s. So it
+tabletop, whose surfaces are read for each vertex, the 100 took 0.07 s. So it
 takes no `&Progress`.
 
 ## Python bindings
@@ -1209,8 +1208,10 @@ on synthetic reconstructions of two posed cameras and a few patches:
 - A vertex moved to another image is where a line in space projects there, with
   the line's direction and its flags, for one flag and both, for a camera rolled
   upside down, a mirrored one, whose flags are exchanged, and one with lens
-  distortion; the view with the smallest angle is taken; one that reads another
-  point, the other side, or no longer has a patch on a flagged side is not; a
+  distortion; the view with the smallest angle is taken; with one flag one that
+  reads another point is not; with both flags one where both sides read is taken
+  before one where one does, and the other side is read within a hundredth of a
+  width and no farther; a
   vertex with no other view, no position or no patch frames is dropped; an edge
   across several dropped images keeps what moves and goes whole with one vertex
   left; places past a border, on a measured surface and at infinity move too

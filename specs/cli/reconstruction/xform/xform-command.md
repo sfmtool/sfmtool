@@ -143,12 +143,13 @@ A stored edge follows the images
 ([stored-annotations.md](../../../core/reconstruction/stored-annotations.md)):
 a vertex in a removed image moves to a kept image that sees the same place, and
 is dropped where there is none, and an edge left with fewer than two
-vertices is dropped whole. When an image filter moves or drops any, it prints what
-it did after its line about the points, each sentence only where it applies, and
-nothing otherwise:
+vertices is dropped whole. When an image filter moves or drops any, it prints how
+many after its line about the points, each part only where its count is not
+zero, and nothing otherwise. The dropped vertices include those of the edges
+dropped whole:
 
 ```
-  Moved 2 of 8 edge vertices from removed images to kept images that see the same place. Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed image is dropped where no kept image sees its place, and so is an edge left with fewer than two vertices.
+  Edges: 2 of 8 vertices moved to other images, 3 dropped, 1 of 3 edges dropped
 ```
 
 The other image filters below do the same.

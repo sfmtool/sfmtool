@@ -582,7 +582,11 @@ impl AppState {
                         | (VertexOwner::Stored(_), VertexOwner::Stored(_))
                 );
                 let change = match change {
-                    VertexMove::OneVersion if !owner_kept => VertexMove::Other,
+                    // What the delete says of the item is not of the row, and
+                    // an item it discarded has no word in it.
+                    VertexMove::OneVersion | VertexMove::ImageDeleted { .. } if !owner_kept => {
+                        VertexMove::Other
+                    }
                     change => change,
                 };
                 let one_step = before.ahead == self.items_ahead_of(of);

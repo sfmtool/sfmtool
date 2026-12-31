@@ -6,7 +6,7 @@ about the edges a reconstruction stores, and what their output holds."""
 
 import numpy as np
 
-from sfmtool._stored_edges import edge_subset_note, edges_left_out_note
+from sfmtool._stored_edges import edges_left_out_note
 from sfmtool._undistort_images import undistort_reconstruction_images
 from sfmtool.fileio import read_sfmr, verify_sfmr
 from sfmtool.reconstruction import RangeExpr, SfmrReconstruction
@@ -32,35 +32,7 @@ def edges_in(images, labels) -> dict:
     }
 
 
-def test_the_notes_count_what_was_done_and_say_nothing_of_nothing():
-    class Counts:
-        def __init__(self, edges, vertices):
-            self.annotation_edge_count = edges
-            self.edge_vertex_count = vertices
-
-    def note(before, moved, dropped, edges):
-        report = {
-            "vertices_moved": moved,
-            "vertices_dropped": dropped,
-            "edges_dropped": edges,
-        }
-        return edge_subset_note(before, report)
-
-    assert note(Counts(3, 8), 0, 0, 0) is None
-    assert note(Counts(0, 0), 0, 0, 0) is None
-    assert note(Counts(3, 8), 2, 0, 0) == (
-        "Moved 2 of 8 edge vertices from removed images to kept images that see "
-        "the same place."
-    )
-    assert note(Counts(3, 8), 0, 3, 1) == (
-        "Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed "
-        "image is dropped where no kept image sees its place, and so is an edge "
-        "left with fewer than two vertices."
-    )
-    assert note(Counts(1, 3), 1, 1, 0).startswith(
-        "Moved 1 of 3 edge vertices from removed images to kept images that see "
-        "the same place. Dropped 1 of 3 edge vertices and 0 of 1 edge:"
-    )
+def test_the_note_counts_the_edges_left_out():
     assert edges_left_out_note(0, "sfm undistort") is None
     assert edges_left_out_note(1, "sfm undistort") == (
         "Note: `sfm undistort` does not carry edges over, so the output leaves "
@@ -82,9 +54,7 @@ def test_an_image_filter_says_what_it_dropped_of_the_edges(
     kept = apply_transforms(recon, [IncludeRangeFilter(RangeExpr("1-6"))])
     out = capsys.readouterr().out
     assert (
-        "  Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed "
-        "image is dropped where no kept image sees its place, and so is an edge "
-        "left with fewer than two vertices.\n"
+        "observations)\n  Edges: 3 of 8 vertices dropped, 1 of 3 edges dropped\n"
     ) in out
     assert (kept.annotation_edge_count, kept.edge_vertex_count) == (2, 5)
 
@@ -98,7 +68,7 @@ def test_an_image_filter_says_what_it_dropped_of_the_edges(
 
     # A filter that drops no vertex says nothing about the edges.
     apply_transforms(recon, [ExcludeRangeFilter(RangeExpr("17"))])
-    assert "Dropped" not in capsys.readouterr().out
+    assert "Edges:" not in capsys.readouterr().out
 
 
 def test_an_image_filter_moves_a_vertex_to_a_kept_image(
@@ -125,10 +95,8 @@ def test_an_image_filter_moves_a_vertex_to_a_kept_image(
     capsys.readouterr()
 
     kept = apply_transforms(recon, [ExcludeRangeFilter(RangeExpr(str(image + 1)))])
-    assert (
-        "  Moved 1 of 3 edge vertices from removed images to kept images that see "
-        "the same place.\n"
-    ) in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "\n  Edges: 1 of 3 vertices moved to other images\n" in out
     assert (kept.annotation_edge_count, kept.edge_vertex_count) == (1, 3)
     after = kept.resolve_edge_annotations()[0]["vertices"][0]["chosen"]
     np.testing.assert_allclose(after["position"], before["position"], atol=1e-3)

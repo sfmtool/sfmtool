@@ -44,6 +44,39 @@ pub struct EdgeSubsetReport {
 }
 
 impl EdgeSubsetReport {
+    /// What the subset of `before` did to the stored edges, in the words `sfm
+    /// xform` and SfM Explorer share: *edges: 3 of 4 vertices moved to other
+    /// images, 1 dropped, 1 of 2 edges dropped*, each part only where its count
+    /// is not zero, and `None` where all are.
+    pub fn text(&self, before: &SfmrReconstruction) -> Option<String> {
+        let of = |n: usize, total: usize, one: &str, many: &str| {
+            format!("{n} of {total} {}", if total == 1 { one } else { many })
+        };
+        let vertices = |n| of(n, before.edge_vertex_count(), "vertex", "vertices");
+        let mut parts = Vec::new();
+        if self.vertices_moved > 0 {
+            parts.push(format!(
+                "{} moved to other images",
+                vertices(self.vertices_moved)
+            ));
+        }
+        if self.vertices_dropped > 0 {
+            parts.push(if parts.is_empty() {
+                format!("{} dropped", vertices(self.vertices_dropped))
+            } else {
+                format!("{} dropped", self.vertices_dropped)
+            });
+        }
+        if self.edges_dropped > 0 {
+            let edges = before.annotation_edge_count();
+            parts.push(format!(
+                "{} dropped",
+                of(self.edges_dropped, edges, "edge", "edges")
+            ));
+        }
+        (!parts.is_empty()).then(|| format!("edges: {}", parts.join(", ")))
+    }
+
     /// Where each stored edge went: its row in the subset, or `None` for one
     /// dropped whole.
     pub fn edge_rows(&self) -> Vec<Option<u32>> {

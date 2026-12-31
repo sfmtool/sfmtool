@@ -17,9 +17,8 @@ use crate::{EdgeVertex, RotQuaternion};
 
 use super::edge_vertex::resolve_vertex_among;
 use super::{
-    meet_plane, observations_by_image, texel_sighting, EdgeSide, EdgeVertexResolution,
-    EndpointCandidate, EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions,
-    TexelSighting,
+    meet_plane, observations_by_image, texel_sighting, EdgeSide, EndpointCandidate,
+    EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
 };
 
 /// How far apart, in widths of the patch, the places a vertex reads before and
@@ -45,8 +44,10 @@ const PIXEL_STEP: f64 = 0.5;
 /// [`endpoint_views`](super::endpoint_views) offers them. Of those it takes the
 /// one with the smallest viewing angle, a tie going to the lower image index,
 /// among the images that are kept and where the moved vertex, read under its
-/// flags, is at the same place of the same point, on the same side of the edge,
-/// and still has a position on each flagged side it had one on.
+/// flags, is at the same place. With one flag it has to be read from the same
+/// point there. With both it may be read from either side, and a view where both
+/// sides have a position is taken before any where one has none, whatever the
+/// angles; the vertex keeps both flags in either.
 ///
 /// The tangent is carried by the mapping that carries the pixel, through the
 /// plane of the patch, and is of unit length again. The two flags are exchanged
@@ -147,46 +148,42 @@ fn moved_vertex(
         .collect();
     // Stable, so two observations of the point in one image stay in track order.
     views.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    views.iter().find_map(|(_, image, sighting)| {
+    let both_flags = vertex.surface_left && vertex.surface_right;
+    let mut with_one_side = None;
+    for (_, image, sighting) in &views {
         let intrinsics = edited.base.image_set.image_intrinsics(*image as usize);
-        let (moved, exchanged) = carrier.carry(vertex, *image, sighting, &intrinsics)?;
-        same_reading(&before, &read(&moved)?, exchanged, &patch).then_some(moved)
-    })
+        let Some(moved) = carrier.carry(vertex, *image, sighting, &intrinsics) else {
+            continue;
+        };
+        let Some(after) = read(&moved) else { continue };
+        if !same_place(from, after.chosen(), &patch)
+            || !(both_flags || after.chosen().point == from.point)
+        {
+            continue;
+        }
+        if !both_flags || EdgeSide::BOTH.iter().all(|&s| after.pick(s).is_some()) {
+            return Some(moved);
+        }
+        with_one_side.get_or_insert(moved);
+    }
+    with_one_side
 }
 
-/// Whether the moved vertex's reading `after` is the place `before` is: on the
-/// same point and the same side of the edge, within
-/// [`SAME_PLACE_PATCH_WIDTHS`], with a position on each side that had one.
-/// `exchanged` says the flags were exchanged, so that a side has the other name.
-fn same_reading(
-    before: &EdgeVertexResolution,
-    after: &EdgeVertexResolution,
-    exchanged: bool,
-    patch: &OrientedPatch,
-) -> bool {
-    let now = |side: EdgeSide| match (side, exchanged) {
-        (side, false) => side,
-        (EdgeSide::Left, true) => EdgeSide::Right,
-        (EdgeSide::Right, true) => EdgeSide::Left,
+/// Whether two readings are of one place: within [`SAME_PLACE_PATCH_WIDTHS`] of
+/// each other in widths of `patch`, which the first is on. Two directions at
+/// infinity are compared as the unit vectors they are, whose patch has its width
+/// on the unit sphere; a direction and a position are two places.
+fn same_place(a: &EndpointCandidate, b: &EndpointCandidate, patch: &OrientedPatch) -> bool {
+    let (x, y) = match (a.position, b.position) {
+        (EndpointPosition::Finite { position: x }, EndpointPosition::Finite { position: y })
+        | (
+            EndpointPosition::AtInfinity { direction: x },
+            EndpointPosition::AtInfinity { direction: y },
+        ) => (x, y),
+        _ => return false,
     };
-    let (a, b) = (before.chosen(), after.chosen());
-    let apart = match (a.position, b.position) {
-        (EndpointPosition::Finite { position: x }, EndpointPosition::Finite { position: y }) => {
-            let width = 2.0 * patch.half_extent[0].min(patch.half_extent[1]);
-            (Vector3::from(x) - Vector3::from(y)).norm() / width
-        }
-        // Directions on one patch: a square is 2 wide in (s, t).
-        _ => {
-            let [ds, dt] = [0, 1].map(|c| a.patch_coords[c] - b.patch_coords[c]);
-            ds.hypot(dt) / 2.0
-        }
-    };
-    a.point == b.point
-        && now(before.chosen_side()) == after.chosen_side()
-        && apart <= SAME_PLACE_PATCH_WIDTHS
-        && EdgeSide::BOTH
-            .into_iter()
-            .all(|side| before.pick(side).is_none() || after.pick(now(side)).is_some())
+    let width = 2.0 * patch.half_extent[0].min(patch.half_extent[1]);
+    (Vector3::from(x) - Vector3::from(y)).norm() <= SAME_PLACE_PATCH_WIDTHS * width
 }
 
 /// Carries directions at a vertex from its image into the images of the other
@@ -248,15 +245,14 @@ impl PlaneCarrier {
     }
 
     /// `vertex` at the pixel of `sighting` in image `image`, with its tangent
-    /// carried and its flags on the sides they were on, and whether they had to
-    /// be exchanged for that. `None` where a direction does not carry.
+    /// carried and its flags on the sides they were on. `None` where a direction does not carry.
     fn carry(
         &self,
         vertex: &EdgeVertex,
         image: u32,
         sighting: &TexelSighting,
         intrinsics: &CameraIntrinsics,
-    ) -> Option<(EdgeVertex, bool)> {
+    ) -> Option<EdgeVertex> {
         let direction = |places: [[f64; 2]; 2]| -> Option<[f64; 2]> {
             let [from, to] = places.map(|[s, t]| {
                 let (xyz, w) = sighting.square.corner_homogeneous(s, t);
@@ -284,13 +280,12 @@ impl PlaneCarrier {
         } else {
             (vertex.surface_left, vertex.surface_right)
         };
-        let moved = EdgeVertex {
+        Some(EdgeVertex {
             image,
             xy: sighting.pixel.map(|c| c as f32),
             tangent_xy: [tx as f32, ty as f32],
             surface_left,
             surface_right,
-        };
-        Some((moved, exchanged))
+        })
     }
 }

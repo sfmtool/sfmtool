@@ -257,10 +257,7 @@ fn a_vertex_moved_by_an_image_delete_is_followed() {
     assert_eq!(stored(&state, 1).len(), 3);
     let row = state.action_log.entries().last().unwrap().text.clone();
     assert!(
-        row.contains(
-            "; moved 2 of 7 edge vertices to other images; dropped 1 of 7 edge vertices and 0 \
-             of 2 edges"
-        ),
+        row.contains("from seam; edges: 2 of 7 vertices moved to other images, 1 dropped (v"),
         "{row}"
     );
     assert_eq!(state.selected_annotation_vertex(), Some(1));
@@ -293,7 +290,7 @@ fn a_vertex_moved_by_an_image_delete_is_followed() {
     }
     let row = state.action_log.entries().last().unwrap().text.clone();
     assert!(
-        row.contains("; moved 2 bench edge vertices in it to other images and removed 1 bench"),
+        row.contains(", 1 dropped; on the bench: 2 moved, 1 removed (v"),
         "{row}"
     );
     state.undo(id).unwrap();
@@ -302,6 +299,29 @@ fn a_vertex_moved_by_an_image_delete_is_followed() {
         EdgeVertex::from(&item.as_edge().unwrap().vertices[1]),
         line[1]
     );
+}
+
+/// An item that an image delete discards leaves no vertex selected on the stored
+/// edge it came from, where that has other vertices than the item had.
+#[test]
+fn an_item_discarded_by_an_image_delete_leaves_no_vertex_selected() {
+    let (mut state, id) = editable_edged_state();
+    state.set_annotation_auto_commit(false);
+    let eave = EdgeRef::new(id, 2);
+    state.put_annotation_on_bench(eave).unwrap();
+    for _ in 0..2 {
+        let step = EdgeStep::RemoveVertex { vertex: 0 };
+        state.step_bench_edge(id, "edge #2", &step).unwrap();
+    }
+    state.click_item_vertex(id, 0, Click::Select);
+    assert_eq!(selected_x(&state, id), Some(17.0), "test setup");
+    state.delete_image(ImageRef::new(id, 2)).unwrap();
+    assert!(state.bench(id).unwrap().is_empty());
+    assert!(
+        state.selected_edge().is_some(),
+        "the row is still selected, with its two vertices in image 0"
+    );
+    assert_eq!(state.selected_annotation_vertex(), None);
 }
 
 /// Another image, another focused item, `clear_selection` and a closed node

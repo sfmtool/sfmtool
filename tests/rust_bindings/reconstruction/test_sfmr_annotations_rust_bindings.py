@@ -255,19 +255,19 @@ def test_the_edge_report_of_an_image_subset(seoul_bull_ground_truth_sfmr):
     keep = np.array([7, 5, 0], dtype=np.uint32)
     counts = ("vertices_moved", "vertices_dropped", "edges_dropped")
     subset, report = recon.subset_by_image_indices_with_edge_report(keep)
-    assert report == dict.fromkeys(counts, 0)
+    assert report == dict.fromkeys(counts, 0) | {"text": None}
     assert subset.image_count == 3
 
     # The vertex in image 3 is on a patch that one of the three images sees, and
     # one in its corner is on none.
     corner = _changed("vertices_xy", 1, (2.0, 2.0))
     for edges, expected, left in [
-        (_sample_edges(), (1, 0, 0), 5),
-        (corner, (0, 1, 0), 4),
+        (_sample_edges(), (1, 0, 0, "edges: 1 of 5 vertices moved to other images"), 5),
+        (corner, (0, 1, 0, "edges: 1 of 5 vertices dropped"), 4),
     ]:
         with_edges = recon.clone_with_changes(annotations={"edge": edges})
         subset, report = with_edges.subset_by_image_indices_with_edge_report(keep)
-        assert report == dict(zip(counts, expected))
+        assert report == dict(zip((*counts, "text"), expected))
         assert subset.edge_vertex_count == left
     with pytest.raises(ValueError):
         recon.subset_by_image_indices_with_edge_report(np.array([99], dtype=np.uint32))

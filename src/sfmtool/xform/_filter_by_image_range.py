@@ -9,7 +9,6 @@ import numpy as np
 
 from ..workspace import number_from_filename
 from .._sfmtool.reconstruction import RangeExpr, SfmrReconstruction
-from .._stored_edges import edge_subset_note
 
 
 class IncludeRangeFilter:
@@ -175,7 +174,6 @@ def _filter_images(
         f"  Keeping {result.point_count} of {before} points "
         f"(removed {removed} points with no remaining observations)"
     )
-    note = edge_subset_note(recon, edge_report)
-    if note is not None:
-        print(f"  {note}")
+    if (text := edge_report["text"]) is not None:
+        print(f"  {text[0].upper()}{text[1:]}")
     return result

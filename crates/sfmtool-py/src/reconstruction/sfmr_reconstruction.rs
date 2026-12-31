@@ -1578,6 +1578,9 @@ impl PySfmrReconstruction {
     /// those of the edges dropped whole included; and ``edges_dropped``, the
     /// number of edges dropped whole because fewer than two of their vertices
     /// were left. All three are 0 for a reconstruction that stores no edge.
+    /// ``text`` says the same in the words of SfM Explorer's Action Log
+    /// (``edges: 3 of 4 vertices moved to other images, 1 dropped``), and is
+    /// ``None`` where the three are 0.
     #[pyo3(signature = (image_indices, drop_orphaned_points=false))]
     fn subset_by_image_indices_with_edge_report<'py>(
         &self,
@@ -1594,6 +1597,7 @@ impl PySfmrReconstruction {
         dict.set_item("vertices_moved", report.vertices_moved)?;
         dict.set_item("vertices_dropped", report.vertices_dropped)?;
         dict.set_item("edges_dropped", report.edges_dropped)?;
+        dict.set_item("text", report.text(&self.inner))?;
         Ok((Self::new(filtered), dict))
     }
 

@@ -11,7 +11,7 @@
 //! space, by projecting it there ([`Rig::vertex`]), and not from the code under
 //! test.
 
-use super::surface::{ramp, surface_place, with_surface};
+use super::surface::{ramp, surface_place, with_surface, SR};
 use super::*;
 use crate::reconstruction::EdgeSubsetReport;
 use crate::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
@@ -323,10 +323,11 @@ fn a_view_that_reads_another_surface_is_not_taken() {
     assert_vertex(&moved, &rig.vertex(1, &[LEFT]), 0);
 }
 
-/// With both flags, a view counts only where both sides that had a patch still
-/// have one; a side that had none asks for none.
+/// With both flags a view where both sides have a patch is taken before one where
+/// only one has, though the angle is larger, and where there is no other the one is
+/// taken. The vertex keeps both flags.
 #[test]
-fn both_flagged_sides_must_still_read() {
+fn a_view_where_both_sides_read_is_preferred() {
     let mut points = two_sides(&[0, 1, 2]);
     points[RIGHT as usize].images = vec![0, 2];
     let rig = Rig::level(&points, [-0.3, 0.1, 0.5]);
@@ -334,12 +335,10 @@ fn both_flagged_sides_must_still_read() {
     let both = [LEFT, RIGHT];
     let moved = rig.moved(rig.vertex(0, &both), &[1, 2]).unwrap();
     assert_vertex(&moved, &rig.vertex(2, &both), 1);
-    assert_eq!(rig.moved(rig.vertex(0, &both), &[1]), None);
-    let moved = rig.moved(rig.vertex(0, &[LEFT]), &[1]).unwrap();
+    let moved = rig.moved(rig.vertex(0, &both), &[1]).unwrap();
+    assert_vertex(&moved, &rig.vertex(1, &both), 0);
+    let moved = rig.moved(rig.vertex(0, &[LEFT]), &[1, 2]).unwrap();
     assert_vertex(&moved, &rig.vertex(1, &[LEFT]), 0);
-    // Read from image 1, the right side had none.
-    let moved = rig.moved(rig.vertex(1, &both), &[0, 2]).unwrap();
-    assert_vertex(&moved, &rig.vertex(0, &both), 0);
 }
 
 /// A view where another point's patch, nearer the vertex, is read at the same
@@ -358,29 +357,59 @@ fn a_view_that_reads_another_point_there_is_not_taken() {
     assert_eq!(rig.moved(rig.vertex(0, &[LEFT]), &[1, 2]), None);
 }
 
-/// With both flags the vertex's position is one side's, and a view where it
-/// would be the other's is not taken, though both sides have a patch there and
-/// the two agree on the place.
+/// With both flags the vertex's position may be read from the other side in the
+/// new image, where that is within a hundredth of a patch's width of the place it
+/// was, and not where it is farther.
 #[test]
-fn a_view_that_reads_the_other_side_is_not_taken() {
-    let mut points = two_sides(&[0, 1]);
-    // The line is as far from the middle of each, and which of the two is read
-    // is up to which the camera sees less obliquely.
-    for (point, off) in points.iter_mut().zip([-0.15, 0.15]) {
-        point.pos[0] = ON_LINE[0] + off;
-    }
-    let rig = Rig::level(&points, [-0.3, 0.2, 0.5]);
-    let (options, value) = (
-        MeasurementEndpointOptions::default(),
-        edited(rig.recon.clone()),
-    );
-    let [a, b] = [0, 1]
-        .map(|i| resolve_edge_vertex(&value, &rig.vertex(i, &[LEFT, RIGHT]), &options).unwrap());
-    assert_ne!(a.chosen().point, b.chosen().point);
-    assert!(b.distance_between_sides().unwrap() < 1e-5);
-    assert_eq!(rig.moved(rig.vertex(0, &[LEFT, RIGHT]), &[1, 2]), None);
-    for beside in [LEFT, RIGHT] {
-        assert!(rig.moved(rig.vertex(0, &[beside]), &[1, 2]).is_some());
+fn the_other_side_is_read_only_at_the_same_place() {
+    let options = MeasurementEndpointOptions::default();
+    // A ridge along y: each patch slopes down from it, so that image 0 sees the
+    // left one less obliquely and image 1 the right one.
+    let (sin, cos) = 0.15f64.sin_cos();
+    let ridge = |by: f64| {
+        let mut points = two_sides(&[0, 1]);
+        for (point, side) in points.iter_mut().zip([-1.0, 1.0]) {
+            point.pos = [
+                ON_LINE[0] + side * 0.15 * cos,
+                ON_LINE[1],
+                ON_LINE[2] - 0.15 * sin,
+            ];
+            point.u = [0.2 * cos, 0.0, -side * 0.2 * sin];
+        }
+        points[RIGHT as usize].pos[2] -= by;
+        Rig::level(&points, [-0.4, 0.4, 0.5])
+    };
+    let vertex = |rig: &Rig, i, beside: &[u32]| {
+        let toward: Vec<Vector3<f64>> = beside
+            .iter()
+            .map(|&p| rig.recon.point_set.points[p as usize].position.coords)
+            .collect();
+        rig.vertex_on(i, (ON_LINE.into(), 1.0), Vector3::y(), &toward)
+    };
+    let both = [LEFT, RIGHT];
+    let level = ridge(0.0);
+    let moved = level.moved(vertex(&level, 0, &both), &[1, 2]).unwrap();
+    assert_vertex(&moved, &vertex(&level, 1, &both), 0);
+
+    // The patches are 0.4 wide: 0.005 and 0.03 of a width.
+    for (by, taken) in [(0.002, true), (0.012, false)] {
+        let rig = ridge(by);
+        let value = edited(rig.recon.clone());
+        let read = |vertex: &EdgeVertex| {
+            let read = resolve_edge_vertex(&value, vertex, &options).unwrap();
+            read.chosen().point
+        };
+        let before = vertex(&rig, 0, &both);
+        assert_eq!(read(&before), LEFT, "test setup");
+        assert_eq!(read(&vertex(&rig, 1, &both)), RIGHT, "test setup");
+        let kept = [false, true, true];
+        let moved = move_edge_vertices(&value, &[before], &kept, &options)[0];
+        assert_eq!(moved.is_some(), taken, "lowered by {by}");
+        if let Some(moved) = moved {
+            assert_eq!(read(&moved), RIGHT);
+        }
+        // The same view is taken with the left side's flag alone.
+        assert!(rig.moved(vertex(&rig, 0, &[LEFT]), &[1, 2]).is_some());
     }
 }
 
@@ -506,6 +535,18 @@ fn extrapolated_surface_and_infinite_places_move_too() {
             "tangent on the surface",
         );
     }
+
+    // A raised flat surface seen from both sides: the tangent is the one its own
+    // height gives, which the patch's plane does not.
+    let raised = pt(0.0, 0.0, 0.0, 1.0);
+    let mut rig = Rig::level(&[raised], [-0.6, 0.6, 0.5]);
+    let code = sfmtool_sfmr_format::encode_patch_height(0.5).unwrap();
+    let height = f64::from(sfmtool_sfmr_format::decode_patch_height(code).unwrap());
+    rig.recon = with_surface(rig.recon, &[Some(vec![code; SR * SR])], &[]);
+    let place = surface_place(&rig.recon, 0, 0.7, 0.2, height).coords;
+    let on = |i| rig.vertex_on(i, (place, 1.0), ALONG.into(), &[place - Vector3::x()]);
+    let moved = rig.moved(on(0), &[1, 2]).unwrap();
+    assert_vertex(&moved, &on(1), 0);
 
     // The sky behind: the same direction in both.
     let sky = Vector3::new(0.05, 0.02, -1.0).normalize();
