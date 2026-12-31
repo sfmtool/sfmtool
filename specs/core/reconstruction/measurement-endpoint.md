@@ -1003,12 +1003,12 @@ happens only between two images of opposite handedness, such as a photograph and
 mirrored one: a camera held upside down turns the tangent and the right round
 together, and an observation that sees the back of a patch is no view of it.
 
-**What it is worth.** On two of the reconstructions in `test-data` and two larger
-ones with measured surfaces, about 2,000 vertices were placed at random
+**What it is worth.** On two of the reconstructions in `test-data` and two
+larger ones with measured surfaces, about 2,000 vertices were placed at random
 in every image, 0.5 to 1.2 half-widths from the keypoint of a patch seen in at
-least three images, with the keypoint on a flagged side. Each image was then dropped in turn. The
-position each moved vertex reads in the result was compared with the one it read before,
-in widths of the patch:
+least three images, with the keypoint on a flagged side. Each image was then
+dropped in turn. The position each moved vertex reads in the result was compared
+with the one it read before, in widths of the patch:
 
 | Reconstruction | Flags | Read a position | Moved | Median error | Largest error |
 |---|---|---|---|---|---|
@@ -1021,16 +1021,17 @@ in widths of the patch:
 | a railing, 60,031 observations | one | 2038 | 1852 (90.9%) | 5e-7 | 6e-6 |
 | | both | 2065 | 1701 (82.4%) | 5e-7 | 6e-6 |
 
-The error is small because the pixel is worked out from the place, and a view that reads
-another place is not taken. It shows that the vertex stays on the reconstruction's
-own surface. It does not show that the pixel is on the same mark of the
-object in the second photograph: that depends on how well the patch, the
-poses and the keypoints fit, and no photograph is read. One measure of it is how far
-the moved pixel is from the plain projection of the position into the new image, which
-does not use the keypoint there: a median of 0.1 pixels on the two
-test reconstructions and 0.4 to 0.5 on the other two. The vertices were also not drawn by a
-person on real edges, where fewer patches lie on the flagged side, and no tangent was
-compared. The tests compare tangents, with a line in space.
+The error is small because the pixel is worked out from the place, and a view
+that reads another place is not taken. It shows that the vertex stays on the
+reconstruction's own surface. It does not show that the pixel is on the same
+mark of the object in the second photograph: that depends on how well the patch,
+the poses and the keypoints fit, and no photograph is read. One measure of it is
+how far the moved pixel is from the plain projection of the position into the
+new image, which does not use the keypoint there: a median of 0.1 pixels on the
+two test reconstructions and 0.4 to 0.5 on the other two. The vertices were also
+not drawn by a person on real edges, where fewer patches lie on the flagged
+side, and no tangent was compared. The tests compare tangents, with a line in
+space.
 
 **What the both-sides rule leaves out.** Of the vertices with a patch on both sides,
 these moved, beside those that would have moved with the chosen side's flag alone:
@@ -1042,19 +1043,25 @@ these moved, beside those that would have moved with the chosen side's flag alon
 | the tabletop | 1288 | 72.4% | 90.6% |
 | the railing | 1296 | 79.9% | 94.2% |
 
-In about half of the difference the other side has no patch in reach in the new image.
-In the rest it has one, and the vertex's position is read from it there. Accepting the
-second kind where the two places agree is proposed in
+The vertices of the difference are of two kinds, by what the view that the one
+flag takes shows. In the first the other side has no patch in reach there: 2 of
+16, 25 of 47, 112 of 234 and 86 of 186, in the table's order. The position is
+still read from the vertex's own point, at the same place. In the second the
+other side has a patch and the position is read from it. The two sides' patches
+seldom agree closely: that place is within a hundredth of a width of the
+vertex's in 3 of 14, 5 of 22 and 31 of 122 on the first three, and up to five
+widths away. What to accept of either kind is open in
 [drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#what-step-10-took).
 
 **Cost of a call.** One pass over the reconstruction gathers the observations of
 every image, whatever the number of vertices, and none is made where every
-vertex's image is kept. Each vertex then costs its own reading and one per view tried,
-in parallel. On a reconstruction of 368 images with 472,227 observations, dropping
-the image with the most observations took 115 ms with no edges and 150 ms with 100
-vertices to move, 17 ms of that the search and 10 ms the copy of the reconstruction that the
-search reads (medians of 7 runs, 32 cores). On the tabletop, whose surfaces are
-read for each vertex, the 100 took 0.13 s. So it takes no `&Progress`.
+vertex's image is kept. Each vertex then costs its own reading and one per view
+tried, in parallel. On a reconstruction of 368 images with 472,227 observations,
+dropping the image with the most observations took 115 ms with no edges and 150
+ms with 100 vertices to move, 17 ms of that the search and 10 ms the copy of the
+reconstruction that the search reads (medians of 7 runs, 32 cores). On the
+tabletop, whose surfaces are read for each vertex, the 100 took 0.13 s. So it
+takes no `&Progress`.
 
 ## Python bindings
 
@@ -1199,14 +1206,14 @@ on synthetic reconstructions of two posed cameras and a few patches:
 - A tangent that is no direction, no flag, and a pixel or setting the rule itself
   refuses are refused as such, and the stored edges read as their vertices do one
   by one.
-- A vertex moved to another image is where a line in space projects there, with the
-  line's direction and its flags, for one flag and both, for a camera rolled upside
-  down, a mirrored one, whose flags are exchanged, and one with lens distortion; the view with the
-  smallest angle is taken; one that reads another point, the other side, or no
-  longer has a patch on a flagged side is not; a vertex with no other
-  view, no position or no patch frames is dropped; an edge across several dropped images
-  keeps what moves and goes whole with one vertex left; places past a border, on a
-  measured surface and at infinity move too
+- A vertex moved to another image is where a line in space projects there, with
+  the line's direction and its flags, for one flag and both, for a camera rolled
+  upside down, a mirrored one, whose flags are exchanged, and one with lens
+  distortion; the view with the smallest angle is taken; one that reads another
+  point, the other side, or no longer has a patch on a flagged side is not; a
+  vertex with no other view, no position or no patch frames is dropped; an edge
+  across several dropped images keeps what moves and goes whole with one vertex
+  left; places past a border, on a measured surface and at infinity move too
   ([`measurement_endpoint/tests/moved_vertex.rs`](../../../crates/sfmtool-core/src/reconstruction/measurement_endpoint/tests/moved_vertex.rs)).
 
 [`tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_measurement_endpoint_rust_bindings.py)

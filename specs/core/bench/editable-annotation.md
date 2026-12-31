@@ -554,14 +554,15 @@ one, and a vertex names its image by index.
 takes the reconstruction as it was before, in which a vertex in the deleted image
 is looked for in the other images
 ([measurement-endpoint.md § "Moving an edge's vertex to another image"](../reconstruction/measurement-endpoint.md#moving-an-edges-vertex-to-another-image)).
-The vertex moves to the one it is found in, and is removed where there is none, the
-vertices before and after it then becoming neighbours. The other vertices keep
-their tangents and flags, and one in a later image moves down by one. It
+The vertex moves to the one it is found in, and is removed where there is none,
+the vertices before and after it then becoming neighbours. The other vertices
+keep their tangents and flags, and one in a later image moves down by one. It
 returns `None` when no vertex is in the deleted image or after it, so the caller
 keeps the same `Arc`, and otherwise the item, where each of its vertices is now
-and how many moved to another image. The origin is left alone. `Bench::delete_image` discards an item left with no vertex
-([bench.md](bench.md) § "Deleting an image"); an item left with one stays on
-the bench, as a new edge with one vertex does.
+and how many moved to another image. The origin is left alone.
+`Bench::delete_image` discards an item left with no vertex ([bench.md](bench.md)
+§ "Deleting an image"); an item left with one stays on the bench, as a new edge
+with one vertex does.
 
 This is what a stored edge's vertex in a dropped image gets too
 ([`../reconstruction/stored-annotations.md`](../reconstruction/stored-annotations.md)),

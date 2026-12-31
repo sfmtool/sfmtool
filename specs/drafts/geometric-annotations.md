@@ -147,12 +147,13 @@ merged the draft and asked for it to be implemented as stacked pull
 requests; § "[Step plan](#step-plan)" proposes their order and names the
 open questions each step waits on. Proposed and not decided: the other
 names here, the section's and the kind's included, and how the tangents and
-the flags are stored, set, drawn and read. Settled when step 10 was built, and the maintainer's to change: how a vertex is switched to
-another image, and that a vertex with no other image is dropped by
-itself (§ "[What step 10 took](#what-step-10-took)"). Open: what a new edge's first vertex has for
-flags; how a file says where there is no edge; what reads the edges in the
-first version; the editing steps and the viewer's part; and the format
-version the change takes. See each numbered section. Also decided by
+the flags are stored, set, drawn and read. Settled when step 10 was built, and
+the maintainer's to change: how a vertex is switched to another image, and that
+a vertex with no other image is dropped by itself (§ "[What step 10
+took](#what-step-10-took)"). Open: what a new edge's first vertex has for flags;
+how a file says where there is no edge; what reads the edges in the first
+version; the editing steps and the viewer's part; and the format version the
+change takes. See each numbered section. Also decided by
 the maintainer: a vertex's image and pixel are read as a 3D position by the
 same rule as a measurement endpoint's, and that one rule is made more
 liberal, for endpoints and vertices alike. The direction on what more
@@ -1926,53 +1927,66 @@ available."
 
 **Settled in step 10, each the maintainer's to change:**
 
-- *What is dropped* is the vertex. The others keep their order. An edge left with fewer
-  than two vertices, the least a stored edge may have, is dropped whole, and a vertex
-  that had moved goes with it and counts as dropped.
-- *The view taken* is one of the views of the point the vertex is read from, in a kept image
-  where the moved pixel reads, under the same flags, the same place on the same
-  point. Of those it is the one with the smallest viewing angle, and of equal angles the one
-  with the lower image index. "The same place" is within a hundredth of the patch's width.
-- *With both flags* the point is the one the vertex's one position is on, and a view counts
-  only where the position is still read from that side and each side that had a patch
-  still has one. This leaves out views that show the right place. Of the
-  vertices that had a patch on both sides, 93% and 99% moved on two test
-  reconstructions, and 72% and 80% on two larger ones with measured surfaces, where
-  99%, 100%, 91% and 94% would have with the chosen side's flag alone. *Proposed, not built:* to accept a view where the position goes to the
-  other side, if the two sides' places there are within the same hundredth of a width.
-  That is about half of the difference; the rest have no patch on the other side in
-  the new image.
+- *What is dropped* is the vertex. The others keep their order. An edge left
+  with fewer than two vertices, the least a stored edge may have, is dropped
+  whole, and a vertex that had moved goes with it and counts as dropped.
+- *The view taken* is one of the views of the point the vertex is read from, in
+  a kept image where the moved pixel reads, under the same flags, the same place
+  on the same point. Of those it is the one with the smallest viewing angle, and
+  of equal angles the one with the lower image index. "The same place" is within
+  a hundredth of the patch's width.
+- *With both flags* the point is the one the vertex's one position is on, and a
+  view counts only where the position is still read from that side and each side
+  that had a patch still has one. This leaves out views that show the right
+  place. Of the vertices that had a patch on both sides, 93% and 99% moved on
+  two test reconstructions, and 72% and 80% on two larger ones with measured
+  surfaces, where 99%, 100%, 91% and 94% would have with the chosen side's flag
+  alone. Two ways to take more views are *open, and not built*. One is to accept
+  a view where the position goes to the other side, if the place read there is
+  within the same hundredth of a width. That is a small part of the difference,
+  3 of 16, 5 of 47 and 31 of 234 on the first three, because the patches of the
+  two sides seldom agree so closely. The other is to accept a view where the
+  other side has no patch. That is 2 of 16, 25 of 47 and 112 of 234. The
+  position there is the same place on the same point, and what is lost is the
+  other side's reading. The rest read another place from the other side and
+  would put the vertex there, so they are to stay refused.
 - *A vertex with no position* in its image is dropped.
-- *The tangent* is carried by the mapping that carries the pixel, through the plane of the
-  patch the reading took, by the cameras' own rays, and made a unit vector again.
+- *The tangent* is carried by the mapping that carries the pixel, through the
+  plane of the patch the reading took, by the cameras' own rays, and made a unit
+  vector again.
 - *The flags* are exchanged where the carried right is the left of the carried tangent.
-- *The reading* is of the reconstruction before the drop, so a point that goes with the
-  image still says where the vertex is. The vertex has to read a position in the result
-  too, and it does, because the point keeps the observation it moved to.
-- *An edge on the bench* is treated the same way, but for one thing it had before: an item left
-  with one vertex stays, where a stored edge is dropped. Undo restores both.
-- *The report.* `sfm xform`'s image filters, the viewer's Action Log row and the MCP tool's
-  report say how many vertices moved, how many were dropped and how many edges went
-  whole, and nothing where there are none.
-- *A distance* keeps its rule: a stored one with an endpoint in a dropped image is dropped
-  whole, and an item's endpoint is cleared.
+- *The reading* is of the reconstruction before the drop, so a point that goes
+  with the image still says where the vertex is. The vertex has to read a
+  position in the result too, and it does, because the point keeps the
+  observation it moved to.
+- *An edge on the bench* is treated the same way, but for one thing it had
+  before: an item left with one vertex stays, where a stored edge is dropped.
+  Undo restores both.
+- *The report.* `sfm xform`'s image filters, the viewer's Action Log row and the
+  MCP tool's report say how many vertices moved, how many were dropped and how
+  many edges went whole, and nothing where there are none.
+- *A distance* keeps its rule: a stored one with an endpoint in a dropped image
+  is dropped whole, and an item's endpoint is cleared.
 
-**Found while building it:** the flags are exchanged only between a camera and a mirrored
-one, whose pixels are of opposite handedness, such as one with a negative focal
-length on one axis. A photograph taken upside down turns the tangent round and the right
-with it, so the flags stay as they are, and a photograph of the other face of a patch is
-never offered. This confirms what § 7 expected, by a test, and the exchange is
-still made by comparing the directions and not by assuming the cameras are alike.
+**Found while building it:** the flags are exchanged only between a camera and a
+mirrored one, whose pixels are of opposite handedness, such as one with a
+negative focal length on one axis. A photograph taken upside down turns the
+tangent round and the right with it, so the flags stay as they are, and a
+photograph of the other face of a patch is never offered. This confirms what § 7
+expected, by a test, and the exchange is still made by comparing the directions
+and not by assuming the cameras are alike.
 
 **The commands it applies to**, all through
 `SfmrReconstruction::subset_by_image_indices`: `sfm xform --include-range`,
-`--exclude-range`, `--include-glob`, `--exclude-glob` and `--include-by-distribution`; the
-viewer's image delete, from its menus, and the MCP tool `delete_camera_image`. The range
-and list options of `sfm to-colmap-bin` and `sfm to-nerfstudio`, and `sfm panorama`, use it
-too, and their outputs hold no edges, so they say nothing. *Sort Images by Name* uses it and
-drops no image. No command drops images from a `.sfmr` by another path. `sfm merge`, which
-leaves out an edge's vertices with an image it does not take, `sfm undistort`, which writes
-new images, and `sfm densify`, which leaves the edges out and says so, are as they were.
+`--exclude-range`, `--include-glob`, `--exclude-glob` and
+`--include-by-distribution`; the viewer's image delete, from its menus, and the
+MCP tool `delete_camera_image`. The range and list options of `sfm
+to-colmap-bin` and `sfm to-nerfstudio`, and `sfm panorama`, use it too, and
+their outputs hold no edges, so they say nothing. *Sort Images by Name* uses it
+and drops no image. No command drops images from a `.sfmr` by another path. `sfm
+merge`, which leaves out an edge's vertices with an image it does not take, `sfm
+undistort`, which writes new images, and `sfm densify`, which leaves the edges
+out and says so, are as they were.
 
 ## 8. A vertex's 3D position
 
@@ -3456,8 +3470,8 @@ proposes none. That is the one part of question 12 still open.
    dropped is the vertex, and an edge left with fewer than two goes whole; which view is
    taken, with one flag and with both; how the tangent is carried and the flags
    tested; an item on the bench; and what the command reports. Open:
-   - whether, with both flags, a view should count where the vertex's position goes to
-     the other side at the same place;
+   - whether, with both flags, a view should count where the other side has no patch, or
+     where the vertex's position goes to the other side at the same place;
    - whether a stored measurement's endpoint in a dropped image should be
      switched too. Its row is dropped whole, and an item's endpoint is cleared.
 

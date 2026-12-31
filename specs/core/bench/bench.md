@@ -311,10 +311,11 @@ Every item the delete does not reach (one whose observations, endpoints or
 vertices are all in earlier images) is the same `Arc` in both benches, and every item keeps
 its `ItemId`. The report carries, per track it renumbered, where each
 observation went, so a caller holding observation indexes can follow them; how
-many observations were dropped; the measurements whose endpoints changed and
-how many endpoints were cleared; the annotations whose vertices changed, where
-each vertex is now, and how many moved to another image and how many were removed; and the labels it discarded. `changed()` is
-false when no item reached the deleted image or any after it.
+many observations were dropped; the measurements whose endpoints changed and how
+many endpoints were cleared; the annotations whose vertices changed, where each
+vertex is now, and how many moved to another image and how many were removed;
+and the labels it discarded. `changed()` is false when no item reached the
+deleted image or any after it.
 
 ## Putting the images in another order
 
