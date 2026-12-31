@@ -298,6 +298,13 @@ rayon; for an image wider than 128 px it still starts one OS thread per
 colour component. A CMYK or YCCK JPEG becomes RGB within one grey level of
 OpenCV's conversion.
 
+The pixels depend on the processor architecture. On x86-64 `jpeg-decoder` runs
+its inverse DCT and colour conversion in 16-bit SSSE3 arithmetic, and elsewhere,
+Apple silicon included, in the 32-bit arithmetic of its scalar code, which
+rounds differently: over the 17 `seoul_bull_sculpture` photographs 3.4% of the
+channel values differ, by at most 3 grey levels. So a result computed from
+photographs can differ between the two.
+
 The reader reads a JPEG into memory once (a file over 8 GiB is refused,
 twice the largest decode the limit above allows) and decodes it with
 `jpeg-decoder`, which reads past the end of the bytes only when the file

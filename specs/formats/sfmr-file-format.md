@@ -5478,6 +5478,23 @@ The code that reads, writes and verifies `.sfmr` files is:
   `sfmtool.reconstruction.SfmrReconstruction`, whose `load` and `save`
   most of the Python package uses
   ([bindings](../../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs)).
+  `write_sfmr` and `SfmrReconstruction.from_data` take the keys that
+  `read_sfmr` returns and refuse any other with `ValueError`, which names it
+  and the keys taken, so a misspelled optional key is not lost. They check each
+  dict in it that has fixed keys in the same way: `metadata`, its `workspace`
+  and the workspace's `contents`; `depth_statistics`, its `images` and their
+  `observed`, where `write_sfmr` keeps the statistics it is given;
+  `rig_frame_data`, its `rigs_metadata`, the `rigs` in that and its
+  `frames_metadata`; `observation_readings` and its `options`;
+  `image_to_gray`; `annotations` and each kind; and `colour_model` with the
+  dicts in its `calibration`. The keys of `tool_options` and of the workspace's
+  `feature_options` are free, and are stored as given. `workspace_dir` and
+  `content_hash` are taken and not read, and neither are `depth_statistics` and
+  `observed_depth_histogram_counts` where the statistics are computed.
+  `SfmrReconstruction.clone_with_changes` refuses an unknown key of the
+  dicts it takes under these names in the same way, and
+  `EditedReconstruction` one of the `observation_readings` in a point
+  record.
 
 Every error of a reader and of `verify_sfmr` names the file once. A failed
 filesystem call is `SfmrError::IoPath`, a version no longer read is

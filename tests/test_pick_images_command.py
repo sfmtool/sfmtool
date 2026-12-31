@@ -320,6 +320,33 @@ def test_json_report_and_reuse_of_sift_files(pan_workspace: Path, monkeypatch):
     assert "Error: Failed to write JSON report to c.json: no writing" in third.output
 
 
+@pytest.mark.parametrize(
+    ("tool", "target"),
+    [
+        ("sfmtool", "sfmtool._sfmtool.analysis.pick_images"),
+        ("opencv", "sfmtool._pick_images.extract_every_frame"),
+    ],
+)
+def test_memory_running_out_is_a_command_error(
+    tmp_path: Path, pan_source, monkeypatch, tool: str, target: str
+):
+    """The walk and the extraction before it raise `MemoryError` when a `.sift`
+    file cannot be decompressed or compressed for lack of memory."""
+    workspace = tmp_path / "ws"
+    _copy_frames(pan_source["top"], workspace / "frames", 2)
+    _init_workspace(workspace, "--feature-tool", tool)
+    monkeypatch.chdir(workspace)
+
+    def out_of_memory(*args, **kwargs):
+        raise MemoryError("zstd: out of memory")
+
+    monkeypatch.setattr(target, out_of_memory)
+    result = CliRunner().invoke(main, ["pick-images", "frames"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "Error: zstd: out of memory" in result.output
+
+
 def test_an_existing_name_is_refused_before_any_image_is_read(pan_workspace: Path):
     lists_path = pan_workspace / NAMED_IMAGE_LISTS_FILE_NAME
     lists_path.write_text(

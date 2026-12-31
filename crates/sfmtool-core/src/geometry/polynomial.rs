@@ -8,7 +8,9 @@
 //! across runs.
 
 /// Leading coefficients below this are treated as zero: the cubic collapses to
-/// the quadratic rather than dividing by a vanishing `c3`.
+/// the quadratic rather than dividing by a vanishing `c3`. The bound is a fixed
+/// number, so a caller states its problem in normalized units first: the
+/// coefficients carry no scene length and no pixel.
 pub(crate) const CUBIC_LEADING_EPS: f64 = 1e-13;
 
 /// Real roots of `c3·x³ + c2·x² + c1·x + c0`. Collapses to lower degree when

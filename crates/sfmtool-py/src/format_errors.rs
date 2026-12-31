@@ -9,10 +9,10 @@
 //! `.kdf`, [`crate::fileio::kdf::to_py_err`], which maps the variants only
 //! `.kdf` has and hands the rest to [`fault_to_py`]). A variant therefore
 //! raises the same exception class whichever format it came from: an I/O
-//! failure is the `OSError` subclass for its kind, a file that cannot be parsed
-//! or breaks a rule of its format is an `OSError`, and data a writer was handed
-//! that breaks a rule of the format is a `ValueError`. The full table is in
-//! `specs/python-bindings.md` § "Format errors".
+//! failure is the `OSError` subclass for its kind (`MemoryError` when memory
+//! ran out), a file that cannot be parsed or breaks a rule of its format is an
+//! `OSError`, and data a writer was handed that breaks a rule of the format is
+//! a `ValueError`. The full table is in `specs/python-bindings.md` § "Format errors".
 
 use pyo3::PyErr;
 
@@ -61,7 +61,8 @@ pub(crate) fn write_err<E: FormatError>(e: E) -> PyErr {
 /// The Python exception for a fault of `fault`, carrying `message`.
 pub(crate) fn fault_to_py(fault: FormatFault, message: String, direction: Direction) -> PyErr {
     match (fault, direction) {
-        // PyO3 picks the `OSError` subclass for the kind, as `open` does.
+        // PyO3 picks the `OSError` subclass for the kind, as `open` does, and
+        // `MemoryError` for `OutOfMemory`.
         (FormatFault::Io(kind), _) => PyErr::from(std::io::Error::new(kind, message)),
         (FormatFault::Container, _) | (FormatFault::Content, Direction::Read) => {
             pyo3::exceptions::PyOSError::new_err(message)

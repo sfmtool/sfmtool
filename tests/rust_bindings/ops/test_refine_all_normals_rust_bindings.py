@@ -22,6 +22,7 @@ import pytest
 
 from sfmtool import ops
 from sfmtool.fileio import read_image_rgb, read_sfmr, verify_sfmr
+from sfmtool.geometry import RotQuaternion
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.photographs import PhotographCache
 from sfmtool.progress import Event, Progress
@@ -634,6 +635,91 @@ def test_the_colour_reading_reaches_the_masked_plane_normal():
     assert report_off["points"][2]["outcome"]["by"]["read_by_colour"] is False
     assert report_on["points"][2]["outcome"]["by"]["read_by_colour"] is True
     assert not np.array_equal(np.asarray(off.normals)[2], np.asarray(on.normals)[2])
+
+
+def _with_noise_over(images, recon, columns, point, covered):
+    """The photographs ``images`` with noise painted over a part of the patch
+    of ``point``, different in each view, so that the views agree on nothing
+    there. ``covered`` takes the places the pixels' rays meet the patch's plane
+    at, in half-extents from its centre along its two axes, and says which are
+    painted. ``columns`` are the file's, from ``read_sfmr``."""
+    centre = columns["positions_xyzw"][point, :3]
+    u = columns["patch_u_halfvec_xyz"][point].astype(np.float64)
+    v = columns["patch_v_halfvec_xyz"][point].astype(np.float64)
+    normal = np.cross(u, v)
+    images = list(images)
+    for i in columns["image_indexes"][columns["point_indexes"] == point]:
+        image = images[i].copy()
+        height, width = image.shape[:2]
+        rows, cols = np.mgrid[:height, :width]
+        pixels = np.stack([cols.ravel() + 0.5, rows.ravel() + 0.5], axis=1)
+        cam_from_world = RotQuaternion.from_wxyz_array(
+            columns["quaternions_wxyz"][i]
+        ).to_rotation_matrix()
+        rays = recon.image_intrinsics(int(i)).pixel_to_ray_batch(pixels)
+        rays = rays @ cam_from_world
+        camera = -columns["translations_xyz"][i] @ cam_from_world
+        depth = ((centre - camera) @ normal) / (rays @ normal)
+        at = camera + rays * depth[:, None] - centre
+        painted = covered(at @ u / (u @ u), at @ v / (v @ v)).reshape(height, width)
+        # Squares of 4 px, larger than a texel of the patch in a photograph.
+        noise = np.random.default_rng(int(i)).integers(
+            0, 256, (height // 4 + 1, width // 4 + 1), dtype=np.uint8
+        )
+        noise = noise.repeat(4, axis=0).repeat(4, axis=1)[:height, :width]
+        image[painted] = noise[painted, None]
+        images[i] = image
+    return images
+
+
+def test_a_surface_beside_the_centre_is_not_measured_and_one_around_it_is():
+    """On photographs with noise painted over a part of a point's patch, the
+    largest piece the views agree on does not reach the point. With all but
+    one side painted, whichever side, that piece lies beside the point: the
+    point is not measured, and it keeps the normal the run gives it in a
+    reconstruction that holds no patch surfaces. With a square about the point
+    painted the piece lies all around it: it is the surface, with the centre
+    texels as an island.
+
+    The parts are painted, rather than found in the photographs, because where
+    the views of a real point agree on only part of its patch, which texels
+    they agree at changes with a grey level here and there, by which JPEG
+    decoders differ from one processor architecture to another."""
+    path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
+    recon = SfmrReconstruction.load(str(path))
+    columns = read_sfmr(path)
+    surfaces = recon.to_patch_surfaces()
+    images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+    # A point seen by four views, whose patch is about 66 px wide in them.
+    point = 59
+
+    def refine(value, covered):
+        painted = _with_noise_over(images, recon, columns, point, covered)
+        out, report = refine_all_normals(value, painted, point_indexes=[point])
+        return out, report["points"][point]["outcome"]["by"]["surface"]
+
+    beside = {
+        "right": lambda s, t: s < 0.35,
+        "left": lambda s, t: s > -0.35,
+    }
+    for side, covered in beside.items():
+        out, measured = refine(surfaces, covered)
+        assert measured == {"kind": "centre_not_surrounded"}, side
+        assert not out.patch_surface_status[point], side
+        flat, _ = refine(recon, covered)
+        np.testing.assert_allclose(
+            out.normals[point], flat.normals[point], rtol=0, atol=1e-6, err_msg=side
+        )
+
+    out, measured = refine(
+        surfaces, lambda s, t: np.maximum(np.abs(s), np.abs(t)) < 0.4
+    )
+    assert out.patch_surface_status[point]
+    included = np.asarray(out.patch_height_codes_y_x)[point] != -128
+    assert measured == {"kind": "measured", "included_texels": included.sum()}
+    assert included.sum() > 400
+    # The centre texels, and around them a ring of which none is included.
+    assert included[11:13, 11:13].all() and included[10:14, 10:14].sum() == 4
 
 
 def _point_two():

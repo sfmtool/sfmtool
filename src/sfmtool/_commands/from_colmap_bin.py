@@ -114,12 +114,6 @@ def from_colmap_bin(
             operation="import",
             tool_name=tool_name,
             tool_options={},
-            inputs={
-                "source_file": {
-                    "path": str(colmap_reconstruction_path),
-                    "format": "colmap_binary",
-                }
-            },
             image_count=num_images,
             point_count=num_points,
             observation_count=num_observations,

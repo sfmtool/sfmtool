@@ -22,6 +22,12 @@ image the refinement could not fit was left at the pose the refinement reached,
 or at the one given, and was not refined again, so their figures over all images
 and their counts of fitting images are of that rule.
 
+Every table was taken when the refinement's step turned the camera about the
+world origin, with its translation held. It now turns the camera
+[about its own centre](absolute-pose.md#the-step-of-a-pose), so the
+refinement's rows differ from the ones below, and so can the pose it reaches
+for an image that starts far from its minimum.
+
 ## The setup
 
 Each capture's **reference** is its stored state adjusted in full by
