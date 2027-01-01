@@ -255,6 +255,7 @@ coverage, finite geometry, and pair uniqueness.
 table accessor exposes the names and hashes without opening source files.
 `resolve_origins` returns mappings in requested ID order, including repeated
 requests, returns `None` for a generic corpus, and rejects out-of-range IDs.
+Consecutive IDs in one origin block share a cache pin.
 `resolve_feature_geometry` follows the same contract and returns rows shaped as
 `[[x, y], [a11, a12], [a21, a22]]`.
 
@@ -263,6 +264,33 @@ caller holding feature IDs rather than descriptors reads them back here instead
 of reopening a `.sift` file; consecutive IDs in one block share a cache pin. The
 [constellation query](kdf-constellation-query.md) is what wants all three, and
 what the eager forest's matching `resolve_descriptors` exists for.
+
+The reverse, one image's feature IDs, is what a descriptor search needs first. The
+file does not store it: the origins are in feature-ID order, and the format lets
+the features of the images come in any order. `KdfFile::image_feature_span`
+returns the range from an image's first feature ID to its last, and the search
+reads the origins of that range only. The indexes sfmtool builds hold one image
+after another, so the range is the image's features and nothing else. In a file
+that mixes the images the range can be as wide as the table, and the search then
+reads all of it, which costs time and no memory.
+
+```rust
+impl<S: KdfScalar> KdfFile<S> {
+    pub fn image_feature_span(&self, image_index: u32, progress: &Progress<'_>)
+        -> Result<Option<Range<u32>>, KdfError>; // None for a generic corpus
+}
+```
+
+The first call reads every origin block once, holding one pin at a time, and keeps
+the range of every image until the file is closed. That is 8 bytes an image,
+whatever the number of features: 8 KB for a thousand images. It is outside
+`cache_bytes`, and `max_metadata_bytes` limits it, because a file is refused at
+open when its image table needs more than that at 32 bytes an image and its names.
+The ranges therefore take at most a quarter of `max_metadata_bytes`. Keeping the IDs
+themselves would take 4 bytes a feature. Threads that call while the ranges are
+being read wait for the one that reads them, which runs no rayon job and waits
+for none, and no caller holds a cache pin. If that thread is cancelled or meets a
+damaged block, nothing is kept and the next one reads the blocks.
 
 Origin and geometry blocks are cached on demand under the same byte budget as tree chunks;
 only blocks covering requested result IDs are read. The image table (names and

@@ -177,7 +177,7 @@ one being fitted, with `KdfError::Cancelled` and no answer, never the images
 fitted so far. The check inside a fit draws nothing from its generator, so it
 changes no result. `constellation_from_keypoints`
 splits its `Progress` in two halves: the first goes to `image_feature_ids`,
-whose scan of the origin table reports the count of corpus `feature`s scanned
+whose scan of the origins reports the count of corpus `feature`s scanned
 and checks for a cancel before each chunk, and the second to the query, so a
 cancel set during the scan stops it before its next chunk and the query never
 starts. `constellation_at_pixel` passes its own to
@@ -486,18 +486,24 @@ collapse can tell it happened except by the count. A cell's nearest hit is the
 first slot holding its smallest distance, so two hits at one distance resolve to
 the earlier, which is the earlier neighbour in the list the forest returned.
 
-`image_feature_ids` is the one expensive operation here, and it is unavoidable
-rather than unconsidered. Origins are stored by corpus feature ID, nothing indexes
-them by image, and a corpus may hold any subset of any image, so recovering one
-image's feature IDs is a pass over the whole origin table. The pass is chunked at
-65,536 IDs so it costs a bounded amount of memory and reads each origin block
-once, and it takes a `Progress` ("Why the query takes a `Progress`" above). It
-is paid on every `constellation_from_keypoints` call, and so on every
-`constellation_at_pixel` call against an indexed image, which goes through it;
-nothing caches the result between calls. The bench's descriptor search calls
-`constellation_from_keypoints` once per search, so each search pays it. In
-exchange, the query image's descriptors are never decompressed from its `.sift`
-file.
+Every `constellation_from_keypoints` call, and so every `constellation_at_pixel`
+call against an indexed image and every descriptor search of the bench, starts
+with `image_feature_ids`. Origins are stored by corpus feature ID, the format does
+not index them by image, and a corpus may hold any subset of any image, so the
+method as the trait provides it passes over the whole origin table. `LazyKdForest`
+passes over the range of IDs from the image's first feature to its last, which the
+file keeps for each image once it has read the table
+([lazy-kdforest-query.md](lazy-kdforest-query.md#source-references)). In an index
+that holds one image after another, as those sfmtool builds do, that is the
+image's own features. A parallel loop that searches once per item depends on
+this, since every pass over the whole table asks the one cache for the same few
+origin blocks.
+
+A pass is chunked at 65,536 IDs, which bounds its memory at 768 KiB beside the
+answer, and it takes a `Progress` ("Why the query takes a `Progress`" above). The
+first search of a file reports the reading of the table in the first half of the
+pass's range, and the pass in the second. In exchange, the query image's
+descriptors are never decompressed from its `.sift` file.
 
 A feature inside the radius that the corpus does not index is dropped from the
 constellation rather than failing the call, so an index built over a subset of a

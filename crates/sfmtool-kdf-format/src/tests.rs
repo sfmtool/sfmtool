@@ -820,3 +820,219 @@ fn a_cancelled_replacing_write_leaves_the_file_that_is_there() {
         "a cancelled replacing write left a temporary file behind"
     );
 }
+
+/// A `.kdf` at `path` of one feature per entry of `images`, the row of the
+/// image the feature is in, with `rows` features in an origin block.
+fn write_features_of(path: &Path, images: &[u32], image_count: usize, rows: usize) {
+    let n = images.len();
+    let mut next_row = vec![0; image_count];
+    let origins = images.iter().map(|&image_index| {
+        let row = &mut next_row[image_index as usize];
+        *row += 1;
+        FeatureOrigin {
+            image_index,
+            image_feature_index: *row - 1,
+        }
+    });
+    let sources = KdfSiftSources {
+        workspace: KdfWorkspaceMetadata {
+            absolute_path: "x".into(),
+            relative_path: ".".into(),
+            contents: KdfWorkspaceContents {
+                feature_tool: "test".into(),
+                feature_type: "sift".into(),
+                feature_options: serde_json::json!({}),
+                feature_prefix_dir: "features/sift".into(),
+            },
+        },
+        image_names: (0..image_count).map(|i| format!("{i}.jpg")).collect(),
+        feature_tool_hashes: vec![[1; 16]; image_count],
+        sift_content_hashes: vec![[2; 16]; image_count],
+        origins: origins.collect(),
+        geometry: vec![[[1.0, 2.0], [1.0, 0.0], [0.0, 1.0]]; n],
+    };
+    let vectors = vec![0; n * 128];
+    let data = KdfForestData {
+        vectors: &vectors,
+        feature_count: n,
+        dimension: 128,
+        trees: vec![KdfTree {
+            nodes: vec![KdfNode::Leaf {
+                start: 0,
+                len: n as u32,
+            }],
+            feature_ids: (0..n as u32).collect(),
+        }],
+        provenance: None,
+        descriptor_order: None,
+    };
+    let options = KdfWriteOptions {
+        origin_block_rows: rows,
+        ..Default::default()
+    };
+    write_kdf(path, &data, Some(&sources), &options, &Progress::none()).unwrap();
+}
+
+/// How many times the cache's lock was taken for a block since the last reset.
+fn pins(file: &KdfFile<u8>) -> u64 {
+    let stats = file.io_stats();
+    stats.cache_hits + stats.cache_misses
+}
+
+/// A run of IDs in one origin block pins it once, however many they are, and a
+/// list that comes back to a block pins it again, in request order.
+#[test]
+fn a_run_of_origins_in_one_block_takes_one_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runs.kdf");
+    write_features_of(&path, &[0; 10], 1, 4);
+    let file = KdfFile::<u8>::open(&path, roomy()).unwrap();
+    for (ids, expected) in [
+        ((0..10).collect::<Vec<u32>>(), 3),
+        (vec![3, 0, 3, 1], 1),
+        (vec![0, 9, 1], 3),
+        (vec![], 0),
+    ] {
+        file.reset_io_stats();
+        let origins = file.resolve_origins(&ids).unwrap().unwrap();
+        let rows: Vec<u32> = origins.iter().map(|o| o.image_feature_index).collect();
+        assert_eq!(rows, ids);
+        assert_eq!(pins(&file), expected, "{ids:?}");
+    }
+}
+
+/// The range of an image runs from its first feature to its last, across blocks
+/// and over other images' features between them. It is empty for an image with
+/// no features and a row past the table, and there is none without sources. The
+/// first call reads each block once, counting its features, and no later call
+/// reads one.
+#[test]
+fn an_image_s_range_is_read_once_and_holds_all_its_features() {
+    use sfmtool_progress::Event;
+    use std::sync::Mutex;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ranges.kdf");
+    write_features_of(&path, &[0, 0, 0, 3, 1, 3, 1, 1, 1, 4], 5, 4);
+    let file = KdfFile::<u8>::open(&path, roomy()).unwrap();
+    assert_eq!(file.io_stats().read_calls, 0);
+
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            counts.lock().unwrap().push((done, total, unit.to_string()));
+        }
+    };
+    let progress = Progress::to(&sink);
+    let ranges = [0..3, 4..9, 0..0, 3..6, 9..10, 0..0];
+    for (image, range) in ranges.into_iter().enumerate() {
+        let span = file.image_feature_span(image as u32, &progress).unwrap();
+        assert_eq!(span, Some(range), "image {image}");
+    }
+    assert_eq!(pins(&file), 3);
+    assert_eq!(
+        *counts.lock().unwrap(),
+        [0, 4, 8, 10].map(|done| (done, Some(10), "feature".to_string()))
+    );
+
+    let generic = dir.path().join("generic.kdf");
+    let data = tiny_u8(&[0, 0, 1, 1, 9, 9]);
+    write_kdf(
+        &generic,
+        &data,
+        None,
+        &Default::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let file = KdfFile::<u8>::open(&generic, roomy()).unwrap();
+    assert_eq!(file.image_feature_span(0, &Progress::none()).unwrap(), None);
+}
+
+/// Threads that ask for a range at the same time, of a file whose cache holds
+/// one origin block and no more, read the blocks once between them and all get
+/// the answer. While they ask, another thread keeps taking and dropping pins,
+/// which the reading thread has to wait for.
+#[test]
+fn ranges_asked_for_at_once_are_read_once() {
+    use std::sync::{mpsc, Arc, Barrier};
+
+    const THREADS: usize = 8;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("at-once.kdf");
+    let images: Vec<u32> = (0..64).map(|id| id / 8).collect();
+    write_features_of(&path, &images, 8, 8);
+    // An origin block is 64 bytes; the largest item is the leaf's chunk, or a
+    // descriptor block, which bounds the cache from below.
+    let largest = (1..=1 << 20)
+        .map(|step| step * 64)
+        .find(|&bytes| {
+            let options = KdfOpenOptions {
+                cache_bytes: bytes,
+                ..roomy()
+            };
+            KdfFile::<u8>::open(&path, options).is_ok()
+        })
+        .unwrap();
+    let options = KdfOpenOptions {
+        cache_bytes: largest,
+        ..roomy()
+    };
+    let file = Arc::new(KdfFile::<u8>::open(&path, options).unwrap());
+    let start = Arc::new(Barrier::new(THREADS + 1));
+    let (send, receive) = mpsc::channel();
+    for thread in 0..THREADS as u32 {
+        let (file, start, send) = (file.clone(), start.clone(), send.clone());
+        std::thread::spawn(move || {
+            start.wait();
+            let span = file.image_feature_span(thread, &Progress::none());
+            send.send((thread, span.unwrap())).unwrap();
+        });
+    }
+    let (pinning, done) = (file.clone(), send);
+    std::thread::spawn(move || {
+        start.wait();
+        for _ in 0..50 {
+            pinning.descriptor_block_vectors(0).unwrap();
+        }
+        done.send((u32::MAX, None)).unwrap();
+    });
+    for _ in 0..=THREADS {
+        let (thread, span) = receive
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("every thread answers");
+        if thread != u32::MAX {
+            assert_eq!(span, Some(thread * 8..thread * 8 + 8));
+        }
+    }
+    // The 50 of the pinning thread, and the 8 origin blocks once.
+    assert_eq!(pins(&file), 50 + 8);
+}
+
+/// A first call that is cancelled stops before its next block and keeps
+/// nothing, so the next call reads the blocks from the start.
+#[test]
+fn a_cancelled_read_of_the_ranges_keeps_nothing() {
+    use sfmtool_progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cancelled.kdf");
+    write_features_of(&path, &[0, 0, 1, 1, 2, 2], 3, 2);
+    let file = KdfFile::<u8>::open(&path, roomy()).unwrap();
+    let flag = AtomicBool::new(false);
+    let cancel = |event: Event<'_>| {
+        if matches!(event, Event::Count { .. }) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let stopped = file.image_feature_span(0, &Progress::to(&cancel).cancelled_by(&flag));
+    assert!(
+        matches!(stopped, Err(KdfError::Cancelled(_))),
+        "{stopped:?}"
+    );
+    assert_eq!(pins(&file), 1);
+    let span = file.image_feature_span(2, &Progress::none()).unwrap();
+    assert_eq!(span, Some(4..6));
+    assert_eq!(pins(&file), 1 + 3);
+}

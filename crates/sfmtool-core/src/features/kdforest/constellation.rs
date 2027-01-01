@@ -13,6 +13,7 @@
 //! reasons and measurements behind the choices summarised here.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 use std::path::Path;
 
 use rand::rngs::StdRng;
@@ -32,9 +33,9 @@ mod tests;
 /// How many feature IDs one pass of the origin scan resolves at a time.
 ///
 /// The origin table is indexed by corpus feature ID, never by image, so finding
-/// one image's features means reading all of them. Resolving the whole table in
-/// one call would allocate an origin per corpus feature; a chunk keeps that
-/// bounded while still reading each origin block exactly once.
+/// one image's features means reading the origins of every feature that may be
+/// one. Resolving them all in one call would allocate an origin for each; a
+/// chunk keeps that bounded.
 const ORIGIN_SCAN_CHUNK: usize = 1 << 16;
 
 /// How many RANSAC trials one candidate image's fit makes between two reads of
@@ -277,12 +278,12 @@ pub trait FeatureSources {
     /// Corpus feature IDs of one image's features, keyed by each feature's row
     /// in that image's `.sift` file.
     ///
-    /// This is the reverse of [`resolve_origins`](Self::resolve_origins), and
-    /// it costs a pass over the whole origin table because nothing indexes it
-    /// by image: origins are stored in corpus feature-ID order, and a subset
-    /// corpus may hold any part of any image. The pass is chunked and reads
-    /// each origin block once, and nothing caches its result, so every call
-    /// pays it.
+    /// This is the reverse of [`resolve_origins`](Self::resolve_origins).
+    /// Origins are stored in corpus feature-ID order, and a subset corpus may
+    /// hold any part of any image, so this method as provided passes over the
+    /// whole origin table on every call, a chunk at a time. [`LazyKdForest`]
+    /// scans only the range its file gives for the image
+    /// ([`KdfFile::image_feature_span`](sfmtool_kdf_format::KdfFile::image_feature_span)).
     ///
     /// The pass reports to `progress` the count of corpus `feature`s scanned,
     /// and checks it for a cancel before each chunk, stopping with
@@ -292,26 +293,38 @@ pub trait FeatureSources {
         image_index: u32,
         progress: &Progress,
     ) -> Result<HashMap<u32, u32>, KdfError> {
-        let total = self.feature_count();
-        let mut map = HashMap::new();
-        let mut ids: Vec<u32> = Vec::with_capacity(ORIGIN_SCAN_CHUNK.min(total));
-        let mut start = 0;
-        while start < total {
-            progress.check_cancel()?;
-            progress.count(start as u64, Some(total as u64), "feature");
-            let end = (start + ORIGIN_SCAN_CHUNK).min(total);
-            ids.clear();
-            ids.extend((start..end).map(|id| id as u32));
-            for (offset, origin) in self.resolve_origins(&ids)?.into_iter().enumerate() {
-                if origin.image_index == image_index {
-                    map.insert(origin.image_feature_index, (start + offset) as u32);
-                }
-            }
-            start = end;
-        }
-        progress.count(total as u64, Some(total as u64), "feature");
-        Ok(map)
+        scan_image_features(self, image_index, 0..self.feature_count(), progress)
     }
+}
+
+/// The features of `image_index` among the corpus features of `range`, as
+/// [`FeatureSources::image_feature_ids`] returns them, counting to `progress`
+/// the features of the range.
+fn scan_image_features<F: FeatureSources + ?Sized>(
+    sources: &F,
+    image_index: u32,
+    range: Range<usize>,
+    progress: &Progress,
+) -> Result<HashMap<u32, u32>, KdfError> {
+    let total = Some(range.len() as u64);
+    let mut map = HashMap::new();
+    let mut ids: Vec<u32> = Vec::with_capacity(ORIGIN_SCAN_CHUNK.min(range.len()));
+    let mut start = range.start;
+    while start < range.end {
+        progress.check_cancel()?;
+        progress.count((start - range.start) as u64, total, "feature");
+        let end = (start + ORIGIN_SCAN_CHUNK).min(range.end);
+        ids.clear();
+        ids.extend((start..end).map(|id| id as u32));
+        for (&id, origin) in ids.iter().zip(sources.resolve_origins(&ids)?) {
+            if origin.image_index == image_index {
+                map.insert(origin.image_feature_index, id);
+            }
+        }
+        start = end;
+    }
+    progress.count(range.len() as u64, total, "feature");
+    Ok(map)
 }
 
 impl<S: ForestScalar + KdfScalar> FeatureSources for LazyKdForest<S> {
@@ -328,6 +341,25 @@ impl<S: ForestScalar + KdfScalar> FeatureSources for LazyKdForest<S> {
         feature_ids: &[u32],
     ) -> Result<Vec<FeatureGeometry>, KdfError> {
         Self::resolve_feature_geometry(self, feature_ids)?.ok_or_else(no_sources)
+    }
+
+    /// Scans the range of the image's features alone. The first call on a forest
+    /// also reads the whole origin table, to find the range of every image, and
+    /// counts those features in the first half of `progress`.
+    fn image_feature_ids(
+        &self,
+        image_index: u32,
+        progress: &Progress,
+    ) -> Result<HashMap<u32, u32>, KdfError> {
+        if self.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let [span_progress, scan_progress] = progress.split([0.5, 0.5]);
+        let span = self
+            .image_feature_span(image_index, &span_progress)?
+            .ok_or_else(no_sources)?;
+        let range = span.start as usize..span.end as usize;
+        scan_image_features(self, image_index, range, &scan_progress)
     }
 }
 
