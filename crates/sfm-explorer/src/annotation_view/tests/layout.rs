@@ -268,6 +268,8 @@ fn an_edges_rows_hold_what_is_in_them_at_every_width() {
                 tangent: None,
             };
             state.step_bench_edge(id, "edge #0", &step).unwrap();
+            // Its row has *Sides to All Vertices* too.
+            state.click_item_vertex(id, 1, crate::click::Click::Select);
         } else {
             state.select_annotation(edge);
         }
@@ -311,7 +313,8 @@ fn an_edges_rows_hold_what_is_in_them_at_every_width() {
                 let named = format!("vertex {index} ");
                 let own = form.widgets.iter().filter(|w| w.name.starts_with(&named));
                 let own: Vec<_> = own.map(|w| (w.name.clone(), w.rect)).collect();
-                assert_eq!(own.len(), if editing { 5 } else { 0 });
+                let selected = usize::from(*index == 1);
+                assert_eq!(own.len(), if editing { 5 + selected } else { 0 });
                 for (k, (name, rect)) in own.iter().enumerate() {
                     assert!(
                         row.expand(0.5).contains_rect(*rect),

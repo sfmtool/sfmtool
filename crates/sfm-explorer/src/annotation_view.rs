@@ -520,6 +520,9 @@ pub(crate) struct AnnotationView {
     /// The fields of the edge item's vertices whose blocks the last frame drew,
     /// by the vertex's index.
     edge_fields: HashMap<usize, VertexFields>,
+    /// The vertex whose *Sides to All Vertices* was pressed since the last click on a
+    /// row.
+    sides_to_all_pressed: Option<usize>,
 }
 
 /// The offers of one endpoint of the focused item, read once per item value,

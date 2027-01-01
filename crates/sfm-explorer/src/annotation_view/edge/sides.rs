@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Annotation View's controls of which sides of an edge have a surface: the two
-//! toggles of a vertex's block, *Sides to All Vertices* in its menu, and *Add
+//! toggles of a vertex's block, *Sides to All Vertices*, and *Add
 //! vertices* with the sides of the vertex it adds next. See
 //! `specs/gui/annotation-view.md` § "The side controls" and § "Adding vertices".
 
@@ -16,8 +16,8 @@ use crate::scene::ReconId;
 use crate::state::AppState;
 use crate::widget_name::set_widget_name;
 
-/// The entry of a vertex block's menu that gives every vertex of the edge its
-/// vertex's sides.
+/// The entry of a vertex block's menu, and the button of the selected vertex's, that
+/// gives every vertex of the edge its vertex's sides.
 pub(super) const SIDES_TO_ALL_VERTICES_LABEL: &str = "Sides to All Vertices";
 
 /// What the side toggles of the vertex about to be added are labelled with.

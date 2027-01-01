@@ -7,8 +7,10 @@
 //! empty state's list of the stored edges. Specified in
 //! `specs/gui/annotation-view.md` § "The edge".
 
+use std::sync::Arc;
+
 use egui::Rect;
-use sfmtool_core::bench::EdgeSides;
+use sfmtool_core::bench::{EdgeSides, EditableAnnotation};
 use sfmtool_core::EdgeAnnotationRow;
 
 use super::{
@@ -65,6 +67,7 @@ enum RowsOf<'a> {
 struct EdgeEdit<'a> {
     /// The item, by its label on the bench.
     label: &'a str,
+    item: &'a Arc<EditableAnnotation>,
     /// Why a step on it would be refused, which greys the controls
     /// (`AppState::bench_edit_refusal`).
     refusal: Option<String>,
@@ -261,6 +264,7 @@ impl AnnotationView {
                     &readings,
                     RowsOf::Item(EdgeEdit {
                         label,
+                        item,
                         refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit),
                     }),
                     state,

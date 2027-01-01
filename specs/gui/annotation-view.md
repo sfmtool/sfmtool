@@ -2076,12 +2076,13 @@ another tab still sees that a press adds a vertex, and that Esc stops it:
 | The last vertex is in another image | `Drag to add a vertex and its direction: the last vertex is in another image. Esc: stop.` |
 | After a click that added nothing | `A click gives the first vertex no direction. Press and drag to place it. Esc: stop.`, `A click on the last vertex adds nothing. Press and drag, or click elsewhere. Esc: stop.` or `A click gives no direction here: the last vertex is in another image. Press and drag. Esc: stop.` |
 | No photograph is shown | `Show a photograph to add a vertex in it. Esc: stop.` |
-| The bench takes no step | `No vertex can be added now.` and the reason |
+| The bench takes no step | `No vertex can be added now.`, the reason and `Esc: stop.` |
 
 At each panel width the row is as high as the highest of these texts but the
 last, from the start of the edge on, and no text names an image, so the
 photograph does not move from one press to the next. A longer reason that the
-bench takes no step is cut off with `…`, with the whole of it as hover text.
+bench takes no step is shortened with `…`, with the whole of it as hover text, and
+the hint still ends in `Esc: stop.`
 
 **Continuing in another photograph.** Showing another image of the
 reconstruction leaves *Add vertices* on, and the next press adds its vertex
@@ -2122,10 +2123,17 @@ Annotation View. The code is
   alone. To clear it, tick Surface on left first.* The step's own refusal is about the
   vertex the click would leave, with neither flag set, and stays the step's and the
   MCP tool's.
-- **Sides to All Vertices**, in the right-click menu of each row: gives every vertex
-  of the edge, in every image, the two flags of the vertex whose row it is, one step.
-  It is in the row's menu, and not beside the edge's other buttons, so that the row
-  says whose flags are copied.
+- **Sides to All Vertices** gives every vertex of the edge, in every image, the two
+  flags of the vertex whose row it is on, one step. It is a small button on the
+  selected vertex's row, named `vertex 3 sides to all vertices`, and an entry of the
+  right-click menu of each row. It is on a row, and not beside the edge's other
+  buttons, so that the row says whose flags are copied. The button is beside the two
+  checkboxes, and under them where the panel is too narrow. Every row keeps the room
+  for it, so that selecting a vertex moves no row under the pointer, and the second
+  click of a double-click on a row is the row's, not the button's. The second click of
+  a double-click on the button, which the first has greyed, does nothing. Where every
+  vertex has those flags, and the step would change nothing, both are greyed with *Every
+  vertex of edge #2 has the sides vertex 3 has already.*
 
 All are greyed, with the reason as hover text, while a background task holds the node
 and on a view-only bench. A click makes the step `set_bench_edge_vertex_sides` or
@@ -2388,7 +2396,10 @@ at-infinity case is covered by the Rust tests.
   `ui_basic` draws an edge of three vertices in a window.
 - **The side controls and *Add vertices*** (`annotation_view/tests/edge.rs`): a row's
   toggles, above; *Sides to All Vertices* in a row's menu, on its text and its crop,
-  with another vertex selected, its greying, and no menu on a stored edge's row; where
+  with another vertex selected, its greying, and no menu on a stored edge's row; its
+  button on the selected vertex's row alone, which changes no row's height, its two
+  reasons, and a double-click on a row there, which looks through the image and does not
+  press it, and one on the button that looks through nothing; where
   the panel has *Add vertices* and where not, its greying and that it is not greyed
   while it is on; the panel and the *Edit* box while a new edge has no vertex; the next
   vertex's toggles, whose flags they start from and that a click makes no step.

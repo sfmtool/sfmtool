@@ -106,6 +106,9 @@ impl LastIs {
     }
 }
 
+/// What every hint ends with: how to leave *Add vertices*.
+const HOW_TO_STOP: &str = "Esc: stop.";
+
 /// The hint with no photograph shown.
 const NO_PHOTOGRAPH_HINT: &str = "Show a photograph to add a vertex in it. Esc: stop.";
 
@@ -206,7 +209,7 @@ impl NewVertexTool {
     /// What the next press does in `image`, the one selected.
     fn hint(&self, image: Option<ImageRef>) -> String {
         if let Some(why) = &self.refusal {
-            return format!("No vertex can be added now. {why}");
+            return format!("No vertex can be added now. {why} {HOW_TO_STOP}");
         }
         let Some(image) = image else {
             return NO_PHOTOGRAPH_HINT.to_string();
@@ -223,33 +226,50 @@ impl NewVertexTool {
     /// neither the pointer nor what is drawn. The row is as high as the highest
     /// of the texts that say what a press does, from the edge's start on, so
     /// that the photograph does not move from one press to the next. The reason
-    /// that no vertex can be added is cut off with `…` where it is longer, with
-    /// the whole of it in the hover text.
+    /// that no vertex can be added is shortened with `…` where it is longer, so
+    /// that the hint still ends in how to stop, with the whole of it in the hover
+    /// text.
     pub(crate) fn show_hint(&self, ui: &mut egui::Ui, image: Option<ImageRef>) {
         let width = ui.available_width();
         let font = egui::TextStyle::Body.resolve(ui.style());
         let color = ui.visuals().strong_text_color();
-        let layout = |text: &str, max_rows: usize| {
-            let mut job =
-                egui::text::LayoutJob::simple(text.to_string(), font.clone(), color, width);
-            job.wrap.max_rows = max_rows;
-            ui.painter().layout_job(job)
+        let layout = |text: &str| {
+            ui.painter()
+                .layout(text.to_string(), font.clone(), color, width)
         };
         let tallest = [LastIs::None, LastIs::Here, LastIs::Elsewhere]
             .into_iter()
             .flat_map(LastIs::hints)
             .chain([NO_PHOTOGRAPH_HINT])
-            .map(|hint| layout(hint, usize::MAX))
+            .map(layout)
             .max_by(|a, b| a.size().y.total_cmp(&b.size().y))
             .expect("there are hints");
         let height = tallest.size().y;
-        let text = layout(&self.hint(image), tallest.rows.len());
+        let whole = self.hint(image);
+        let fits = |text: &str| layout(text).rows.len() <= tallest.rows.len();
+        let shown = shorten_before_end(&whole, HOW_TO_STOP, fits);
+        let text = layout(&shown);
         ui.allocate_ui(egui::vec2(width, height), |ui| {
             ui.set_min_size(egui::vec2(width, height));
-            ui.label(text);
+            let hint = ui.label(text);
+            if shown != whole {
+                hint.on_hover_text(whole);
+            }
         });
         ui.separator();
     }
+}
+
+/// `text`, which ends in `end`, where it `fits`, and otherwise as much of its start
+/// as fits with `…` and `end` after it.
+fn shorten_before_end(text: &str, end: &str, fits: impl Fn(&str) -> bool) -> String {
+    let Some(start) = text.strip_suffix(end).filter(|_| !fits(text)) else {
+        return text.to_string();
+    };
+    let cuts: Vec<usize> = start.char_indices().map(|(at, _)| at).collect();
+    let cut_at = |at: usize| format!("{}… {end}", start[..at].trim_end());
+    let fitting = cuts.partition_point(|&at| fits(&cut_at(at)));
+    cut_at(fitting.checked_sub(1).map_or(0, |last| cuts[last]))
 }
 
 /// The direction `press` was dragged in from the vertex of `target`, or `None`

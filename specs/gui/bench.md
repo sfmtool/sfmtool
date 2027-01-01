@@ -2059,7 +2059,7 @@ only its commit. The wire's eight step tools make them
 the panel's label field makes the label step and the controls of its vertex blocks
 move a vertex, put it in another image (`SetVertexImage`, which no tool makes) and set
 its flags ([`annotation-view.md`](annotation-view.md) § "Setting a vertex by hand").
-*Sides to All Vertices* in a block's menu sets the edge's (§ "The side controls"
+*Sides to All Vertices* on a block sets the edge's (§ "The side controls"
 there). Image Detail makes three of the steps on the focused item: a drag of a
 vertex's mark moves the vertex, a drag of its arrow's tip sets its tangent, and
 *Remove Vertex* in the photograph's menu removes one

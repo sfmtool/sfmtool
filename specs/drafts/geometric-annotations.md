@@ -4419,12 +4419,15 @@ can carry the edges.
    - *The one flag that is set.* Its toggle is greyed, rather than taking a
      click that is refused, with a hover text of its own that says to tick the
      other side first.
-   - *Where the side controls are.* On each vertex's row in Annotation View, decided
-     by the maintainer on 2026-12-31, since a person uses that panel beside Image
-     Detail or the 3D view. They were in Image Detail's toolbar at first, for the
-     selected vertex.
-   - *The whole edge's flags.* *Sides to All Vertices*, in the right-click menu of a
-     vertex's row, so that the row says whose flags are copied.
+   - *Where the side controls are.* In Annotation View, decided by the maintainer on
+     2026-12-31, since a person uses that panel beside Image Detail or the 3D view:
+     two toggles on each vertex's row. They were in Image Detail's toolbar at first,
+     for the selected vertex.
+   - *The whole edge's flags.* *Sides to All Vertices*, a button on the selected
+     vertex's row and an entry of every row's right-click menu, so that the row says
+     whose flags are copied. The button's place is a choice of the change that moved
+     the controls. The maintainer has been told of it and has not objected, and it
+     stays theirs to change.
    - *The removal's entry.* *Remove Vertex N*, with the vertex's index, in a group
      of its own before *Save Patch...*.
    - *Over MCP.* `get_scene` reports the selected vertex as `vertex`, and since panel
@@ -4468,8 +4471,9 @@ can carry the edges.
    - *The added vertex is not selected.* The selected vertex stays as it was.
    - *The checkbox is in Annotation View*, with the edge item focused or with no
      annotation selected, where it starts a new edge. It and the next vertex's side
-     toggles moved there with the side controls, which the maintainer asked for;
-     whether these two belong there too is open for the maintainer.
+     toggles moved there with the side controls. Moving these two is a choice of that
+     change too, which the maintainer has been told of and has not objected to, and it
+     stays theirs to change.
    - *What turns it off* beside Escape and its own click: another focused item or
      none, the item leaving the bench, closing Image Detail and, for an edge with
      no vertex yet, another selected reconstruction. It stays on while another

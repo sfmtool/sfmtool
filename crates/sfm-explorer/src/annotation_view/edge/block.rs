@@ -6,6 +6,7 @@
 //! crop and the patch are the ones an endpoint's block has.
 
 use egui::{Align, Id, Layout, Pos2, Rect, Sense, UiBuilder, Vec2};
+use sfmtool_core::bench::EdgeSides;
 use sfmtool_core::reconstruction::measurement_endpoint::EdgeSide;
 
 use super::super::vertex_fields::{
@@ -59,9 +60,21 @@ pub(super) struct BlockLayout {
     pixel: [Vec2; 2],
     /// The width of each side toggle.
     toggles: [f32; 2],
+    /// The width of *Sides to All Vertices*.
+    sides_to_all: f32,
     /// Whether the vertex's fields and side toggles are drawn, rather than their
     /// values as text.
     editing: bool,
+}
+
+/// Where the controls of one block go, below its first line.
+struct Controls {
+    pixel: [Rect; 2],
+    toggles: [Rect; 2],
+    /// *Sides to All Vertices*, which the selected vertex's block alone draws. Every
+    /// block has the room for it, so that none changes its height, and moves those
+    /// below it, when a click selects a vertex.
+    sides_to_all: Rect,
 }
 
 /// Where the parts of one block go.
@@ -69,7 +82,7 @@ struct Places {
     /// The vertex's index and its image: a line of text, or of controls.
     name: Rect,
     /// The pixel fields and the side toggles, for a block that has them.
-    controls: Option<([Rect; 2], [Rect; 2])>,
+    controls: Option<Controls>,
     /// The top of the lines of text above the pictures but the first.
     texts: f32,
     crop: Rect,
@@ -88,16 +101,20 @@ impl BlockLayout {
         let beside = spacing.item_spacing.x;
         let pixel = PixelAxis::BOTH.map(|axis| PlaceFields::pixel_size(ui, axis, ""));
         let font = egui::TextStyle::Button.resolve(ui.style());
-        let toggles = EdgeSide::BOTH.map(|side| {
-            let label = surface_on_label(side).to_string();
-            let text = ui.fonts_mut(|fonts| {
+        let text_width = |text: &str| {
+            ui.fonts_mut(|fonts| {
                 fonts
-                    .layout_no_wrap(label, font.clone(), egui::Color32::WHITE)
+                    .layout_no_wrap(text.to_string(), font.clone(), egui::Color32::WHITE)
                     .size()
                     .x
-            });
+            })
+        };
+        let toggles = EdgeSide::BOTH.map(|side| {
+            let text = text_width(surface_on_label(side));
             spacing.icon_width + spacing.icon_spacing + text + 1.0
         });
+        let sides_to_all =
+            text_width(SIDES_TO_ALL_VERTICES_LABEL) + 2.0 * spacing.button_padding.x + 1.0;
         Self {
             inner,
             line: ui.text_style_height(&egui::TextStyle::Body),
@@ -107,6 +124,7 @@ impl BlockLayout {
             crop: (inner - PATCH_SIDE - beside).clamp(PATCH_SIDE, CROP_SIDE),
             pixel,
             toggles,
+            sides_to_all,
             editing,
         }
     }
@@ -163,7 +181,21 @@ impl BlockLayout {
             });
             let pixel = two(&mut row, widths);
             let toggles = two(&mut row, self.toggles);
-            controls = Some((pixel, toggles));
+            let size = Vec2::new(self.sides_to_all, self.control);
+            let beside = Rect::from_min_size(
+                Pos2::new(toggles[1].right() + self.beside, toggles[1].top()),
+                size,
+            );
+            let sides_to_all = if beside.right() <= left + self.inner {
+                beside
+            } else {
+                Rect::from_min_size(row(self.control, self.gap).min, size)
+            };
+            controls = Some(Controls {
+                pixel,
+                toggles,
+                sides_to_all,
+            });
             texts = row(self.line, self.gap).top();
         } else {
             name = row(self.line, 0.0);
@@ -254,8 +286,9 @@ impl AnnotationView {
             width
         };
         let color = ui.visuals().text_color();
+        let mut targets = Vec::new();
         match (block.rows, &places.controls) {
-            (RowsOf::Item(edit), Some((pixel, toggles))) => {
+            (RowsOf::Item(edit), Some(controls)) => {
                 let title = BlockVertex::Edge(index).to_string().replacen('v', "V", 1);
                 let at = egui::pos2(
                     places.name.left(),
@@ -283,7 +316,7 @@ impl AnnotationView {
                         image,
                     });
                 }
-                for (axis, at) in PixelAxis::BOTH.into_iter().zip(pixel) {
+                for (axis, at) in PixelAxis::BOTH.into_iter().zip(&controls.pixel) {
                     let mut line = control_line(ui, id.with(("pixel", axis.index())), *at);
                     match place.show_pixel(&mut line, axis, kept) {
                         Some(PixelTyped::Pixel(pixel)) => {
@@ -305,7 +338,7 @@ impl AnnotationView {
                     sides: vertex.sides(),
                     refusal: edit.refusal.as_deref(),
                 };
-                for (side, at) in EdgeSide::BOTH.into_iter().zip(toggles) {
+                for (side, at) in EdgeSide::BOTH.into_iter().zip(&controls.toggles) {
                     let mut line = control_line(ui, id.with(("side", side)), *at);
                     let (toggle, set) = sides.show(&mut line, side);
                     set_widget_name(&toggle, &format!("{name} surface on {side}"));
@@ -314,6 +347,25 @@ impl AnnotationView {
                             vertex: index,
                             sides,
                         });
+                    }
+                }
+                if block.selected {
+                    let mut line = control_line(ui, id.with("sides_to_all"), controls.sides_to_all);
+                    let button = egui::Button::new(SIDES_TO_ALL_VERTICES_LABEL).small();
+                    let button = sides_to_all(&mut line, button, edit, index, vertex.sides());
+                    set_widget_name(&button, &format!("{name} sides to all vertices"));
+                    if !button.enabled() && self.sides_to_all_pressed == Some(index) {
+                        // A press greys the button, and the row would take the second
+                        // click of a double-click on it.
+                        ui.interact(button.rect, id.with("sides_to_all_pressed"), Sense::click());
+                    }
+                    // The button is drawn once the first click of a double-click has
+                    // selected the vertex, and the second is the row's.
+                    if button.double_clicked() || button.triple_clicked() {
+                        targets.push(button);
+                    } else if button.clicked() {
+                        asked = Some(EdgeStep::SetSides(vertex.sides()));
+                        self.sides_to_all_pressed = Some(index);
                     }
                 }
                 if let Some(step) = asked {
@@ -333,7 +385,6 @@ impl AnnotationView {
             }
         }
 
-        let mut targets = Vec::new();
         if let Some(key) = pictures {
             let pictures = self.pictures.get(&key);
             let mut at = control_line(ui, id.with("crop"), places.crop);
@@ -371,7 +422,7 @@ impl AnnotationView {
         }
         if let RowsOf::Item(edit) = block.rows {
             for target in &targets {
-                if vertex_menu(target, edit, index) {
+                if vertex_menu(target, edit, index, vertex.sides()) {
                     let step = EdgeStep::SetSides(vertex.sides());
                     response.edit_edge = Some((node.id, edit.label.to_string(), step));
                 }
@@ -386,7 +437,7 @@ impl AnnotationView {
     /// Report the hover and the clicks on `targets`, the parts of one block that
     /// select its vertex.
     fn report_vertex_gestures(
-        &self,
+        &mut self,
         ui: &egui::Ui,
         block: &VertexBlock<'_>,
         targets: &[egui::Response],
@@ -397,6 +448,7 @@ impl AnnotationView {
             response.hovered_image = Some(image);
         }
         if targets.iter().any(egui::Response::clicked) {
+            self.sides_to_all_pressed = None;
             match block.rows {
                 RowsOf::Stored(edge) => {
                     response.select_vertex = Some(((*edge).into(), block.index));
@@ -418,26 +470,46 @@ impl AnnotationView {
 /// The right-click menu of `target`, a part of the block of vertex `index` of the
 /// item `edit` edits, which selects nothing (G3): *Sides to All Vertices*. Whether
 /// it was chosen.
-fn vertex_menu(target: &egui::Response, edit: &EdgeEdit<'_>, index: usize) -> bool {
+fn vertex_menu(
+    target: &egui::Response,
+    edit: &EdgeEdit<'_>,
+    index: usize,
+    sides: EdgeSides,
+) -> bool {
     let mut asked = false;
     crate::context_menu::on_secondary_click(target).show(|ui| {
-        let refusal = edit.refusal.as_deref();
-        let entry = ui
-            .add_enabled(
-                refusal.is_none(),
-                egui::Button::new(SIDES_TO_ALL_VERTICES_LABEL),
-            )
-            .on_disabled_hover_text(refusal.unwrap_or_default())
-            .on_hover_text(format!(
-                "Give every vertex of {} the sides vertex {index} has.",
-                edit.label
-            ));
+        let button = egui::Button::new(SIDES_TO_ALL_VERTICES_LABEL);
+        let entry = sides_to_all(ui, button, edit, index, sides);
         if entry.clicked() {
             asked = true;
             ui.close();
         }
     });
     asked
+}
+
+/// *Sides to All Vertices* of vertex `index`, which has `sides`, as `button`: greyed
+/// where a step on the item `edit` edits would be refused, and where every vertex has
+/// those sides, so that the step would change nothing.
+fn sides_to_all(
+    ui: &mut egui::Ui,
+    button: egui::Button<'_>,
+    edit: &EdgeEdit<'_>,
+    index: usize,
+    sides: EdgeSides,
+) -> egui::Response {
+    let edge = edit.label;
+    let shared = || {
+        let vertices = &edit.item.as_edge()?.vertices;
+        let all = vertices.iter().all(|vertex| vertex.sides == sides);
+        all.then(|| format!("Every vertex of {edge} has the sides vertex {index} has already."))
+    };
+    let refusal = edit.refusal.clone().or_else(shared);
+    ui.add_enabled(refusal.is_none(), button)
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(format!(
+            "Give every vertex of {edge} the sides vertex {index} has."
+        ))
 }
 
 /// A `Ui` over `rect` alone that lays its widgets out left to right, `id` naming
