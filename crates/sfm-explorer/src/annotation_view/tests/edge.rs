@@ -1476,3 +1476,339 @@ fn text_typed_for_a_vertex_does_not_move_another_at_the_same_x() {
         assert_eq!(asked.len(), usize::from(moves), "{step:?}: {asked:?}");
     }
 }
+
+/// Choose *Sides to All Vertices* in the menu a right-click at `at` opens, and
+/// give the steps every response asks for.
+fn sides_to_all(driver: &mut Driver, state: &AppState, id: ReconId, at: Pos2) -> Vec<EdgeStep> {
+    let (primary, secondary) = (egui::PointerButton::Primary, egui::PointerButton::Secondary);
+    let none = egui::Modifiers::NONE;
+    let mut asked = driver.click_at(state, at, secondary, none, 1);
+    driver.frame(state, Vec::new());
+    let entry = driver.form.the(Role::Button, "Sides to All Vertices");
+    asked.extend(driver.click_at(state, entry.rect.center(), primary, none, 1));
+    assert!(asked.iter().all(|r| r.select_item_vertex.is_none()), "G3");
+    steps(id, &asked)
+}
+
+/// The menu of an item's row, on its text and on its crop, has *Sides to All
+/// Vertices*, which asks for that row's sides on every vertex, whichever vertex is
+/// selected, and selects nothing. The entry is greyed while a task holds the node,
+/// and a stored edge's row has no menu.
+#[test]
+fn a_rows_menu_gives_its_sides_to_every_vertex() {
+    use crate::background::{Finished, Operation};
+    let (mut state, id) = editable_edged_state();
+    state.select_annotation(edge(id, 0));
+    let mut driver = Driver::new(&state, TALL);
+    let (secondary, none) = (egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    let at = driver.first_line(2);
+    driver.click_at(&state, at, secondary, none, 1);
+    driver.frame(&state, Vec::new());
+    assert!(driver
+        .form
+        .all(Role::Button, "Sides to All Vertices")
+        .is_empty());
+
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    state.click_item_vertex(id, 0, Click::Select);
+    // `ridge`: the left alone at vertex 1, both at vertex 2.
+    for (index, right) in [(1, false), (2, true)] {
+        let mut driver = Driver::new(&state, TALL);
+        let text = driver.first_line(index);
+        let crop = driver.row(index).center();
+        let want = EdgeStep::SetSides(EdgeSides { left: true, right });
+        for at in [text, crop] {
+            let asked = sides_to_all(&mut driver, &state, id, at);
+            assert_eq!(
+                asked,
+                std::slice::from_ref(&want),
+                "vertex {index} at {at:?}"
+            );
+        }
+    }
+
+    state
+        .start_background_task(
+            Operation::BENCH_FIT,
+            id,
+            Box::new(move |_| Finished::Cancelled),
+        )
+        .expect("nothing else is running");
+    let mut driver = Driver::new(&state, TALL);
+    let at = driver.first_line(2);
+    assert_eq!(sides_to_all(&mut driver, &state, id, at), []);
+    assert!(!driver
+        .form
+        .all(Role::Button, "Sides to All Vertices")
+        .iter()
+        .any(|b| b.enabled));
+}
+
+/// *Sides to All Vertices* is a button on the row of the selected vertex alone, which
+/// asks for that vertex's sides on every vertex and changes no row's height. It is
+/// greyed where every vertex has them, as the menu's entry is, and by a task, each
+/// with its own sentence.
+#[test]
+fn the_selected_vertexs_row_has_a_button_for_every_vertexs_sides() {
+    use crate::background::{Finished, Operation};
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    let named = |index: usize| format!("vertex {index} sides to all vertices");
+    let drawn = |driver: &Driver| {
+        let of = |index: &usize| !driver.form.all(Role::Button, &named(*index)).is_empty();
+        (0..3).filter(of).collect::<Vec<_>>()
+    };
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    // Where the button is beside the checkboxes, and where it is under them.
+    for width in [420.0, 300.0] {
+        let size = egui::vec2(width, 1500.0);
+        state.deselect_vertex();
+        let driver = Driver::new(&state, size);
+        assert_eq!(drawn(&driver), Vec::<usize>::new());
+        let rows = driver.panel.vertex_rows().to_vec();
+        // `ridge`: the left alone at vertex 1, both at vertex 2.
+        for (index, right) in [(1, false), (2, true)] {
+            state.click_item_vertex(id, index, Click::Select);
+            let mut driver = Driver::new(&state, size);
+            assert_eq!(drawn(&driver), [index]);
+            assert_eq!(driver.panel.vertex_rows(), rows, "at {width}");
+            let line = |role, name: &str| driver.form.the(role, name).rect.center().y;
+            let button = line(Role::Button, &named(index));
+            let checkbox = line(Role::CheckBox, &format!("vertex {index} surface on right"));
+            assert_eq!((button - checkbox).abs() < 2.0, width > 400.0, "{width}");
+            assert!(button > checkbox - 2.0);
+            let asked = driver.press_button(&state, &named(index));
+            assert!(asked.select_item_vertex.is_none());
+            let want = EdgeStep::SetSides(EdgeSides { left: true, right });
+            assert_eq!(steps(id, &[asked]), [want]);
+        }
+    }
+
+    let hover = |state: &AppState| {
+        let mut driver = Driver::new(state, TALL);
+        let button = driver.form.the(Role::Button, &named(1));
+        let over = egui::Event::PointerMoved(button.rect.center());
+        driver.frame(state, vec![over]);
+        driver.frame(state, Vec::new());
+        driver.frame(state, Vec::new());
+        (button.enabled, driver.form.texts)
+    };
+    state.click_item_vertex(id, 1, Click::Select);
+    let (enabled, texts) = hover(&state);
+    let does = "Give every vertex of edge #0 the sides vertex 1 has.".to_string();
+    assert!(enabled && texts.contains(&does), "{texts:?}");
+
+    let left = EdgeSides {
+        left: true,
+        right: false,
+    };
+    state.edit_edge(id, "edge #0", &EdgeStep::SetSides(left));
+    let why = "Every vertex of edge #0 has the sides vertex 1 has already.".to_string();
+    let (enabled, texts) = hover(&state);
+    assert!(!enabled && texts.contains(&why), "{texts:?}");
+    let mut driver = Driver::new(&state, TALL);
+    let at = driver.first_line(2);
+    assert_eq!(sides_to_all(&mut driver, &state, id, at), [], "the menu's");
+    let button = driver.form.the(Role::Button, &named(1)).rect.center();
+    let asked = driver.click_at(&state, button, primary, none, 1);
+    assert_eq!(steps(id, &asked), []);
+
+    state
+        .start_background_task(
+            Operation::BENCH_FIT,
+            id,
+            Box::new(move |_| Finished::Cancelled),
+        )
+        .expect("nothing else is running");
+    let busy = state.busy_refusal(id).expect("a task");
+    let (enabled, texts) = hover(&state);
+    assert!(!enabled && texts.contains(&busy), "{texts:?}");
+}
+
+/// A double-click on a row, where its first click selects the vertex and so puts
+/// *Sides to All Vertices* under the pointer, looks through the vertex's image as
+/// elsewhere on the row, and gives no vertex another's sides.
+#[test]
+fn a_double_click_on_a_row_does_not_press_the_button_it_brings() {
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    state.click_item_vertex(id, 1, Click::Select);
+    let driver = Driver::new(&state, TALL);
+    let button = driver
+        .form
+        .the(Role::Button, "vertex 1 sides to all vertices");
+    let at = button.rect.center();
+    state.deselect_vertex();
+    let mut driver = Driver::new(&state, TALL);
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let mut asked = driver.click_at(&state, at, primary, none, 1);
+    assert_eq!(asked[1].select_item_vertex, Some((id, 1)));
+    state.click_item_vertex(id, 1, Click::Select);
+    asked.extend(driver.click_at(&state, at, primary, none, 1));
+    assert_eq!(steps(id, &asked), []);
+    let last = asked.last().expect("the second release");
+    assert_eq!(last.select_item_vertex, Some((id, 1)));
+    let (image, _) = last.look_through_vertex.expect("a double-click");
+    assert_eq!(image.recon, id);
+}
+
+/// A double-click on *Sides to All Vertices* itself is one step. Its first click greys
+/// the button, and the second does not reach the row, which would look through the
+/// vertex's image. A double-click on the row that selects another vertex then does.
+#[test]
+fn a_double_click_on_sides_to_all_vertices_looks_through_nothing() {
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    let mut driver = Driver::new(&state, TALL);
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let looks =
+        |asked: &[AnnotationViewResponse]| asked.iter().any(|r| r.look_through_vertex.is_some());
+    let mut places = Vec::new();
+    for index in [2, 1] {
+        state.click_item_vertex(id, index, Click::Select);
+        driver.frame(&state, Vec::new());
+        let named = format!("vertex {index} sides to all vertices");
+        places.push(driver.form.the(Role::Button, &named).rect.center());
+    }
+    let mut asked = driver.click_at(&state, places[1], primary, none, 1);
+    for step in steps(id, &asked) {
+        state.edit_edge(id, "edge #0", &step);
+    }
+    asked.extend(driver.click_at(&state, places[1], primary, none, 1));
+    assert_eq!(steps(id, &asked).len(), 1);
+    assert!(!looks(&asked));
+
+    // Longer than a double-click takes, or the next one would count as three clicks.
+    for _ in 0..30 {
+        driver.frame(&state, Vec::new());
+    }
+    let first = driver.click_at(&state, places[0], primary, none, 1);
+    assert_eq!(first[1].select_item_vertex, Some((id, 2)));
+    state.click_item_vertex(id, 2, Click::Select);
+    assert!(looks(&driver.click_at(&state, places[0], primary, none, 1)));
+}
+
+/// *Add vertices* is in the panel where an edge can be drawn: with nothing
+/// selected, where a click on it starts a new edge, and with an edge item focused.
+/// A selected stored edge and a measurement item have none. While a new edge has no
+/// vertex the panel shows that, with the *Edit* box ticked, also with a stored edge
+/// selected, and clearing the box ends it. It is greyed by a task, unless it is on.
+#[test]
+fn add_vertices_is_in_the_panel_where_an_edge_can_be_drawn() {
+    use crate::background::{Finished, Operation};
+    let (mut state, id) = editable_edged_state();
+    let toggle = |driver: &Driver| driver.form.all(Role::CheckBox, "Add vertices");
+    let on = |driver: &mut Driver, state: &AppState, name: &str| {
+        let at = driver.form.the(Role::CheckBox, name).rect.left_center() + egui::vec2(6.0, 0.0);
+        let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+        let asked = driver.click_at(state, at, primary, none, 1);
+        assert!(asked.iter().all(|r| r.set_edit.is_none()));
+        driver.panel.take_add_vertices()
+    };
+    let mut driver = Driver::new(&state, SIZE);
+    assert!(!driver.paints("Next vertex:"));
+    assert_eq!(on(&mut driver, &state, "Add vertices"), Some((id, true)));
+    assert_eq!(driver.panel.take_add_vertices(), None, "taken once");
+
+    for selected in [false, true] {
+        if selected {
+            state.select_annotation(edge(id, 1));
+            driver.frame(&state, Vec::new());
+            assert!(toggle(&driver).is_empty(), "a stored edge");
+        }
+        state.new_edge_here(ImageRef::new(id, 0), [40.0, 30.0]);
+        driver.frame(&state, Vec::new());
+        for text in ["New edge", "Next vertex:"] {
+            assert!(driver.paints(text), "{text:?} in {:?}", driver.form.texts);
+        }
+        assert!(!driver.paints("No annotation selected") && !driver.paints("Label: sill"));
+        assert_eq!(on(&mut driver, &state, "Add vertices"), Some((id, false)));
+        assert_eq!(on(&mut driver, &state, EDIT_LABEL), Some((id, false)));
+        state.set_adding_vertices(id, false);
+    }
+
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    driver.frame(&state, Vec::new());
+    assert_eq!(on(&mut driver, &state, "Add vertices"), Some((id, true)));
+    let busy = |state: &mut AppState| {
+        state
+            .start_background_task(
+                Operation::BENCH_FIT,
+                id,
+                Box::new(move |_| Finished::Cancelled),
+            )
+            .expect("nothing else is running");
+    };
+    let (mut adding, other) = editable_edged_state();
+    adding.put_annotation_on_bench(edge(other, 0)).unwrap();
+    adding.set_adding_vertices(other, true);
+    busy(&mut state);
+    driver.frame(&state, Vec::new());
+    assert!(!toggle(&driver)[0].enabled);
+    let busy = adding.start_background_task(
+        Operation::BENCH_FIT,
+        other,
+        Box::new(move |_| Finished::Cancelled),
+    );
+    busy.expect("nothing else is running");
+    let driver = Driver::new(&adding, SIZE);
+    assert!(toggle(&driver)[0].enabled, "cannot be turned off");
+    let next = driver
+        .form
+        .the(Role::CheckBox, "next vertex surface on left");
+    assert!(!next.enabled);
+
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
+    let measurement = crate::annotations::DistanceRef::new(id, 0);
+    state.put_annotation_on_bench(measurement).unwrap();
+    assert!(
+        toggle(&Driver::new(&state, SIZE)).is_empty(),
+        "a measurement"
+    );
+}
+
+/// While vertices are added the panel has the side flags of the next vertex: both
+/// for a new edge, and the last vertex's for an edge, whichever vertex is selected.
+/// A click on one asks for the next vertex's flags and for no step, and the rows'
+/// toggles stay their own vertices'.
+#[test]
+fn while_adding_the_panel_sets_the_next_vertexs_sides() {
+    let (mut state, id) = editable_edged_state();
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let place = |driver: &Driver, side: &str| {
+        let name = format!("next vertex surface on {side}");
+        driver.form.the(Role::CheckBox, &name).rect.left_center() + egui::vec2(6.0, 0.0)
+    };
+    let sides = |left, right| EdgeSides { left, right };
+    let click = |driver: &mut Driver, state: &AppState, side: &str| {
+        let at = place(driver, side);
+        let asked = driver.click_at(state, at, primary, none, 1);
+        assert!(asked.iter().all(|r| r.edit_edge.is_none()));
+        asked.iter().find_map(|r| r.next_vertex_sides)
+    };
+    state.new_edge_here(ImageRef::new(id, 0), [40.0, 30.0]);
+    let mut driver = Driver::new(&state, SIZE);
+    assert_eq!(click(&mut driver, &state, "left"), Some(sides(false, true)));
+
+    // `ridge`: the left alone at vertex 0, both at its last.
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    state.click_item_vertex(id, 0, Click::Select);
+    state.set_adding_vertices(id, true);
+    let mut driver = Driver::new(&state, TALL);
+    let at = place(&driver, "right");
+    driver.frame(&state, vec![egui::Event::PointerMoved(at)]);
+    driver.frame(&state, Vec::new());
+    let hover = "Whether there is a surface on the right of edge #0 at the next vertex to be \
+                 added, vertex 3, seen along its arrow.";
+    assert!(driver.paints(hover), "{:?}", driver.form.texts);
+    assert_eq!(
+        click(&mut driver, &state, "right"),
+        Some(sides(true, false))
+    );
+    state.set_next_vertex_sides(sides(true, false));
+    driver.frame(&state, Vec::new());
+    assert_eq!(click(&mut driver, &state, "left"), None, "the only one set");
+    assert_eq!(click(&mut driver, &state, "right"), Some(sides(true, true)));
+    let own = |name: &str| driver.form.the(Role::CheckBox, name).enabled;
+    assert!(!own("vertex 0 surface on left") && own("vertex 2 surface on left"));
+}

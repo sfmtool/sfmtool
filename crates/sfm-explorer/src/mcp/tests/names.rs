@@ -207,7 +207,6 @@ fn the_image_detail_toolbar_and_its_gear_popup_name_their_controls() {
                 &camera,
             )),
             None,
-            &Default::default(),
         );
     };
     let toolbar = drawn.listing(&mut draw);

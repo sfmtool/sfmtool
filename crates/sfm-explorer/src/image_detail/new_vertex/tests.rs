@@ -736,6 +736,73 @@ fn a_busy_node_takes_no_vertex() {
         hint.starts_with("No vertex can be added now.") && hint.contains("busy"),
         "{hint}"
     );
+    assert!(hint.ends_with("running. Esc: stop."), "{hint}");
+}
+
+/// The texts the hint of `tool` paints in a panel `width` points wide, and where
+/// what is under it begins. They are inside the row.
+fn painted_hint(tool: &NewVertexTool, image: ImageRef, width: f32) -> (String, f32) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(width, 400.0),
+        )),
+        ..Default::default()
+    };
+    let (mut top, mut painted) = (0.0, String::new());
+    let mut output = egui::Context::default().run_ui(input, |ui| {
+        tool.show_hint(ui, Some(image));
+        top = ui.available_rect_before_wrap().top();
+    });
+    output.textures_delta.clear();
+    for clipped in &output.shapes {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            let rect = text.visual_bounding_rect();
+            painted += text.galley.text();
+            assert!(rect.right() <= width && rect.bottom() <= top, "{painted}");
+            assert!(!text.galley.elided, "{painted}");
+        }
+    }
+    (painted, top)
+}
+
+/// A reason that no vertex can be added is shortened where the row does not hold
+/// it, and the hint ends in how to stop at every width.
+#[test]
+fn a_long_reason_leaves_how_to_stop_in_the_hint() {
+    let d = Drawing::with_a_vertex();
+    let mut tool = NewVertexTool::of(&d.state, d.id).unwrap();
+    let why = crate::bench::view_only_sentence("é_scan", ViewOnlyStep::AnnotationEdit);
+    tool.refusal = Some(why);
+    let image = ImageRef::new(d.id, d.shown);
+    let whole = tool.hint(Some(image));
+    let mut kept = Vec::new();
+    for width in (20..=300).step_by(20).map(|tens| tens as f32 * 10.0) {
+        let (painted, _) = painted_hint(&tool, image, width);
+        if painted != whole {
+            let start = painted.strip_suffix("… Esc: stop.");
+            let start = start.unwrap_or_else(|| panic!("{painted:?} at {width}"));
+            assert!(whole.starts_with(start), "{painted:?}");
+            assert!(start.starts_with("No vertex can be added now."));
+        }
+        kept.push(painted.len());
+    }
+    assert!(kept[0] < whole.len(), "nothing was shortened: {kept:?}");
+    assert_eq!(kept[kept.len() - 1], whole.len(), "{kept:?}");
+
+    // The hover text has the whole of a shortened hint, and a whole one has none.
+    for (width, times) in [(200.0, 1), (3000.0, 0)] {
+        let mut form = crate::test_support::FormDriver::new(egui::vec2(width, 400.0));
+        let mut draw = |ui: &mut egui::Ui| tool.show_hint(ui, Some(image));
+        form.frame(Vec::new(), &mut draw);
+        let over = egui::Event::PointerMoved(Pos2::new(12.0, 12.0));
+        form.frame(vec![over], &mut draw);
+        form.frame(Vec::new(), &mut draw);
+        form.frame(Vec::new(), &mut draw);
+        let shown = form.texts.iter().filter(|text| **text == whole).count();
+        let in_row = usize::from(times == 0);
+        assert_eq!(shown, times + in_row, "at {width}: {:?}", form.texts);
+    }
 }
 
 /// The hint is a row of one height at each panel width, whichever of its texts
@@ -748,7 +815,6 @@ fn the_hint_keeps_its_height() {
     let mut d = Drawing::new();
     let start = d.at().to_panel([310.0, 250.0]);
     d.new_edge_from(start);
-    let ctx = egui::Context::default();
     // The narrowest panel, the widths where one text wraps and another does
     // not, and one where none does.
     let widths: Vec<f32> = (20..=100).map(|tens| tens as f32 * 10.0).collect();
@@ -757,24 +823,8 @@ fn the_hint_keeps_its_height() {
         let image = ImageRef::new(d.id, d.shown);
         let text = tool.hint(Some(image));
         let row = |&width: &f32| {
-            let size = Vec2::new(width, 400.0);
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)),
-                ..Default::default()
-            };
-            let mut top = 0.0;
-            let mut output = ctx.run_ui(input, |ui| {
-                tool.show_hint(ui, Some(image));
-                top = ui.available_rect_before_wrap().top();
-            });
-            output.textures_delta.clear();
-            for clipped in &output.shapes {
-                if let egui::Shape::Text(t) = &clipped.shape {
-                    let rect = t.visual_bounding_rect();
-                    assert!(rect.right() <= width && rect.bottom() <= top, "{text}");
-                    assert!(!whole || !t.galley.elided, "{text} at {width}");
-                }
-            }
+            let (painted, top) = painted_hint(&tool, image, width);
+            assert!(!whole || painted == text, "{painted} at {width}");
             top
         };
         widths.iter().map(row).collect()

@@ -229,6 +229,25 @@ fn an_edge_fits_every_width() {
     assert!(faults.is_empty(), "on the bench: {faults:#?}");
 }
 
+/// *Add vertices* and the next vertex's sides go on as many lines as they need at
+/// every width, with a new edge and with one on the bench.
+#[test]
+fn adding_vertices_fits_every_width() {
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
+    for new in [true, false] {
+        if new {
+            state.new_edge_here(crate::scene::ImageRef::new(id, 0), [40.0, 30.0]);
+        } else {
+            let edge = crate::annotations::EdgeRef::new(id, 0);
+            state.put_annotation_on_bench(edge).unwrap();
+            state.set_adding_vertices(id, true);
+        }
+        assert!(state.adding_vertices.is_some());
+        let faults = layout_faults(&state);
+        assert!(faults.is_empty(), "a new edge {new}: {faults:#?}");
+    }
+}
+
 /// The height of an edge's row, worked out before it is drawn, holds everything
 /// in it at every width: each widget and each text of the row is inside it and
 /// over no other, on the bench, where the fields and the toggles go on one line
@@ -249,6 +268,8 @@ fn an_edges_rows_hold_what_is_in_them_at_every_width() {
                 tangent: None,
             };
             state.step_bench_edge(id, "edge #0", &step).unwrap();
+            // Its row has *Sides to All Vertices* too.
+            state.click_item_vertex(id, 1, crate::click::Click::Select);
         } else {
             state.select_annotation(edge);
         }
@@ -292,7 +313,8 @@ fn an_edges_rows_hold_what_is_in_them_at_every_width() {
                 let named = format!("vertex {index} ");
                 let own = form.widgets.iter().filter(|w| w.name.starts_with(&named));
                 let own: Vec<_> = own.map(|w| (w.name.clone(), w.rect)).collect();
-                assert_eq!(own.len(), if editing { 5 } else { 0 });
+                let selected = usize::from(*index == 1);
+                assert_eq!(own.len(), if editing { 5 + selected } else { 0 });
                 for (k, (name, rect)) in own.iter().enumerate() {
                     assert!(
                         row.expand(0.5).contains_rect(*rect),

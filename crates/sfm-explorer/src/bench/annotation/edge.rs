@@ -412,9 +412,9 @@ impl AppState {
     }
 
     /// Make `step` on the edge item `label` on `id`'s bench, as a gesture
-    /// asked: a drag of a vertex's mark or arrow, *Remove Vertex* and the side
-    /// toggles in Image Detail, and the controls of a vertex's block in
-    /// Annotation View. One [`Self::step_bench_edge`]; a refusal is
+    /// asked: a drag of a vertex's mark or arrow and *Remove Vertex* in Image
+    /// Detail, and the controls and the menu of a vertex's block in Annotation
+    /// View. One [`Self::step_bench_edge`]; a refusal is
     /// one failed `Bench` row in the step's words, since a gesture has no
     /// caller to hand it back to.
     pub(crate) fn edit_edge(&mut self, id: ReconId, label: &str, step: &EdgeStep) {

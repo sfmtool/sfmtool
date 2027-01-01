@@ -711,8 +711,8 @@ impl ImageDetail {
                     .add(button)
                     .on_hover_text(
                         "Start an edge with its first vertex at this pixel of this photograph, \
-                         and turn Add vertices on. Drag from the pixel to give the vertex its \
-                         direction.",
+                         and turn Annotation View's Add vertices on. Drag from the pixel to give \
+                         the vertex its direction.",
                     )
                     .clicked(),
                 Err(why) => {

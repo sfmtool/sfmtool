@@ -28,8 +28,10 @@ and the panel sets the edge's label and commits, renames or discards it (§ "The
 edge"). Image Detail draws the selected edge and the one
 being edited on the photograph, with the direction of the edge at each vertex
 and the sides that have a surface. On the one being edited a person drags a
-vertex or the arrow of its direction, removes a vertex and sets its sides (§
-"Drawing edges", § "The side controls"). The 3D view draws the same edges at
+vertex or the arrow of its direction and removes a vertex there (§ "Drawing
+edges"), and sets its image, its pixel and its sides in the panel (§ "Setting a
+vertex by hand"). The panel also turns on the tool that draws an edge in Image
+Detail (§ "Adding vertices"). The 3D view draws the same edges at
 the positions read from their vertices (§ "Edges in the 3D view").
 
 A measurement is edited on the bench, as a track is ([bench.md](bench.md)): a
@@ -593,7 +595,12 @@ exclude each other:
 | An edge item focused, the box ticked | The item's toolbar, header and vertices (§ "The edge") |
 | A stored measurement selected, the box clear | The header, then the body for its kind, read-only, as below |
 | A stored edge selected, the box clear | Its header and its vertices, read-only (§ "The edge") |
+| A new edge being started, the box ticked | `New edge`, and that its first vertex is to be dragged in Image Detail (§ "Adding vertices"), whatever is selected |
 | No annotation selected | `No annotation selected`, then the lists below |
+
+With an edge item focused, a new edge being started or no annotation selected, *Add
+vertices* is under the **Edit** box, above whatever scrolls, and while it is on the
+sides of the next vertex are under it (§ "Adding vertices").
 
 **No annotation selected**: the reconstruction's measurements, then its edges,
 each listed as the Scene tree lists it, as a link that selects it, so the panel
@@ -864,7 +871,7 @@ hand"), under:
   with the same label on another node's bench.
 
 The vertices are also changed in Image Detail (§ "Drawing edges", "The focused
-item's handles", and § "The side controls") and by the step tools over MCP
+item's handles") and by the step tools over MCP
 ([mcp-server.md](mcp-server.md#the-edge-items-step-tools)), and a step made
 either way is on the panel's next frame.
 
@@ -882,7 +889,8 @@ their own thing and select nothing.
   toward the pixel (`Viewer3D::look_through_toward_feature`).
 - **Hover** (G6): the row sets the hovered image and is drawn with the hover
   fill.
-- **Right-click** (G3): opens no menu.
+- **Right-click** (G3): on a row of the item, its menu, *Sides to All Vertices*
+  (§ "The side controls"). A stored edge's row has none.
 
 A vertex whose image index is past the image set, which only a value built by
 hand holds, is drawn as `image #99` and takes no gesture.
@@ -967,6 +975,10 @@ and the reverse.
   bench.
 - **Clearing it** unfocuses the item, which stays on the bench; the selected
   annotation is left as it is.
+- **While a new edge is started** that has no vertex yet, the box is ticked though no
+  item is focused, since the panel shows what is being made and not a stored
+  annotation. Clearing it gives the new edge up (§ "Adding vertices", "Turning it
+  off").
 
 The selected vertex stays selected through a tick and a clearing, an edge's where
 the stored row and the item hold the same vertices ([bench.md](bench.md) § "The selected
@@ -1976,17 +1988,34 @@ is
 ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "Image Detail:
 the context menu") turns *Add vertices* on and marks the pixel the menu was
 opened at as the place of the first vertex: its mark and its two ticks, with no
-arrow, since it has no direction yet. A focused item is unfocused, and no panel
-is raised. A drag that begins within 9 points of the mark puts the first vertex
+arrow, since it has no direction yet. A focused item is unfocused, and Annotation
+View, which has the sides of the vertex to come, is raised as *New Measurement from
+Here* raises it, never over Image Detail. A drag that begins within 9 points of the
+mark puts the first vertex
 at the mark's pixel; one that begins elsewhere puts it where it began. The
 vertex puts the edge on the bench and focuses it, so an edge given up before
 its first vertex leaves no item and nothing to undo.
 
-**The toggle.** *Add vertices* is a checkbox in Image Detail's toolbar, always
-drawn. It is greyed, with the reason as hover text, with no edge item focused on
-the node shown, on a view-only bench and while a background task holds the
-node. Ticking it adds to the focused edge, so an edge put on the bench from a
-stored one is extended the same way.
+**The toggle.** *Add vertices* is a checkbox in Annotation View, under its *Edit*
+box: a person uses that panel beside Image Detail or the 3D view, and the controls
+of an edge are all in it. It is there with an edge item focused, and ticking it adds
+to that edge, so an edge put on the bench from a stored one is extended the same way.
+It is there too with no annotation selected, and ticking it starts a new edge with no
+place marked, whose first vertex is wherever the first drag begins. Ticking it brings
+Image Detail to the front, where the presses go, unless Annotation View is a tab of the
+same group, since the person is working in that one
+([panel-layout.md](panel-layout.md) § "A raise from a gesture"). It is greyed, with the reason as hover text, on a view-only bench and
+while a background task holds the node, but never while it is on. The code is
+`AnnotationView::show_add_vertices` in
+[annotation_view/edge/sides.rs](../../crates/sfm-explorer/src/annotation_view/edge/sides.rs).
+
+**The next vertex's sides.** While it is on, **Next vertex:** under it has the two
+toggles *Surface on left* and *Surface on right* of the vertex about to be added,
+by the rule of § "The side controls", as the ticks of the vertex drawn at the pointer
+show them. They start as the last vertex's flags, and as both for the first. A click
+on one changes what the next vertex is given and makes no step; the vertex after it
+copies that vertex. They are named `next vertex surface on left` and `next vertex
+surface on right` in the widget listing.
 
 **A press.** While it is on, every unmodified left press on the photograph adds
 a vertex at the pixel under it, also where it lands on a mark, an arrow's tip, a
@@ -2036,7 +2065,9 @@ is drawn before the press, nor while it is held until a drag gives it a
 direction. No text is drawn beside the pointer.
 
 **The hint.** A row of its own above the photograph, below the toolbar, says
-what the next press does, so it covers neither the pointer nor the drag:
+what the next press does, so it covers neither the pointer nor the drag. It is there
+whenever *Add vertices* is on, so a person whose Annotation View is closed or behind
+another tab still sees that a press adds a vertex, and that Esc stops it:
 
 | When | The hint |
 |---|---|
@@ -2045,12 +2076,13 @@ what the next press does, so it covers neither the pointer nor the drag:
 | The last vertex is in another image | `Drag to add a vertex and its direction: the last vertex is in another image. Esc: stop.` |
 | After a click that added nothing | `A click gives the first vertex no direction. Press and drag to place it. Esc: stop.`, `A click on the last vertex adds nothing. Press and drag, or click elsewhere. Esc: stop.` or `A click gives no direction here: the last vertex is in another image. Press and drag. Esc: stop.` |
 | No photograph is shown | `Show a photograph to add a vertex in it. Esc: stop.` |
-| The bench takes no step | `No vertex can be added now.` and the reason |
+| The bench takes no step | `No vertex can be added now.`, the reason and `Esc: stop.` |
 
 At each panel width the row is as high as the highest of these texts but the
 last, from the start of the edge on, and no text names an image, so the
 photograph does not move from one press to the next. A longer reason that the
-bench takes no step is cut off with `…`, with the whole of it as hover text.
+bench takes no step is shortened with `…`, with the whole of it as hover text, and
+the hint still ends in `Esc: stop.`
 
 **Continuing in another photograph.** Showing another image of the
 reconstruction leaves *Add vertices* on, and the next press adds its vertex
@@ -2059,7 +2091,9 @@ there, at the end of the edge.
 **Turning it off.** Escape, a click on the checkbox, another focused item or
 none, the edge's item leaving the bench, which an undo of its first vertex does
 too, and closing Image Detail. An edge with no vertex yet is also given up when
-another reconstruction is selected. Escape does nothing else in that press and
+another reconstruction is selected and when the *Edit* box is cleared. With Image
+Detail behind another tab it stays on, and the checkbox shows it and turns it off.
+Escape does nothing else in that press and
 abandons a held one; it is left to a text field that has the keyboard, an open
 menu, a dialog, and the panel in front where Image Detail is behind another
 tab. **While a mouse button is held, Escape is that press's**, in whichever
@@ -2077,40 +2111,38 @@ the checkbox and `press_key`, `click` and `drag` work it as a person does.
 
 ## The side controls
 
-While an edge item is focused on the bench of the node Image Detail shows, or
-*Add vertices* is on for a new edge there, the panel's toolbar has three
-controls beside *Add vertices*. They are
-absent otherwise, a selected stored edge included. The code is
-[image_detail/edge_sides.rs](../../crates/sfm-explorer/src/image_detail/edge_sides.rs)
-(`EdgeToolbar`).
+On which sides of the edge there is a surface is set on the vertex's own row in
+Annotation View. The code is
+[annotation_view/edge/sides.rs](../../crates/sfm-explorer/src/annotation_view/edge/sides.rs).
 
-- **Surface on left** and **Surface on right**: checkboxes that show the
-  selected vertex's two flags, as the ones on its row in Annotation View do
-  (`SideToggles` draws both), a click setting or clearing one and keeping the
-  other. A vertex has at least one flag set, so where one alone is set its
-  checkbox is greyed, and its hover text says so in words of its own: *A vertex
-  needs a surface on at least one side, and vertex 3 has one on the right alone.
-  To clear it, tick Surface on left first.* The step's own refusal is about the
-  vertex the click would leave, with neither flag set, and stays the step's and
-  the MCP tool's.
-- **Sides to All Vertices**: a button that gives every vertex of the edge, in
-  every image, the selected vertex's two flags, one step.
+- **Surface on left** and **Surface on right**, on each row of an edge item:
+  checkboxes that show the row's vertex's two flags, a click setting or clearing one
+  and keeping the other. A vertex has at least one flag set, so where one alone is
+  set its checkbox is greyed, and its hover text says so in words of its own: *A
+  vertex needs a surface on at least one side, and vertex 3 has one on the right
+  alone. To clear it, tick Surface on left first.* The step's own refusal is about the
+  vertex the click would leave, with neither flag set, and stays the step's and the
+  MCP tool's.
+- **Sides to All Vertices** gives every vertex of the edge, in every image, the two
+  flags of the vertex whose row it is on, one step. It is a small button on the
+  selected vertex's row, named `vertex 3 sides to all vertices`, and an entry of the
+  right-click menu of each row. It is on a row, and not beside the edge's other
+  buttons, so that the row says whose flags are copied. The button is beside the two
+  checkboxes, and under them where the panel is too narrow. Every row keeps the room
+  for it, so that selecting a vertex moves no row under the pointer, and the second
+  click of a double-click on a row is the row's, not the button's. The second click of
+  a double-click on the button, which the first has greyed, does nothing. Where every
+  vertex has those flags, and the step would change nothing, both are greyed with *Every
+  vertex of edge #2 has the sides vertex 3 has already.*
 
-All three are greyed, with the reason as hover text, while no vertex is selected
-(the checkboxes then unticked), while a background task holds the node and on a
-view-only bench. A click makes the step `set_bench_edge_vertex_sides` or
+All are greyed, with the reason as hover text, while a background task holds the node
+and on a view-only bench. A click makes the step `set_bench_edge_vertex_sides` or
 `set_bench_edge_sides` makes, through `AppState::edit_edge`: one version
 with the row `Set the sides of vertex 1 of edge #2 to left` or `Set the sides of
 edge #2 to left`.
 
-**While *Add vertices* is on** the checkboxes are of the vertex about to be
-added, not of the selected one, and the label **Next vertex:** before them says
-so, as do the ticks of the vertex drawn at the pointer. They start as the last
-vertex's flags, and as both for the first. A click on one changes what the next
-vertex is given and makes no step; the vertex after it copies that vertex.
-*Sides to All Vertices* gives the flags shown to every vertex the edge has, one
-step, and is greyed while a new edge has none. The selected vertex stays
-selected, and its flags are shown again when *Add vertices* goes off.
+The same two checkboxes set the sides of the vertex about to be added, while *Add
+vertices* is on (§ "Adding vertices", "The next vertex's sides").
 
 ## MCP
 
@@ -2362,12 +2394,18 @@ at-infinity case is covered by the Rust tests.
   vertex, Auto-Commit, everything that turns adding off, and what Escape is left
   to; `viewer_3d/brush/tests.rs` covers Escape during an eraser stroke.
   `ui_basic` draws an edge of three vertices in a window.
-- **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
-  there, their greying and its reasons, the step each click asks for, and whose
-  flags they are while adding.
-  `dock/tests.rs` covers the three kept on one row at several panel widths, and
-  all drawn in a panel narrower than they are, the gestures and a click on
-  *Surface on right* reaching the bench.
+- **The side controls and *Add vertices*** (`annotation_view/tests/edge.rs`): a row's
+  toggles, above; *Sides to All Vertices* in a row's menu, on its text and its crop,
+  with another vertex selected, its greying, and no menu on a stored edge's row; its
+  button on the selected vertex's row alone, which changes no row's height, its two
+  reasons, and a double-click on a row there, which looks through the image and does not
+  press it, and one on the button that looks through nothing; where
+  the panel has *Add vertices* and where not, its greying and that it is not greyed
+  while it is on; the panel and the *Edit* box while a new edge has no vertex; the next
+  vertex's toggles, whose flags they start from and that a click makes no step.
+  `annotation_view/tests/layout.rs` covers them at every width,
+  `bench/annotation/adding/tests.rs` the panels they raise and a new edge started with
+  the toggle, and `dock/tests.rs` the gestures reaching their steps.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
   opens the panel, never over the Scene tree, and frames the finite endpoints
   without turning, both inside the middle half; one finite endpoint keeps the

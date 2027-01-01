@@ -28,26 +28,34 @@ use crate::viewer_3d::Viewer3D;
 #[cfg(test)]
 mod tests;
 
-/// The toggle in Image Detail's toolbar, and what its Action Log rows call it.
+/// The toggle in Annotation View, and what its Action Log rows call it.
 pub(crate) const ADD_VERTICES_LABEL: &str = "Add vertices";
 
 /// The entry of Image Detail's menu that starts an edge.
 pub(crate) const NEW_EDGE_HERE_LABEL: &str = "New Edge from Here";
 
+/// The place *New Edge from Here* marks for the first vertex.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NewEdgePlace {
+    /// The image the menu was opened in.
+    pub(crate) image: ImageRef,
+    /// The image's name, since deleting or sorting images can give the index to
+    /// another one.
+    pub(crate) name: String,
+    /// The pixel the menu was opened at.
+    pub(crate) pixel: [f64; 2],
+}
+
 /// What the next press in Image Detail adds a vertex to.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AddingTo {
-    /// An edge *New Edge from Here* started, which has no vertex yet and so is
-    /// on no bench: the pixel the menu was opened at, where its first vertex
-    /// is offered, and the name of that image, since deleting or sorting
-    /// images can give the index to another one.
+    /// A new edge, which has no vertex yet and so is on no bench.
     New {
-        /// The image.
-        image: ImageRef,
-        /// The image's name.
-        name: String,
-        /// The pixel.
-        pixel: [f64; 2],
+        /// The reconstruction whose bench it goes on.
+        node: ReconId,
+        /// Where its first vertex is offered, or `None` for an edge started with
+        /// the toggle, whose first vertex is wherever the person drags.
+        place: Option<NewEdgePlace>,
     },
     /// The focused edge item, at its end.
     Item(FocusedItem),
@@ -136,6 +144,10 @@ impl AppState {
     /// item and nothing to undo. A focused item is unfocused, since the edge
     /// to come is another one. Refused, as one failed `Bench` row, while a
     /// background task holds the node and on a view-only bench.
+    ///
+    /// Annotation View, which holds the toggle and the side flags of the next
+    /// vertex, is raised without covering Image Detail, as *New Measurement from
+    /// Here* raises it.
     pub(crate) fn new_edge_here(&mut self, image: ImageRef, pixel: [f64; 2]) {
         let id = image.recon;
         if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::NewEdge) {
@@ -153,29 +165,37 @@ impl AppState {
             self.unfocus_bench_item();
         }
         self.set_adding(Some(AddingVertices::to(AddingTo::New {
-            image,
-            name,
-            pixel,
+            node: id,
+            place: Some(NewEdgePlace { image, name, pixel }),
         })));
+        self.show_panel_beside(Tab::AnnotationView, Tab::ImageDetail);
     }
 
-    /// Why *Add vertices* cannot be turned on in Image Detail showing node
-    /// `id`, or `None` where it can: an edge item is focused there and takes
-    /// steps.
-    pub(crate) fn add_vertices_refusal(&self, id: ReconId) -> Option<String> {
-        if self.focused_edge_label(id).is_none() {
-            return Some(format!(
-                "No edge is being edited. Right-click the photograph and choose \
-                 {NEW_EDGE_HERE_LABEL} to start one, or put a stored edge on the bench with \
-                 Annotation View's Edit box."
-            ));
+    /// *Add vertices* in Annotation View clicked for node `id`: turn it on or
+    /// off, and, where it went on, bring Image Detail, where the presses go, to
+    /// the front.
+    pub(crate) fn toggle_adding_vertices(&mut self, id: ReconId, on: bool) {
+        self.set_adding_vertices(id, on);
+        if self.adding_vertices.is_some() {
+            self.show_panel_beside(Tab::ImageDetail, Tab::AnnotationView);
         }
-        self.bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
     }
 
-    /// Turn *Add vertices* on for the edge item focused on `id`'s bench, or
-    /// off. Turning it on where [`Self::add_vertices_refusal`] refuses it does
-    /// nothing: the toggle that asks is greyed there.
+    /// Why no vertex can be added on `id`'s bench now, to the edge item focused
+    /// there or, where none is, as the first of a new edge; or `None` where one
+    /// can.
+    pub(crate) fn add_vertices_refusal(&self, id: ReconId) -> Option<String> {
+        let step = match self.focused_edge_label(id) {
+            Some(_) => ViewOnlyStep::AnnotationEdit,
+            None => ViewOnlyStep::NewEdge,
+        };
+        self.bench_edit_refusal(id, step)
+    }
+
+    /// Turn *Add vertices* on for the edge item focused on `id`'s bench, or, with
+    /// no item focused, for a new edge there; or off. Turning it on where
+    /// [`Self::add_vertices_refusal`] refuses it, or with an item of another kind
+    /// focused, does nothing: the toggle that asks is greyed or not drawn there.
     pub(crate) fn set_adding_vertices(&mut self, id: ReconId, on: bool) {
         if !on {
             self.set_adding(None);
@@ -184,9 +204,22 @@ impl AppState {
         if self.add_vertices_refusal(id).is_some() {
             return;
         }
-        if let Some(item) = self.focused_item().copied() {
-            self.set_adding(Some(AddingVertices::to(AddingTo::Item(item))));
-        }
+        let to = match self.focused_item().copied() {
+            Some(item) if self.focused_edge_label(id).is_some() => AddingTo::Item(item),
+            Some(_) => return,
+            None => AddingTo::New {
+                node: id,
+                place: None,
+            },
+        };
+        self.set_adding(Some(AddingVertices::to(to)));
+    }
+
+    /// Whether *Add vertices* is on for a new edge of node `id`, one with no
+    /// vertex yet.
+    pub(crate) fn starts_new_edge(&self, id: ReconId) -> bool {
+        self.adding_vertices_in(id)
+            .is_some_and(|adding| matches!(adding.to, AddingTo::New { .. }))
     }
 
     /// Hold `next`, writing one `Display` row where it turns adding on or off.
@@ -209,7 +242,7 @@ impl AppState {
         self.adding_vertices
             .as_ref()
             .filter(|adding| match &adding.to {
-                AddingTo::New { image, .. } => image.recon == id,
+                AddingTo::New { node, .. } => *node == id,
                 AddingTo::Item(item) => item.node == id,
             })
     }
@@ -340,8 +373,8 @@ impl AppState {
             return;
         };
         let there = match &adding.to {
-            AddingTo::New { image, .. } => {
-                self.selected_recon == Some(image.recon) && self.focused_item().is_none()
+            AddingTo::New { node, .. } => {
+                self.selected_recon == Some(*node) && self.focused_item().is_none()
             }
             AddingTo::Item(item) => self.focused_item() == Some(item),
         };

@@ -7,8 +7,10 @@
 //! empty state's list of the stored edges. Specified in
 //! `specs/gui/annotation-view.md` § "The edge".
 
+use std::sync::Arc;
+
 use egui::Rect;
-use sfmtool_core::bench::EdgeSides;
+use sfmtool_core::bench::{EdgeSides, EditableAnnotation};
 use sfmtool_core::EdgeAnnotationRow;
 
 use super::{
@@ -24,6 +26,7 @@ use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
 mod block;
+mod sides;
 
 use super::vertex_fields::FieldsOf;
 use block::BlockLayout;
@@ -64,6 +67,7 @@ enum RowsOf<'a> {
 struct EdgeEdit<'a> {
     /// The item, by its label on the bench.
     label: &'a str,
+    item: &'a Arc<EditableAnnotation>,
     /// Why a step on it would be refused, which greys the controls
     /// (`AppState::bench_edit_refusal`).
     refusal: Option<String>,
@@ -143,6 +147,16 @@ fn show_own_label(ui: &mut egui::Ui, label: &str) {
         // A shortened label shows all of its text on hover by itself.
         ui.add(egui::Label::new(format!("Label: {}", one_line(label))).truncate());
     }
+}
+
+/// A new edge of `node` that has no vertex yet: how to give it one.
+pub(super) fn show_new_edge(ui: &mut egui::Ui, node: &SceneNode) {
+    show_title(ui, "New edge", node);
+    ui.label("It has no vertex yet, so nothing is on the bench.");
+    ui.weak(
+        "Drag on the photograph in Image Detail to place the first vertex and give it the edge's \
+         direction.",
+    );
 }
 
 impl AnnotationView {
@@ -250,6 +264,7 @@ impl AnnotationView {
                     &readings,
                     RowsOf::Item(EdgeEdit {
                         label,
+                        item,
                         refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit),
                     }),
                     state,
