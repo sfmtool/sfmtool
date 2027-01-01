@@ -36,10 +36,11 @@ of the focused annotation item, and the bench observation Track View edits. Othe
 the Image Browser and the Scene tree scroll it into view, the Track Table
 scrolls its row into view, Track View does so with the selected image's row,
 and Image Detail reveals a pixel it names under G5. A click never moves the 3D
-view, never raises a panel and never pushes a version. A click on something drawn
-over the photograph in Image Detail leaves that photograph shown: a vertex of an
-edge that is in another image and drawn where it projects is selected, and its image
-is not. A click on the item
+view, never raises a panel and never pushes a version. A click on a mark or a
+line drawn over the photograph in Image Detail leaves that photograph shown: a
+vertex of an edge that is in another image and drawn where it projects is selected,
+and its image is not. The sign of a vertex in another image, which shows that
+image, is a control (G10). A click on the item
 already selected keeps it selected: a click never toggles. A click on empty
 space in the 3D view, or on a place in Image Detail where nothing a click
 selects is drawn

@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 
 use nalgebra::Vector3;
+use sfmtool_core::camera::report::forward_fold_deg;
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::reconstruction::measurement_endpoint::EndpointPosition;
 use sfmtool_core::reconstruction::ImageSet;
@@ -40,6 +41,13 @@ const MOST_HALVINGS: u32 = 10;
 /// A camera-frame vector shorter than this is no ray: the place on a line
 /// between two opposite directions, or a vertex at the camera's centre.
 const LEAST_RAY: f64 = 1e-9;
+
+/// How near to straight away from where it looks a fisheye shows nothing, in
+/// radians. Directions that close together there are on opposite sides of the
+/// picture, and the lens models put the one exactly there in the middle of it, so
+/// a line through there would be drawn across the photograph. It is wider than the
+/// step between two places of a line halved [`MOST_HALVINGS`] times.
+const BEHIND: f64 = 3e-3;
 
 /// A vertex of a drawn edge as the edge holds it, whatever image it is in.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -180,6 +188,22 @@ struct View {
     cam_from_world: RigidTransform,
     /// The photograph's width and height.
     size: [f64; 2],
+    /// How far from where the camera looks a direction is drawn, in radians
+    /// ([`reach_of`]).
+    reach: f64,
+}
+
+/// How far from where `camera` looks a direction has a place of its own in the
+/// picture, in radians. A fisheye's is where its lens model folds back, past which
+/// it gives directions behind the camera places nearer and nearer the middle, and
+/// otherwise all but [`BEHIND`] of straight behind. The other models refuse what
+/// they do not show.
+fn reach_of(camera: &CameraIntrinsics) -> f64 {
+    if !camera.model.needs_ray_path() || camera.model.is_equirectangular() {
+        return f64::INFINITY;
+    }
+    let fold = forward_fold_deg(camera).map_or(f64::INFINITY, f64::to_radians);
+    fold.min(std::f64::consts::PI - BEHIND)
 }
 
 impl View {
@@ -193,6 +217,7 @@ impl View {
         Some(Self {
             image: u32::try_from(image.index()).ok()?,
             size: [camera.width, camera.height].map(f64::from),
+            reach: reach_of(&camera),
             camera,
             cam_from_world,
         })
@@ -269,8 +294,11 @@ impl View {
 
     /// Where the camera-frame direction `ray` lands, in or outside the
     /// photograph. `None` behind a camera whose lens does not see there, and
-    /// outside the domain of the lens model.
+    /// outside the domain of the lens model or past its [`reach_of`].
     fn project(&self, ray: Vector3<f64>) -> Option<[f64; 2]> {
+        if ray.x.hypot(ray.y).atan2(-ray.z) > self.reach {
+            return None;
+        }
         self.camera
             .project_homogeneous(&RigidTransform::identity(), ray, 0.0)
             .filter(|pixel| pixel.iter().all(|v| v.is_finite()))

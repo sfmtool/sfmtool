@@ -5,9 +5,10 @@
 //! drawn and how, where the signs are left, what a press on one does, its menu
 //! entry, and how often they are projected.
 
-use super::super::super::measurements::tests::{frame_of, press};
+use super::super::super::measurements::tests::{frame_of, frame_on, press};
 use super::*;
 use crate::annotations::distance::fixture::{measured_reconstruction, project, POINTS, SKY};
+use crate::image_detail::BenchMenu;
 use crate::test_support::HeldPhotograph;
 
 /// The edge of these tests, by the image of each vertex and the point whose patch
@@ -41,17 +42,21 @@ fn seen(image: usize, point: usize) -> [f64; 2] {
     project(&recon, image, xyz.into(), w).map(f64::from)
 }
 
+/// Vertex `index` of that edge as the file stores it.
+fn vertex_of(index: usize) -> EdgeVertex {
+    let (image, point) = PLACES[index];
+    let xy = point.map_or([5.0; 2], |point| seen(image, point));
+    vertex(
+        image as u32,
+        xy.map(|v| v as f32),
+        [1.0, 0.0],
+        (false, true),
+    )
+}
+
 /// The fixture storing that edge.
 fn state() -> (AppState, ReconId) {
-    let vertices = PLACES.map(|(image, point)| {
-        let xy = point.map_or([5.0; 2], |point| seen(image, point));
-        vertex(
-            image as u32,
-            xy.map(|v| v as f32),
-            [1.0, 0.0],
-            (false, true),
-        )
-    });
+    let vertices = std::array::from_fn::<_, { PLACES.len() }, _>(vertex_of);
     let (mut state, id) = state_storing(&[EdgeAnnotationRow {
         vertices: vertices.to_vec(),
         label: "border".into(),
@@ -364,6 +369,58 @@ fn the_edges_are_projected_once_for_an_image_and_a_version() {
     assert_eq!(projections(&state, 1, 1.0), 3, "a step");
 }
 
+/// A version in which the image shown has another pose or camera draws
+/// the vertices where they are then, and an undo where they were.
+#[test]
+fn a_changed_camera_projects_the_edges_again() {
+    type Change = fn(&mut ImageSet);
+    let changes: [(&str, Change); 2] = [
+        ("the pose", |set| set.images[0].translation_xyz.x += 0.2),
+        ("the camera", |set| {
+            let camera = set.images[0].camera_index as usize;
+            set.cameras[camera].model = match set.cameras[camera].model.clone() {
+                sfmtool_core::CameraModel::SimplePinhole {
+                    focal_length,
+                    principal_point_x,
+                    principal_point_y,
+                } => sfmtool_core::CameraModel::SimplePinhole {
+                    focal_length: focal_length * 1.1,
+                    principal_point_x,
+                    principal_point_y,
+                },
+                other => panic!("test setup: {other:?}"),
+            };
+        }),
+    ];
+    for (what, change) in changes {
+        let (mut state, id) = state_with_the_item();
+        let mut cache = EdgeLayerCache::default();
+        let mut pixels = |state: &AppState| -> Vec<[f64; 2]> {
+            let (_, at) = shown(state, 0);
+            cache.update(state, id, false);
+            cache.project(&state.scene[0].edited().base.image_set, at.image);
+            let edge = &cache.layer().projected_into(&at)[0];
+            edge.vertices.iter().map(|v| v.pixel).collect()
+        };
+        let before = pixels(&state);
+        let history = &mut state.scene[0].history;
+        let mut edited = history.current().clone();
+        change(&mut std::sync::Arc::make_mut(&mut edited.base).image_set);
+        let bench = history.current_version().bench.clone();
+        history.push_pair(
+            Some(edited),
+            bench,
+            None,
+            crate::document::PointMap::Removed(Vec::new()),
+            what,
+            None,
+        );
+        assert_ne!(pixels(&state)[0], before[0], "{what}");
+        state.undo(id).unwrap();
+        assert_eq!(pixels(&state), before, "the undo of {what}");
+    }
+}
+
 /// The line between a vertex being dragged and a projected one follows the drag.
 #[test]
 fn a_projected_line_follows_a_dragged_vertex() {
@@ -404,6 +461,21 @@ fn menu(
     egui::Context,
     Vec<egui::Shape>,
 ) {
+    menu_on(state, image, pos, photograph, BenchMenu::default())
+}
+
+/// [`menu`] with the bench as `bench` says.
+fn menu_on(
+    state: &AppState,
+    image: usize,
+    pos: Pos2,
+    photograph: &HeldPhotograph,
+    bench: BenchMenu<'_>,
+) -> (
+    crate::image_detail::ImageDetail,
+    egui::Context,
+    Vec<egui::Shape>,
+) {
     let (mut detail, ctx) = settled(state, photograph);
     let secondary = |pressed| egui::Event::PointerButton {
         pos,
@@ -418,7 +490,7 @@ fn menu(
         vec![secondary(true), secondary(false)],
         Vec::new(),
     ] {
-        shapes = frame_of(&mut detail, &ctx, state, image, photograph, events).shapes;
+        shapes = frame_on(&mut detail, &ctx, state, image, photograph, events, bench).shapes;
     }
     (detail, ctx, shapes)
 }
@@ -451,6 +523,17 @@ fn a_projected_vertex_can_be_moved_to_the_image_shown() {
     assert_eq!((vertex, to.image), (2, 0));
     let want = seen(0, 1);
     assert!((f64::from(to.xy[0]) - want[0]).hypot(f64::from(to.xy[1]) - want[1]) < 0.01);
+
+    // The whole of it, its tangent and flags too, is the popup's first row for
+    // the image.
+    let held = vertex_of(2);
+    let options = MeasurementEndpointOptions::default();
+    let offers = edge_vertex_views(state.scene[0].edited(), &held, &options).unwrap();
+    let offer = offers.iter().find(|offer| offer.view.image == 0).unwrap();
+    assert!(!offer.view.resolves_elsewhere());
+    assert_eq!(Some(to), offer.moved);
+    assert_ne!(to.tangent_xy, held.tangent_xy);
+    assert_eq!((to.surface_left, to.surface_right), (false, true));
 
     // The step, and where the vertex then is.
     let step = EdgeStep::SwitchVertex { vertex, to };
@@ -486,6 +569,38 @@ fn a_projected_vertex_can_be_moved_to_the_image_shown() {
         why(2)
     );
     assert!(why(4).starts_with("Vertex 4 has no position"), "{}", why(4));
+
+    // A task holding the node, and a view-only bench, each in the menu's words.
+    let (state, _) = state_with_the_item();
+    for bench in [
+        BenchMenu {
+            busy: Some("A task holds it."),
+            ..BenchMenu::default()
+        },
+        BenchMenu {
+            view_only_label: Some("edged"),
+            ..BenchMenu::default()
+        },
+    ] {
+        let why = match bench.view_only_label {
+            Some(label) => crate::bench::view_only_sentence(label, ViewOnlyStep::AnnotationEdit),
+            None => bench.busy.unwrap().to_string(),
+        };
+        let (mut detail, ctx, shapes) = menu_on(&state, 0, mark, &photograph, bench);
+        let pos = entry(&shapes, label).expect("the entry is drawn, greyed");
+        let mut texts = Vec::new();
+        for events in [
+            vec![egui::Event::PointerMoved(pos)],
+            Vec::new(),
+            Vec::new(),
+            vec![press(pos, true), press(pos, false)],
+        ] {
+            let asked = frame_on(&mut detail, &ctx, &state, 0, &photograph, events, bench);
+            assert_eq!(asked.response.move_vertex, None, "{why}");
+            texts.extend(asked.texts);
+        }
+        assert!(texts.contains(&why), "{why}: {texts:?}");
+    }
 
     let (mut state, id) = state_with_the_item();
     state.unfocus_bench_item();

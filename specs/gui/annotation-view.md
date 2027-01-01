@@ -1827,27 +1827,30 @@ line is at the edge's full opacity only where both its ends are vertices of the
 image shown. What is in front of a vertex is not looked at: one behind a surface
 is drawn like any other.
 
-**Where a projected vertex is.** Its position is projected with the image's pose
-and the intrinsics the image was taken with, its own adjustments, its lens and its
-rolling shutter included. One at infinity is drawn where its direction is seen.
-One that reads no position, is behind the camera, is outside what the lens model
-covers, or lands outside the photograph is not drawn. An image with no pose shows
-no projected vertex. An image of a rig has its own pose, and needs nothing else.
+**Where a projected vertex is.** Its position is projected with the image's pose and
+the intrinsics the image was taken with, its own adjustments, its lens and its
+rolling shutter included. One at infinity is drawn where its direction is seen. One
+that reads no position, is behind the camera, is outside what the lens model covers,
+or lands outside the photograph is not drawn. A fisheye's lens model covers the
+directions out to where it folds back, past which it would put what is behind the
+camera in the middle of the picture, and never the last 0.003 radians around
+straight behind. An image with no pose shows no projected vertex. An image of a rig
+has its own pose, and needs nothing else.
 
 **Where a line to one runs.** It is the segment between the two positions as the
 lens shows it, a curve under a wide lens or a rolling shutter, as the outline of a
 patch is drawn: it is sampled until each drawn part is within 0.1 pixels of the
-photograph from that curve. It is cut off at the photograph's border, so the line
-to a vertex behind the camera or outside the photograph is drawn as far as it is
-seen. There is no line to a vertex of another image that has no position. A vertex
-of the image shown that has none still has its pixel, and the line from it is
-straight to where the other is drawn. A line ends on the mark
-of a vertex of the image shown, which may be a fraction of a pixel from where its
+photograph from that curve. It is cut off at the photograph's border and where the
+lens model ends, so the line to a vertex behind the camera or outside the photograph
+is drawn as far as it is seen. There is no line to a vertex of another image that
+has no position. A vertex of the image shown that has none still has its pixel, and
+the line from it is straight to where the other is drawn. A line ends on the mark of
+a vertex of the image shown, which may be a fraction of a pixel from where its
 position projects; that difference is spread along the line. On a panorama a line
-that crosses the seam is drawn at both borders. Two vertices of the image shown
-are joined by a straight line, as the ends of a distance are. While a vertex is
-dragged its projected lines are straight to the other ends, and the release, which
-gives it another position, draws them as curves again.
+that crosses the seam is drawn at both borders. Two vertices of the image shown are
+joined by a straight line, as the ends of a distance are. While a vertex is dragged
+its projected lines are straight to the other ends, and the release, which gives it
+another position, draws them as curves again.
 
 **The tangent and the sides.** At each vertex of the image shown a short arrow points along the
 stored tangent, and a short tick at a right angle to it points toward each side
@@ -2488,10 +2491,11 @@ at-infinity case is covered by the Rust tests.
   and none without a pose; the ring, its opacity and its larger size when selected;
   the signs that are left; a click, a double-click, a drag and the hover text; a
   press near a vertex of the image; the line to a vertex being dragged; *Move Vertex
-  to This Image*, its step, and where it is greyed or absent; and the projection made
-  once for each image and version. `image_detail/edges/projected/tests.rs` compares
-  the lines with each place on them projected on its own, through a fisheye lens, a
-  rolling shutter and a pinhole, cut off at the border and behind the camera, to
+  to This Image*, its step, and where it is greyed or absent; and the projection
+  made once for each image and version, and again for another pose or camera.
+  `image_detail/edges/projected/tests.rs` compares the lines with each place on them
+  projected on its own, through a fisheye lens, a rolling shutter and a pinhole, cut
+  off at the border, behind the camera and where a fisheye's model folds back, to
   infinity and across a panorama's seam. `dock/tests.rs` covers the image that stays
   selected, and `image_detail/new_vertex/tests.rs` the line to a new vertex.
 - **Adding vertices** (`image_detail/new_vertex/tests.rs`): an edge drawn from

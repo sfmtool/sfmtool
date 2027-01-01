@@ -67,6 +67,24 @@ pub(in crate::image_detail) fn frame_of(
     frame_showing(detail, ctx, state, shown, photograph, events)
 }
 
+/// [`frame_of`] with the bench as `bench` says it is.
+pub(in crate::image_detail) fn frame_on(
+    detail: &mut ImageDetail,
+    ctx: &egui::Context,
+    state: &AppState,
+    index: usize,
+    photograph: &HeldPhotograph,
+    events: Vec<egui::Event>,
+    bench: BenchMenu<'_>,
+) -> Frame {
+    let shown = Shot {
+        node: 0,
+        selected: Some(index),
+        panel: PANEL,
+    };
+    frame_with(detail, ctx, state, shown, photograph, events, bench)
+}
+
 /// What a frame shows, where it is not image 0 of the first node in a panel
 /// of [`PANEL`].
 struct Shot {
@@ -85,6 +103,24 @@ fn frame_showing(
     photograph: &HeldPhotograph,
     events: Vec<egui::Event>,
 ) -> Frame {
+    let node = &state.scene[shown.node];
+    let view_only = (state.bench_is_view_only(node.id)).then_some(node.label.as_str());
+    let bench = BenchMenu {
+        view_only_label: view_only,
+        ..BenchMenu::default()
+    };
+    frame_with(detail, ctx, state, shown, photograph, events, bench)
+}
+
+fn frame_with(
+    detail: &mut ImageDetail,
+    ctx: &egui::Context,
+    state: &AppState,
+    shown: Shot,
+    photograph: &HeldPhotograph,
+    events: Vec<egui::Event>,
+    bench: BenchMenu<'_>,
+) -> Frame {
     detail
         .measurements
         .update(state, state.feature_display.show_all_measurements);
@@ -94,9 +130,6 @@ fn frame_showing(
         .update(state, node.id, state.feature_display.show_all_edges);
     detail.new_vertex = crate::image_detail::NewVertexTool::of(state, node.id);
     let mut intrinsics = IntrinsicsDisplaySettings::default();
-    let view_only = state
-        .bench_is_view_only(node.id)
-        .then(|| node.label.clone());
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, shown.panel)),
         events,
@@ -122,10 +155,7 @@ fn frame_showing(
             None,
             None,
             None,
-            BenchMenu {
-                view_only_label: view_only.as_deref(),
-                ..BenchMenu::default()
-            },
+            bench,
             &[],
             &crate::platform::ScrollInput::default(),
             None,

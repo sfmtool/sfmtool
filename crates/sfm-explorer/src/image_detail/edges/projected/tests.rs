@@ -14,17 +14,19 @@ const HERE: u32 = 0;
 
 /// A camera of `model`, 640 x 480, at the origin looking down -Z.
 fn view(model: CameraModel, rates: Option<[f64; 3]>) -> View {
+    let camera = CameraIntrinsics {
+        model,
+        width: 640,
+        height: 480,
+        rolling_shutter: rates.map(|rates| RollingShutter {
+            scanlines: RollingShutterScanlines::Rows,
+            rates,
+        }),
+    };
     View {
         image: HERE,
-        camera: CameraIntrinsics {
-            model,
-            width: 640,
-            height: 480,
-            rolling_shutter: rates.map(|rates| RollingShutter {
-                scanlines: RollingShutterScanlines::Rows,
-                rates,
-            }),
-        },
+        reach: reach_of(&camera),
+        camera,
         cam_from_world: RigidTransform::identity(),
         size: [640.0, 480.0],
     }
@@ -154,6 +156,40 @@ fn a_line_is_cut_off_at_the_border_of_the_photograph() {
     assert_eq!(across.lines[0].runs, [[[0.0, 240.0], [640.0, 240.0]]]);
     let outside = [other([-9.0, 9.0, -5.0]), other([9.0, 9.0, -5.0])];
     assert_eq!(view.edge(0, &outside, 0..2), None);
+}
+
+/// A ray straight away from where a fisheye looks is at no place in the picture,
+/// though the lens model gives the middle of it: a vertex there is not drawn, and a
+/// line that runs through there or close by, between two vertices outside the
+/// photograph, leaves no chord across it. So for a lens model that folds back: what
+/// is past the fold is not drawn, and a line stops there.
+#[test]
+fn nothing_behind_a_fisheye_is_drawn_in_the_picture() {
+    let behind = [0.0, 0.0, 5.0];
+    let mut folded = fisheye();
+    if let CameraModel::SimpleRadialFisheye {
+        radial_distortion_k1: k1,
+        ..
+    } = &mut folded
+    {
+        *k1 = -0.1;
+    }
+    let (wide, folded) = (view(fisheye(), None), view(folded, None));
+    assert_eq!(wide.edge(0, &[other(behind), other(behind)], 0..2), None);
+    for off in [0.0, 1e-9, 1e-4, 1e-3, 3e-3, 1e-2, 0.1] {
+        let ends = [other([-1.0, off, 5.0]), other([1.3, off, 5.0])];
+        assert_eq!(wide.edge(0, &ends, 0..2), None, "{off} off the axis");
+        assert_eq!(folded.edge(0, &ends, 0..2), None, "{off} off the axis");
+    }
+    // It folds at 104.6 degrees, 243 pixels out, and puts 150 degrees at 165.
+    let [near, past] = [60.0_f64, 150.0].map(|deg| {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        [sin, 0.0, -cos]
+    });
+    let edge = all(&folded, &[other(near), other(past)]);
+    assert_eq!(edge.vertices.len(), 1);
+    let end = edge.lines[0].runs.concat().last().unwrap()[0];
+    assert!((end - (320.0 + 243.4)).abs() < 1.0, "ends at {end}");
 }
 
 /// A vertex at infinity is drawn where its direction projects, and the line to

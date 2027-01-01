@@ -4531,6 +4531,10 @@ can carry the edges.
    - *The shape of a line.* The curve the lens makes of the segment, as the outline
      of a patch on the bench is drawn. A distance's line is straight, and so is an
      edge's between two vertices of the image shown, as before.
+   - *What a fisheye covers.* Nothing is drawn past the angle where its lens model
+     folds back (`forward_fold_deg`), nor within 0.003 radians of straight behind
+     it. Core's projection puts the first inside the picture, and a line past the
+     second would be drawn across it.
    - *The selected stored edge* shows what every other stored edge shows, not what
      the one on the bench does.
    - *The 0.6 is times the edge's own opacity*, so an edge dimmed to 0.55 by *Show
@@ -4538,8 +4542,8 @@ can carry the edges.
    - *A press between two marks.* Inside the ring of a vertex of the image shown it is
      that vertex's, which is a handle, and elsewhere the nearest mark's.
    - *The interaction rules.* A click on a mark selected the vertex's image before,
-     which G1 did not state. G1 says now that a click on something drawn over a
-     photograph leaves the photograph shown. The sign, which changes it, is a
+     which G1 did not state. G1 says now that a click on a mark or a line drawn over
+     a photograph leaves the photograph shown. The sign, which changes it, is a
      control (G10).
    - *A projected mark's menu* has *Remove Vertex N* too, since it is a vertex of the
      edge on the bench. Of several places for the vertex in one photograph, *Move
