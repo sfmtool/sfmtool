@@ -281,6 +281,7 @@ fn a_view_only_bench_has_no_edge_handles() {
                 image: ImageRef::new(id, 0),
                 pixel: [100.0, 100.0],
                 tip: is_tip,
+                projected: false,
             };
             let want = MeasurementGesture::SelectVertex(None, target, Click::Select);
             assert_eq!(asked, vec![want]);

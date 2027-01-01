@@ -323,6 +323,46 @@ fn the_vertex_is_drawn_as_it_will_be_added() {
     }
 }
 
+/// With the last vertex in another image and drawn where it projects, the line to
+/// the vertex to be added comes from there, at 0.6 of the strength a line from a
+/// vertex of the image shown has; where it has no position there is none.
+#[test]
+fn the_line_to_a_new_vertex_comes_from_a_projected_one() {
+    use crate::annotations::distance::fixture::{measured_reconstruction, project};
+    let recon = measured_reconstruction(Some("m"));
+    // A quarter up the patch of point 1, which has a surface on the right of an
+    // edge that heads right.
+    let place = nalgebra::Vector3::new(1.5, 0.1, 0.0);
+    let [there, here] = [1, 0].map(|i| project(&recon, i, place, 1.0).map(f64::from));
+    let item = crate::bench::verdict_color(sfmtool_core::bench::Verdict::In);
+    let sides = EdgeSides {
+        left: false,
+        right: true,
+    };
+    for (pixel, drawn) in [(there, true), ([5.0, 5.0], false)] {
+        let mut drawing = Drawing::new();
+        let image = ImageRef::new(drawing.id, 1);
+        let state = &mut drawing.state;
+        state.start_edge(image, pixel, [1.0, 0.0], sides).unwrap();
+        state.set_adding_vertices(drawing.id, true);
+        let pos = drawing.at().to_panel([200.0, 300.0]);
+        let from = drawing.at().to_panel(here);
+        let frame = drawing.move_to(pos);
+        let color = item
+            .gamma_multiply(OTHER_OPACITY)
+            .gamma_multiply(crate::measurement_marks::PROJECTED_OPACITY);
+        let lines: Vec<_> = (frame.shapes.iter())
+            .filter_map(|s| match s {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
+                    Some(points[0].distance(from) < 0.1 && points[1].distance(pos) < 0.1)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines, if drawn { vec![true] } else { vec![] });
+    }
+}
+
 /// A click inside the last vertex's mark, as large as it is drawn, adds
 /// nothing, also where an earlier vertex would give it a direction, and says
 /// so; before it and while it is held no vertex is drawn there. A click just

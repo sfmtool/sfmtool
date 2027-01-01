@@ -1087,8 +1087,10 @@ A click on the vertex's mark, or on the tip of its arrow for the focused edge
 item, or on its row or block in Annotation View, selects it with its image and
 reveals its pixel, and a Ctrl-click on the selected one deselects it alone (G1, G8;
 `AppState::click_vertex` for a stored annotation, which it also selects, and
-`AppState::click_item_vertex` for the item). An endpoint with no place is selected
-without an image. A drag of a handle selects nothing.
+`AppState::click_item_vertex` for the item). A click on the mark of an edge's vertex
+projected into the photograph of another image selects the vertex and leaves that
+image selected (`AppState::click_projected_vertex`). An endpoint with no place is
+selected without an image. A drag of a handle selects nothing.
 
 **Selecting is not a step.** It pushes no version, and a change writes one
 Action Log row of kind `Selection`, `Selected vertex 1 of edge #2` or `Selected
@@ -2062,9 +2064,10 @@ move a vertex, put it in another image (`SetVertexImage`, and `SwitchVertex` fro
 image…* popup, neither of which has a tool of its own) and set
 its flags ([`annotation-view.md`](annotation-view.md) § "Setting a vertex by hand").
 *Sides to All Vertices* on a block sets the edge's (§ "The side controls"
-there). Image Detail makes three of the steps on the focused item: a drag of a
-vertex's mark moves the vertex, a drag of its arrow's tip sets its tangent, and
-*Remove Vertex* in the photograph's menu removes one
+there). Image Detail makes four of the steps on the focused item: a drag of a
+vertex's mark moves the vertex, a drag of its arrow's tip sets its tangent, and in
+the photograph's menu *Remove Vertex* removes one and *Move Vertex to This Image*
+makes the `SwitchVertex` step
 ([`annotation-view.md`](annotation-view.md) § "Drawing edges"). Each goes through
 `AppState::edit_edge`, which makes the step the tool makes and logs a
 refusal as one failed row. *New Edge from Here* in that menu and *Add vertices*

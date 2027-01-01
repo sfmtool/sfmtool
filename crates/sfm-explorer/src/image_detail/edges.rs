@@ -3,40 +3,51 @@
 
 //! The edges Image Detail draws: a mark at each vertex in the image shown, a
 //! line between two consecutive vertices that are both in it, and at each
-//! vertex its tangent as an arrow and a tick toward each flagged side.
+//! vertex its tangent as an arrow and a tick toward each flagged side. Vertices
+//! of other images are drawn fainter where they project ([`projected`]).
 //!
 //! What is drawn is built from the state only when it changes
 //! ([`EdgeLayerCache`]), grouped by image, so a frame reads the vertices of
-//! the image shown in place and copies nothing. The marks' and lines' sizes,
+//! the image shown in place and copies nothing. What is projected is worked out
+//! again when the layer is, and for another image. The marks' and lines' sizes,
 //! colours and drawing, and the press, are [`crate::measurement_marks`]'s,
 //! shared with the measurements. The focused item's marks and the tips of its
 //! arrows are handles: a drag of one moves the vertex or turns its tangent
 //! ([`EdgeLayer::drag_step`]). A vertex whose neighbour in the edge is in
-//! another image has a sign, a click on which shows that image. See
+//! another image and not drawn where it projects has a sign, a click on which
+//! shows that image. See
 //! `specs/gui/annotation-view.md` § "Drawing edges".
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use sfmtool_core::bench::{EdgeSides, EditableAnnotation};
-use sfmtool_core::SfmrImage;
+use sfmtool_core::reconstruction::measurement_endpoint::{
+    edge_vertex_views, MeasurementEndpointOptions,
+};
+use sfmtool_core::{EdgeVertex, EditedReconstruction, ImageSet, SfmrImage};
 
+use crate::annotation_view::{vertex_switch_refusal, NO_DIRECTION};
 use crate::annotations::{edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::{EdgeStep, VertexOwner};
 use crate::bench::ViewOnlyStep;
 use crate::measurement_marks::{
     self, nearest_vertex, MeasurementGesture, Press, Role, Target, VertexTarget,
     EMPHASISED_LINE_WIDTH, HALO, HALO_EXTRA_WIDTH, ITEM_LINE_WIDTH, LINE_REACH, LINE_WIDTH,
-    MARK_RADIUS, OTHER_OPACITY, SELECTED_MARK_SCALE, STORED_RGB,
+    MARK_RADIUS, OTHER_OPACITY, PROJECTED_OPACITY, SELECTED_MARK_SCALE, STORED_RGB,
 };
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 
 use super::measurements::Placement;
 
+mod projected;
 #[cfg(test)]
 pub(super) mod tests;
+
+use projected::{PlacedVertex, ProjectedEdge, ProjectedEdges, ProjectedLine, ProjectedVertex};
 
 /// Length of a tangent's arrow from its vertex to its tip, in panel points.
 /// It carries no value: every arrow has this length.
@@ -75,6 +86,8 @@ struct DrawnEdge {
     color: Color32,
     /// Its lines' width.
     width: f32,
+    /// Every vertex it has, in its order, whatever image each is in.
+    vertices: Vec<PlacedVertex>,
 }
 
 /// One vertex of a drawn edge, in its image's pixels.
@@ -144,6 +157,7 @@ impl DrawnVertex {
             image,
             pixel: self.pixel,
             tip,
+            projected: false,
         }
     }
 
@@ -151,7 +165,7 @@ impl DrawnVertex {
     /// vertex's beyond its arrow and the previous one's behind it, each turned
     /// about the vertex to where the whole of it is in the panel and off the
     /// other, and none for a vertex out of the panel.
-    fn signs(&self, pos: Pos2, panel: egui::Rect) -> impl Iterator<Item = Sign> {
+    fn signs(&self, pos: Pos2, panel: egui::Rect) -> impl Iterator<Item = Sign> + use<> {
         let along = self.along().unwrap_or(Vec2::X);
         let mut taken: Option<Pos2> = None;
         let place = move |toward: Vec2, distance: f32, taken: Option<Pos2>| {
@@ -215,6 +229,66 @@ impl EdgeInImage {
     }
 }
 
+/// What one drawn edge has in the image shown.
+#[derive(Debug, Clone, Copy)]
+struct Here<'a> {
+    /// Its index in the layer's `drawn`.
+    drawn: usize,
+    /// Its vertices in that image, where it has any.
+    own: Option<&'a EdgeInImage>,
+    /// Its vertices and lines of other images there, where it has any.
+    projected: Option<&'a ProjectedEdge>,
+}
+
+impl<'a> Here<'a> {
+    fn vertices(&self) -> &'a [DrawnVertex] {
+        self.own.map_or(&[], |own| &own.vertices)
+    }
+
+    fn lines(&self) -> impl Iterator<Item = [&'a DrawnVertex; 2]> {
+        self.own.into_iter().flat_map(EdgeInImage::lines)
+    }
+
+    fn projected_vertices(&self) -> &'a [ProjectedVertex] {
+        self.projected.map_or(&[], |edge| &edge.vertices)
+    }
+
+    fn projected_lines(&self) -> &'a [ProjectedLine] {
+        self.projected.map_or(&[], |edge| &edge.lines)
+    }
+
+    /// The signs of `vertex`, one of its own here, at `pos` in `panel`: of the
+    /// neighbours that are not drawn where they project.
+    fn signs(
+        &self,
+        vertex: &DrawnVertex,
+        pos: Pos2,
+        panel: egui::Rect,
+    ) -> impl Iterator<Item = Sign> {
+        let shown = |index| self.projected.is_some_and(|e| e.vertex(index).is_some());
+        let elsewhere = vertex
+            .elsewhere
+            .map(|neighbour| neighbour.filter(|n| !shown(n.index)));
+        DrawnVertex {
+            elsewhere,
+            ..*vertex
+        }
+        .signs(pos, panel)
+    }
+}
+
+/// What *Move Vertex to This Image* makes of a vertex ([`EdgeLayer::move_here`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct MovedHere {
+    /// The vertex in the image shown.
+    pub(super) vertex: EdgeVertex,
+    /// Whether it would read another point there than it does, or none.
+    pub(super) elsewhere: bool,
+}
+
+/// A vertex and the image it would be put in, with what that makes of it.
+type MoveAsked = ((ImageRef, VertexTarget), Result<MovedHere, String>);
+
 /// The edges of one node the panel draws, by the image their vertices are in,
 /// each image's in the order they are drawn: the others, then the selected
 /// one, then the focused item on top.
@@ -222,6 +296,10 @@ impl EdgeInImage {
 pub(crate) struct EdgeLayer {
     drawn: Vec<DrawnEdge>,
     images: HashMap<u32, Vec<EdgeInImage>>,
+    /// What of them is projected into the image shown.
+    projected: ProjectedEdges,
+    /// The last answer of [`EdgeLayer::move_here`], and what it was asked.
+    move_here: RefCell<Option<MoveAsked>>,
     /// The focused item's label on the bench, where its marks and the tips of
     /// its arrows are handles: on a bench that takes steps.
     handles: Option<String>,
@@ -281,6 +359,7 @@ impl EdgeLayer {
             let [r, g, b] = node.tint.rgb().unwrap_or(STORED_RGB);
             let color = Color32::from_rgb(r, g, b);
             let rows = edge::edge_rows(node.edited().annotations());
+            let readings = (!rows.is_empty()).then(|| node.edge_readings());
             let mut add = |index: usize, role: Role, color: Color32, width: f32| {
                 let edge = EdgeRef::new(id, index);
                 let row = &rows[index];
@@ -295,6 +374,13 @@ impl EdgeLayer {
                         hover: edge::row_text(edge, row),
                         color,
                         width,
+                        vertices: (row.vertices.iter().enumerate())
+                            .map(|(i, v)| {
+                                let readings = readings.as_ref().and_then(|r| r.get(index));
+                                let reading = readings.and_then(|readings| readings.get(i));
+                                PlacedVertex::new(*v, v.xy.map(f64::from), reading)
+                            })
+                            .collect(),
                     },
                     row.vertices.iter().enumerate().map(|(index, v)| {
                         let vertex = DrawnVertex {
@@ -326,6 +412,7 @@ impl EdgeLayer {
             }
         }
         if let Some((label, item)) = focused_item(state, id) {
+            let readings = node.edge_item_readings(item);
             let vertices = item.as_edge().map_or(&[][..], |edge| &edge.vertices);
             let places: Vec<_> = vertices.iter().map(|v| (v.image, v.pixel)).collect();
             layer.push(
@@ -336,6 +423,9 @@ impl EdgeLayer {
                     hover: edge::item_text(label, item),
                     color: crate::bench::verdict_color(sfmtool_core::bench::Verdict::In),
                     width: ITEM_LINE_WIDTH,
+                    vertices: (vertices.iter().enumerate())
+                        .map(|(i, v)| PlacedVertex::new(v.into(), v.pixel, readings.get(i)))
+                        .collect(),
                 },
                 vertices.iter().enumerate().map(|(index, v)| {
                     let vertex = DrawnVertex {
@@ -392,19 +482,63 @@ impl EdgeLayer {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// What is projected into the image at `at`, in draw order.
+    fn projected_into(&self, at: &Placement) -> &[ProjectedEdge] {
+        if self.projected.image == Some(at.image) {
+            &self.projected.edges
+        } else {
+            &[]
+        }
+    }
+
+    /// The edges with anything in the image at `at`, in draw order.
+    fn edges_at(&self, at: &Placement) -> Vec<Here<'_>> {
+        let (mut own, mut projected) = (
+            self.in_image(at).iter().peekable(),
+            self.projected_into(at).iter().peekable(),
+        );
+        let mut edges = Vec::with_capacity(own.len().max(projected.len()));
+        loop {
+            let next = [
+                own.peek().map(|e| e.drawn),
+                projected.peek().map(|e| e.drawn),
+            ];
+            let Some(drawn) = next.into_iter().flatten().min() else {
+                return edges;
+            };
+            edges.push(Here {
+                drawn,
+                own: own.next_if(|e| e.drawn == drawn),
+                projected: projected.next_if(|e| e.drawn == drawn),
+            });
+        }
+    }
+
     /// The edge a press at `pos` takes by a vertex's mark: the topmost edge
-    /// with a mark there, by the nearest of its marks. The focused item, drawn
-    /// over every other edge, takes its press as a stored edge does (G7).
+    /// with a mark there, by the vertex of the image shown whose ring `pos` is
+    /// in, and otherwise by the nearest of its marks, projected ones among them.
+    /// The focused item, drawn over every other edge, takes its press as a
+    /// stored edge does (G7).
     pub(super) fn mark_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
-        self.in_image(at).iter().rev().find_map(|edge| {
+        self.edges_at(at).into_iter().rev().find_map(|edge| {
             let stored = self.drawn[edge.drawn].stored;
-            let marks = edge
-                .vertices
-                .iter()
-                .map(|v| (v, v.index, at.to_panel(v.pixel).distance(pos)));
-            nearest_vertex(marks, self.selected_in(stored)).map(|vertex| Target::Edge {
+            let selected = self.selected_in(stored);
+            let own = edge.vertices().iter().map(|v| {
+                let distance = at.to_panel(v.pixel).distance(pos);
+                (v.target(at.image, false), v.index, distance)
+            });
+            let projected = edge.projected_vertices().iter().map(|v| {
+                let distance = at.to_panel(v.pixel).distance(pos);
+                (projected_target(at.image.recon, v), v.index, distance)
+            });
+            let in_ring = own
+                .clone()
+                .filter(|(_, index, distance)| *distance <= self.mark_radius(stored, *index));
+            let vertex = nearest_vertex(in_ring, selected)
+                .or_else(|| nearest_vertex(own.chain(projected), selected))?;
+            Some(Target::Edge {
                 edge: stored,
-                vertex: Some(vertex.target(at.image, false)),
+                vertex: Some(vertex),
             })
         })
     }
@@ -424,12 +558,12 @@ impl EdgeLayer {
 
     /// The sign a press at `pos` takes, the topmost edge's.
     pub(super) fn sign_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
-        self.in_image(at).iter().rev().find_map(|edge| {
+        self.edges_at(at).into_iter().rev().find_map(|edge| {
             let stored = self.drawn[edge.drawn].stored;
             let sign = edge
-                .vertices
+                .vertices()
                 .iter()
-                .flat_map(|v| v.signs(at.to_panel(v.pixel), at.panel_rect))
+                .flat_map(|v| edge.signs(v, at.to_panel(v.pixel), at.panel_rect))
                 .filter(|sign| self.names.contains_key(&sign.neighbour.image))
                 .find(|sign| {
                     let off = (pos - sign.pos).abs();
@@ -442,6 +576,7 @@ impl EdgeLayer {
                     image: ImageRef::new(at.image.recon, sign.neighbour.image as usize),
                     pixel: sign.neighbour.pixel,
                     tip: false,
+                    projected: false,
                 },
             })
         })
@@ -455,6 +590,98 @@ impl EdgeLayer {
             self.names.get(&image)?,
             neighbour.index
         ))
+    }
+
+    /// The hover text of the projected mark of `vertex`, one of the drawn edge
+    /// `edge`, the focused item for `None`.
+    pub(super) fn projected_text(
+        &self,
+        edge: Option<EdgeRef>,
+        vertex: &VertexTarget,
+    ) -> Option<String> {
+        let image = u32::try_from(vertex.image.index()).ok()?;
+        let drawn = self.drawn.iter().find(|d| d.stored == edge)?;
+        let name = self.names.get(&image)?;
+        Some(format!(
+            "{}\nVertex {}, placed in {name}",
+            drawn.hover, vertex.index
+        ))
+    }
+
+    /// Where vertex `index` of the focused item projects in the image at `at`,
+    /// where it is drawn there and in another image.
+    pub(super) fn projected_item_vertex(&self, at: &Placement, index: usize) -> Option<Pos2> {
+        let edge = self.projected_item(at)?;
+        Some(at.to_panel(edge.vertex(index)?.pixel))
+    }
+
+    /// What of the focused item is projected into the image at `at`.
+    fn projected_item(&self, at: &Placement) -> Option<&ProjectedEdge> {
+        self.projected_into(at)
+            .last()
+            .filter(|edge| self.drawn[edge.drawn].stored.is_none())
+    }
+
+    /// The vertex of the focused item that `target` names by its projected mark,
+    /// put in the image shown, `image`, at the same place on the
+    /// surface: the offer of *Switch image…* for that image, the first of them
+    /// that keeps the point the vertex reads. `Err` says why there is none.
+    /// Worked out once for a vertex and an image, since it reads the
+    /// observations of each patch the vertex can read.
+    pub(super) fn move_here(
+        &self,
+        edited: &EditedReconstruction,
+        image: ImageRef,
+        target: &VertexTarget,
+    ) -> Result<MovedHere, String> {
+        let mut kept = self.move_here.borrow_mut();
+        let asked = (image, *target);
+        match &*kept {
+            Some((of, moved)) if *of == asked => moved.clone(),
+            _ => {
+                let moved = self.find_move_here(edited, image, target);
+                *kept = Some((asked, moved.clone()));
+                moved
+            }
+        }
+    }
+
+    fn find_move_here(
+        &self,
+        edited: &EditedReconstruction,
+        image: ImageRef,
+        target: &VertexTarget,
+    ) -> Result<MovedHere, String> {
+        let index = target.index;
+        let held = self.drawn.iter().find(|drawn| drawn.stored.is_none());
+        let Some(held) = held.and_then(|item| item.vertices.get(index)) else {
+            return Err(format!("The edge being edited has no vertex {index}."));
+        };
+        let views = edge_vertex_views(edited, &held.vertex, &MeasurementEndpointOptions::default());
+        let views = match views {
+            Ok(views) => views,
+            Err(refusal) => {
+                let why = vertex_switch_refusal(None, index, &Err(refusal));
+                return Err(why.unwrap_or_default());
+            }
+        };
+        let here: Vec<_> = (views.iter())
+            .filter(|offer| offer.view.image as usize == image.index())
+            .collect();
+        let moved = here.iter().filter_map(|offer| {
+            Some(MovedHere {
+                vertex: offer.moved?,
+                elsewhere: offer.view.resolves_elsewhere(),
+            })
+        });
+        match moved.min_by_key(|moved| moved.elsewhere) {
+            Some(moved) => Ok(moved),
+            None if here.is_empty() => Err(format!(
+                "No patch that vertex {index} can read has an observation in this photograph, so \
+                 Switch image\u{2026} does not offer it."
+            )),
+            None => Err(NO_DIRECTION.to_string()),
+        }
     }
 
     /// The focused item's vertices in the image at `at`: it is drawn last.
@@ -477,19 +704,26 @@ impl EdgeLayer {
     }
 
     /// Whether the focused item still has the vertex `target` names, as
-    /// [`EdgeLayer::item_vertex`] finds it.
+    /// [`EdgeLayer::item_vertex`] finds it, or for a projected one at that
+    /// pixel of its own image and drawn in the image at `at`.
     pub(super) fn holds_vertex(&self, at: &Placement, target: &VertexTarget) -> bool {
-        self.item_vertex(at, target).is_some()
+        if !target.projected {
+            return self.item_vertex(at, target).is_some();
+        }
+        self.projected_item(at)
+            .and_then(|edge| edge.vertex(target.index))
+            .is_some_and(|v| projected_target(at.image.recon, v) == *target)
     }
 
-    /// Whether `target` is one of the focused item's handles.
+    /// Whether `target` is one of the focused item's handles. A projected mark
+    /// is none: its vertex is a pixel of another image.
     pub(super) fn is_handle(&self, target: &Target) -> bool {
         let of_a_vertex = matches!(
             target,
             Target::Edge {
                 edge: None,
-                vertex: Some(_)
-            }
+                vertex: Some(vertex)
+            } if !vertex.projected
         );
         of_a_vertex && self.handles.is_some()
     }
@@ -565,16 +799,19 @@ impl EdgeLayer {
 
     /// The topmost edge a press at `pos` takes by a line.
     pub(super) fn line_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
-        self.in_image(at).iter().rev().find_map(|edge| {
-            edge.lines()
-                .any(|[a, b]| {
-                    let (a, b) = (at.to_panel(a.pixel), at.to_panel(b.pixel));
-                    crate::bench::distance_to_segment(a, b, pos) <= LINE_REACH
-                })
-                .then(|| Target::Edge {
-                    edge: self.drawn[edge.drawn].stored,
-                    vertex: None,
-                })
+        let near = |a: [f64; 2], b: [f64; 2]| {
+            crate::bench::distance_to_segment(at.to_panel(a), at.to_panel(b), pos) <= LINE_REACH
+        };
+        self.edges_at(at).into_iter().rev().find_map(|edge| {
+            let own = || edge.lines().any(|[a, b]| near(a.pixel, b.pixel));
+            let projected = || {
+                let mut runs = edge.projected_lines().iter().flat_map(|line| &line.runs);
+                runs.any(|run| run.windows(2).any(|chord| near(chord[0], chord[1])))
+            };
+            (own() || projected()).then(|| Target::Edge {
+                edge: self.drawn[edge.drawn].stored,
+                vertex: None,
+            })
         })
     }
 
@@ -591,7 +828,9 @@ impl EdgeLayer {
     /// `vertex_annotations`, its vertices' arrows and ticks, then its marks.
     /// The focused item's arrows and ticks are drawn whatever
     /// `vertex_annotations` says, since the arrows are handles, and so are the
-    /// signs of the vertices in other images, which are controls. The vertex
+    /// signs of the vertices in other images, which are controls. What is
+    /// projected is drawn first, at [`PROJECTED_OPACITY`] and with neither
+    /// arrows nor ticks, and a projected mark has no dot. The vertex
     /// `press` drags is drawn as a release would leave it. What is outside the
     /// panel is passed over.
     pub(super) fn draw(
@@ -606,11 +845,22 @@ impl EdgeLayer {
         let near = at
             .panel_rect
             .expand(TANGENT_LENGTH + 2.0 * HALO_EXTRA_WIDTH);
-        for edge in self.in_image(at) {
+        for edge in self.edges_at(at) {
             let drawn = &self.drawn[edge.drawn];
             let item = drawn.stored.is_none();
             let dragged = dragged.filter(|_| item);
             let shown = |v: &DrawnVertex| dragged.filter(|d| d.index == v.index).unwrap_or(*v);
+            let faint = Faint::of(drawn);
+            for line in edge.projected_lines() {
+                match dragged.and_then(|held| line.dragged(&held, at)) {
+                    Some(held) => faint.line(painter, at, near, &held),
+                    None => {
+                        for run in &line.runs {
+                            faint.line(painter, at, near, run);
+                        }
+                    }
+                }
+            }
             for [a, b] in edge.lines() {
                 let (a, b) = (at.to_panel(shown(a).pixel), at.to_panel(shown(b).pixel));
                 if measurement_marks::segment_meets_rect(a, b, near) {
@@ -619,7 +869,7 @@ impl EdgeLayer {
             }
             let radius = |v: &DrawnVertex| self.mark_radius(drawn.stored, v.index);
             let in_view = || {
-                edge.vertices
+                edge.vertices()
                     .iter()
                     .map(shown)
                     .map(|v| (v, at.to_panel(v.pixel)))
@@ -632,6 +882,12 @@ impl EdgeLayer {
                     }
                 }
             }
+            for vertex in edge.projected_vertices() {
+                let pos = at.to_panel(vertex.pixel);
+                if near.contains(pos) {
+                    faint.mark(painter, pos, self.mark_radius(drawn.stored, vertex.index));
+                }
+            }
             for (vertex, pos) in in_view() {
                 measurement_marks::paint_mark(
                     painter,
@@ -640,13 +896,90 @@ impl EdgeLayer {
                     drawn.width,
                     drawn.color,
                 );
-                for sign in vertex.signs(pos, at.panel_rect) {
+                for sign in edge.signs(&vertex, pos, at.panel_rect) {
                     if self.names.contains_key(&sign.neighbour.image) {
                         paint_sign(painter, sign.pos, drawn.color);
                     }
                 }
             }
         }
+    }
+}
+
+/// What a press on the projected mark of `vertex`, one of node `recon`'s, names.
+fn projected_target(recon: ReconId, vertex: &ProjectedVertex) -> VertexTarget {
+    VertexTarget {
+        index: vertex.index,
+        image: ImageRef::new(recon, vertex.own_image as usize),
+        pixel: vertex.own_pixel,
+        tip: false,
+        projected: true,
+    }
+}
+
+impl ProjectedLine {
+    /// The line while `held`, one of its ends, is dragged: straight from it to
+    /// where the other end is drawn, as far as the photograph goes, and nothing
+    /// where that does not project. `None` where `held` is not one of its ends,
+    /// or is still at its place, as while its arrow's tip is dragged.
+    fn dragged(&self, held: &DrawnVertex, at: &Placement) -> Option<Vec<[f64; 2]>> {
+        let (end, other) = match held.index.checked_sub(self.first)? {
+            0 => (self.ends[0], self.ends[1]),
+            1 => (self.ends[1], self.ends[0]),
+            _ => return None,
+        };
+        if end == Some(held.pixel) {
+            return None;
+        }
+        let size = [at.image_size.x, at.image_size.y].map(f64::from);
+        let line = other.and_then(|other| projected::clipped(held.pixel, other, size));
+        Some(line.map_or_else(Vec::new, Vec::from))
+    }
+}
+
+/// How what is projected of an edge is painted: in its colour, fainter, over as
+/// much fainter a halo.
+struct Faint {
+    width: f32,
+    color: Color32,
+    halo: Color32,
+}
+
+impl Faint {
+    fn of(drawn: &DrawnEdge) -> Self {
+        Self {
+            width: drawn.width,
+            color: drawn.color.gamma_multiply(PROJECTED_OPACITY),
+            halo: HALO.gamma_multiply(PROJECTED_OPACITY),
+        }
+    }
+
+    /// The line through `pixels`, where any of it is in `near`.
+    fn line(&self, painter: &egui::Painter, at: &Placement, near: egui::Rect, pixels: &[[f64; 2]]) {
+        let points: Vec<Pos2> = pixels.iter().map(|&pixel| at.to_panel(pixel)).collect();
+        let mut chords = points.windows(2);
+        if !chords.any(|c| measurement_marks::segment_meets_rect(c[0], c[1], near)) {
+            return;
+        }
+        let halo = Stroke::new(self.width + HALO_EXTRA_WIDTH, self.halo);
+        let stroke = Stroke::new(self.width, self.color);
+        if let [a, b] = points[..] {
+            painter.line_segment([a, b], halo);
+            painter.line_segment([a, b], stroke);
+        } else {
+            painter.line(points.clone(), halo);
+            painter.line(points, stroke);
+        }
+    }
+
+    /// A ring with no dot.
+    fn mark(&self, painter: &egui::Painter, pos: Pos2, radius: f32) {
+        painter.circle_stroke(
+            pos,
+            radius,
+            Stroke::new(self.width + HALO_EXTRA_WIDTH, self.halo),
+        );
+        painter.circle_stroke(pos, radius, Stroke::new(self.width, self.color));
     }
 }
 
@@ -671,9 +1004,11 @@ const SIGN_GROUND: Color32 = Color32::from_rgba_premultiplied(20, 20, 24, 215);
 pub(super) struct NewVertexDrawing {
     /// Where its mark's centre is.
     pub(super) pos: Pos2,
-    /// The last vertex's mark, where it is in the image shown, which the line
-    /// comes from.
+    /// The last vertex's mark, where it is drawn in the image shown, which the
+    /// line comes from.
     pub(super) from: Option<Pos2>,
+    /// Whether that mark is projected, which draws the line fainter.
+    pub(super) from_projected: bool,
     /// Its tangent, or `None` where it has none yet: no arrow is drawn, and
     /// the ticks are at the left and the right of the panel, as for an edge
     /// that runs up it.
@@ -690,6 +1025,12 @@ pub(super) fn draw_new_vertex(painter: &egui::Painter, new: &NewVertexDrawing) {
     let color =
         crate::bench::verdict_color(sfmtool_core::bench::Verdict::In).gamma_multiply(new.opacity);
     if let Some(from) = new.from {
+        let faint = if new.from_projected {
+            PROJECTED_OPACITY
+        } else {
+            1.0
+        };
+        let color = color.gamma_multiply(faint);
         measurement_marks::paint_line(painter, [from, new.pos], ITEM_LINE_WIDTH, color);
     }
     let vertex = DrawnVertex {
@@ -799,7 +1140,8 @@ fn focused_item(state: &AppState, id: ReconId) -> Option<(&str, &Arc<EditableAnn
 }
 
 /// Everything [`EdgeLayer::build`] reads: the layer is built again only when
-/// this changes, and never for a pan, a zoom or another image of the node.
+/// this changes, and never for a pan, a zoom or another image of the node. The
+/// readings of the vertices follow the document's serial and the item.
 #[derive(Debug, Clone)]
 struct EdgeLayerKey {
     node: ReconId,
@@ -859,6 +1201,9 @@ pub(crate) struct EdgeLayerCache {
     /// unchanged key builds nothing.
     #[cfg(test)]
     builds: usize,
+    /// How many times [`Self::project`] has projected.
+    #[cfg(test)]
+    projections: usize,
 }
 
 impl EdgeLayerCache {
@@ -878,6 +1223,22 @@ impl EdgeLayerCache {
             return;
         }
         self.layer.read_selection(state, id);
+    }
+
+    /// Project the vertices of other images into `image`, which the panel draws,
+    /// where that is not done yet: once for each build of the layer and each
+    /// image shown. The layer follows the document's serial, so a pose, a lens
+    /// or a position that changes builds it, and this, again.
+    pub(super) fn project(&mut self, image_set: &ImageSet, image: ImageRef) {
+        let of_node = self.key.as_ref().is_some_and(|key| key.node == image.recon);
+        if !of_node || self.layer.projected.image == Some(image) {
+            return;
+        }
+        self.layer.projected = ProjectedEdges::of(&self.layer, image_set, image);
+        #[cfg(test)]
+        {
+            self.projections += 1;
+        }
     }
 
     /// The layer as last built.

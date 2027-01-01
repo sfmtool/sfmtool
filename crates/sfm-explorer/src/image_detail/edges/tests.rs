@@ -22,6 +22,7 @@ use crate::click::Click;
 use crate::measurement_marks::MeasurementGesture;
 
 mod handles;
+mod projected;
 mod signs;
 
 fn vertex(image: u32, xy: [f32; 2], tangent_xy: [f32; 2], sides: (bool, bool)) -> EdgeVertex {
@@ -351,6 +352,7 @@ fn a_stored_edge_takes_its_press() {
         image: at.image,
         pixel: [500.0, 100.0],
         tip: false,
+        projected: false,
     };
     for (pos, times, want) in [
         (
@@ -469,6 +471,7 @@ fn items_mark(state: &AppState, pixel: [f32; 2]) -> VertexTarget {
         image: ImageRef::new(state.scene[0].id, 0),
         pixel: pixel.map(f64::from),
         tip: false,
+        projected: false,
     }
 }
 
@@ -753,6 +756,7 @@ fn degenerate_vertices_do_not_panic() {
             hover: String::new(),
             color: Color32::WHITE,
             width: LINE_WIDTH,
+            vertices: Vec::new(),
         },
         [
             (0, v(0, [100.0, 100.0], [0.0, 0.0])),

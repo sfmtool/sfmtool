@@ -1787,7 +1787,9 @@ others are clipped as any scene geometry is.
 Image Detail draws edges on the photograph it shows, on the model of the
 measurements above, and the 3D view draws them in the scene (§ "Edges in the 3D
 view"). The code of Image Detail's is
-[image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs).
+[image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs), with
+the vertices of other images in
+[image_detail/edges/projected.rs](../../crates/sfm-explorer/src/image_detail/edges/projected.rs).
 
 **Which edges are drawn.** The selected edge, where its reconstruction is
 visible, and the focused edge item. A **Show all edges** checkbox in Image
@@ -1795,18 +1797,64 @@ Detail's toolbar, off by default and beside *Show all measurements*, draws
 every other stored edge of every visible reconstruction as well: the panel
 shows one image, so those with a vertex in that image. A hidden reconstruction
 draws none of its stored edges, and the focused item is drawn whatever the
-node's eye says. An edge with no vertex in the image shown draws nothing.
+node's eye says. A stored edge with no vertex in the image shown draws nothing;
+the focused item can, by its projected vertices below.
 
-**What is drawn of one.** A mark at each vertex that is in the image shown, and
-a line between two vertices that follow each other in the edge where both are
-in it. Two vertices in the image with one in another image between them are not
-joined. The marks, the lines, their halo, the colours and the widths are the
+**What is drawn of one.** A mark at each vertex that is in the image shown, a
+straight line between two vertices that follow each other in the edge where both
+are in it, and the projected vertices and lines below. The marks, the lines, their halo, the colours and the widths are the
 measurements': the node's tint or the light grey for a stored edge, 55% opacity
 for the others and 3.5 points for the selected one with *Show all edges* on,
 and the bench's violet for the focused item, drawn last, over the stored edge
 it came from. The edges are drawn under the measurements.
 
-**The tangent and the sides.** At each vertex a short arrow points along the
+**Projected vertices.** A vertex in another image that reads a position in space
+(§ "The edge") is drawn in the image shown where that image's camera sees the
+position:
+
+- **Of the focused item,** every such vertex, and every line with such a vertex at
+  an end, also in an image that none of its vertices is in.
+- **Of a stored edge,** selected or not, the vertices just before and just after
+  each vertex it has in the image shown, and the lines to them. The line on from
+  there is not drawn. So *Show all edges* decides which stored edges show
+  projected vertices, as it decides which are drawn at all.
+
+A projected mark is a ring with no dot, and has no arrow and no ticks whatever
+*Edge vertex annotations* says, since its tangent and its sides are of its own
+image. It and its lines are drawn at 60% of the opacity of the rest of their edge
+(`PROJECTED_OPACITY`), halo included, under the edge's other lines and marks. A
+line is at the edge's full opacity only where both its ends are vertices of the
+image shown. What is in front of a vertex is not looked at: one behind a surface
+is drawn like any other.
+
+**Where a projected vertex is.** Its position is projected with the image's pose and
+the intrinsics the image was taken with, its own adjustments, its lens and its
+rolling shutter included. One at infinity is drawn where its direction is seen. One
+that reads no position, is behind the camera, is outside what the lens model covers,
+or lands outside the photograph is not drawn. A fisheye's lens model covers the
+directions out to where it folds back, past which it would put what is behind the
+camera in the middle of the picture, and never the last 0.003 radians around
+straight behind. With a rolling shutter a direction is covered only where it would
+land within the photograph's own size of it without the shutter, since far outside
+the shutter's step leads back into the picture. An image with no pose shows no
+projected vertex. An image of a rig has its own pose, and needs nothing else.
+
+**Where a line to one runs.** It is the segment between the two positions as the
+lens shows it, a curve under a wide lens or a rolling shutter, as the outline of a
+patch is drawn: it is sampled until each drawn part is within 0.1 pixels of the
+photograph from that curve. It is cut off at the photograph's border and where the
+lens model ends, so the line to a vertex behind the camera or outside the photograph
+is drawn as far as it is seen. There is no line to a vertex of another image that
+has no position. A vertex of the image shown that has none still has its pixel, and
+the line from it is straight to where the other is drawn. A line ends on the mark of
+a vertex of the image shown, which may be a fraction of a pixel from where its
+position projects; that difference is spread along the line. On a panorama a line
+that crosses the seam is drawn at both borders. Two vertices of the image shown are
+joined by a straight line, as the ends of a distance are. While a vertex is dragged
+its projected lines are straight to the other ends, and the release, which gives it
+another position, draws them as curves again.
+
+**The tangent and the sides.** At each vertex of the image shown a short arrow points along the
 stored tangent, and a short tick at a right angle to it points toward each side
 that is flagged as having a surface. The sides are a driver's, driving along
 the edge in the direction of increasing vertex index: with the tangent
@@ -1835,8 +1883,16 @@ selected one deselects the vertex alone, and a double-click on a mark also
 enters camera view through the vertex's image, turned
 toward its pixel (G2).
 
-**The focused item's handles.** The marks of the focused edge item and the tips
-of its arrows are handles, on the model of an endpoint's (§ "Drawing
+**A projected mark** of any drawn edge takes the same three gestures. A click
+selects its vertex, and the stored edge, and the image shown stays, since the
+photograph clicked in shows the vertex too (G1;
+`AppState::click_projected_vertex`). A double-click goes to the vertex's own image,
+in camera view, as from any of its marks (G2). The hover text has one more line, `Vertex 7,
+placed in IMG_0012.jpg`. It is no handle: its vertex is a pixel of another image,
+so the pointer over it is the pointing hand and a drag from it changes nothing.
+
+**The focused item's handles.** The marks of the focused edge item in the image
+shown and the tips of their arrows are handles, on the model of an endpoint's (§ "Drawing
 measurements"):
 
 - **A drag of a mark** moves the vertex to the pixel under the pointer, held
@@ -1868,14 +1924,16 @@ view-only) there are no handles and a drag changes nothing.
   one on a stored edge's mark does, and leaves the item focused.
 - **A right-click** on a mark puts *Remove Vertex N* in the photograph's menu
   ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "Image Detail:
-  the context menu"), whose other entries act on the pixel (G3).
+  the context menu"), whose other entries act on the pixel (G3). On a projected
+  mark it puts *Move Vertex N to This Image* before it, which gives the vertex the
+  place *Switch image…* offers in this photograph.
 
 A click, a Ctrl-click or a drag on the item's **line** changes nothing.
 While *Add vertices* is on, an unmodified press adds a vertex instead of any of
 these (§ "Adding vertices").
 
 **The sign of a vertex in another image.** A vertex whose previous or next
-vertex is in another image has a sign for it: two overlapping squares, the
+vertex is in another image and is not drawn where it projects has a sign for it: two overlapping squares, the
 usual picture of another page, in the edge's colour on a dark square 18 points
 wide, which neither a mark nor an arrow is. It is drawn for every edge drawn, a
 stored one whatever *Edge vertex annotations* says, and for the focused item.
@@ -1920,6 +1978,11 @@ place, the selected one is taken, and with none of them selected the last in the
 edge's order, which is drawn on top. A row in Annotation View selects any of
 them, so each can be dragged off the others.
 
+Within one edge a press inside the ring of a vertex of the image shown is that
+vertex's, whatever projected mark is near it, so that it can be dragged. Outside
+those rings the press is the nearest mark's within reach, of either kind, and a
+projected mark over another is reached by zooming in.
+
 **The layer is built when it changes.** `EdgeLayerCache` holds the drawn
 vertices grouped by image, and builds them again only when what they are read
 from changes: the reconstruction shown and its document serial, tint and
@@ -1927,7 +1990,10 @@ visibility, the selected edge, the focused item, and *Show all edges*. The
 selected vertex and whether the item has handles are read on every frame, and
 neither builds the layer again. A frame reads the vertices of the image shown
 in place, so panning, zooming and going to another image build nothing, and
-what lies outside the panel is not painted.
+what lies outside the panel is not painted. The projected vertices and lines are
+worked out once for the image shown, in its pixels, and again only when the layer
+is built or another image is shown. The document serial covers the poses, the
+cameras, the adjustments and the positions the vertices read.
 A drag changes one vertex as it is drawn, and copies nothing else.
 
 ## Edges in the 3D view
@@ -2092,8 +2158,10 @@ item. A press beside the photograph is not the tool's.
 
 **What is drawn.** Under the pointer, which is a crosshair, the vertex a click
 there would add: its mark, the arrow of the offered tangent, the ticks of its
-side flags and the line from the last vertex where that is in the image shown,
-at 55% opacity. Where no tangent is offered there is no arrow, and the ticks are
+side flags and the line from the last vertex where that is drawn in the image
+shown, at 55% opacity. From a projected last vertex the line is straight, and as
+much fainter as the lines to one are. The edge's projected vertices are drawn as
+they are with *Add vertices* off. Where no tangent is offered there is no arrow, and the ticks are
 drawn as for an edge that runs up the panel. While the button is held, the
 vertex is drawn where it was pressed, at full opacity, with its arrow toward
 the pointer. Over the last vertex's mark, where a click adds nothing, no vertex
@@ -2419,6 +2487,20 @@ at-infinity case is covered by the Rust tests.
   which vertices have one and where at two zoom levels; each sign whole inside
   the panel and off the other; the hover text, the pointer, a click, a drag and
   a Ctrl press on one, of the item and of a stored edge.
+- **Projected vertices** (`image_detail/edges/tests/projected.rs`): which are drawn
+  of the item and of a stored edge, in an image with some of its vertices and with
+  none; each where the image's camera sees its position, one at infinity included,
+  and none without a pose; the ring, its opacity and its larger size when selected;
+  the signs that are left; a click, a double-click, a drag and the hover text; a
+  press near a vertex of the image; the line to a vertex being dragged; *Move Vertex
+  to This Image*, its step, and where it is greyed or absent; and the projection
+  made once for each image and version, and again for another pose or camera.
+  `image_detail/edges/projected/tests.rs` compares the lines with each place on them
+  projected on its own, through a fisheye lens, a rolling shutter and a pinhole, cut
+  off at the border, behind the camera and where a fisheye's model folds back, close
+  by the camera, to infinity and across a panorama's seam. `dock/tests.rs` covers the
+  image that stays selected, and `image_detail/new_vertex/tests.rs` the line to a new
+  vertex.
 - **Adding vertices** (`image_detail/new_vertex/tests.rs`): an edge drawn from
   the menu's entry at two zoom levels with the photograph panned, its pixels,
   tangents and flags; the first vertex dragged from its mark and from elsewhere,

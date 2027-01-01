@@ -1110,17 +1110,19 @@ The selected edge, the focused edge item and, with the toolbar's *Show all
 edges* on, every stored edge of the reconstruction with a vertex in the image
 shown are drawn over the bench layer and under the measurements: a mark at each
 vertex in the image shown, a line between two consecutive vertices that are
-both in it, and an arrow along each vertex's tangent and a tick toward each
+both in it, fainter rings and lines for vertices of other images where they
+project into this one, and an arrow along each vertex's tangent and a tick toward each
 side that has a surface, on a stored edge only with *Edge vertex annotations*
 on. Hovering a mark or a line shows the edge's row text, a click on a stored
 edge selects it, and a double-click on an edge's mark looks through the
-vertex's image. A press on a mark or a line is the edge's (G7), the focused
+vertex's image. A click on a projected vertex selects it and leaves the image
+shown. A press on a mark or a line is the edge's (G7), the focused
 item's as well. The focused item's marks and the tips of its arrows are
 handles: a drag of a mark moves the vertex and a drag of a tip turns its
 tangent, one bench step each, and a click on either selects the vertex, whose row
 in Annotation View is then marked. A click or a drag on the item's
 line changes nothing. A vertex whose neighbour in the edge is in another image
-has a small sign, and a click on it shows that image. With Annotation View's *Add
+and cannot be drawn in this one has a small sign, and a click on it shows that image. With Annotation View's *Add
 vertices* on, each press on the photograph adds a vertex to the focused edge, the
 vertex is drawn at the pointer before it, and a row between the toolbar and the
 photograph says what the next press does. See [annotation-view.md](annotation-view.md) § "Drawing
@@ -1538,7 +1540,23 @@ bench, there in the sentence that ends *then start the edge again.*
 frame is drawn
 ([annotation-view.md](annotation-view.md) § "Adding vertices").
 
-Where the right-click was on a mark of the focused edge item, `Remove Vertex N`
+Where the right-click was on the mark of a vertex of the focused edge item that is
+in another image and projected into this one, `Move Vertex N to This Image` follows
+it in the same group. It puts the vertex in this image at the same place on the
+surface, as a click on this photograph's row in Annotation View's *Switch image…*
+popup does, one bench step (`EdgeStep::SwitchVertex`, through
+`AppState::edit_edge`). Where the popup would have several rows for this
+photograph, it takes the first whose mark says nothing against it, and else the
+first that gives the edge a direction. It is greyed with the reason as hover text
+while a background task holds the node, on a view-only bench, where the vertex
+reads no position, where no patch it can read has an observation in this
+photograph, and where the edge has no direction here. Where the vertex would read
+another point here, which the popup marks with ⚠, the hover text says so. The offer
+is worked out once for a vertex, an image and a version
+(`EdgeLayer::move_here`).
+
+Where the right-click was on a mark of the focused edge item, projected or not,
+`Remove Vertex N`
 follows it in the same group, naming the vertex by its index. It removes that
 vertex from the item, one bench step (`Removed vertex 1 of edge #2`), through
 `AppState::edit_edge`. It is absent anywhere else, an arrow's tip
@@ -1566,7 +1584,8 @@ there is what reaches the reconstruction. `Create Track Here` and `Find Nearby
 Tracks` are the two that commit by themselves, and what they commit stays on
 the bench afterwards, seated on the points it wrote, for Track View to work on
 if it needs it. Every entry but `Edit on Bench` and `Save Patch...`, which name a
-point, and `Remove Vertex N`, which names a vertex, names a pixel, and this menu
+point, and `Remove Vertex N` and `Move Vertex N to This Image`, which name a
+vertex, names a pixel, and this menu
 is the viewer's way to name one by pointing at it (Annotation View's endpoint
 fields take one typed), so this is where every gesture that needs one pointed
 at lives.

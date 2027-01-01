@@ -154,6 +154,7 @@ fn a_click_on_an_edge_s_mark_or_line_is_the_edge_s() {
         image: ImageRef::new(id, 0),
         pixel,
         tip: false,
+        projected: false,
     };
 
     click(&mut viewer, &ctx, &mut state, at[2], 1);

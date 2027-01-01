@@ -257,8 +257,8 @@ pub(crate) struct ImageDetail {
     /// in their own response fields.
     menu_pixel: Option<[f32; 2]>,
     /// The vertex of the focused edge item whose mark the context menu was
-    /// last opened on, for *Remove Vertex*, kept for the reason `menu_pixel`
-    /// is.
+    /// last opened on, for *Remove Vertex* and *Move Vertex to This Image*, kept
+    /// for the reason `menu_pixel` is.
     menu_vertex: Option<crate::measurement_marks::VertexTarget>,
     /// Offset of image center from panel center, in panel pixels.
     pan: egui::Vec2,
@@ -419,6 +419,10 @@ pub(crate) struct ImageDetailResponse {
     /// The vertex of the focused edge item the context menu's *Remove Vertex*
     /// was clicked for, by its index. Applied by the dock.
     pub(crate) remove_vertex: Option<usize>,
+    /// The vertex of the focused edge item the context menu's *Move Vertex to
+    /// This Image* was clicked for, by its index, and the vertex it becomes.
+    /// Applied by the dock.
+    pub(crate) move_vertex: Option<(usize, sfmtool_core::EdgeVertex)>,
     /// The pixel the context menu's `New Measurement from Here` was clicked
     /// for: a measurement item starts there, on the node's bench, with
     /// endpoint A at that pixel of the image shown.
@@ -1060,6 +1064,7 @@ impl ImageDetail {
             add_bench_observation: None,
             set_endpoint_here: None,
             remove_vertex: None,
+            move_vertex: None,
             new_measurement: None,
             create_track_here: None,
             edit_on_bench: None,
@@ -1342,6 +1347,10 @@ impl ImageDetail {
                 .get(img_idx)
                 .map(|image| image.name.clone()),
         });
+
+        // The edges' vertices of other images, projected into this one before a
+        // press is matched to what is drawn.
+        self.edges.project(&edited.base.image_set, image_ref);
 
         // --- The measurements' and the edges' marks and lines, under the handles ---
         //

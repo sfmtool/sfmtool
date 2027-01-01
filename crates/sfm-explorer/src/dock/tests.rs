@@ -654,6 +654,7 @@ fn vertex_at(image: ImageRef) -> crate::measurement_marks::VertexTarget {
         image,
         pixel: [111.0, 20.0],
         tip: false,
+        projected: false,
     }
 }
 
@@ -700,6 +701,63 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     expected.look_through_toward_feature(image, node, [111.0, 20.0], 0.0, &mut log);
     let expected = expected.transition_end().expect("a transition");
     assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
+}
+
+/// A click on a vertex as it projects into the image shown selects it, with its
+/// stored edge, and leaves that image selected, where one on its own mark shows its
+/// image; a Ctrl-click on the one selected clears the vertex alone; and a
+/// double-click goes to the vertex's own image (G1, G2). So on the focused item,
+/// which stays focused.
+#[test]
+fn a_click_on_a_projected_vertex_keeps_the_image_shown() {
+    use crate::click::Click;
+    use crate::measurement_marks::{MeasurementGesture, VertexTarget};
+    for item in [false, true] {
+        let (mut state, id) = crate::annotations::edge::fixture::measured_and_edged_state();
+        let origin = crate::annotations::EdgeRef::new(id, 1);
+        if item {
+            state.put_annotation_on_bench(origin).unwrap();
+        }
+        let edge = (!item).then_some(origin);
+        let (shown, own) = (ImageRef::new(id, 0), ImageRef::new(id, 1));
+        state.select_image(Some(shown));
+        let mut track_view = TrackView::new();
+        let mut apply = |state: &mut AppState, gesture| {
+            with_tabs(state, &mut track_view, |tabs, ui| {
+                tabs.apply_measurement_gesture(ui, gesture);
+            });
+        };
+        let vertex = VertexTarget {
+            projected: true,
+            ..vertex_at(own)
+        };
+        for (click, selected) in [
+            (Click::Select, Some(0)),
+            (Click::Select, Some(0)),
+            (Click::Toggle, None),
+            (Click::Toggle, Some(0)),
+        ] {
+            let rows = state.action_log.entries().len();
+            let was = state.selected_annotation_vertex();
+            apply(
+                &mut state,
+                MeasurementGesture::SelectVertex(edge, vertex, click),
+            );
+            assert_eq!(state.selected_annotation_vertex(), selected);
+            assert_eq!(state.selected_image, Some(shown), "{item} {click:?}");
+            assert_eq!(state.selected_edge(), Some(origin));
+            assert_eq!(state.focused_edge_label(id).is_some(), item);
+            if was == selected {
+                assert_eq!(state.action_log.entries().len(), rows, "nothing changed");
+            }
+        }
+        apply(
+            &mut state,
+            MeasurementGesture::LookThroughVertex(edge, vertex),
+        );
+        assert_eq!(state.selected_image, Some(own));
+        assert_eq!(state.selected_annotation_vertex(), Some(0));
+    }
 }
 
 /// A double-click on the focused edge item's mark enters camera view on the

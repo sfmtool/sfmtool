@@ -56,6 +56,8 @@ pub(crate) struct NewVertexTool {
 /// The last vertex of the edge added to.
 #[derive(Debug, Clone)]
 struct LastVertex {
+    /// Its index in the edge.
+    index: usize,
     image: ImageRef,
     pixel: [f64; 2],
     /// The radius its mark is drawn at.
@@ -140,6 +142,7 @@ impl NewVertexTool {
             let selected = state.selected_item_vertex(id) == Some(vertices.len() - 1);
             let scale = if selected { SELECTED_MARK_SCALE } else { 1.0 };
             Some(LastVertex {
+                index: vertices.len() - 1,
                 image: ImageRef::new(id, vertex.image as usize),
                 pixel: vertex.pixel,
                 mark_radius: MARK_RADIUS * scale,
@@ -337,14 +340,19 @@ impl ImageDetail {
                 Target::NewVertex(target) => Some((press, *target)),
                 _ => None,
             });
-        let from = tool
-            .last
-            .as_ref()
-            .filter(|last| last.image == at.image)
-            .map(|last| at.to_panel(last.pixel));
+        // Where it is drawn: its own mark, or the one it projects to.
+        let from = tool.last.as_ref().and_then(|last| {
+            if last.image == at.image {
+                Some((at.to_panel(last.pixel), false))
+            } else {
+                let projected = self.edges.layer().projected_item_vertex(at, last.index)?;
+                Some((projected, true))
+            }
+        });
         let drawing = |pixel: [f64; 2], tangent: Option<[f32; 2]>, opacity: f32| NewVertexDrawing {
             pos: at.to_panel(pixel),
-            from,
+            from: from.map(|(pos, _)| pos),
+            from_projected: from.is_some_and(|(_, projected)| projected),
             tangent,
             sides: tool.sides,
             opacity,

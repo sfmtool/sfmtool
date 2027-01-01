@@ -12,7 +12,7 @@ use sfmtool_core::EdgeVertex;
 
 use crate::action_log::Kind;
 use crate::annotations::distance::{EndpointSide, RowEndpoint};
-use crate::annotations::{edge, AnnotationRef};
+use crate::annotations::{edge, AnnotationRef, EdgeRef};
 use crate::bench::annotation::{AnnotationItem, EdgeStep};
 use crate::bench::FocusedItem;
 use crate::click::Click;
@@ -433,10 +433,7 @@ impl AppState {
     /// Select vertex `vertex` of the annotation [`Self::vertex_owner`] gives:
     /// its image and a reveal of its pixel, then the vertex.
     fn select_owner_vertex(&mut self, vertex: usize) {
-        let Some(of) = self.vertex_owner() else {
-            return;
-        };
-        let Some(vertices) = self.vertices_of(of).filter(|v| vertex < v.count()) else {
+        let Some((of, vertices)) = self.owner_vertices(vertex) else {
             return;
         };
         if let Some((image, pixel)) = vertices.place(vertex) {
@@ -447,6 +444,23 @@ impl AppState {
                 self.reveal_in_image(ImageRef::new(of.recon(), image), pixel);
             }
         }
+        self.mark_vertex_selected(vertex);
+    }
+
+    /// The annotation [`Self::vertex_owner`] gives with its vertices, or `None`
+    /// where there is none or it has no vertex `vertex`.
+    fn owner_vertices(&self, vertex: usize) -> Option<(VertexOwner, Vertices)> {
+        let of = self.vertex_owner()?;
+        let vertices = self.vertices_of(of).filter(|v| vertex < v.count())?;
+        Some((of, vertices))
+    }
+
+    /// Select vertex `vertex` of the annotation [`Self::vertex_owner`] gives,
+    /// and leave the selected image as it is.
+    fn mark_vertex_selected(&mut self, vertex: usize) {
+        let Some((of, vertices)) = self.owner_vertices(vertex) else {
+            return;
+        };
         let next = SelectedVertex { of, vertex };
         if self.selected_vertex == Some(next) {
             return;
@@ -517,6 +531,36 @@ impl AppState {
             self.deselect_vertex();
         } else {
             self.select_item_vertex(id, vertex);
+        }
+    }
+
+    /// A click in Image Detail on vertex `vertex` of an edge as it projects into
+    /// a photograph other than its own (G1): of the stored edge `edge`, or for
+    /// `None` of the edge item focused on `id`'s bench. It selects and deselects
+    /// what [`Self::click_vertex`] and [`Self::click_item_vertex`] do, and
+    /// leaves the selected image, which is the photograph clicked in, selected.
+    pub(crate) fn click_projected_vertex(
+        &mut self,
+        id: ReconId,
+        edge: Option<EdgeRef>,
+        vertex: usize,
+        click: Click,
+    ) {
+        let selected = match edge {
+            Some(edge) => (self.selected_annotation == Some(edge.into()))
+                .then(|| self.selected_annotation_vertex())
+                .flatten(),
+            None => self.selected_item_vertex(id),
+        };
+        if click.toggles() && selected == Some(vertex) {
+            self.deselect_vertex();
+            return;
+        }
+        if let Some(edge) = edge {
+            self.select_annotation(edge);
+        }
+        if self.vertex_owner().is_some_and(|of| of.recon() == id) {
+            self.mark_vertex_selected(vertex);
         }
     }
 
