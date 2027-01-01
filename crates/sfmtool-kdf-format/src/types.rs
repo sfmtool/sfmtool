@@ -248,35 +248,40 @@ pub struct KdfOpenOptions {
     /// This covers tree chunks and descriptor, geometry, and origin blocks. Must
     /// be positive; defaults to 64 MiB.
     pub max_chunk_bytes: usize,
-    /// Number of independent archive readers, and the query worker count used by the core lazy forest.
+    /// Number of independent read handles opened for the descriptor corpus, and
+    /// as many for the geometry corpus of a file that has one.
     ///
-    /// From 1 to [`MAX_QUERY_WORKERS`](Self::MAX_QUERY_WORKERS); defaults to
-    /// one worker.
-    pub query_workers: usize,
+    /// Any number of threads may read the file at once: each executing thread
+    /// keeps to one handle, and threads that share a handle wait only for each
+    /// other's reads. Only Windows opens more than one handle, since it runs
+    /// the reads of one handle in turn; elsewhere the count has no effect.
+    ///
+    /// From 1 to [`MAX_ARCHIVE_READERS`](Self::MAX_ARCHIVE_READERS); defaults
+    /// to 1.
+    pub archive_readers: usize,
 }
 
 impl KdfOpenOptions {
-    /// The most [`query_workers`](Self::query_workers) a file is opened with.
+    /// The most [`archive_readers`](Self::archive_readers) a file is opened with.
     ///
-    /// On Windows an open reopens the file once per worker for each of its
-    /// corpora, and the core lazy forest starts one thread per worker, so a
-    /// count given by mistake would use up the machine's handles and threads.
-    /// More workers than the machine has logical processors do no more work at
-    /// once, and few machines have as many as this.
-    pub const MAX_QUERY_WORKERS: usize = 4096;
+    /// On Windows an open reopens the file once per reader for each of its
+    /// corpora, so a count given by mistake would use up the machine's handles.
+    /// More readers than there are threads that read at once speed nothing up,
+    /// and few machines have as many logical processors as this.
+    pub const MAX_ARCHIVE_READERS: usize = 4096;
 
-    /// Refuse a `query_workers` outside `1..=MAX_QUERY_WORKERS`, naming it.
-    pub(crate) fn check_query_workers(&self) -> Result<(), KdfError> {
+    /// Refuse an `archive_readers` outside `1..=MAX_ARCHIVE_READERS`, naming it.
+    pub(crate) fn check_archive_readers(&self) -> Result<(), KdfError> {
         let refuse = |what: String| {
             Err(KdfError::InvalidOptions(format!(
-                "query_workers must be {what}, got {}",
-                self.query_workers
+                "archive_readers must be {what}, got {}",
+                self.archive_readers
             )))
         };
-        match self.query_workers {
+        match self.archive_readers {
             0 => refuse("at least 1".into()),
-            1..=Self::MAX_QUERY_WORKERS => Ok(()),
-            _ => refuse(format!("at most {}", Self::MAX_QUERY_WORKERS)),
+            1..=Self::MAX_ARCHIVE_READERS => Ok(()),
+            _ => refuse(format!("at most {}", Self::MAX_ARCHIVE_READERS)),
         }
     }
 }
@@ -291,7 +296,7 @@ impl Default for KdfOpenOptions {
             max_compressed_bytes: 384 << 20,
             max_metadata_bytes: 384 << 20,
             max_chunk_bytes: 64 << 20,
-            query_workers: 1,
+            archive_readers: 1,
         }
     }
 }

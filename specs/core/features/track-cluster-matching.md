@@ -147,7 +147,7 @@ let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts, &P
 | Function | Returns |
 | -------- | ------- |
 | `background_floor_clusters(descriptors, image_starts, d=10, alpha=0.8, min_size=2, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None, progress=None)` | `(cluster_starts, member_images, member_features)`, all `uint32`. The forest arguments mean what they mean for `KdForest`; the preset defaults to `"accurate"`. `progress`, a `sfmtool.progress.Progress`, receives the core function's phases and counts, and cancelling it raises `InterruptedError`. |
-| `background_floor_clusters_kdf(path, image_starts, d=10, alpha=0.8, min_size=2, max_leaf_checks=128, cache_bytes=None, max_chunk_bytes=None, query_workers=None)` | The same tuple, from a `.kdf` file through `background_floor_clusters_lazy`. `image_starts` must follow the feature-ID order the file was written in. |
+| `background_floor_clusters_kdf(path, image_starts, d=10, alpha=0.8, min_size=2, max_leaf_checks=128, cache_bytes=None, max_chunk_bytes=None, archive_readers=None)` | The same tuple, from a `.kdf` file through `background_floor_clusters_lazy`. `image_starts` must follow the feature-ID order the file was written in. |
 | `clusters_to_pair_matches(cluster_starts, member_images, member_features, descriptors, image_starts, progress=None)` | `(image_index_pairs (P, 2), match_counts (P,), match_feature_indexes (M, 2), match_descriptor_distances (M,) float32)`. `progress` receives the core function's count and fraction, and cancelling it raises `InterruptedError`. |
 
 The bindings require `uint8` descriptors of width 128 and `uint32` offsets

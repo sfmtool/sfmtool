@@ -52,40 +52,40 @@ fn roomy() -> KdfOpenOptions {
     }
 }
 
-/// A `query_workers` outside `1..=MAX_QUERY_WORKERS` is refused by name before
-/// the file is opened. The file does not exist, so a count that passes the
+/// An `archive_readers` outside `1..=MAX_ARCHIVE_READERS` is refused by name
+/// before the file is opened. The file does not exist, so a count that passes the
 /// check, by right or because the check is missing, ends as an I/O error with
 /// no handle opened.
 #[test]
-fn a_query_worker_count_out_of_range_is_refused_before_the_file_is_opened() {
+fn an_archive_reader_count_out_of_range_is_refused_before_the_file_is_opened() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing.kdf");
-    let open = |query_workers| {
+    let open = |archive_readers| {
         let options = KdfOpenOptions {
-            query_workers,
+            archive_readers,
             ..roomy()
         };
         KdfFile::<u8>::open(&missing, options).err().unwrap()
     };
-    let max = KdfOpenOptions::MAX_QUERY_WORKERS;
-    for (workers, why) in [
+    let max = KdfOpenOptions::MAX_ARCHIVE_READERS;
+    for (readers, why) in [
         (0, "at least 1, got 0".to_string()),
         (max + 1, "at most 4096, got 4097".to_string()),
         (usize::MAX, format!("at most 4096, got {}", usize::MAX)),
     ] {
-        match open(workers) {
+        match open(readers) {
             KdfError::InvalidOptions(got) => {
-                assert_eq!(got, format!("query_workers must be {why}"))
+                assert_eq!(got, format!("archive_readers must be {why}"))
             }
-            other => panic!("{workers}: {other:?}"),
+            other => panic!("{readers}: {other:?}"),
         }
     }
-    for workers in [1, max] {
-        let error = open(workers);
+    for readers in [1, max] {
+        let error = open(readers);
         assert!(
             matches!(&error, KdfError::IoPath { source, .. }
                 if source.kind() == std::io::ErrorKind::NotFound),
-            "{workers}: {error:?}"
+            "{readers}: {error:?}"
         );
     }
 }

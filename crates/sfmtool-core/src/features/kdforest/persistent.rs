@@ -40,6 +40,16 @@ pub struct LazyQueryStats {
     pub pops: u64,
 }
 
+impl LazyQueryStats {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            checks: self.checks + other.checks,
+            pushes: self.pushes + other.pushes,
+            pops: self.pops + other.pops,
+        }
+    }
+}
+
 impl<S> KdForest<S>
 where
     S: ForestScalar + KdfScalar,
@@ -395,7 +405,6 @@ impl<'a, 'p> AnsweredQueries<'a, 'p> {
 /// A file-backed randomized kd-forest with a shared bounded decoded cache.
 pub struct LazyKdForest<S: ForestScalar + KdfScalar> {
     file: KdfFile<S>,
-    workers: rayon::ThreadPool,
     /// Start of each tree's logical node IDs in one flat index space, plus a
     /// final total. Lets one bitset cover every tree's nodes.
     tree_node_offsets: Vec<u32>,
@@ -409,20 +418,13 @@ impl<S> LazyKdForest<S>
 where
     S: ForestScalar + KdfScalar,
 {
-    /// Open a `.kdf` as [`KdfFile::open`] does, with its checks on `options`,
-    /// and start the `query_workers` threads the batch queries run on.
+    /// Open a `.kdf` as [`KdfFile::open`] does, with its checks on `options`.
+    ///
+    /// The forest has no threads of its own. A batch or a self-join runs in
+    /// parallel on rayon's global pool, or one query after another on the
+    /// calling thread where that is a rayon worker.
     pub fn open(path: &Path, options: KdfOpenOptions) -> Result<Self, KdfError> {
-        let worker_count = options.query_workers;
         let file = KdfFile::open(path, options)?;
-        let workers = rayon::ThreadPoolBuilder::new()
-            .num_threads(worker_count)
-            .thread_name(|i| format!("kdf-query-{i}"))
-            .build()
-            .map_err(|e| {
-                KdfError::ResourceLimit(format!(
-                    "could not start {worker_count} query_workers threads: {e}"
-                ))
-            })?;
         let mut tree_node_offsets = Vec::with_capacity(file.tree_count() + 1);
         let mut total = 0usize;
         for tree in 0..file.tree_count() {
@@ -434,7 +436,6 @@ where
         tree_node_offsets.push(total as u32);
         Ok(Self {
             file,
-            workers,
             tree_node_offsets,
             total_nodes: total,
         })
@@ -613,6 +614,10 @@ where
     /// and at the end, and reads the cancel flag in front of every query. The
     /// answers are the same with or without a sink.
     ///
+    /// The queries run in parallel on rayon's global pool. Called from a rayon
+    /// worker, as the body of `ThreadPool::install` or `rayon::scope` is, it
+    /// runs serially on the calling thread.
+    ///
     /// # Errors
     ///
     /// [`KdfError::InvalidQuery`] for queries of the wrong shape or with a
@@ -645,8 +650,9 @@ where
     /// permutation of `0..n_queries`, or the call returns
     /// [`KdfError::InvalidQuery`].
     ///
-    /// It reports through `progress` and is cancelled by it as
-    /// [`search_batch_with_distances`](Self::search_batch_with_distances) is.
+    /// It reports through `progress`, is cancelled by it and runs serially when
+    /// called from a rayon worker as
+    /// [`search_batch_with_distances`](Self::search_batch_with_distances) does.
     #[allow(clippy::too_many_arguments)]
     pub fn search_batch_with_distances_ordered(
         &self,
@@ -665,31 +671,11 @@ where
             return Ok((indices, distances));
         }
         let dim = self.dim();
-        let answered = AnsweredQueries::new(progress, n_queries);
-        self.workers.install(|| {
-            indices
-                .par_chunks_mut(k)
-                .zip(distances.par_chunks_mut(k))
-                .enumerate()
-                .try_for_each_init(
-                    || self.new_scratch(),
-                    |scratch, (at, (out_idx, out_dist))| {
-                        progress.check_cancel()?;
-                        let row = order[at] as usize;
-                        self.search_into(
-                            &queries[row * dim..(row + 1) * dim],
-                            k,
-                            max_leaf_checks,
-                            max_dist,
-                            scratch,
-                        )?;
-                        scratch.result.write_results(out_idx, out_dist);
-                        answered.answered(at);
-                        Ok::<_, KdfError>(())
-                    },
-                )
+        self.answer_rows(&mut indices, &mut distances, k, progress, |at, scratch| {
+            let row = order[at] as usize;
+            let query = &queries[row * dim..(row + 1) * dim];
+            self.search_into(query, k, max_leaf_checks, max_dist, scratch)
         })?;
-        answered.finish();
         scatter_result_rows(&mut indices, &mut distances, k, &mut order.to_vec());
         Ok((indices, distances))
     }
@@ -719,6 +705,9 @@ where
     /// thousands of reports rather than forty million. The answers are the
     /// same either way.
     ///
+    /// The join runs in parallel on rayon's global pool, and serially on the
+    /// calling thread when that is a rayon worker.
+    ///
     /// A `k` of more than [`MAX_NEIGHBORS`](super::MAX_NEIGHBORS), or whose
     /// `n * k` results cannot be allocated, is [`KdfError::InvalidQuery`].
     pub fn self_join_with_distances(
@@ -735,26 +724,15 @@ where
         if k == 0 {
             return Ok((indices, distances));
         }
-        let answered = AnsweredQueries::new(progress, n);
-        self.workers.install(|| {
-            indices
-                .par_chunks_mut(k)
-                .zip(distances.par_chunks_mut(k))
-                .enumerate()
-                .try_for_each_init(
-                    || (self.new_scratch(), Vec::with_capacity(self.dim())),
-                    |(scratch, query), (at, (out_idx, out_dist))| {
-                        progress.check_cancel()?;
-                        self.file.vector_into(order[at], query)?;
-                        check_query(query, self.dim(), max_dist)?;
-                        self.search_into(query, k, max_leaf_checks, max_dist, scratch)?;
-                        scratch.result.write_results(out_idx, out_dist);
-                        answered.answered(at);
-                        Ok::<_, KdfError>(())
-                    },
-                )
+        self.answer_rows(&mut indices, &mut distances, k, progress, |at, scratch| {
+            // Taken out of the scratch for the search, which borrows both.
+            let mut query = std::mem::take(&mut scratch.query);
+            self.file.vector_into(order[at], &mut query)?;
+            check_query(&query, self.dim(), max_dist)?;
+            let stats = self.search_into(&query, k, max_leaf_checks, max_dist, scratch)?;
+            scratch.query = query;
+            Ok(stats)
         })?;
-        answered.finish();
         scatter_result_rows(&mut indices, &mut distances, k, &mut order);
         Ok((indices, distances))
     }
@@ -769,8 +747,9 @@ where
     /// a per-query vector would allocate alongside every result row to say
     /// something no caller has asked for.
     ///
-    /// It reports through `progress` and is cancelled by it as
-    /// [`search_batch_with_distances`](Self::search_batch_with_distances) is.
+    /// It reports through `progress`, is cancelled by it and runs serially when
+    /// called from a rayon worker as
+    /// [`search_batch_with_distances`](Self::search_batch_with_distances) does.
     pub fn search_batch_with_stats(
         &self,
         queries: &[S],
@@ -785,33 +764,66 @@ where
         if k == 0 {
             return Ok((indices, distances, LazyQueryStats::default()));
         }
-        let answered = AnsweredQueries::new(progress, n_queries);
-        let total = self.workers.install(|| {
+        let dim = self.dim();
+        let total =
+            self.answer_rows(&mut indices, &mut distances, k, progress, |at, scratch| {
+                let query = &queries[at * dim..(at + 1) * dim];
+                self.search_into(query, k, max_leaf_checks, max_dist, scratch)
+            })?;
+        Ok((indices, distances, total))
+    }
+
+    /// Fill each `k`-wide row of `indices` and `distances` with the neighbours
+    /// that `answer(at, scratch)` leaves in the scratch for row `at`, and sum
+    /// the counters it returns. It is the one loop of every batch and of the
+    /// self-join: it reads the cancel flag in front of each row and counts the
+    /// rows through `progress`.
+    ///
+    /// The rows run in parallel on rayon's global pool, except where the caller
+    /// is a rayon worker, of any pool: there they run one after another on the
+    /// calling thread. A worker that waits for threads that took a part of its
+    /// loop runs other jobs meanwhile. In a parallel loop whose items each
+    /// search the forest, those jobs are further items, and each would wait
+    /// inside the one before it, so the stack would grow with the number of
+    /// items. The body of `ThreadPool::install` runs on a worker too, so a
+    /// batch called there is serial. The rows and counters are the same either
+    /// way.
+    fn answer_rows(
+        &self,
+        indices: &mut [u32],
+        distances: &mut [f32],
+        k: usize,
+        progress: &Progress<'_>,
+        answer: impl Fn(usize, &mut LazySearchScratch<S>) -> Result<LazyQueryStats, KdfError> + Sync,
+    ) -> Result<LazyQueryStats, KdfError> {
+        let answered = AnsweredQueries::new(progress, indices.len() / k);
+        let row = |scratch: &mut LazySearchScratch<S>,
+                   (at, (out_idx, out_dist)): (usize, (&mut [u32], &mut [f32]))| {
+            progress.check_cancel()?;
+            let stats = answer(at, scratch)?;
+            scratch.result.write_results(out_idx, out_dist);
+            answered.answered(at);
+            Ok::<_, KdfError>(stats)
+        };
+        let total = if rayon::current_thread_index().is_some() {
+            let mut scratch = self.new_scratch();
+            indices
+                .chunks_mut(k)
+                .zip(distances.chunks_mut(k))
+                .enumerate()
+                .try_fold(LazyQueryStats::default(), |sum, item| {
+                    Ok::<_, KdfError>(sum.plus(row(&mut scratch, item)?))
+                })
+        } else {
             indices
                 .par_chunks_mut(k)
                 .zip(distances.par_chunks_mut(k))
-                .zip(queries.par_chunks(self.dim()))
                 .enumerate()
-                .map_init(
-                    || self.new_scratch(),
-                    |scratch, (at, ((out_idx, out_dist), query))| {
-                        progress.check_cancel()?;
-                        let stats =
-                            self.search_into(query, k, max_leaf_checks, max_dist, scratch)?;
-                        scratch.result.write_results(out_idx, out_dist);
-                        answered.answered(at);
-                        Ok::<_, KdfError>(stats)
-                    },
-                )
-                .try_reduce(LazyQueryStats::default, |mut sum, next| {
-                    sum.checks += next.checks;
-                    sum.pushes += next.pushes;
-                    sum.pops += next.pops;
-                    Ok(sum)
-                })
-        })?;
+                .map_init(|| self.new_scratch(), row)
+                .try_reduce(LazyQueryStats::default, |a, b| Ok(a.plus(b)))
+        }?;
         answered.finish();
-        Ok((indices, distances, total))
+        Ok(total)
     }
 }
 
@@ -847,6 +859,8 @@ pub struct LazySearchScratch<S: ForestScalar> {
     visited: Checked,
     result: ResultSet<S>,
     leaf_ids: Vec<u32>,
+    /// The stored vector the self-join is asking about.
+    query: Vec<S>,
 }
 
 impl<S: ForestScalar> LazySearchScratch<S> {
@@ -857,6 +871,7 @@ impl<S: ForestScalar> LazySearchScratch<S> {
             visited: Checked::new(nodes),
             result: ResultSet::new(0, S::MAX_DIST),
             leaf_ids: Vec::new(),
+            query: Vec::new(),
         }
     }
 

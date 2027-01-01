@@ -301,6 +301,12 @@ The states are read before what they are the states of, so a file that changes d
 a look is seen by the next one. A file whose own contents name another key is not
 used, and is warned of once for as long as it stays as it is.
 
+**How an index is opened.** With the defaults of `KdfOpenOptions`, but for
+`archive_readers`, which is one for each thread of the rayon pool: operations
+search the index from every thread, and with fewer handles than threads the reads
+wait for each other on Windows
+([measured](../features/lazy-kdforest-query-measurements.md#number-of-archive-readers)).
+
 **What stays open.** The cache holds the `open_sift_indexes` indexes asked for last,
 each with the keypoints read for it. An index that somebody else still holds is not
 opened a second time after the cache has let go of it, so there is one open forest for

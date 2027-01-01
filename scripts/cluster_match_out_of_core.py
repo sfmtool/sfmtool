@@ -29,6 +29,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wintypes
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -148,11 +149,19 @@ def main() -> None:
     p.add_argument("--block-bytes", type=int, default=2 * KIB)
     p.add_argument("--chunk-bytes", type=int, default=1 * MIB)
     p.add_argument("--cache-bytes", type=int, default=256 * MIB)
-    p.add_argument("--workers", type=int, default=4)
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="threads of the whole process: the index build and the in-memory"
+        " searches as well as the file-backed ones",
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--keep", action="store_true")
     p.add_argument("--out")
     args = p.parse_args()
+    # Rayon reads this when its pool starts, at the first parallel loop.
+    os.environ["RAYON_NUM_THREADS"] = str(args.workers)
 
     if build_profile() != "release":
         raise SystemExit("refusing to benchmark a debug build of _sfmtool")
@@ -233,7 +242,7 @@ def main() -> None:
                 alpha=args.alpha,
                 max_leaf_checks=args.budget,
                 cache_bytes=args.cache_bytes,
-                query_workers=args.workers,
+                archive_readers=args.workers,
             )
             kdf_match = time.perf_counter() - t
         kdf_peak = sampler.peak

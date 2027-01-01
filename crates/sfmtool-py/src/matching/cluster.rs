@@ -97,21 +97,21 @@ fn cluster_match_err(error: ClusterMatchError) -> PyErr {
 ///     min_size: Record a cluster only if it spans >= this many images.
 ///     max_leaf_checks: Per-query budget. A `.kdf` stores no build-time default,
 ///         so this is always the caller's choice (default 128).
-///     cache_bytes / max_chunk_bytes / query_workers: reader limits, as for
-///         `LazyKdForest`; `query_workers` is from 1 to 4096.
+///     cache_bytes / max_chunk_bytes / archive_readers: as for `LazyKdForest`;
+///         `archive_readers` is from 1 to 4096.
 ///
 /// Returns:
 ///     Tuple (cluster_starts, member_images, member_features), as for
 ///     `background_floor_clusters`.
 ///
 /// Raises:
-///     ValueError: `d` is not from 1 to 1023, `query_workers` is not from 1 to
-///         4096, or the inputs disagree with each other.
+///     ValueError: `d` is not from 1 to 1023, `archive_readers` is not from 1
+///         to 4096, or the inputs disagree with each other.
 ///     OSError: The file is malformed or damaged.
 #[pyfunction]
 #[pyo3(signature = (path, image_starts, d=10, alpha=0.8, min_size=2,
                     max_leaf_checks=128, cache_bytes=None, max_chunk_bytes=None,
-                    query_workers=None))]
+                    archive_readers=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn background_floor_clusters_kdf(
     py: Python<'_>,
@@ -123,7 +123,7 @@ pub fn background_floor_clusters_kdf(
     max_leaf_checks: usize,
     cache_bytes: Option<usize>,
     max_chunk_bytes: Option<usize>,
-    query_workers: Option<usize>,
+    archive_readers: Option<usize>,
 ) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
     use sfmtool_core::features::cluster_match::LazyClusterError;
     use sfmtool_core::features::kdforest::{KdfOpenOptions, LazyKdForestU8};
@@ -145,8 +145,8 @@ pub fn background_floor_clusters_kdf(
         options.max_chunk_bytes = v;
         options.max_compressed_bytes = v;
     }
-    if let Some(v) = query_workers {
-        options.query_workers = v;
+    if let Some(v) = archive_readers {
+        options.archive_readers = v;
     }
 
     let params = BackgroundFloorParams {

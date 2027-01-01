@@ -85,6 +85,20 @@ fn read_images(read: &ReadViews) -> Vec<usize> {
     images
 }
 
+/// The operations search an index from every thread of the pool, so by default
+/// each thread has an archive reader.
+#[test]
+fn an_index_is_opened_with_a_reader_for_each_thread_of_the_pool() {
+    for threads in [1, 3] {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let options = pool.install(WorkspaceCacheOptions::default);
+        assert_eq!(options.sift_index.archive_readers, threads);
+    }
+}
+
 #[test]
 fn views_hold_the_photographs_asked_for_and_a_placeholder_elsewhere() {
     let (_dir, recon) = scene();

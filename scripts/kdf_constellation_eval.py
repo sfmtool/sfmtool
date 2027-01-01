@@ -45,6 +45,9 @@ not with the world: a correspondence the solve never made counts against the
 query as a false candidate. `--dump-disagreements` writes image crops for a few
 of them so they can be judged by eye.
 
+A batch search runs on every thread of the process's pool, so the times depend on
+it: set RAYON_NUM_THREADS=1 to time a batch on one thread.
+
 Run:
     pixi run -e test python scripts/kdf_constellation_eval.py \
         --workspace WS --kdf capture.kdf --sfmr WS/sfmr/solve.sfmr --out out.json
