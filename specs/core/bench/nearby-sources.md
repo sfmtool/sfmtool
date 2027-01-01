@@ -203,14 +203,14 @@ inside the search.
 the descriptor of each keypoint near the pixel with those of the keypoints in
 every other image whose rays pass close to its own, which are spread over the
 whole of each image and change with every query. The SIFT index holds the same
-descriptors, but it stores them by corpus feature, in its own order, and
-reaching one image's rows through it means a pass over the whole origin table
-per image (`FeatureSources::image_feature_ids`), for every image, on every
-query; an index may also hold only part of an image's features, which would
-make the matches depend on how the index was built rather than on the
-photographs. The `.sift` files hold each image's descriptors row for row with
-the keypoints every source already reads, so `ImageDescriptors` is read from
-them once per capture and kept, 128 bytes a keypoint, as `ImageKeypoints` is.
+descriptors, but it stores them in the order of its first tree's leaves, so
+one image's rows are spread over blocks of the whole file, and reading them for
+every image on every query would decompress most of it; an index may also hold
+only part of an image's features, which would make the matches depend on how the
+index was built rather than on the photographs. The `.sift` files hold each
+image's descriptors row for row with the keypoints every source already reads, so
+`ImageDescriptors` is read from them once per capture and kept, 128 bytes a
+keypoint, as `ImageKeypoints` is.
 `ImageDescriptors::new` refuses bytes that are not a whole number of 128-byte
 rows (`DescriptorRowsError`).
 The rays through the keypoints are kept too: in the camera's frame they depend

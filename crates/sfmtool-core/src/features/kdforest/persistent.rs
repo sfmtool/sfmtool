@@ -489,6 +489,15 @@ where
     ) -> Result<Option<Vec<super::FeatureOrigin>>, KdfError> {
         self.file.resolve_origins(ids)
     }
+    /// The range of feature IDs that holds every feature of one image
+    /// ([`KdfFile::image_feature_span`]).
+    pub(super) fn image_feature_span(
+        &self,
+        image_index: u32,
+        progress: &Progress<'_>,
+    ) -> Result<Option<std::ops::Range<u32>>, KdfError> {
+        self.file.image_feature_span(image_index, progress)
+    }
     pub fn resolve_feature_geometry(
         &self,
         ids: &[u32],

@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rayon::prelude::*;
 use sfmtool_archive_io::{check_read_version, format_hash, parse_hash, with_archive, with_file};
@@ -412,6 +413,11 @@ pub struct KdfFile<S: KdfScalar> {
     max_compressed_bytes: usize,
     max_leaf_features: usize,
     image_count: Option<usize>,
+    /// What [`Self::image_feature_span`] answers from: a range for each row of
+    /// the image table, made by the first call that needs it.
+    image_spans: OnceLock<Vec<Range<u32>>>,
+    /// Held by the thread that makes `image_spans`.
+    making_image_spans: Mutex<()>,
     corpus: Corpus,
     geometry_corpus: Option<Corpus>,
 }
@@ -639,6 +645,8 @@ impl<S: KdfScalar> KdfFile<S> {
             max_compressed_bytes: options.max_compressed_bytes,
             max_leaf_features: options.max_leaf_features,
             image_count,
+            image_spans: OnceLock::new(),
+            making_image_spans: Mutex::new(()),
             corpus,
             geometry_corpus,
         })
@@ -985,6 +993,9 @@ impl<S: KdfScalar> KdfFile<S> {
     }
 
     /// Resolve mappings in request order, including repeated feature IDs.
+    ///
+    /// Consecutive IDs of one origin block share a cache pin, so a run of them
+    /// takes the cache's lock once.
     pub fn resolve_origins(
         &self,
         feature_ids: &[u32],
@@ -993,22 +1004,105 @@ impl<S: KdfScalar> KdfFile<S> {
             return Ok(None);
         }
         let rows = self.metadata.origin_block_rows.expect("validated") as usize;
-        let mut out = Vec::with_capacity(feature_ids.len());
-        for &id in feature_ids {
+        let block_of = |id: u32| {
             if id as usize >= self.len() {
                 return Err(KdfError::InvalidQuery(format!(
                     "feature ID {id} is out of range"
                 )));
             }
-            let block = id as usize / rows;
-            let within = id as usize % rows;
+            Ok(id as usize / rows)
+        };
+        let mut out = Vec::with_capacity(feature_ids.len());
+        while let Some(&first) = feature_ids.get(out.len()) {
+            let block = block_of(first)?;
             let pin = self.origin_block(block as u32)?;
             let Cached::Origin(origins) = &*pin else {
                 unreachable!()
             };
-            out.push(origins[within]);
+            while let Some(&id) = feature_ids.get(out.len()) {
+                if block_of(id)? != block {
+                    break;
+                }
+                out.push(origins[id as usize % rows]);
+            }
         }
         Ok(Some(out))
+    }
+
+    /// The range of feature IDs from the first to the last feature of the image
+    /// at row `image_index` of the image table. It is empty for an image with no
+    /// features and for a row past the table's end, and `None` for a corpus with
+    /// no source images.
+    ///
+    /// Every feature of the image is in the range. Where the corpus holds its
+    /// images one after another, as the indexes sfmtool builds do, no feature of
+    /// another image is. The format allows any order, so a caller checks the
+    /// origins of the range.
+    ///
+    /// The first call reads every origin block, one pin at a time, and keeps the
+    /// ranges of all images, 8 bytes an image, for as long as the file is open.
+    /// It reports to `progress` the count of corpus `feature`s read and checks it
+    /// for a cancel before each block. Calls made meanwhile wait for its ranges;
+    /// if it fails or is cancelled, it keeps nothing and one of them reads the
+    /// blocks in its turn.
+    pub fn image_feature_span(
+        &self,
+        image_index: u32,
+        progress: &Progress<'_>,
+    ) -> Result<Option<Range<u32>>, KdfError> {
+        let (Some(rows), Some(images)) = (self.metadata.origin_block_rows, self.image_count) else {
+            return Ok(None);
+        };
+        let spans = match self.image_spans.get() {
+            Some(spans) => spans,
+            None => self.make_image_spans(rows as usize, images, progress)?,
+        };
+        Ok(Some(
+            spans.get(image_index as usize).cloned().unwrap_or(0..0),
+        ))
+    }
+
+    /// The ranges of all `images`, read from the origin blocks of `rows` rows
+    /// unless another thread has made them by the time this one may.
+    ///
+    /// The caller holds no cache pin: the thread that makes the ranges may wait
+    /// for the cache to have room.
+    fn make_image_spans(
+        &self,
+        rows: usize,
+        images: usize,
+        progress: &Progress<'_>,
+    ) -> Result<&[Range<u32>], KdfError> {
+        // The lock guards no data, so a panic under it leaves nothing half made.
+        let _making = self
+            .making_image_spans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(spans) = self.image_spans.get() {
+            return Ok(spans);
+        }
+        let total = self.len();
+        let mut spans = vec![0..0; images];
+        for block in 0..total.div_ceil(rows) {
+            progress.check_cancel()?;
+            let start = block * rows;
+            progress.count(start as u64, Some(total as u64), "feature");
+            let pin = self.origin_block(block as u32)?;
+            let Cached::Origin(origins) = &*pin else {
+                unreachable!()
+            };
+            for (within, origin) in origins.iter().enumerate() {
+                let id = (start + within) as u32;
+                // Loading the block checked the image's row.
+                let span: &mut Range<u32> = &mut spans[origin.image_index as usize];
+                if span.start == span.end {
+                    span.start = id;
+                }
+                span.end = id + 1;
+            }
+        }
+        progress.count(total as u64, Some(total as u64), "feature");
+        Ok(self.image_spans.get_or_init(|| spans))
     }
 
     /// The image table, read at open; `None` for a corpus with no source

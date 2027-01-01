@@ -240,8 +240,10 @@ pub struct KdfOpenOptions {
     /// depend on the corpus; what grows is the ZIP directory and the chunk
     /// directory inside `metadata.json`, at roughly four thousandths of a byte a
     /// feature between them. The limit also applies to the image table, which is
-    /// read at open and takes its names plus 32 bytes an image. Must be
-    /// positive; defaults to 384 MiB.
+    /// read at open and takes its names plus 32 bytes an image, and so bounds
+    /// the 8 bytes an image that
+    /// [`KdfFile::image_feature_span`](crate::KdfFile::image_feature_span) keeps
+    /// at a quarter of it. Must be positive; defaults to 384 MiB.
     pub max_metadata_bytes: usize,
     /// Maximum decoded size in bytes of any single cache item declared by the file.
     ///

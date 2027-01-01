@@ -1442,6 +1442,73 @@ fn the_origin_scan_counts_its_features_and_stops_when_asked() {
     assert_eq!(sources.origin_reads.load(Ordering::Relaxed), 1);
 }
 
+/// A forest over a file finds an image's features in the range the file gives
+/// for it: the answer is the whole scan's, but after the first search the scan
+/// counts the features of that range alone and takes the cache's lock once for
+/// each origin block the range is in. Where the images are interleaved, the
+/// range is wider than the image, and the answer is still the whole scan's.
+#[test]
+fn a_file_s_scan_reads_only_the_range_of_its_image() {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+
+    const BLOCK: usize = 16;
+    let in_order = corpus();
+    let mut interleaved = corpus();
+    (interleaved.sources.origins).sort_by_key(|o| (o.image_feature_index, o.image_index));
+    let images = in_order.sources.image_names.len() as u32;
+    let dir = tempfile::tempdir().unwrap();
+    for (name, corpus) in [("in-order.kdf", in_order), ("interleaved.kdf", interleaved)] {
+        let path = dir.path().join(name);
+        let options = KdfWriteOptions {
+            origin_block_rows: BLOCK,
+            ..Default::default()
+        };
+        forest(&corpus)
+            .write_kdf(&path, Some(&corpus.sources), &options, &Progress::none())
+            .unwrap();
+        let lazy = LazyKdForestU8::open(&path, KdfOpenOptions::default()).unwrap();
+        let whole = resident(&corpus);
+
+        let ids = |image| {
+            let counts = Mutex::new(Vec::new());
+            let sink = |event: Event<'_>| {
+                if let Event::Count { done, total, unit } = event {
+                    assert_eq!(unit, "feature");
+                    counts.lock().unwrap().push((done, total.unwrap()));
+                }
+            };
+            lazy.reset_io_stats();
+            let found = lazy.image_feature_ids(image, &Progress::to(&sink)).unwrap();
+            let stats = lazy.io_stats();
+            let pins = stats.cache_hits + stats.cache_misses;
+            (found, counts.into_inner().unwrap(), pins)
+        };
+        // The first search reads the whole table, once, before its own range.
+        let blocks = corpus.count.div_ceil(BLOCK) as u64;
+        let (_, counts, pins) = ids(0);
+        assert!(counts.contains(&(corpus.count as u64, corpus.count as u64)));
+        assert!(pins > blocks && pins <= 2 * blocks, "{pins} pins");
+
+        for image in 0..images {
+            let (found, counts, pins) = ids(image);
+            let expected = whole.image_feature_ids(image, &Progress::none()).unwrap();
+            assert_eq!(found, expected, "{name}, image {image}");
+            let first = *expected.values().min().unwrap() as usize;
+            let last = *expected.values().max().unwrap() as usize;
+            let scanned = (last + 1 - first) as u64;
+            assert_eq!(counts, [(0, scanned), (scanned, scanned)]);
+            assert_eq!(pins, (last / BLOCK - first / BLOCK + 1) as u64);
+            if name == "in-order.kdf" {
+                assert_eq!(scanned, expected.len() as u64);
+            }
+        }
+        let (none, _, pins) = ids(images);
+        assert!(none.is_empty());
+        assert_eq!(pins, 0);
+    }
+}
+
 /// Rows of image 0 inside the radius, which for this corpus are exactly the
 /// patch features (the background ones share no descriptor with any image).
 fn expected_rows(corpus: &Corpus, center: [f32; 2], radius: f32) -> Vec<u32> {

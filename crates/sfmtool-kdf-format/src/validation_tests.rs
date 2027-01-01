@@ -1339,6 +1339,18 @@ fn invalid_and_duplicate_origins_are_rejected() {
         "origin image index out of range",
     );
 
+    // A search reads the ranges of every image first, so a damaged block fails
+    // it whichever image it is for, every time, with the error of the block.
+    let file = KdfFile::<u8>::open(&invalid, roomy()).unwrap();
+    for image in [0, 1, 1] {
+        assert_eq!(
+            file.image_feature_span(image, &Progress::none())
+                .unwrap_err()
+                .to_string(),
+            file.resolve_origins(&[0]).unwrap_err().to_string(),
+        );
+    }
+
     let duplicate = dir.path().join("duplicate-origin.kdf");
     mutate_rehashed(
         &good,
