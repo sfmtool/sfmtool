@@ -14,22 +14,26 @@
 
 use serde_json::{json, Map, Value};
 use sfmtool_core::bench::{
-    offer_edge_vertex_tangent, EdgeSides, EdgeTangentOffer, EditableAnnotation,
+    offer_edge_vertex_tangent, BenchItem, EdgeSides, EdgeTangentOffer, EditableAnnotation,
 };
 use sfmtool_core::reconstruction::measurement_endpoint::{
-    EdgeSide, EdgeVertexRefusal, EdgeVertexResolution,
+    edge_vertex_views, EdgeSide, EdgeVertexRefusal, EdgeVertexResolution,
+    MeasurementEndpointOptions,
 };
-use sfmtool_core::EdgeAnnotationRow;
+use sfmtool_core::{EdgeAnnotationRow, EdgeVertex};
 
-use super::super::{resolve_camera_image, resolve_reconstruction, CameraImageSel, JsonReply};
-use super::distance::{insert_listed_position, refusal_json, resolution_json};
+use super::super::{
+    resolve_camera_image, resolve_reconstruction, CameraImageSel, JsonReply, ToolError,
+};
+use super::distance::{insert_listed_position, refusal_json, resolution_json, view_json};
 use super::{
-    edited_with, insert_annotation, insert_auto_commit, item_target, vertex_place, Detail, Fields,
-    StoredFields,
+    edited_with, insert_annotation, insert_auto_commit, item_target, named_item, vertex_place,
+    Detail, Fields, StoredFields,
 };
 use crate::annotations::edge::reading::{self, VertexReading};
 use crate::annotations::{edge, EdgeRef};
 use crate::bench::annotation::EdgeStep;
+use crate::bench::another_kind_of_item;
 use crate::scene::SceneNode;
 use crate::state::AppState;
 
@@ -321,6 +325,66 @@ pub(in crate::mcp) fn add_bench_edge_vertex(
         sides,
     };
     step_bench_edge(state, reconstruction_label, named, step)
+}
+
+/// `get_edge_vertex_views`: the offers of Annotation View's *Switch image…* popup
+/// for vertex `vertex` of the edge item named, or of the focused one (core's
+/// `edge_vertex_views`), in the popup's order, each with the tangent and the side
+/// flags the vertex has there, or null where the edge has no direction there.
+///
+/// Refused where the edge has no such vertex and, in the popup button's words,
+/// where the vertex has no position. Not refused on a view-only bench or while a
+/// task holds the node, since it changes nothing.
+pub(in crate::mcp) fn get_edge_vertex_views(
+    state: &AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+    vertex: usize,
+) -> JsonReply {
+    let (id, label) = item_target(state, reconstruction_label, named)?;
+    let node = state.node(id).expect("just resolved");
+    let item = match named_item(node, &label)? {
+        BenchItem::Annotation(item) => item,
+        other => {
+            let why = another_kind_of_item(&label, other, "an edge");
+            return Err(ToolError::new(why));
+        }
+    };
+    let count = item.vertex_count();
+    let Some(held) = item.as_edge().and_then(|edge| edge.vertices.get(vertex)) else {
+        return Err(ToolError::new(format!(
+            "{label} has {count} vertices, numbered from 0, so there is no vertex {vertex}."
+        )));
+    };
+    let options = MeasurementEndpointOptions::default();
+    let views =
+        edge_vertex_views(node.edited(), &EdgeVertex::from(held), &options).map_err(|refusal| {
+            ToolError::new(
+                crate::annotation_view::vertex_switch_refusal(None, vertex, &Err(refusal))
+                    .unwrap_or_else(|| "The vertex has no views.".to_string()),
+            )
+        })?;
+    let listed: Vec<Value> = views
+        .iter()
+        .map(|offer| {
+            let mut out = super::object(view_json(node, &offer.view));
+            let moved = offer.moved;
+            out.insert("tangent".into(), json!(moved.map(|v| v.tangent_xy)));
+            out.insert("surface_left".into(), json!(moved.map(|v| v.surface_left)));
+            out.insert(
+                "surface_right".into(),
+                json!(moved.map(|v| v.surface_right)),
+            );
+            Value::Object(out)
+        })
+        .collect();
+    let mut reply = vertex_place(node, vertex, held.image, json!(held.pixel));
+    reply.insert("reconstruction_label".into(), json!(node.label));
+    reply.insert("item".into(), json!(label));
+    let unit = &node.recon().metadata.world_space_unit;
+    reply.insert("localization_unit".into(), json!(unit));
+    reply.insert("views".into(), json!(listed));
+    Ok(Value::Object(reply))
 }
 
 /// `set_bench_edge_vertex`: move vertex `vertex` of an edge item to `pixel`

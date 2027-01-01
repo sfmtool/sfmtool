@@ -307,6 +307,11 @@ pub(crate) fn parse(
             item: args.optional_string("item")?,
             endpoint: args.endpoint_side(&args.required_string("endpoint")?)?,
         },
+        "get_edge_vertex_views" => Command::GetEdgeVertexViews {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            vertex: args.required_usize("vertex")?,
+        },
         "get_point_reference_pixel" => Command::GetPointReferencePixel {
             reconstruction_label: args.required_string("reconstruction_label")?,
             point: args.point("point")?,

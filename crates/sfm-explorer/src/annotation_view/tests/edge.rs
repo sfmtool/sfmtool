@@ -1812,3 +1812,205 @@ fn while_adding_the_panel_sets_the_next_vertexs_sides() {
     let own = |name: &str| driver.form.the(Role::CheckBox, name).enabled;
     assert!(!own("vertex 0 surface on left") && own("vertex 2 surface on left"));
 }
+
+/// The first edge of `cliff_state` on the bench, read from the same point in image
+/// 1, with vertex 3 selected.
+fn cliff_on_bench() -> (AppState, ReconId) {
+    let (mut state, id) = crate::annotations::edge::fixture::cliff_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    state.click_item_vertex(id, 3, Click::Select);
+    (state, id)
+}
+
+/// The vertex as core's `edge_vertex_views` has it in the first photograph it
+/// offers for vertex `index` of the focused edge.
+fn first_view(state: &AppState, id: ReconId, index: usize) -> EdgeVertex {
+    use sfmtool_core::reconstruction::measurement_endpoint::{
+        edge_vertex_views, MeasurementEndpointOptions,
+    };
+    let held = state
+        .bench_edge(id, "edge #0")
+        .unwrap()
+        .as_edge()
+        .unwrap()
+        .vertices[index];
+    let edited = state.node(id).unwrap().edited();
+    let options = MeasurementEndpointOptions::default();
+    let views = edge_vertex_views(edited, &EdgeVertex::from(&held), &options).unwrap();
+    views[0].moved.expect("a direction")
+}
+
+/// *Switch image…* on a vertex's block opens the endpoint's popup with the
+/// photographs that show the vertex's place, from the button and from the menu. A
+/// click on a row asks for one step that puts that vertex there with its pixel, its
+/// direction and its flags, and closes the popup; a click outside asks for none.
+#[test]
+fn a_vertexs_switch_popup_moves_it_to_the_photograph_clicked() {
+    let (state, id) = cliff_on_bench();
+    let (primary, secondary) = (egui::PointerButton::Primary, egui::PointerButton::Secondary);
+    let none = egui::Modifiers::NONE;
+    let want = first_view(&state, id, 0);
+    assert_eq!(want.image, 1);
+    for from_menu in [false, true] {
+        for click_row in [true, false] {
+            let mut driver = Driver::new(&state, TALL);
+            if from_menu {
+                let at = driver.first_line(0);
+                driver.click_at(&state, at, secondary, none, 1);
+                driver.frame(&state, Vec::new());
+                let entry = driver.form.the(Role::Button, SWITCH_ENTRY).rect.center();
+                driver.click_at(&state, entry, primary, none, 1);
+            } else {
+                let button = driver.form.all(Role::Button, SWITCH_LABEL)[0].rect.center();
+                driver.click_at(&state, button, primary, none, 1);
+            }
+            driver.frame(&state, Vec::new());
+            driver.frame(&state, Vec::new());
+            for text in [
+                "Switch vertex 0 to another image",
+                "Each row is the same place, past the patch's border, seen in another \
+                 photograph. Click one to move the vertex there.",
+            ] {
+                assert!(driver.paints(text), "{:?}", driver.form.texts);
+            }
+            let rows = driver.panel.offer_rows().to_vec();
+            assert!(!rows.is_empty());
+            assert_eq!(rows[0].1, want.image);
+            let heading = driver
+                .form
+                .texts
+                .iter()
+                .any(|t| t.starts_with("Point ") && t.ends_with("the point the vertex reads"));
+            assert!(heading, "{:?}", driver.form.texts);
+            let at = if click_row {
+                rows[0].0.center()
+            } else {
+                egui::pos2(TALL.x - 3.0, TALL.y - 3.0)
+            };
+            let asked = driver.click_at(&state, at, primary, none, 1);
+            let want = EdgeStep::SwitchVertex {
+                vertex: 0,
+                to: want,
+            };
+            let want = if click_row { vec![want] } else { Vec::new() };
+            assert_eq!(steps(id, &asked), want, "menu {from_menu}, row {click_row}");
+            driver.frame(&state, Vec::new());
+            assert!(
+                driver.panel.offer_rows().is_empty(),
+                "the popup stayed open"
+            );
+        }
+    }
+}
+
+/// A step made while the popup is open, as over MCP, gives it the photographs of the
+/// place the vertex is at now, and an undo those it had.
+#[test]
+fn an_open_switch_popup_follows_the_vertex() {
+    let (mut state, id) = cliff_on_bench();
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let mut driver = Driver::new(&state, TALL);
+    let button = driver.form.all(Role::Button, SWITCH_LABEL)[0].rect.center();
+    driver.click_at(&state, button, primary, none, 1);
+    let offered = |driver: &mut Driver, state: &AppState| {
+        driver.frame(state, Vec::new());
+        driver.frame(state, Vec::new());
+        driver.panel.offer_rows()[0].1
+    };
+    assert_eq!(offered(&mut driver, &state), 1);
+    let to = first_view(&state, id, 0);
+    state.edit_edge(id, "edge #0", &EdgeStep::SwitchVertex { vertex: 0, to });
+    assert_eq!(offered(&mut driver, &state), 0);
+    state.undo(id).unwrap();
+    assert_eq!(offered(&mut driver, &state), 1);
+}
+
+/// A row whose photograph gives the edge no direction there says so and takes no
+/// click; one where the vertex would read another point, or none, says that and is
+/// taken, as an endpoint's is.
+#[test]
+fn a_vertexs_row_with_no_direction_is_refused() {
+    let (state, id) = cliff_on_bench();
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    for direction in [false, true] {
+        let mut driver = Driver::new(&state, TALL);
+        let button = driver.form.all(Role::Button, SWITCH_LABEL)[0].rect.center();
+        driver.click_at(&state, button, primary, none, 1);
+        let held = driver.panel.offers.as_mut().expect("the popup is open");
+        let offers = held.offers.as_mut().expect("the vertex has a position");
+        offers.truncate(1);
+        offers[0].view.resolves_to = None;
+        if !direction {
+            offers[0].to = super::super::OfferTo::NoDirection;
+        }
+        driver.frame(&state, Vec::new());
+        driver.frame(&state, Vec::new());
+        let marks = ["\u{26a0} no direction there", "\u{26a0} no position there"];
+        assert!(
+            driver.paints(marks[usize::from(direction)]),
+            "{:?}",
+            driver.form.texts
+        );
+        assert!(!driver.paints(marks[usize::from(!direction)]));
+        let at = driver.panel.offer_rows()[0].0.center();
+        let asked = driver.click_at(&state, at, primary, none, 1);
+        assert_eq!(steps(id, &asked).len(), usize::from(direction));
+        driver.frame(&state, Vec::new());
+        assert_eq!(driver.panel.offer_rows().is_empty(), direction);
+    }
+}
+
+/// *Switch image…* is greyed for a vertex with no position, in the sentence the
+/// wire gives, and on every row while a task holds the node, in the menu too. A
+/// stored edge's rows have none.
+#[test]
+fn a_vertexs_switch_is_greyed_with_its_reason() {
+    use crate::background::{Finished, Operation};
+    let (mut state, id) = editable_edged_state();
+    state.select_annotation(edge(id, 0));
+    let driver = Driver::new(&state, TALL);
+    assert!(driver.form.all(Role::Button, SWITCH_LABEL).is_empty());
+
+    // No patch reaches a corner of the photograph.
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    let away = EdgeStep::MoveVertex {
+        vertex: 0,
+        image: 0,
+        pixel: [1.0, 1.0],
+        tangent: None,
+    };
+    state.edit_edge(id, "edge #0", &away);
+    let node = state.node(id).unwrap();
+    let readings = node.edge_item_readings(state.bench_edge(id, "edge #0").unwrap());
+    let why = vertex_switch_refusal(None, 0, &readings[0]).expect("no position");
+    assert!(
+        why.starts_with("Vertex 0 has no position, so no other image can be offered: "),
+        "{why}"
+    );
+    let mut driver = Driver::new(&state, TALL);
+    let buttons = driver.form.all(Role::Button, SWITCH_LABEL);
+    for (button, reading) in buttons.iter().zip(&readings[..]) {
+        assert_eq!(button.enabled, reading.is_ok());
+    }
+    let at = buttons[0].rect.center();
+    driver.frame(&state, vec![egui::Event::PointerMoved(at)]);
+    driver.frame(&state, Vec::new());
+    assert!(driver.paints(&why), "{:?}", driver.form.texts);
+
+    let (mut state, id) = cliff_on_bench();
+    state
+        .start_background_task(
+            Operation::BENCH_FIT,
+            id,
+            Box::new(move |_| Finished::Cancelled),
+        )
+        .expect("nothing else is running");
+    let mut driver = Driver::new(&state, TALL);
+    let buttons = driver.form.all(Role::Button, SWITCH_LABEL);
+    assert!(!buttons.is_empty() && buttons.iter().all(|b| !b.enabled));
+    let (secondary, none) = (egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    let at = driver.first_line(0);
+    driver.click_at(&state, at, secondary, none, 1);
+    driver.frame(&state, Vec::new());
+    assert!(!driver.form.the(Role::Button, SWITCH_ENTRY).enabled);
+}

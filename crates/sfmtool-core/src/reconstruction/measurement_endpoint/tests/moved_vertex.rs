@@ -390,6 +390,85 @@ fn an_edge_with_no_direction_in_an_image_is_given_none() {
     assert_eq!(direction(&rig, &vertex, 1), None);
 }
 
+/// The views of `vertex` in `rig`.
+fn views_of(rig: &Rig, vertex: &EdgeVertex) -> Result<Vec<EdgeVertexView>, EdgeVertexRefusal> {
+    let options = MeasurementEndpointOptions::default();
+    edge_vertex_views(&edited(rig.recon.clone()), vertex, &options)
+}
+
+/// The views a person chooses from are every other photograph that shows the place,
+/// those of the point the vertex reads first, and each has the vertex as the line in
+/// space is there: its pixel, its direction and its flags, exchanged in a mirrored
+/// photograph. A vertex with no position has no views but its refusal.
+#[test]
+fn the_views_of_a_vertex_are_the_same_place_of_the_line() {
+    let mirrored = CameraModel::Pinhole {
+        focal_length_x: -500.0,
+        focal_length_y: 500.0,
+        principal_point_x: IMG_W as f64 / 2.0,
+        principal_point_y: IMG_H as f64 / 2.0,
+    };
+    let shots = [
+        (-0.3, 0.0, plain()),
+        (0.2, 0.4, plain()),
+        (0.5, 0.0, mirrored),
+    ];
+    let mut points = two_sides(&[0, 1, 2]);
+    points[RIGHT as usize].images = vec![0, 1];
+    let rig = Rig::new(&points, shots);
+    for (beside, expected) in [
+        (&[LEFT][..], &[(LEFT, 1), (LEFT, 2)][..]),
+        (&[RIGHT], &[(RIGHT, 1)]),
+        (&[LEFT, RIGHT], &[(LEFT, 1), (LEFT, 2), (RIGHT, 1)]),
+    ] {
+        let vertex = rig.vertex(0, beside);
+        let views = views_of(&rig, &vertex).unwrap();
+        let listed: Vec<(u32, u32)> = views.iter().map(|v| (v.view.point, v.view.image)).collect();
+        assert_eq!(listed, expected, "{beside:?}");
+        for EdgeVertexView { view, moved } in &views {
+            let moved = moved.expect("the line has a direction in every image");
+            assert_vertex(&moved, &rig.vertex(view.image as usize, beside), view.image);
+            for c in 0..2 {
+                assert_close(moved.xy[c].into(), view.pixel[c], 1e-3, "pixel");
+            }
+            if beside.len() == 1 {
+                assert_eq!(moved.surface_left != vertex.surface_left, view.image == 2);
+                assert_eq!(view.resolves_to, Some(view.point));
+            }
+        }
+    }
+    let nowhere = EdgeVertex {
+        xy: [2.0, 2.0],
+        ..rig.vertex(0, &[LEFT])
+    };
+    let refused = views_of(&rig, &nowhere).unwrap_err();
+    let options = MeasurementEndpointOptions::default();
+    let read = resolve_edge_vertex(&edited(rig.recon.clone()), &nowhere, &options);
+    assert_eq!(refused, read.unwrap_err());
+}
+
+/// A view in which the vertex would read another surface is offered with that
+/// point, judged under the vertex's flags: a surface in front on the side that is
+/// not flagged changes nothing.
+#[test]
+fn a_view_says_which_point_the_vertex_reads_there() {
+    let angles = [-0.3, 0.1, 0.5];
+    let camera = Vector3::new(8.0 * f64::sin(0.1), 0.0, 8.0 * f64::cos(0.1));
+    let [x, y, z] = ((Vector3::from(ON_LINE) + camera) / 2.0).into();
+    for (toward, read_in_front) in [(-0.1, true), (0.1, false)] {
+        let mut points = two_sides(&[0, 1, 2]);
+        points.push(Pt {
+            images: vec![1],
+            ..pt(x + toward, y, z, 0.2)
+        });
+        let rig = Rig::level(&points, angles);
+        let views = views_of(&rig, &rig.vertex(0, &[LEFT])).unwrap();
+        let reads: Vec<Option<u32>> = views.iter().map(|v| v.view.resolves_to).collect();
+        let in_front = if read_in_front { 2 } else { LEFT };
+        assert_eq!(reads, [Some(in_front), Some(LEFT)], "{toward}");
+    }
+}
+
 /// Of the kept images that see the place the one with the smallest viewing angle
 /// is taken, and between two that see it alike the one with the lower index,
 /// whatever order the images are listed in.
@@ -676,9 +755,15 @@ fn edges_across_dropped_images_move_or_go_whole() {
 }
 
 /// A vertex just past its patch's border, on a measured surface, or on a patch
-/// at infinity moves to the same place in the other image.
+/// at infinity moves to the same place in the other image, and the views a person
+/// chooses from have it there alike.
 #[test]
 fn extrapolated_surface_and_infinite_places_move_too() {
+    let offered = |rig: &Rig, vertex: &EdgeVertex, moved: EdgeVertex| {
+        let views = views_of(rig, vertex).unwrap();
+        let there = views.iter().find(|v| v.view.image == moved.image);
+        assert_eq!(there.expect("a view of the place").moved, Some(moved));
+    };
     // The left patch ends a twentieth of its width short of the line.
     let mut points = two_sides(&[0, 1]);
     points[0] = pt(ON_LINE[0] - 0.22, ON_LINE[1], 0.0, 0.2);
@@ -689,6 +774,7 @@ fn extrapolated_surface_and_infinite_places_move_too() {
     assert!(read.chosen().is_extrapolated());
     let moved = rig.moved(vertex, &[1, 2]).unwrap();
     assert_vertex(&moved, &rig.vertex(1, &[LEFT]), 0);
+    offered(&rig, &vertex, EdgeVertex { image: 1, ..moved });
 
     // On the relief of a surface, at a texel's centre, where the height is known.
     let mut rig = Rig::level(&two_sides(&[0, 1])[..1], [-0.3, 0.2, 0.5]);
@@ -704,6 +790,7 @@ fn extrapolated_surface_and_infinite_places_move_too() {
     assert_close(read.position().finite().unwrap()[2], place.z, 1e-3, "z");
     assert!(place.z > 0.04, "off the patch's plane: {}", place.z);
     let moved = rig.moved(on(0), &[1, 2]).unwrap();
+    offered(&rig, &on(0), EdgeVertex { image: 1, ..moved });
     let expected = on(1);
     assert_eq!(moved.surface_left, expected.surface_left);
     for c in 0..2 {
@@ -731,6 +818,7 @@ fn extrapolated_surface_and_infinite_places_move_too() {
     let place = surface_place(&rig.recon, 0, 0.7, 0.2, height).coords;
     let on = |i| rig.vertex_on(i, (place, 1.0), ALONG.into(), &[place - Vector3::x()]);
     let moved = rig.moved(on(0), &[1, 2]).unwrap();
+    offered(&rig, &on(0), EdgeVertex { image: 1, ..moved });
     assert_vertex(&moved, &on(1), 0);
 
     // The sky behind: the same direction in both.
@@ -748,5 +836,6 @@ fn extrapolated_surface_and_infinite_places_move_too() {
         rig.vertex_on(i, (at, 0.0), ALONG.into(), &[sky])
     };
     let moved = rig.moved(on(0), &[1, 2]).unwrap();
+    offered(&rig, &on(0), EdgeVertex { image: 1, ..moved });
     assert_vertex(&moved, &on(1), 0);
 }

@@ -889,8 +889,9 @@ their own thing and select nothing.
   toward the pixel (`Viewer3D::look_through_toward_feature`).
 - **Hover** (G6): the row sets the hovered image and is drawn with the hover
   fill.
-- **Right-click** (G3): on a row of the item, its menu, *Sides to All Vertices*
-  (§ "The side controls"). A stored edge's row has none.
+- **Right-click** (G3): on a row of the item, its menu, *Switch Image…* (§
+  "Switching a vertex's image") and *Sides to All Vertices* (§ "The side controls").
+  A stored edge's row has none.
 
 A vertex whose image index is past the image set, which only a value built by
 hand holds, is drawn as `image #99` and takes no gesture.
@@ -942,6 +943,8 @@ while Auto-Commit is ticked, and one failed `Bench` row where it is refused.
   Image Detail
   ([core/bench/editable-annotation.md](../core/bench/editable-annotation.md) § "The
   steps on the vertices").
+- **Switch image…** moves the vertex to the same place in another photograph (§
+  "Switching a vertex's image").
 - **Surface on left** and **Surface on right**, two checkboxes that show and set the
   vertex's two flags, named `vertex 3 surface on left` and `vertex 3 surface on
   right`, by the rule of § "The side controls".
@@ -949,6 +952,39 @@ while Auto-Commit is ticked, and one failed `Bench` row where it is refused.
 All are greyed while a step on the item would be refused
 (`AppState::bench_edit_refusal`), with that sentence as their hover text. A stored
 edge's rows have none of them.
+
+### Switching a vertex's image
+
+A vertex of an edge item is moved to another photograph as an endpoint is (§
+"Switching an endpoint's image"): *Switch image…* on its block and *Switch Image…* in
+the block's right-click menu open the same popup, drawn by the same code with the
+same rows, readings, marks and ways of closing it
+(`AnnotationView::show_switch_popup`). What differs follows from a vertex having side
+flags and a direction:
+
+- **The offers** are core's `edge_vertex_views`
+  ([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
+  § "The photographs a person can choose from"): the other photographs that show the
+  place the vertex is at on the surface, found from the patches on its flagged sides,
+  the point the vertex reads first (`Point pt3d_9f2c41d0_812: the point the vertex
+  reads`).
+- **The mark** is judged under the vertex's flags: it is there where the vertex would
+  read another point, or none, on the flagged sides.
+- **A row with no direction.** A vertex needs the edge's direction in its photograph.
+  Where that cannot be worked out, as where the edge runs toward the camera, the row
+  is marked `⚠ no direction there`, its hover text says why, and a click on it does
+  nothing.
+- **The step** is `EdgeStep::SwitchVertex`: the vertex's image, pixel and tangent at
+  once, its tangent being the edge's direction in the new photograph worked out from
+  the surface, as it is for a vertex whose image is dropped. The flags are kept, but
+  exchanged in a photograph that shows the surface mirrored. It is one version,
+  labelled `Moved vertex 3 of edge #2 from A.jpg to B.jpg`, undone, committed under
+  Auto-Commit and drawn live as every step on the item is.
+
+The button and the entry are greyed, with the reason as hover text
+(`annotation_view::vertex_switch_refusal`), while a step on the item would be refused
+and where the vertex has no position: *Vertex 3 has no position, so no other image can
+be offered:* and the reading's refusal.
 
 ## The Edit box
 
@@ -2128,7 +2164,8 @@ Annotation View. The code is
   selected vertex's row, named `vertex 3 sides to all vertices`, and an entry of the
   right-click menu of each row. It is on a row, and not beside the edge's other
   buttons, so that the row says whose flags are copied. The button is beside the two
-  checkboxes, and under them where the panel is too narrow. Every row keeps the room
+  checkboxes and, where the panel is too narrow, under them, after *Switch image…* or
+  on a line of its own. Every row keeps the room
   for it, so that selecting a vertex moves no row under the pointer, and the second
   click of a double-click on a row is the row's, not the button's. The second click of
   a double-click on the button, which the first has greyed, does nothing. Where every
@@ -2186,6 +2223,10 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   image, not only an offered one, refusing a pixel outside it in the commit's
   sentence (§ "Switching an endpoint's image"); it is the step the block's
   fields and the two menus' *Set Endpoint … Here* make.
+- `get_edge_vertex_views` gives the offers of a vertex's *Switch image…* popup,
+  refused in the button's words, each with the tangent and the side flags the vertex
+  has there, and `set_bench_edge_vertex` with one's image, pixel and tangent makes
+  the switch (§ "Switching a vertex's image").
 - `get_point_reference_pixel` gives a point's reference pixel, refused in the
   3D view's entries' words (§ "The spot under the pointer"), so an agent places
   an endpoint from a point as that menu does for a right-click off the point's
@@ -2394,6 +2435,12 @@ at-infinity case is covered by the Rust tests.
   vertex, Auto-Commit, everything that turns adding off, and what Escape is left
   to; `viewer_3d/brush/tests.rs` covers Escape during an eraser stroke.
   `ui_basic` draws an edge of three vertices in a window.
+- **Switching a vertex's image** (`annotation_view/tests/edge.rs`): the popup from the
+  button and the menu, a click on a row asking for core's vertex there and one outside
+  for nothing, a row with no direction that takes no click, and the greying.
+  `measurement_endpoint/tests/moved_vertex.rs` compares the offers with the line
+  projected into each photograph, `dock/tests.rs` covers the step with its label,
+  undo and Auto-Commit, and `mcp/tests/annotations/edge.rs` the tool.
 - **The side controls and *Add vertices*** (`annotation_view/tests/edge.rs`): a row's
   toggles, above; *Sides to All Vertices* in a row's menu, on its text and its crop,
   with another vertex selected, its greying, and no menu on a stored edge's row; its

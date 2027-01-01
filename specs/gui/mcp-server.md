@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and forty-four tools. Thirty-three read -- thirty-two that answer with JSON, and
+One hundred and forty-five tools. Thirty-four read -- thirty-three that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- one hundred and one
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -223,6 +223,7 @@ spelling").
 | `get_annotation` | read | One annotation whole, a stored one or an item on the bench read live: its label and vertices, a distance's with each endpoint's resolution or refusal, its result and the median line, an edge's with each tangent and two side flags |
 | `get_measurement_scale` | read | The scale one reconstruction's distance measurements give it in a physical unit, as the Scale to Median Measurement dialog shows it: the median factor, its statistics, each measurement's factor, and the ones that give none |
 | `get_distance_endpoint_views` | read | The other images that show the place one endpoint of a distance item names, as Annotation View's *Switch image…* popup lists them |
+| `get_edge_vertex_views` | read | The other images that show the place one vertex of an edge item is at, each with the edge's direction there, as the same popup lists them |
 | `scale_reconstruction_to_median_measurement` | write | Scale the reconstruction to a physical unit by the median of its distance measurements' factors, as one version, leaving the 3D view where it is |
 | `delete_annotation` | write | Delete one stored annotation from the reconstruction, the rows of its kind after it renumbered |
 | `put_annotation_on_bench` | write | Put a stored annotation on the bench and focus it, or focus its item where it is on the bench already |
@@ -2364,6 +2365,29 @@ placed or the resolver refuses it. It changes nothing, so it is not refused on
 a view-only bench or while a task holds the node. Passing a view's
 `camera_image` and `pixel` to `set_bench_distance_endpoint` makes the
 switch.
+
+### `get_edge_vertex_views`
+
+```jsonc
+{ "reconstruction_label": "seoul_bull", "item": "edge #0", "vertex": 3 }
+```
+
+The offers of the same popup for one vertex of an edge item, the focused item where
+`item` names none ([annotation-view.md](annotation-view.md) § "Switching a vertex's
+image"): core's `edge_vertex_views`. The reply names the `item` and the `vertex`, its
+`camera_image`, `camera_image_name` and `pixel`, the `localization_unit`, and
+`views`. Each view has the fields an endpoint's has, with `resolves_to` the point the
+vertex would read there under its side flags, and three more: `tangent`, the edge's
+direction in that image, and `surface_left` and `surface_right`, the vertex's flags,
+exchanged where that image shows the surface mirrored. The three are null where the
+edge has no direction there, and the vertex cannot be moved to that view.
+
+`set_bench_edge_vertex` with a view's `camera_image`, `pixel` and `tangent` makes the
+switch. It keeps the vertex's flags, so after a view that exchanges them
+`set_bench_edge_vertex_sides` sets them. Refused for a vertex past the edge's, for an
+item that is not an edge, and, in the popup button's words, for a vertex with no
+position. It is not refused on a view-only bench or while a task holds the node,
+since it changes nothing.
 
 ### `get_point_reference_pixel`
 
@@ -7087,7 +7111,8 @@ distance, how many of its two endpoints are placed, and `get_annotation` with
 the seven that edit it, `add_bench_edge_vertex`, `set_bench_edge_vertex`,
 `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
 `set_bench_edge_sides`, `reverse_bench_edge` and `remove_bench_edge_vertex`
-(§ "The edge item's step tools").
+(§ "The edge item's step tools"). `get_edge_vertex_views` reads where a vertex can be
+moved.
 
 **Three tools are a distance item's**, beside the read
 `get_distance_endpoint_views`. `create_bench_distance` takes `reconstruction_label`, `camera_image` (an
@@ -9139,7 +9164,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and forty-four tools**, thirty-three of them reads, six of the
+- **The catalog is one hundred and forty-five tools**, thirty-four of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

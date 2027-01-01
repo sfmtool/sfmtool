@@ -18,8 +18,9 @@ use crate::{EdgeVertex, RotQuaternion};
 
 use super::edge_vertex::{resolve_edge_vertex, resolve_vertex_among};
 use super::{
-    meet_plane, observations_by_image, resolve_among, texel_sighting, EdgeSide, EndpointCandidate,
-    EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
+    grid_resolution, meet_plane, observations_by_image, resolve_among, texel_sighting, view_at,
+    EdgeSide, EdgeVertexRefusal, EndpointCandidate, EndpointPosition, EndpointResolution,
+    EndpointView, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
 };
 
 /// How far apart the places a vertex or an endpoint reads before and after a
@@ -153,6 +154,114 @@ pub fn move_measurement_endpoints(
         kept,
         |endpoint, search| moved_endpoint(endpoint, search, options),
     )
+}
+
+/// A photograph an edge's vertex can move to without moving on the surface, and
+/// the vertex as it would be there. What [`edge_vertex_views`] offers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeVertexView {
+    /// The observation that shows the place, and the point the vertex would read
+    /// there under its flags ([`EndpointView::resolves_to`]).
+    pub view: EndpointView,
+    /// The vertex in [`Self::view`]'s image: at its pixel, with the edge's
+    /// direction as that image shows it, and with its two flags exchanged where
+    /// the image shows the surface mirrored, as [`move_edge_vertices`] moves one.
+    /// `None` where the edge has no direction there; the vertex then cannot move
+    /// to this view, and [`EndpointView::resolves_to`] is `None`.
+    pub moved: Option<EdgeVertex>,
+}
+
+/// The photographs that show the place `vertex` is at on the surface, for a person
+/// to choose one: [`endpoint_views`](super::endpoint_views) for an edge's vertex.
+///
+/// The candidates are those of the vertex's flagged sides
+/// ([`resolve_edge_vertex`]). The views of the chosen
+/// one's point come first, then those of the other candidates on its side, then
+/// those on the other side where both are flagged. A view is dropped as
+/// [`endpoint_views`](super::endpoint_views) drops it. Unlike
+/// [`move_edge_vertices`], nothing is passed over for reading another place there:
+/// the caller shows that and leaves the choice to the person.
+///
+/// A call costs what [`endpoint_views`](super::endpoint_views) costs.
+///
+/// # Errors
+///
+/// The refusal of [`resolve_edge_vertex`]: a vertex
+/// with no position is at no place another photograph could show.
+///
+/// ```
+/// use std::sync::Arc;
+/// use sfmtool_core::reconstruction::measurement_endpoint::{
+///     edge_vertex_views, EdgeVertexRefusal, MeasurementEndpointOptions,
+/// };
+/// use sfmtool_core::reconstruction::EditedReconstruction;
+/// use sfmtool_core::{EdgeVertex, SfmrReconstruction};
+///
+/// // The demo reconstruction stores no patch frames, so no vertex has a position.
+/// let edited = EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)));
+/// let vertex = EdgeVertex {
+///     image: 0,
+///     xy: [960.0, 540.0],
+///     tangent_xy: [1.0, 0.0],
+///     surface_left: true,
+///     surface_right: false,
+/// };
+/// let refused = edge_vertex_views(&edited, &vertex, &MeasurementEndpointOptions::default());
+/// assert!(matches!(refused, Err(EdgeVertexRefusal::Pixel(_))));
+/// ```
+pub fn edge_vertex_views(
+    edited: &EditedReconstruction,
+    vertex: &EdgeVertex,
+    options: &MeasurementEndpointOptions,
+) -> Result<Vec<EdgeVertexView>, EdgeVertexRefusal> {
+    use rayon::prelude::*;
+
+    let by_image = observations_by_image(edited, None);
+    let in_image = |image: u32| by_image.get(image as usize).map_or(&[][..], Vec::as_slice);
+    let resolution = resolve_vertex_among(edited, vertex, options, in_image(vertex.image))?;
+    let first = resolution.chosen_side();
+    let sides = std::iter::once(first).chain(EdgeSide::BOTH.into_iter().filter(|&s| s != first));
+    let candidates = sides
+        .filter_map(|side| resolution.side(side)?.as_ref().ok())
+        .flat_map(|read: &EndpointResolution| {
+            let others = (0..read.candidates.len()).filter(|&i| i != read.chosen);
+            std::iter::once(read.chosen)
+                .chain(others)
+                .map(|i| &read.candidates[i])
+        });
+    let grid = grid_resolution(edited);
+    let mut views: Vec<EdgeVertexView> = Vec::new();
+    for candidate in candidates {
+        let Some(view) = edited.point(candidate.point) else {
+            continue;
+        };
+        let Some(patch) = view.patch_frame() else {
+            continue;
+        };
+        let carrier = PlaneCarrier::new(edited, vertex, &view, &patch, candidate);
+        for (k, obs) in view.observations().iter().enumerate() {
+            let image = obs.image_index;
+            if k == candidate.observation {
+                continue;
+            }
+            let Some((offer, sighting)) = view_at(edited, &view, &patch, k, image, candidate, grid)
+            else {
+                continue;
+            };
+            let intrinsics = edited.base.image_set.image_intrinsics(image as usize);
+            let moved = carrier
+                .as_ref()
+                .and_then(|carrier| carrier.carry(vertex, image, &sighting, &intrinsics));
+            views.push(EdgeVertexView { view: offer, moved });
+        }
+    }
+    views.par_iter_mut().for_each(|offer| {
+        let read = offer.moved.and_then(|moved| {
+            resolve_vertex_among(edited, &moved, options, in_image(moved.image)).ok()
+        });
+        offer.view.resolves_to = read.map(|read| read.chosen().point);
+    });
+    Ok(views)
 }
 
 /// The direction an edge has at `vertex`, as image `image` shows that direction

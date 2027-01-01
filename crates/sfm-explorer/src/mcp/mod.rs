@@ -200,6 +200,13 @@ pub(crate) enum Command {
         item: Option<String>,
         endpoint: crate::annotations::distance::EndpointSide,
     },
+    /// The offers of the same popup for one vertex of an edge item. `None` is
+    /// the focused item.
+    GetEdgeVertexViews {
+        reconstruction_label: String,
+        item: Option<String>,
+        vertex: usize,
+    },
     /// A point's reference pixel: the image and keypoint of its reference
     /// observation, which the 3D view's point menu sets an endpoint to where
     /// its right-click was not on the point's drawn patch.
@@ -1761,6 +1768,16 @@ pub(crate) fn apply_with_window(
             &reconstruction_label,
             item.as_deref(),
             endpoint,
+        )),
+        Command::GetEdgeVertexViews {
+            reconstruction_label,
+            item,
+            vertex,
+        } => done(annotations::edge::get_edge_vertex_views(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            vertex,
         )),
         Command::GetPointReferencePixel {
             reconstruction_label,

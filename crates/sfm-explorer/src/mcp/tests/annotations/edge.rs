@@ -10,6 +10,7 @@
 
 use super::super::*;
 use crate::annotations::edge::fixture::{cliff_state, CLIFF_APART, CLIFF_PAST, SLANTED};
+use crate::annotations::EdgeRef;
 
 /// The fixture's edges on a reconstruction with embedded patches, whose bench
 /// takes every step, labelled `edged`. Its images are 1920 x 1080.
@@ -1116,4 +1117,64 @@ fn a_vertex_is_read_under_its_side_flags() {
     let item = on(json!({ "item": "edge #0" }));
     let read = call(&mut state, &mut viewer, "get_annotation", item);
     assert_eq!(read["vertices"][2], done["vertex"]);
+}
+
+/// `get_edge_vertex_views` lists the offers of a vertex's *Switch image…* popup,
+/// and `set_bench_edge_vertex` with one of them is the switch: the vertex reads the
+/// same point there, with the offered tangent. It refuses a vertex past the edge's,
+/// one with no position in the button's words, and another kind of item.
+#[test]
+fn a_vertex_switched_over_the_wire_reads_the_same_place() {
+    let (mut state, id) = cliff_state();
+    let mut viewer = Viewer3D::new();
+    state.put_annotation_on_bench(EdgeRef::new(id, 0)).unwrap();
+    let scene = state.node(id).unwrap().label.clone();
+    let on = |mut arguments: Value| {
+        arguments["reconstruction_label"] = json!(scene);
+        arguments
+    };
+    let (tool, set) = ("get_edge_vertex_views", "set_bench_edge_vertex");
+    let offered = call(&mut state, &mut viewer, tool, on(json!({ "vertex": 0 })));
+    assert_eq!(offered["item"], "edge #0");
+    assert_eq!(
+        (&offered["vertex"], &offered["camera_image"]),
+        (&json!(0), &json!(0))
+    );
+    let view = &offered["views"][0];
+    assert_eq!(view["camera_image"], 1);
+    assert_eq!(view["resolves_to"], view["point"]);
+    assert_eq!(view["resolves_elsewhere"], false);
+    assert_eq!(
+        (&view["surface_left"], &view["surface_right"]),
+        (&json!(true), &json!(false))
+    );
+    let arguments = on(json!({
+        "vertex": 0,
+        "camera_image": view["camera_image"],
+        "pixel": view["pixel"],
+        "tangent": view["tangent"],
+    }));
+    let reply = call(&mut state, &mut viewer, set, arguments);
+    assert_eq!(reply["changed"], true, "{reply}");
+    let read = json!({ "item": "edge #0" });
+    let item = call(&mut state, &mut viewer, "get_annotation", on(read));
+    let vertex = &item["vertices"][0];
+    assert_eq!(vertex["camera_image"], 1);
+    for c in 0..2 {
+        let [held, offered] = [vertex, view].map(|v| v["tangent"][c].as_f64().unwrap());
+        assert!((held - offered).abs() < 1e-6, "{vertex} for {view}");
+    }
+    let again = call(&mut state, &mut viewer, tool, on(json!({ "vertex": 0 })));
+    assert_eq!(again["views"][0]["camera_image"], 0);
+    assert_eq!(again["views"][0]["point"], view["point"]);
+
+    let past = refused_call(&mut state, &mut viewer, tool, on(json!({ "vertex": 9 })));
+    let why = "edge #0 has 4 vertices, numbered from 0, so there is no vertex 9.";
+    assert_eq!(past.0, why);
+    let away =
+        on(json!({ "vertex": 0, "camera_image": 0, "pixel": [1.0, 1.0], "tangent": [1.0, 0.0] }));
+    call(&mut state, &mut viewer, set, away);
+    let nowhere = refused_call(&mut state, &mut viewer, tool, on(json!({ "vertex": 0 })));
+    let why = "Vertex 0 has no position, so no other image can be offered: ";
+    assert!(nowhere.0.starts_with(why), "{nowhere}");
 }

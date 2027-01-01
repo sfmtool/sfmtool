@@ -1396,7 +1396,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           does. The vertex keeps its side flags. A move within its image \
                           keeps its tangent unless tangent is given; a move to another \
                           image needs tangent, the edge's direction in that image's pixel \
-                          axes, and is refused without it. A vertex already at that image \
+                          axes, and is refused without it; get_edge_vertex_views gives \
+                          the images that show the vertex's place, each with its pixel and \
+                          tangent there. A vertex already at that image \
                           and pixel, as the file would store the pixel, with the tangent it \
                           has, pushes no version (changed: false). Refused, in the step's \
                           words, for a vertex past the vertices, a pixel outside the image, \
