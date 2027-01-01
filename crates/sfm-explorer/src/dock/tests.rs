@@ -16,16 +16,12 @@ fn demo_node() -> SceneNode {
 /// The width the Image Detail panel is left believing it has, after its overlay
 /// toolbar has been drawn into a dock cell `cell_width` wide.
 fn available_after_toolbar(cell_width: f32, overlay_mode: OverlayMode) -> egui::Rect {
-    toolbar_in_cell(cell_width, overlay_mode, &Default::default()).0
+    toolbar_in_cell(cell_width, overlay_mode).0
 }
 
 /// Draw the overlay toolbar into a dock cell `cell_width` wide, in one frame,
 /// and return the rect the panel is left with below it and the frame's output.
-fn toolbar_in_cell(
-    cell_width: f32,
-    overlay_mode: OverlayMode,
-    edges: &crate::image_detail::EdgeToolbar,
-) -> (egui::Rect, egui::FullOutput) {
+fn toolbar_in_cell(cell_width: f32, overlay_mode: OverlayMode) -> (egui::Rect, egui::FullOutput) {
     let node = demo_node();
     let camera_ref =
         crate::image_detail::ImageIntrinsicsKey::of_image(node.id, &node.recon().image_set, 0)
@@ -60,7 +56,6 @@ fn toolbar_in_cell(
             &mut detail,
             Some((camera_ref, camera)),
             None,
-            edges,
         );
         available = cell_ui.available_rect_before_wrap();
     });
@@ -159,7 +154,7 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
     use egui::accesskit::Role;
     let cell_width = 360.0;
     for mode in OverlayMode::ALL {
-        let (available, output) = toolbar_in_cell(cell_width, mode, &Default::default());
+        let (available, output) = toolbar_in_cell(cell_width, mode);
         let controls = toolbar_controls(&output);
         let mut expected = vec![
             (Role::ComboBox, "Overlay:"),
@@ -169,7 +164,6 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
             ),
             (Role::CheckBox, "Show all edges"),
             (Role::CheckBox, "Edge vertex annotations"),
-            (Role::CheckBox, "Add vertices"),
             (Role::CheckBox, "Intrinsics"),
             (Role::Button, "⚙ Intrinsics settings"),
         ];
@@ -226,72 +220,6 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
                 .map(|(_, _, rect)| rect.center().y.round() as i32)
                 .collect::<std::collections::BTreeSet<_>>();
             assert!(rows.len() > 1, "{mode:?}: one row: {controls:#?}");
-        }
-    }
-}
-
-/// The three side controls are on one row at every panel width that holds
-/// them, the widths at which one of them was once left on another row among
-/// them; and in a panel narrower than the three together they wrap, each
-/// inside the panel. So they are while *Add vertices* is on, with the label
-/// that says they are of the next vertex on the row of the first.
-#[test]
-fn the_side_controls_wrap_as_one_group_unless_the_panel_is_narrower() {
-    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
-    state
-        .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
-        .unwrap();
-    for adding in [false, true] {
-        state.set_adding_vertices(id, adding);
-        let edges = crate::image_detail::EdgeToolbar::of(&state, id);
-        let drawn = |cell_width: f32| {
-            let (available, output) = toolbar_in_cell(cell_width, OverlayMode::None, &edges);
-            let controls = toolbar_controls(&output);
-            let rects = [
-                "Surface on left",
-                "Surface on right",
-                "Sides to All Vertices",
-            ]
-            .map(|name| {
-                let (_, _, rect) = controls
-                    .iter()
-                    .find(|(_, n, _)| n == name)
-                    .unwrap_or_else(|| panic!("{cell_width}: no {name:?} in {controls:#?}"));
-                assert!(
-                    rect.left() >= -0.5
-                        && rect.right() <= cell_width + 0.5
-                        && rect.bottom() <= available.top() + 0.5,
-                    "{cell_width}: {name:?} at {rect:?}",
-                );
-                *rect
-            });
-            let label = crate::test_support::output_text_rects(&output)
-                .into_iter()
-                .find(|t| t.text == "Next vertex:");
-            assert_eq!(label.is_some(), adding);
-            if let Some(label) = label {
-                assert!(
-                    cell_width < 300.0
-                        || (label.rect.right() <= rects[0].left()
-                            && (label.rect.center().y - rects[0].center().y).abs() < 3.0),
-                    "{cell_width}: {:?} is not beside {:?}",
-                    label.rect,
-                    rects[0]
-                );
-            }
-            rects
-        };
-        let one_row = |rects: [egui::Rect; 3]| {
-            let row = |r: egui::Rect| r.center().y.round() as i32;
-            row(rects[0]) == row(rects[1]) && row(rects[1]) == row(rects[2])
-        };
-        for cell_width in [480.0, 510.0, 814.0, 972.0, 1400.0] {
-            let rects = drawn(cell_width);
-            assert!(one_row(rects), "{cell_width}: {rects:?}");
-        }
-        for cell_width in [180.0, 300.0] {
-            let rects = drawn(cell_width);
-            assert!(!one_row(rects), "{cell_width}: {rects:?}");
         }
     }
 }
@@ -806,8 +734,8 @@ fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
 
 /// The focused edge item's gestures reach the state through the dock: a click
 /// on a mark or a vertex row selects the vertex and a Ctrl-click clears it, a
-/// released drag is one step, a refused one a failed row, and a click on
-/// *Surface on right* in Image Detail's toolbar sets the vertex's flag.
+/// released drag is one step, a refused one a failed row, and a side toggle of the
+/// next vertex sets its flags.
 #[test]
 fn an_edge_items_gestures_reach_their_steps() {
     use crate::annotation_view::AnnotationViewResponse;
@@ -862,45 +790,20 @@ fn an_edge_items_gestures_reach_their_steps() {
         tabs.apply_annotation_view_response(ui, response);
     });
     assert_eq!(state.selected_item_vertex(id), Some(0));
-    assert!(!first(&state).sides.right, "test setup");
-
-    let mut panels = Panels::default();
-    panels.ctx.enable_accesskit();
-    let mut run = |state: &mut AppState, events| {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1600.0, 700.0),
-            )),
-            events,
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.state.set_adding_vertices(id, true);
+        let right = sfmtool_core::bench::EdgeSides {
+            left: false,
+            right: true,
+        };
+        let response = AnnotationViewResponse {
+            next_vertex_sides: Some(right),
             ..Default::default()
         };
-        panels.output(state, &mut track_view, input, |tabs, ui| {
-            tabs.show_image_detail(ui)
-        })
-    };
-    let output = run(&mut state, Vec::new());
-    let controls = toolbar_controls(&output);
-    let (_, _, rect) = controls
-        .iter()
-        .find(|(_, name, _)| name == "Surface on right")
-        .expect("the toggle is in the toolbar");
-    let pos = rect.center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    run(&mut state, vec![egui::Event::PointerMoved(pos)]);
-    run(&mut state, vec![button(true)]);
-    run(&mut state, vec![button(false)]);
-    assert!(first(&state).sides.left && first(&state).sides.right);
-    state.unfocus_bench_item();
-    let output = run(&mut state, Vec::new());
-    assert!(toolbar_controls(&output)
-        .iter()
-        .all(|(_, name, _)| !name.starts_with("Surface") && !name.starts_with("Sides")));
+        tabs.apply_annotation_view_response(ui, response);
+        let adding = tabs.state.adding_vertices_in(id).unwrap();
+        assert_eq!(tabs.state.next_vertex_sides(adding), right);
+    });
 }
 
 /// A control of an edge vertex's block in Annotation View reaches its step through

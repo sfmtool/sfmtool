@@ -93,8 +93,8 @@ stroke is painting.
 - **Esc while the button is held cancels the stroke**: the painted points go
   back to their colours and nothing is deleted. The rest of the drag does
   nothing until the button comes up, as after Esc on a bench handle drag
-  ([`../viewer-3d-bench-layer.md`](../viewer-3d-bench-layer.md)). Image Detail's
-  *Add vertices*, which Esc turns off, leaves the key to the stroke
+  ([`../viewer-3d-bench-layer.md`](../viewer-3d-bench-layer.md)). *Add
+  vertices*, which Esc turns off too, leaves the key to the stroke
   ([`../annotation-view.md`](../annotation-view.md) § "Adding vertices"). In the
   few frames after the release in which the stroke waits for its last answers,
   the key is still the stroke's and still cancels it.

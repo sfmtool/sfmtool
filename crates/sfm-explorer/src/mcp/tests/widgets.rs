@@ -1090,7 +1090,6 @@ fn the_image_detail_toolbar_s_dropdowns_are_named_by_their_labels() {
                         camera,
                     )),
                     None,
-                    &Default::default(),
                 );
             });
         });

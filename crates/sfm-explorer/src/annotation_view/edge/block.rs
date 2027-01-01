@@ -15,11 +15,11 @@ use super::super::{
     show_crop, show_patch, AnnotationView, AnnotationViewResponse, EdgeAlong, PictureKey,
     CROP_SIDE, PATCH_SIDE,
 };
-use super::{RowsOf, VertexReading, VertexShown, VERTEX_LINES};
+use super::sides::{surface_on_label, SideToggles, SIDES_TO_ALL_VERTICES_LABEL};
+use super::{EdgeEdit, RowsOf, VertexReading, VertexShown, VERTEX_LINES};
 use crate::annotations::edge::reading::reading_line_count;
 use crate::bench::annotation::EdgeStep;
 use crate::click::Click;
-use crate::image_detail::{surface_on_label, SideToggles};
 use crate::scene::{ImageRef, SceneNode};
 use crate::widget_name::set_widget_name;
 
@@ -302,7 +302,7 @@ impl AnnotationView {
                 let sides = SideToggles {
                     edge: edit.label,
                     name: &name,
-                    sides: Some(vertex.sides()),
+                    sides: vertex.sides(),
                     refusal: edit.refusal.as_deref(),
                 };
                 for (side, at) in EdgeSide::BOTH.into_iter().zip(toggles) {
@@ -369,6 +369,14 @@ impl AnnotationView {
         if held {
             self.report_vertex_gestures(ui, block, &targets, response);
         }
+        if let RowsOf::Item(edit) = block.rows {
+            for target in &targets {
+                if vertex_menu(target, edit, index) {
+                    let step = EdgeStep::SetSides(vertex.sides());
+                    response.edit_edge = Some((node.id, edit.label.to_string(), step));
+                }
+            }
+        }
         let row = targets.pop().expect("pushed above");
         row.on_hover_ui(|ui| {
             ui.label(vertex.hover(node, index, reading, held));
@@ -405,6 +413,31 @@ impl AnnotationView {
             response.look_through_vertex = Some((image, pixel));
         }
     }
+}
+
+/// The right-click menu of `target`, a part of the block of vertex `index` of the
+/// item `edit` edits, which selects nothing (G3): *Sides to All Vertices*. Whether
+/// it was chosen.
+fn vertex_menu(target: &egui::Response, edit: &EdgeEdit<'_>, index: usize) -> bool {
+    let mut asked = false;
+    crate::context_menu::on_secondary_click(target).show(|ui| {
+        let refusal = edit.refusal.as_deref();
+        let entry = ui
+            .add_enabled(
+                refusal.is_none(),
+                egui::Button::new(SIDES_TO_ALL_VERTICES_LABEL),
+            )
+            .on_disabled_hover_text(refusal.unwrap_or_default())
+            .on_hover_text(format!(
+                "Give every vertex of {} the sides vertex {index} has.",
+                edit.label
+            ));
+        if entry.clicked() {
+            asked = true;
+            ui.close();
+        }
+    });
+    asked
 }
 
 /// A `Ui` over `rect` alone that lays its widgets out left to right, `id` naming

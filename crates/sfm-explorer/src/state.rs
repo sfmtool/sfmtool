@@ -602,9 +602,8 @@ pub(crate) struct AppState {
 
     /// The selected vertex of the focused annotation item, or of the selected
     /// stored annotation where no annotation item is focused; a distance's
-    /// are its endpoints, 0 and 1. Drawn larger and marked in Annotation View,
-    /// and of an edge item the one Image Detail's *Surface on left* and
-    /// *Surface on right* set. Read through
+    /// are its endpoints, 0 and 1. Drawn larger and marked in Annotation View.
+    /// Read through
     /// [`AppState::selected_annotation_vertex`], and set through
     /// [`AppState::click_vertex`] and [`AppState::click_item_vertex`].
     ///
@@ -1078,7 +1077,7 @@ pub(crate) struct AppState {
     pub(crate) focused_item: Option<crate::bench::FocusedItem>,
 
     /// That a press in Image Detail adds a vertex to an edge, and which edge,
-    /// while its *Add vertices* toggle is on.
+    /// while Annotation View's *Add vertices* is on.
     ///
     /// Session state beside the focused item, whose changes turn it off
     /// ([`AppState::settle_adding_vertices`]); no part of any version. See

@@ -1117,14 +1117,14 @@ edge selects it, and a double-click on an edge's mark looks through the
 vertex's image. A press on a mark or a line is the edge's (G7), the focused
 item's as well. The focused item's marks and the tips of its arrows are
 handles: a drag of a mark moves the vertex and a drag of a tip turns its
-tangent, one bench step each, and a click on either selects the vertex, whose
-side flags the toolbar then shows and sets. A click or a drag on the item's
+tangent, one bench step each, and a click on either selects the vertex, whose row
+in Annotation View is then marked. A click or a drag on the item's
 line changes nothing. A vertex whose neighbour in the edge is in another image
-has a small sign, and a click on it shows that image. With the toolbar's *Add
+has a small sign, and a click on it shows that image. With Annotation View's *Add
 vertices* on, each press on the photograph adds a vertex to the focused edge, the
 vertex is drawn at the pointer before it, and a row between the toolbar and the
 photograph says what the next press does. See [annotation-view.md](annotation-view.md) § "Drawing
-edges", § "Adding vertices" and § "The side controls"; the code is
+edges" and § "Adding vertices"; the code is
 [image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs) and
 [image_detail/new_vertex.rs](../../crates/sfm-explorer/src/image_detail/new_vertex.rs).
 
@@ -1206,7 +1206,7 @@ requires reading affine shapes to check, but since features are sorted, only
 mode selector:
 
 ```
-[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  |  [☐ Add vertices]  [☑ Surface on left]  [☐ Surface on right]  [Sides to All Vertices]  [☐ Intrinsics] [⚙]
+[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  |  [☐ Intrinsics] [⚙]
 ```
 
 The row wraps: in a panel narrower than it, the controls go on as many rows as
@@ -1214,9 +1214,7 @@ they need, so every control is drawn and reachable at any panel width that
 fits the widest group kept together below. A control moves to the next row
 whole, and a group of controls moves together: a dropdown with the label that
 names it (`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values,
-the three side controls, and the *Intrinsics* checkbox with its gear. The side
-controls are the widest group, so in a panel narrower than they are together
-they wrap one by one rather than be cut off (`toolbar_group_within`). egui
+and the *Intrinsics* checkbox with its gear. egui
 decides whether to wrap from the size an item asks for before it is drawn, so
 each group asks for the width it measured on the previous pass and discards the
 pass when that width changes (`toolbar_group` in
@@ -1251,19 +1249,10 @@ the last row.
   marks and lines stay when it is off. The focused edge item's arrows and ticks
   are drawn whatever it says, since the arrows are handles. It records as `Edge
   vertex annotations in Image Detail off`.
-- **Add vertices**: checkbox, shown in every mode. On, each press on the
-  photograph adds a vertex at the end of the focused edge
-  ([annotation-view.md](annotation-view.md) § "Adding vertices"). It is greyed,
-  with the reason as hover text, where no edge item is focused or the bench
-  takes no step. It is session state and no part of `image_detail_display`, and
-  records as `Add vertices on`.
-- **Surface on left**, **Surface on right** and **Sides to All Vertices**: two
-  checkboxes and a button, there only while an edge item is focused on the
-  bench of the node shown or a new edge is being started there, in every mode.
-  They show and set the side flags of the selected vertex, or, with *Add
-  vertices* on, those of the next vertex, which the label *Next vertex:* before
-  them says ([annotation-view.md](annotation-view.md) § "The side
-  controls").
+
+The controls of an edge, *Add vertices* and the sides of its vertices, are in
+Annotation View ([annotation-view.md](annotation-view.md) § "Adding vertices" and §
+"The side controls").
 
 #### Data Loading
 
@@ -1540,11 +1529,13 @@ step through `AppState::set_endpoint`, a refusal being one failed row
 After a separator, `New Edge from Here` is always offered: it turns *Add
 vertices* on and marks the pixel the menu was opened at as the place of a new
 edge's first vertex, which the next drag gives its direction. It puts nothing on
-the bench, unfocuses the focused item and raises no panel. It is greyed with the
+the bench, unfocuses the focused item and raises Annotation View beside Image Detail,
+never over it. It is greyed with the
 reason as hover text while a background task holds the node and on a view-only
 bench, there in the sentence that ends *then start the edge again.*
-(`overlay::new_edge_entry`). The panel reports the pixel in its response
-(`new_edge`), and the dock calls `AppState::new_edge_here`
+(`overlay::new_edge_entry`). The panel keeps the pixel for `app.rs`
+(`ImageDetail::take_edge_start`), which calls `AppState::new_edge_here` once the
+frame is drawn
 ([annotation-view.md](annotation-view.md) § "Adding vertices").
 
 Where the right-click was on a mark of the focused edge item, `Remove Vertex N`

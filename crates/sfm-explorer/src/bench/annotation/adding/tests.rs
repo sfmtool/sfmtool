@@ -163,6 +163,40 @@ fn a_new_edge_puts_nothing_on_the_bench() {
     );
 }
 
+/// The toggle with no item focused starts a new edge with no place marked for its
+/// first vertex, which is then wherever the press is, and raises Image Detail. With
+/// a measurement focused it does nothing. *New Edge from Here* leaves Image Detail
+/// in front and opens Annotation View beside it where that is closed.
+#[test]
+fn the_toggle_starts_a_new_edge_and_raises_image_detail() {
+    let (mut state, id) = editable_edged_state();
+    state.show_panel(Tab::Viewer3D);
+    assert!(!state.panel_is_in_front(Tab::ImageDetail), "test setup");
+    state.toggle_adding_vertices(id, true);
+    assert!(state.starts_new_edge(id));
+    assert!(state.panel_is_in_front(Tab::ImageDetail));
+    assert!(state.bench(id).unwrap().is_empty());
+    state.place_vertex(press(id, 1, 70.0, Some([0.0, 1.0])));
+    assert!(!state.starts_new_edge(id) && state.adding_vertices.is_some());
+    assert_eq!(vertices(&state, id)[0].pixel, [70.0, 60.0]);
+    state.toggle_adding_vertices(id, false);
+    assert_eq!(state.adding_vertices, None);
+
+    let (mut state, id) = started(false);
+    state.set_adding_vertices(id, false);
+    state.hide_panel(Tab::AnnotationView);
+    state.show_panel(Tab::ImageDetail);
+    state.new_edge_here(ImageRef::new(id, 0), [40.0, 60.0]);
+    assert!(state.is_panel_open(Tab::AnnotationView));
+    assert!(state.panel_is_in_front(Tab::ImageDetail));
+
+    let (mut state, id) = crate::annotations::distance::fixture::measured_state(Some("m"));
+    let measurement = crate::annotations::DistanceRef::new(id, 0);
+    state.put_annotation_on_bench(measurement).unwrap();
+    state.set_adding_vertices(id, true);
+    assert_eq!(state.adding_vertices, None);
+}
+
 /// Everything that turns *Add vertices* off, for an edge with a vertex and for
 /// one without: its own click, another focused item, the item unfocused or
 /// discarded, another reconstruction selected, this one closed, and Image

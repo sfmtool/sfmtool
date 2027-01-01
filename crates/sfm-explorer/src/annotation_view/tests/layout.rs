@@ -229,6 +229,25 @@ fn an_edge_fits_every_width() {
     assert!(faults.is_empty(), "on the bench: {faults:#?}");
 }
 
+/// *Add vertices* and the next vertex's sides go on as many lines as they need at
+/// every width, with a new edge and with one on the bench.
+#[test]
+fn adding_vertices_fits_every_width() {
+    let (mut state, id) = crate::annotations::edge::fixture::editable_edged_state();
+    for new in [true, false] {
+        if new {
+            state.new_edge_here(crate::scene::ImageRef::new(id, 0), [40.0, 30.0]);
+        } else {
+            let edge = crate::annotations::EdgeRef::new(id, 0);
+            state.put_annotation_on_bench(edge).unwrap();
+            state.set_adding_vertices(id, true);
+        }
+        assert!(state.adding_vertices.is_some());
+        let faults = layout_faults(&state);
+        assert!(faults.is_empty(), "a new edge {new}: {faults:#?}");
+    }
+}
+
 /// The height of an edge's row, worked out before it is drawn, holds everything
 /// in it at every width: each widget and each text of the row is inside it and
 /// over no other, on the bench, where the fields and the toggles go on one line

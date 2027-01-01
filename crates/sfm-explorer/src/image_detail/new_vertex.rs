@@ -36,8 +36,9 @@ mod tests;
 /// frame.
 #[derive(Debug, Clone)]
 pub(crate) struct NewVertexTool {
-    /// The marked place of a new edge's first vertex, until it is added, and
-    /// while the image that was marked still has its index.
+    /// The marked place of a new edge's first vertex, where *New Edge from Here*
+    /// marked one, until it is added, and while the image that was marked still
+    /// has its index.
     start: Option<(ImageRef, [f64; 2])>,
     /// The edge added to, or `None` for one with no vertex yet.
     item: Option<Arc<EditableAnnotation>>,
@@ -116,8 +117,11 @@ impl NewVertexTool {
         let images = &state.node(id)?.recon().image_set.images;
         let name_of = |image: usize| images.get(image).map(|image| image.name.clone());
         let (start, item, step) = match &adding.to {
-            AddingTo::New { image, name, pixel } => (
-                (name_of(image.index()).as_ref() == Some(name)).then_some((*image, *pixel)),
+            AddingTo::New { place, .. } => (
+                place
+                    .as_ref()
+                    .filter(|place| name_of(place.image.index()).as_ref() == Some(&place.name))
+                    .map(|place| (place.image, place.pixel)),
                 None,
                 ViewOnlyStep::NewEdge,
             ),

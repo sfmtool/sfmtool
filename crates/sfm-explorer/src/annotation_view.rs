@@ -129,6 +129,9 @@ pub(crate) struct AnnotationViewResponse {
     /// A control of a vertex's block of the edge item with this label was used:
     /// the step it asks for.
     pub(crate) edit_edge: Option<(ReconId, String, EdgeStep)>,
+    /// A side toggle of the vertex *Add vertices* adds next was clicked: the
+    /// flags it is to have.
+    pub(crate) next_vertex_sides: Option<EdgeSides>,
 }
 
 /// A row of the *Switch image…* popup that was clicked: move endpoint `side`
@@ -509,6 +512,9 @@ pub(crate) struct AnnotationView {
     /// Each endpoint block's image drop-down and pixel fields in the edited
     /// mode, indexed by [`EndpointSide::index`].
     endpoint_fields: [VertexFields; 2],
+    /// The last frame's click on *Add vertices*, waiting for
+    /// [`Self::take_add_vertices`].
+    add_vertices: Option<(ReconId, bool)>,
     /// The edge item [`Self::edge_fields`] is of.
     edge_fields_of: Option<(ReconId, String)>,
     /// The fields of the edge item's vertices whose blocks the last frame drew,
@@ -734,20 +740,37 @@ impl AnnotationView {
             .renaming
             .take()
             .filter(|((id, item), _)| *id == node.id && Some(item) == shown_item);
+        // An edge with no vertex yet is being edited too, though no bench holds
+        // it: the panel shows it, with the box ticked, rather than what is
+        // selected.
+        let new_edge = state.starts_new_edge(node.id);
         show_edit_box(
             ui,
             state,
             node.id,
             if editing.is_some() {
-                Some(MEASUREMENT_NOUN)
+                Some(Editing::Item(MEASUREMENT_NOUN))
+            } else if new_edge {
+                Some(Editing::NewEdge)
             } else {
-                editing_annotation.as_ref().map(|_| edge::EDGE_NOUN)
+                editing_annotation
+                    .as_ref()
+                    .map(|_| Editing::Item(edge::EDGE_NOUN))
             },
             selected
                 .map(AnnotationRef::Distance)
                 .or(selected_edge.map(AnnotationRef::Edge)),
             &mut response,
         );
+        if new_edge {
+            if let Some((id, _)) = response.set_edit.take() {
+                self.add_vertices = Some((id, false));
+            }
+        }
+        let nothing_shown = selected.is_none() && selected_edge.is_none();
+        if editing.is_none() && (new_edge || editing_annotation.is_some() || nothing_shown) {
+            self.show_add_vertices(ui, state, node.id, &mut response);
+        }
         ui.separator();
         self.keep_edge_fields_of(node.id, editing_annotation.as_deref());
         if let Some(label) = editing {
@@ -768,8 +791,12 @@ impl AnnotationView {
         self.offers = None;
         self.offer_crops.clear();
         self.offer_needs.clear();
-        let Some(measurement) = selected else {
-            if let Some(label) = editing_annotation {
+        let Some(measurement) = selected.filter(|_| !new_edge) else {
+            if new_edge {
+                self.pictures.clear();
+                self.picture_needs.clear();
+                edge::show_new_edge(ui, node);
+            } else if let Some(label) = editing_annotation {
                 self.show_annotation_item(ui, state, node, &label, &mut response);
             } else if let Some(edge) = selected_edge {
                 self.show_annotation(ui, state, node, edge, &mut response);
@@ -1599,6 +1626,15 @@ impl Endpoint {
     }
 }
 
+/// What the panel edits, for the *Edit* box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Editing {
+    /// The focused item, by the word for its kind.
+    Item(&'static str),
+    /// A new edge that has no vertex yet (`AppState::starts_new_edge`).
+    NewEdge,
+}
+
 /// What the panel calls a measurement in a hover text.
 const MEASUREMENT_NOUN: &str = "measurement";
 
@@ -1616,7 +1652,7 @@ fn show_edit_box(
     ui: &mut egui::Ui,
     state: &AppState,
     id: ReconId,
-    editing: Option<&str>,
+    editing: Option<Editing>,
     selected: Option<AnnotationRef>,
     response: &mut AnnotationViewResponse,
 ) {
@@ -1638,7 +1674,10 @@ fn show_edit_box(
         }
     };
     let hint = match (editing, selected, &recent) {
-        (Some(noun), _, _) => format!(
+        (Some(Editing::NewEdge), _, _) => "Stop starting a new edge. It has no vertex yet, so \
+                                           nothing is on the bench"
+            .to_string(),
+        (Some(Editing::Item(noun)), _, _) => format!(
             "Stop editing this {noun}: it stays on the bench, and the panel \
              shows the stored {noun} it came from, when it has one"
         ),

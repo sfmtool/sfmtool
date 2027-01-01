@@ -21,7 +21,6 @@
 //!   `set_image_detail_view` are one computation.
 
 mod bench_track;
-mod edge_sides;
 mod edges;
 mod input;
 mod intrinsics;
@@ -33,7 +32,6 @@ mod photograph_tiles;
 mod tests;
 mod view;
 
-pub(crate) use edge_sides::{surface_on_label, EdgeToolbar, EdgeToolbarGesture, SideToggles};
 pub(crate) use edges::draw_along_edge;
 pub(crate) use intrinsics::{
     show_intrinsics_controls, CameraLayer, ChangeLayer, ImageIntrinsicsKey, LayerModel,
@@ -313,6 +311,9 @@ pub(crate) struct ImageDetail {
     /// Annotation View on the new item. See
     /// [`ImageDetail::take_measurement_start`].
     measurement_start: Option<(ImageRef, [f32; 2])>,
+    /// The last frame's *New Edge from Here*, waiting for
+    /// [`ImageDetail::take_edge_start`].
+    edge_start: Option<(ImageRef, [f32; 2])>,
     /// The measurements this panel draws, brought up to date by the dock each
     /// frame with the toolbar's *Show all measurements* and built again only
     /// when what they are built from changes ([`crate::measurement_marks`]).
@@ -471,8 +472,9 @@ pub(crate) struct ImageDetailResponse {
     /// The vertex a press asked for while *Add vertices* is on. Applied by the
     /// dock through [`crate::state::AppState::place_vertex`].
     pub(crate) place_vertex: Option<crate::bench::annotation::adding::VertexPlacement>,
-    /// The pixel the context menu's *New Edge from Here* was clicked for.
-    /// Applied by the dock, since it raises no panel.
+    /// The pixel the context menu's *New Edge from Here* was clicked for. Kept
+    /// by the panel for [`ImageDetail::take_edge_start`], as `new_measurement` is,
+    /// since it raises Annotation View too.
     pub(crate) new_edge: Option<[f32; 2]>,
     /// What the panel ended this frame looking at, or `None` on a frame that
     /// drew no image.
@@ -526,6 +528,7 @@ impl ImageDetail {
             target_point: None,
             cluster_start: None,
             measurement_start: None,
+            edge_start: None,
             measurements: Default::default(),
             edges: Default::default(),
             measurement_press: None,
@@ -565,6 +568,12 @@ impl ImageDetail {
     /// [`ImageDetail::take_point_gesture`], and for the same reason.
     pub(crate) fn take_measurement_start(&mut self) -> Option<(ImageRef, [f32; 2])> {
         self.measurement_start.take()
+    }
+
+    /// Take the *New Edge from Here* the last frame chose, if any, as
+    /// [`ImageDetail::take_measurement_start`] is taken.
+    pub(crate) fn take_edge_start(&mut self) -> Option<(ImageRef, [f32; 2])> {
+        self.edge_start.take()
     }
 
     /// Drop everything cached for a reconstruction that has left the scene.
@@ -1500,6 +1509,9 @@ impl ImageDetail {
         // And a measurement started here raises Annotation View on it.
         if let (Some(pixel), Some(image)) = (response.new_measurement, selected_image) {
             self.measurement_start = Some((ImageRef::new(recon_id, image), pixel));
+        }
+        if let (Some(pixel), Some(image)) = (response.new_edge, selected_image) {
+            self.edge_start = Some((ImageRef::new(recon_id, image), pixel));
         }
 
         // The one mark that draws over the features rather than under them.

@@ -1186,8 +1186,8 @@ impl App {
                     track_view,
                     intrinsics_detail,
                 };
-                // Before anything else reads Escape, which turns Image
-                // Detail's Add vertices off and does nothing else then.
+                // Before anything else reads Escape, which turns Add vertices
+                // off and does nothing else then.
                 parts.app_state.settle_adding_vertices();
                 parts.app_state.escape_adding_vertices(
                     root_ui.ctx(),
@@ -1301,6 +1301,12 @@ impl App {
                         [f64::from(x), f64::from(y)],
                         dock::Tab::ImageDetail,
                     );
+                }
+                if let Some((image, [x, y])) = image_detail.take_edge_start() {
+                    app_state.new_edge_here(image, [f64::from(x), f64::from(y)]);
+                }
+                if let Some((id, on)) = annotation_view.take_add_vertices() {
+                    app_state.toggle_adding_vertices(id, on);
                 }
                 if let Some((id, position)) = scene_graph.take_bench_edit() {
                     let current_time = ui.input(|i| i.time);

@@ -24,6 +24,7 @@ use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
 mod block;
+mod sides;
 
 use super::vertex_fields::FieldsOf;
 use block::BlockLayout;
@@ -143,6 +144,16 @@ fn show_own_label(ui: &mut egui::Ui, label: &str) {
         // A shortened label shows all of its text on hover by itself.
         ui.add(egui::Label::new(format!("Label: {}", one_line(label))).truncate());
     }
+}
+
+/// A new edge of `node` that has no vertex yet: how to give it one.
+pub(super) fn show_new_edge(ui: &mut egui::Ui, node: &SceneNode) {
+    show_title(ui, "New edge", node);
+    ui.label("It has no vertex yet, so nothing is on the bench.");
+    ui.weak(
+        "Drag on the photograph in Image Detail to place the first vertex and give it the edge's \
+         direction.",
+    );
 }
 
 impl AnnotationView {

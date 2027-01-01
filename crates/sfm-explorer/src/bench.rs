@@ -729,7 +729,7 @@ impl AppState {
     /// with it: they are indexes into the item that was focused. So does the
     /// selected vertex, unless the change is between a stored annotation and
     /// the item that has it for its origin, and the two hold the same vertices
-    /// ([`AppState::follow_selected_vertex`]). Image Detail's *Add vertices*
+    /// ([`AppState::follow_selected_vertex`]). Annotation View's *Add vertices*
     /// goes off where it was adding to the item that was focused
     /// ([`AppState::settle_adding_vertices`]). A newly focused item moves to the
     /// front of [`AppState::recent_items`].

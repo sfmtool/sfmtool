@@ -2059,14 +2059,14 @@ only its commit. The wire's eight step tools make them
 the panel's label field makes the label step and the controls of its vertex blocks
 move a vertex, put it in another image (`SetVertexImage`, which no tool makes) and set
 its flags ([`annotation-view.md`](annotation-view.md) § "Setting a vertex by hand").
-Image Detail makes five of the steps on the focused item: a drag of a vertex's mark moves the vertex, a drag
-of its arrow's tip sets its tangent, *Surface on left* and *Surface on right*
-set its flags, *Sides to All Vertices* sets the edge's, and *Remove Vertex* in
-the photograph's menu removes one ([`annotation-view.md`](annotation-view.md)
-§ "Drawing edges" and § "The side controls"). Each goes through
+*Sides to All Vertices* in a block's menu sets the edge's (§ "The side controls"
+there). Image Detail makes three of the steps on the focused item: a drag of a
+vertex's mark moves the vertex, a drag of its arrow's tip sets its tangent, and
+*Remove Vertex* in the photograph's menu removes one
+([`annotation-view.md`](annotation-view.md) § "Drawing edges"). Each goes through
 `AppState::edit_edge`, which makes the step the tool makes and logs a
 refusal as one failed row. *New Edge from Here* in that menu and *Add vertices*
-in the panel's toolbar start an edge and add vertices at its end
+in Annotation View start an edge and add vertices at its end
 (`AppState::place_vertex`; [`annotation-view.md`](annotation-view.md) § "Adding
 vertices"). Reversing an edge and inserting a vertex between two others are done
 over MCP.

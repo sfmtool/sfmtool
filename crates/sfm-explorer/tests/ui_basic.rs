@@ -3935,8 +3935,8 @@ impl DrawnPhotograph {
 
 /// The focused edge item is adjusted in Image Detail: a drag of a vertex's mark
 /// moves the vertex and one of its arrow's tip turns its tangent, a click on
-/// the mark selects it for *Surface on right*, and *Remove Vertex* in the
-/// mark's menu removes it.
+/// the mark selects it, and *Remove Vertex* in the mark's menu removes it. *Surface
+/// on right* on the vertex's row in Annotation View sets its flag.
 #[test]
 fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     let (_dir, path) = edged_copy();
@@ -3972,11 +3972,6 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
             "pixel": start,
             "zoom": 4.0,
         }),
-    );
-    viewer.wait_for(
-        json!({ "panel_name": "image_detail" }),
-        "Image Detail never drew the side controls",
-        |listing| find_widget(listing, "check_box", "Surface on right").map(|_| ()),
     );
     let at = |pixel: [f64; 2]| {
         let drawn = DrawnPhotograph::wait_for(&viewer, 0);
@@ -4017,15 +4012,14 @@ fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
     viewer.click(json!({ "panel_name": "image_detail", "at_px": mark }));
     let scene = viewer.ok("get_scene", json!({}));
     assert_eq!(scene["selection"]["vertex"], 1, "{scene}");
-    let toggle = viewer.wait_for(
-        json!({ "panel_name": "image_detail" }),
-        "Surface on right stayed greyed",
-        |listing| {
-            find_widget(listing, "check_box", "Surface on right")
-                .filter(|check| check["enabled"] == true)
-                .cloned()
-        },
+    viewer.ok("show_panel", json!({ "panel_name": "annotation_view" }));
+    let toggle = wait_for_in_annotation_view(
+        &viewer,
+        "Annotation View never drew the vertex's Surface on right",
+        Toward::End,
+        |listing| find_widget(listing, "check_box", "vertex 1 surface on right").cloned(),
     );
+    assert_eq!(toggle["enabled"], true, "{toggle}");
     assert_eq!(toggle["toggled"], false, "{toggle}");
     viewer.click(json!({ "widget": toggle["widget"] }));
     assert_eq!(vertex()["surface_right"], true);
@@ -4074,7 +4068,7 @@ fn an_edge_is_drawn_in_image_detail() {
     choose_in_image_detail(&viewer, &label, 3, start, "New Edge from Here");
     let adding = |on: bool| {
         viewer.wait_for(
-            json!({ "panel_name": "image_detail" }),
+            json!({ "panel_name": "annotation_view" }),
             &format!("Add vertices never became {on}"),
             |listing| {
                 find_widget(listing, "check_box", "Add vertices")

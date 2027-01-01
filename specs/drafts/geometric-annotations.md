@@ -1472,7 +1472,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   that is ticked is refused, with the reason, since it would leave the
   vertex with neither flag set (§ 2); a person who wants the other side
   alone ticks it first. A command sets the whole edge's flags to those of
-  that vertex. The toggles are in Image Detail's toolbar.
+  that vertex. The toggles are on the vertex's row in
+  Annotation View.
 - **The 3D view** (decided: it shows the edge; built in step 9, and
   "[What step 9 took](#what-step-9-took)" says what it chose of what follows). Proposed, on the model of a
   measurement there, which "puts a mark, a ring with a dot at its centre, at
@@ -4384,7 +4385,7 @@ can carry the edges.
    the rows of [gui/interaction-rules.md](../gui/interaction-rules.md) that name
    a vertex of the focused edge item; the code is
    [`image_detail/edges.rs`](../../crates/sfm-explorer/src/image_detail/edges.rs),
-   [`image_detail/edge_sides.rs`](../../crates/sfm-explorer/src/image_detail/edge_sides.rs)
+   [`annotation_view/edge/sides.rs`](../../crates/sfm-explorer/src/annotation_view/edge/sides.rs)
    and
    [`bench/annotation/selected_vertex.rs`](../../crates/sfm-explorer/src/bench/annotation/selected_vertex.rs).
    Every gesture makes a step part 3 of step 4 built, and adds none.
@@ -4418,8 +4419,12 @@ can carry the edges.
    - *The one flag that is set.* Its toggle is greyed, rather than taking a
      click that is refused, with a hover text of its own that says to tick the
      other side first.
-   - *The whole edge's flags.* A button beside the toggles, *Sides to All
-     Vertices*, rather than a menu entry.
+   - *Where the side controls are.* On each vertex's row in Annotation View, decided
+     by the maintainer on 2026-12-31, since a person uses that panel beside Image
+     Detail or the 3D view. They were in Image Detail's toolbar at first, for the
+     selected vertex.
+   - *The whole edge's flags.* *Sides to All Vertices*, in the right-click menu of a
+     vertex's row, so that the row says whose flags are copied.
    - *The removal's entry.* *Remove Vertex N*, with the vertex's index, in a group
      of its own before *Save Patch...*.
    - *Over MCP.* `get_scene` reports the selected vertex as `vertex`, and since panel
@@ -4441,8 +4446,8 @@ can carry the edges.
 
    - *The start.* The menu's pixel is marked, and a drag begun within 9 points of
      the mark places the first vertex at it, while one begun elsewhere places it
-     there. The entry unfocuses the focused item, raises no panel and puts
-     nothing on the bench: the first vertex does.
+     there. The entry unfocuses the focused item, raises Annotation View beside
+     Image Detail and puts nothing on the bench: the first vertex does.
    - *What a press takes while adding.* Every unmodified left press on the
      photograph adds a vertex, also over a mark, a tip, a sign or a line, as the
      eraser brush takes every such press in the 3D view. To adjust a vertex in
@@ -4459,11 +4464,12 @@ can carry the edges.
    - *The ticks before there is a tangent.* Drawn as for an edge that runs up the
      panel, so the left tick is on the left.
    - *The side toggles.* They are of the next vertex, with the label *Next
-     vertex:*, and what they show carries to the vertices after it. *Sides to All
-     Vertices* gives the shown flags to the vertices the edge has.
+     vertex:*, and what they show carries to the vertices after it.
    - *The added vertex is not selected.* The selected vertex stays as it was.
-   - *The checkbox is always there*, greyed with the reason where no edge is
-     being edited.
+   - *The checkbox is in Annotation View*, with the edge item focused or with no
+     annotation selected, where it starts a new edge. It and the next vertex's side
+     toggles moved there with the side controls, which the maintainer asked for;
+     whether these two belong there too is open for the maintainer.
    - *What turns it off* beside Escape and its own click: another focused item or
      none, the item leaving the bench, closing Image Detail and, for an edge with
      no vertex yet, another selected reconstruction. It stays on while another
