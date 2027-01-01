@@ -18,7 +18,7 @@ Each format crate has one constant for the version its writer writes:
 
 | Format | Constant | Current version | Oldest version read |
 |--------|----------|-----------------|---------------------|
-| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 22 | 16 |
+| `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 23 | 16 |
 | `.matches` | [`MATCHES_FORMAT_VERSION`](../../crates/sfmtool-matches-format/src/types.rs) | 10 | 10 |
 | `.sift` | [`SIFT_FORMAT_VERSION`](../../crates/sfmtool-sift-format/src/types.rs) | 2 | 2 |
 | `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 3 | 2 |
@@ -73,7 +73,9 @@ reader which rules an older file follows. The cases met so far:
   `held_out_record_variance_ratio_chromatic`
   and `view_direction_term` keys of the colour model's calibration record and
   the section's two view-direction entries with their
-  `point_view_direction_status_names` legend, and `.sift` version 2 requires
+  `point_view_direction_status_names` legend, `.sfmr` version 23 requires
+  `points3d/patch_parent_point_indexes` in a file with the patch frame, and
+  `.sift` version 2 requires
   `image_to_gray` and the same two readings. The version tells a reader
   whether a file must have them.
 - **A new optional entry.** In this project a new optional entry also changes
@@ -149,6 +151,9 @@ do not hold
 and as version 22 did, since a checked-in file stores distances under the
 names version 22 changed
 ([§ Version 21 → Version 22](sfmr-file-format.md#version-21--version-22)).
+It may also take a new version where changing in place would be allowed, so that
+the files development builds wrote still read, as `.sfmr` version 23 did
+([§ Version 22 → Version 23](sfmr-file-format.md#version-22--version-23)).
 
 ## What a version change consists of
 

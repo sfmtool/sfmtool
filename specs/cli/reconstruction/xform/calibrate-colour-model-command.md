@@ -311,7 +311,7 @@ no output.
 runs on a copy of the seoul_bull ground truth and its photographs under a
 temporary directory, with one joint calibration shared by the module. It
 checks the option's key and its usage errors; that the calibrated file is
-version 22 with every image calibrated and a colour test stored at the
+version 23 with every image calibrated and a colour test stored at the
 defaults of clearing inconsistent colour, and verifies, and that the summary's
 counts, leftover in stops and in stored levels, covered radius and response
 lines are the file's; that an image whose

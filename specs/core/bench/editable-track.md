@@ -3758,6 +3758,12 @@ is drawn from it.
   `Chain` of the write and a `Removed` of what it absorbed, which is what
   `absorbed()` reads back.
 
+The children of the patches the write replaces or absorbs become children of
+the written point's patch, whose parent is the replaced point's where that is
+no absorbed point and not inside one
+([../reconstruction/patch-parents.md](../reconstruction/patch-parents.md)). With
+no origin that resolves, the written patch has no parent.
+
 An origin whose point the value no longer holds names nothing, and the commit
 creates rather than refusing: the person is looking at a track whose point was
 deleted under it.
