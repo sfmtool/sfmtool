@@ -195,6 +195,15 @@ def _patch_surface_row(resolution: int | None) -> tuple[str, str]:
     )
 
 
+def _patch_parent_rows(parents: np.ndarray | None) -> list[tuple[str, str]]:
+    """The row that says how many patches have a parent, from the
+    `patch_parent_point_indexes` column; no row where none has."""
+    if parents is None:
+        return []
+    count = int(np.count_nonzero(parents != np.iinfo(np.uint32).max))
+    return [("Patches with a parent", f"{count:,}")] if count else []
+
+
 def _absolute_path_text(workspace_info: dict) -> str:
     """A recorded absolute workspace path, or what an empty one means."""
     absolute = workspace_info.get("absolute_path", "unknown")
@@ -258,6 +267,7 @@ def print_sfmr_summary(path: Path, verbose: bool = False) -> None:
     rows.extend(_heavy_column_rows(*_sfmr_heavy_columns(path)))
     rows.append(_patch_surface_row(_sfmr_patch_surface_resolution(path)))
     data = read_sfmr(str(path))
+    rows.extend(_patch_parent_rows(data["patch_parent_point_indexes"]))
     rows.append(("Image readings", _sfmr_readings_text(data)))
     if meta.get("rig_count"):
         rows.append(
@@ -703,8 +713,11 @@ def print_reconstruction_summary(
         recon.thumbnails_y_x_rgb is not None, recon.patch_bitmap_resolution
     ):
         click.echo(f"  {label}: {value}")
-    label, value = _patch_surface_row(recon.patch_surface_resolution)
-    click.echo(f"  {label}: {value}")
+    for label, value in [
+        _patch_surface_row(recon.patch_surface_resolution),
+        *_patch_parent_rows(recon.patch_parent_point_indexes),
+    ]:
+        click.echo(f"  {label}: {value}")
 
     # Image path summarization (optional dependency)
     try:
