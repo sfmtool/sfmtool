@@ -289,8 +289,12 @@ open when its image table needs more than that at 32 bytes an image and its name
 The ranges therefore take at most a quarter of `max_metadata_bytes`. Keeping the IDs
 themselves would take 4 bytes a feature. Threads that call while the ranges are
 being read wait for the one that reads them, which runs no rayon job and waits
-for none, and no caller holds a cache pin. If that thread is cancelled or meets a
-damaged block, nothing is kept and the next one reads the blocks.
+for none, and no caller holds a cache pin. A caller that is cancelled while it
+waits stops once the wait is over. If the reading thread is cancelled or meets a
+damaged block, nothing is kept and the next one reads the blocks. Until the ranges
+are kept, a damaged origin block therefore fails the search of every image,
+whichever image's features it holds. After that a search reads, and can fail on,
+the blocks of its own image's range only.
 
 Origin and geometry blocks are cached on demand under the same byte budget as tree chunks;
 only blocks covering requested result IDs are read. The image table (names and
