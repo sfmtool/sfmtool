@@ -5,10 +5,9 @@
 Amends [formats/sfmr-file-format.md](../formats/sfmr-file-format.md) §
 "Points3D". A reconstruction's patches differ in size, and a small patch can
 be a part of the surface that a larger patch covers. The file has no way to
-say so. This draft adds one column, in every file that has patches, that gives each
-patch the index of
-its parent, the larger patch whose surface it is a part of, or
-`0xFFFFFFFF` where it has none.
+say so. This draft adds one column, in every file that has patches, that gives
+each patch the index of its parent, the larger patch whose surface it is a part
+of, or `0xFFFFFFFF` where it has none.
 
 Related: [two-tier-patch-density.md](two-tier-patch-density.md) samples one
 patch at two densities over the same extent. A parent and its child are two
