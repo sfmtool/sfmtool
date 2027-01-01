@@ -278,7 +278,10 @@ The default output is a compact label/value block. The fields per type:
   `sfm xform --to-patch-surfaces` converts a reconstruction into
   ([xform-command.md](xform/xform-command.md#--to-patch-surfaces)). All three
   are read off the archive's entry names, which pin them, so nothing is
-  decompressed. An `Image readings` line gives the
+  decompressed. Where any patch has a
+  [parent](../../formats/sfmr-file-format.md#points3dpatch_parent_point_indexesnuint32zst-version-23-with-the-patch-frame),
+  a `Patches with a parent: 1,234` line gives how many have; a file with no
+  link has no such line. An `Image readings` line gives the
   smallest, median and largest image sharpness and the conversion they were
   measured through (see [Image readings](#image-readings)). A file that
   stores [edges](../../formats/sfmr-file-format.md#edges-annotationsedge)
@@ -338,7 +341,8 @@ The default output is a compact label/value block. The fields per type:
   error and the observation statistics are over every point.
   The 3D point count carries the same `(N at infinity)` annotation as the
   default summary when any points at infinity are present, and the
-  `Thumbnails`, `Patch bitmaps` and `Patch surfaces` lines appear under the reconstruction
+  `Thumbnails`, `Patch bitmaps`, `Patch surfaces` and, where any patch has
+  one, `Patches with a parent` lines appear under the reconstruction
   summary, which also gives the mean observations per point and then, for a
   reconstruction that stores edges, the default summary's `Edges` line. Its
   `Image paths:` block groups the image names into numbered sequences, such
@@ -542,6 +546,9 @@ sfm inspect --strips sfmr/solve_001.sfmr 0-9 pt3d_220747a8_96414 -o strips.png
   the point-or-bearing counts, the position range and nearest-neighbor
   distances with points at infinity and with too few finite points, and the
   argument errors.
+- [`tests/rust_bindings/reconstruction/test_patch_parents_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_patch_parents_rust_bindings.py)
+  — the `Patches with a parent` line in both summaries of a file with links,
+  and its absence in those of a file with none.
 - [`tests/test_cli_inspect_strips.py`](../../../tests/test_cli_inspect_strips.py)
   — point-spec parsing, the `--strips` montage, the rejection of the strips
   options without `--strips`, the obliquity marker geometry, and on a

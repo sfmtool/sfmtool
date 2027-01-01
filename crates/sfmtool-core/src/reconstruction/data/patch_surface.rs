@@ -419,8 +419,9 @@ impl PointSet {
     /// observations, and each patch kept, resampled or left unmeasured by
     /// [`carry_patch_surface_rows`]. The points' view-direction terms, which
     /// are stated in the same frames, go with them by the same `point_rows`
-    /// and `edit` ([`Self::carry_view_direction_terms`]), whether or not
-    /// `old` holds a surface.
+    /// and `edit` ([`Self::carry_view_direction_terms`]), and so do the
+    /// patches' parents by the same `point_rows`
+    /// ([`Self::carry_patch_parents`]), whether or not `old` holds a surface.
     ///
     /// `point_rows[q]` is the point of `old` that new point `q` is, `None` for
     /// a point the edit cannot trace to one, and `observation_rows[k]` the
@@ -451,6 +452,7 @@ impl PointSet {
         progress: &Progress<'_>,
     ) -> Result<(), Cancelled> {
         self.carry_view_direction_terms(old, point_rows, edit);
+        self.carry_patch_parents(old, point_rows);
         self.patch_surface = None;
         let Some(old_surface) = old.patch_surface.as_ref() else {
             return Ok(());

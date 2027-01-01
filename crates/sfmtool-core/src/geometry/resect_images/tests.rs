@@ -314,6 +314,7 @@ fn build_points(
             point_constraints: None,
             observation_confidence: None,
             observation_readings: None,
+            patch_parent_point_indexes: None,
             reference_observations: None,
             display_only_references: None,
             patch_surface: None,

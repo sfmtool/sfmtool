@@ -2728,6 +2728,40 @@ fn a_commit_deletes_the_points_the_kept_observations_were_pulled_from() {
     );
 }
 
+/// A commit that absorbs a point gives the patches inside that point's patch to
+/// the one it writes, which keeps the origin's parent; a commit whose origin is
+/// gone writes a patch with no parent.
+#[test]
+fn a_commit_moves_the_patch_parents_of_the_points_it_writes_and_absorbs() {
+    let scene = Scene::new();
+    let edited = edited_with_columns(&scene, WORLD);
+    let record = edited.point(0).expect("a live point").to_record();
+    let mut edited = edited;
+    for _ in 0..3 {
+        edited.add_point(record.clone()).expect("a live record");
+    }
+    // 1 is the parent of 0, and 2 of 3.
+    let none = sfmtool_sfmr_format::NO_PATCH_PARENT;
+    let mut base = edited.materialize().0;
+    base.point_set.patch_parent_point_indexes = Some(vec![1, none, none, 2]);
+    let edited = EditedReconstruction::new(Arc::new(base));
+    let parents = |edited: &EditedReconstruction| {
+        let set = edited.materialize().0.point_set;
+        set.patch_parent_point_indexes.expect("a patch frame")
+    };
+    let (bench, label) = bench_with_point(&edited, 0);
+    let mut track = track_of(&bench, &label);
+    track.observations[1].provenance = Provenance::Point { point: 2 };
+    let (next, report) = commit(&edited, &track).expect("two observations in");
+    assert_eq!(report.absorbed(), [2]);
+    assert_eq!(parents(&next), [1, none, 0]);
+
+    let mut deleted = edited.clone();
+    deleted.delete_point(0).expect("a live point");
+    let (next, _) = commit(&deleted, &track).expect("two observations in");
+    assert_eq!(parents(&next), [none, 2, none]);
+}
+
 #[test]
 fn an_out_observation_pulled_from_a_point_leaves_that_point_alone() {
     let scene = Scene::new();

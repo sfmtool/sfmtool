@@ -136,8 +136,8 @@ The merged file has none of these optional columns, whatever the inputs hold,
 since an input's columns are for that input's points and tracks:
 
 - the patch frames, and with them the patch bitmaps, the reference
-  observations and the patch surface: a merged point is at the mean position of
-  its points, and the merge renders nothing;
+  observations, the patches' parents and the patch surface: a merged point is at
+  the mean position of its points, and the merge renders nothing;
 - the point constraints: every merged point is free;
 - `observation_confidence`, which scores an observation against its point's
   stored bitmap.

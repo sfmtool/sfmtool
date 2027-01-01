@@ -958,7 +958,7 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
             |m| {
                 m["model"]["stages"].as_array_mut().unwrap().pop();
             },
-            "colour_model/metadata.json's model is not the model format version 22 defines",
+            "colour_model/metadata.json's model is not the model format version 23 defines",
         ),
         (
             |m| m["model"]["stages"][3]["definition"] = "log2_response = b*q^3".into(),
@@ -1259,7 +1259,7 @@ const NOT_MEASURED_BEFORE_21: [&str; 4] = [
 /// without `colour_test`, `view_direction_term` and the keys of
 /// [`NOT_MEASURED_BEFORE_21`], and no view-direction entries or legend.
 pub(super) fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
-    entries
+    super::without_patch_parents(entries)
         .into_iter()
         .filter(|(name, _)| !name.starts_with("colour_model/point_view_direction_"))
         .map(|(name, raw)| {

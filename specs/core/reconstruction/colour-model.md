@@ -1148,7 +1148,7 @@ value of such a file changes meaning, since its records were fitted through
 the sRGB decode, which the identity response is. A version 20 file stores
 no colour test, and loads with none. `load` reads the model from
 the file's `colour_model/` section and `save` writes it there, bit for bit,
-at version 22; the model is part of `content_xxh128`
+at version 23; the model is part of `content_xxh128`
 ([formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#11-colour-model-version-19)).
 `StoredColourModel::is_identity` is true where no image is calibrated, no
 camera has a vignetting curve or a covered radius, and every camera's

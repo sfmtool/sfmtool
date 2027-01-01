@@ -219,7 +219,14 @@ impl From<EditError> for CommitError {
 /// observation whose provenance names a point other than the origin means that
 /// point's sighting now belongs to this track, and a reconstruction should not
 /// hold two points for one surface, so that point is deleted. A candidate or an
-/// `out` observation pulled from a point leaves that point alone.
+/// `out` observation pulled from a point leaves that point alone. The patches
+/// whose parent was an absorbed point's patch then have this point's as their
+/// parent, and this point's patch keeps the origin's parent, or the nearest
+/// ancestor of it that is not absorbed and is not inside an absorbed patch
+/// ([`PointSet::patch_parent_point_indexes`]). With no origin that resolves it
+/// has no parent.
+///
+/// [`PointSet::patch_parent_point_indexes`]: crate::reconstruction::PointSet::patch_parent_point_indexes
 ///
 /// **A commit that would change nothing writes nothing.** Where the origin
 /// resolves, holds exactly the record this would write -- every column, exactly
@@ -311,10 +318,9 @@ pub fn commit(
         }
     };
 
-    for &point in &absorbed {
-        next.delete_point(point)
-            .expect("live above, and a point edit leaves other indexes alone");
-    }
+    // The patches inside an absorbed point's patch are then inside this one's.
+    next.join_points(point, &absorbed)
+        .expect("live above, and a point edit leaves other indexes alone");
 
     // The write first, then what it absorbed: the absorbed indexes are the ones
     // this value held before the write, and a point edit leaves indexes where

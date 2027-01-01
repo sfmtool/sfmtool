@@ -241,6 +241,7 @@ impl SfmrData {
             point_indexes: self.point_indexes.clone(),
             observation_counts: self.observation_counts.clone(),
             reference_observations: self.reference_observations.clone(),
+            patch_parent_point_indexes: self.patch_parent_point_indexes.clone(),
             depth_statistics: self.depth_statistics.clone(),
             observed_depth_histogram_counts: self.observed_depth_histogram_counts.clone(),
             annotations: self.annotations.clone(),

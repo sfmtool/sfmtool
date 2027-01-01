@@ -1034,7 +1034,14 @@ impl OptionalPresence {
 /// version; [`crate::read_sfmr`] accepts every version from
 /// [`SFMR_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
-pub const SFMR_FORMAT_VERSION: u32 = 22;
+pub const SFMR_FORMAT_VERSION: u32 = 23;
+
+/// First `.sfmr` format version that stores the parent of each patch,
+/// `points3d/patch_parent_point_indexes`: a file of this version or a later one
+/// holds the column exactly where it has the patch frame. A file of an older
+/// version holds none and, with the frame, reads with no patch having a
+/// parent.
+pub const PATCH_PARENTS_FORMAT_VERSION: u32 = 23;
 
 /// First `.sfmr` format version that stores distances as a kind of annotation:
 /// under `annotations/distance/`, counted by `annotation_distance_count` and
@@ -1526,6 +1533,17 @@ pub struct SfmrData {
     pub patch_u_halfvec_xyz: Option<Array2<f32>>,
     /// `(P, 3)` in-plane half-extent vector `v`. `None` when no patch frame.
     pub patch_v_halfvec_xyz: Option<Array2<f32>>,
+    /// `(P,)` per point, the index of the point whose patch is the **parent** of
+    /// this point's patch: the larger patch whose surface this one is a part
+    /// of. [`crate::NO_PATCH_PARENT`] where the patch has no parent, and where
+    /// the point has no patch. The links form a forest
+    /// ([`crate::validate_patch_parents`]).
+    ///
+    /// On disk this is `points3d/patch_parent_point_indexes` (version 23+). It is
+    /// `Some` exactly when the patch frame is present: required in a file with
+    /// `has_uv_frames`, absent otherwise. A file with the frame older than
+    /// [`PATCH_PARENTS_FORMAT_VERSION`] reads with no patch having a parent.
+    pub patch_parent_point_indexes: Option<Array1<u32>>,
     /// `(P, R, R, 4)` RGBA patch textures, one `R×R` bitmap per point, stored
     /// like image thumbnails. The alpha channel holds a per-pixel confidence.
     /// `None` when no patch bitmaps.

@@ -394,6 +394,7 @@ impl SfmrReconstruction {
                 max_track_feature_index: self.point_set.max_track_feature_index.clone(),
                 // Settled below.
                 patch_surface: None,
+                patch_parent_point_indexes: None,
                 view_direction_terms: None,
             },
         };
@@ -881,6 +882,7 @@ impl SfmrReconstruction {
                 image_feature_to_point: new_image_feature_to_point,
                 max_track_feature_index: new_max_track_feature_index,
                 patch_surface: None,
+                patch_parent_point_indexes: None,
                 view_direction_terms: None,
             },
         };
@@ -1073,6 +1075,7 @@ impl SfmrReconstruction {
                 image_feature_to_point: new_image_feature_to_point,
                 max_track_feature_index: new_max_track_feature_index,
                 patch_surface: None,
+                patch_parent_point_indexes: None,
                 view_direction_terms: None,
             },
         };

@@ -12,9 +12,9 @@ use sfmtool_archive_io::format_hash;
 
 use super::problem_in;
 use super::{
-    archive_names, decompressed_entries, make_test_data, read_points3d_metadata, relabel_version,
-    rewrite_as_version_before_patch_surface, rewrite_entries, rewrite_points3d_metadata,
-    rewrite_renaming, section_digest, write_restamped,
+    archive_names, decompressed_entries, make_test_data, no_patch_parents, read_points3d_metadata,
+    relabel_version, rewrite_as_version_before_patch_surface, rewrite_entries,
+    rewrite_points3d_metadata, rewrite_renaming, section_digest, write_restamped,
 };
 use crate::*;
 
@@ -159,6 +159,7 @@ const R: usize = 4;
 /// included, so a row that moved would show it.
 pub(super) fn surfaced_test_data() -> SfmrData {
     let mut data = make_test_data();
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
     data.patch_v_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.0, 0.1, 0.0][c]));
     data.patch_bitmaps_y_x_rgba = Some(Array4::from_shape_fn((5, R, R, 4), |(p, y, x, c)| {
@@ -406,13 +407,13 @@ fn the_entries_take_their_hash_slots() {
         neighbours("points3d/patch_height_codes_y_x.5.4.4.int8.zst"),
         (
             "points3d/patch_bitmaps_y_x_rgba.5.4.4.4.uint8.zst",
-            "points3d/patch_surface_status.5.uint8.zst"
+            "points3d/patch_parent_point_indexes.5.uint32.zst"
         )
     );
     assert_eq!(
         neighbours("points3d/patch_surface_status.5.uint8.zst"),
         (
-            "points3d/patch_height_codes_y_x.5.4.4.int8.zst",
+            "points3d/patch_parent_point_indexes.5.uint32.zst",
             "points3d/patch_u_halfvec_xyz.5.3.float32.zst"
         )
     );
@@ -604,6 +605,7 @@ fn the_writer_refuses_what_the_format_refuses() {
 
     // The patch surface requires the patch frame.
     let mut data = surfaced_test_data();
+    data.patch_parent_point_indexes = None;
     data.patch_u_halfvec_xyz = None;
     data.patch_v_halfvec_xyz = None;
     data.patch_bitmaps_y_x_rgba = None;

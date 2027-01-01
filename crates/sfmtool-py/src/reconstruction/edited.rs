@@ -605,6 +605,11 @@ impl PyEditedReconstruction {
     /// unmeasured with the default rows, and ``patch_surface_status=1`` is
     /// accepted where the rule keeps or resamples the point's measured rows
     /// and raises ``ValueError`` where the rule would leave it unmeasured.
+    ///
+    /// A record does not state the parent of its patch. The patch has the
+    /// parent the replaced point's had, and the patches inside that one have it
+    /// as their parent; where the record has no patch they go to the nearest
+    /// ancestor that has one.
     fn replace_point(&mut self, index: u32, record: &Bound<'_, PyDict>) -> PyResult<u32> {
         let record = record_from_dict(record)?;
         self.inner.replace_point(index, record).map_err(value_err)
@@ -614,7 +619,7 @@ impl PyEditedReconstruction {
     /// record's observations are stored in image order, as in
     /// ``replace_point``. A record that states no ``patch_height_codes_y_x`` gives
     /// an unmeasured patch, and one that states ``patch_surface_status=1``
-    /// without it raises ``ValueError``.
+    /// without it raises ``ValueError``. The patch has no parent.
     fn add_point(&mut self, record: &Bound<'_, PyDict>) -> PyResult<u32> {
         let record = record_from_dict(record)?;
         self.inner.add_point(record).map_err(value_err)

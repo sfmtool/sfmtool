@@ -26,7 +26,9 @@ use crate::image_readings::{f32_values, image_readings_presence_error};
 use crate::observation_readings::{observation_reading_options, observation_readings_flagged};
 use crate::read::{annotation_entry_errors, annotation_hash_key_errors, AnnotationSection};
 use crate::types::*;
-use sfmtool_archive_io::{format_hash, raw_to_f64, raw_to_u32, read_zst_entry, with_archive};
+use sfmtool_archive_io::{
+    format_hash, raw_to_f32, raw_to_f64, raw_to_u32, read_zst_entry, with_archive,
+};
 
 /// Verify integrity of a `.sfmr` file using content hashes.
 ///
@@ -848,6 +850,10 @@ fn verify_points3d_section<R: Read + Seek>(
         .file_names()
         .map(|n| n.map(|n| n.into_owned()))
         .collect::<Result<_, _>>()?;
+    errors.extend(crate::patch_parents::parents_before_their_version(
+        metadata.version,
+        names.iter().map(String::as_str),
+    ));
     let surface_entries_error = crate::patch_surface::patch_surface_entries_error(
         surface_keys,
         metadata.version,
@@ -932,20 +938,42 @@ fn verify_points3d_section<R: Read + Seek>(
         }
     }
     // Optional patch frame, in lexicographic order: bitmaps, the patch
-    // surface's heights and status, u, v.
+    // surface's heights, the patches' parents, the surface's status, u, v.
     if has_uv_frames && has_patch_bitmaps {
         points3d_hasher.update(&read_zst_entry(
             archive,
             &entries::points3d_patch_bitmaps_y_x_rgba(point_count, patch_bitmap_r),
         )?);
     }
-    let surface = match surface_resolution {
+    let heights_raw = match surface_resolution {
         Some(r) => {
             let raw = read_zst_entry(
                 archive,
                 &entries::points3d_patch_height_codes_y_x(point_count, r),
             )?;
             points3d_hasher.update(&raw);
+            Some((r, raw))
+        }
+        None => None,
+    };
+    // points3d/patch_parent_point_indexes (present exactly with the patch
+    // frame, from its version on). A version or a file without the frame that
+    // holds it is reported from the entry names.
+    let parents_raw = if has_uv_frames && metadata.version >= PATCH_PARENTS_FORMAT_VERSION {
+        let name = entries::points3d_patch_parent_point_indexes(point_count);
+        if archive.index_for_name(&name).is_some() {
+            let raw = read_zst_entry(archive, &name)?;
+            points3d_hasher.update(&raw);
+            Some(raw)
+        } else {
+            errors.push(crate::patch_parents::missing_parents_entry(&name));
+            None
+        }
+    } else {
+        None
+    };
+    let surface = match heights_raw {
+        Some((r, raw)) => {
             let status = read_zst_entry(
                 archive,
                 &entries::points3d_patch_surface_status(point_count),
@@ -1100,6 +1128,22 @@ fn verify_points3d_section<R: Read + Seek>(
                 "positions_xyzw byte length {} != point_count {point_count} * 32",
                 positions_raw.len()
             ));
+        }
+    }
+
+    // === Validate the patches' parents ===
+    if let (Some(parents), Some((u, _))) = (&parents_raw, &frame_raw) {
+        let u = raw_to_f32(u);
+        if parents.len() != point_count * 4 {
+            errors.push(format!(
+                "points3d/patch_parent_point_indexes holds {} bytes, expected {}",
+                parents.len(),
+                point_count * 4
+            ));
+        } else if u.len() == point_count * 3 {
+            if let Err(e) = crate::validate_patch_parents(&raw_to_u32(parents), &u) {
+                errors.push(e);
+            }
         }
     }
 

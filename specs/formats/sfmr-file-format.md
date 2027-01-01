@@ -25,14 +25,15 @@ system: `.sfmr` data is stored in the canonical right-handed, Z-up world /
 ## Format versions
 
 `metadata.version` records the format version. The current version, which a
-conforming writer writes, is `22`, and the oldest version a reader reads is
-`16`: every entry and key below is that of version 22, with entries added in
+conforming writer writes, is `23`, and the oldest version a reader reads is
+`16`: every entry and key below is that of version 23, with entries added in
 version 17 tagged `(Optional, version 17+)`, those added in version 18
 tagged `(Optional, version 18+)`, the section added in version 19 tagged
 `(version 19+)`, the entries and keys added to it in version 20 tagged
 `(version 20+)`, the entries and keys added to it in version 21 tagged
-`(version 21+)` and the optional entries added in version 21 tagged
-`(Optional, version 21+)`. The distances, which version 17 added, have other
+`(version 21+)`, the optional entries added in version 21 tagged
+`(Optional, version 21+)` and the entry added in version 23 tagged
+`(version 23+, with the patch frame)`. The distances, which version 17 added, have other
 names in versions 17 to 21, given in
 [Version 21 → Version 22](#version-21--version-22). A reader refuses a file of any other version:
 
@@ -55,7 +56,7 @@ names in versions 17 to 21, given in
 - **Version 0**, which no version of the format has used, and a version newer
   than the current one, whose layout it cannot know, as an unsupported
   version: `unsupported .sfmr format version V (this build reads versions 16
-  to 22)`.
+  to 23)`.
 
 A writer always writes the current version, whatever optional columns a
 file carries.
@@ -415,7 +416,7 @@ followed by a write rewrites it at version 22 in the new layout, with a new
 `content_xxh128`, as for every version change.
 
 No version holds any part of the other layout. A reader and a verifier refuse
-a version 22 file that carries `distance_measurement_count`,
+a file of version 22 or later that carries `distance_measurement_count`,
 `measurements_xxh128` or any entry under `measurements/`, and a file of
 version 16 to 21 that carries `annotation_distance_count` or any entry under
 `annotations/distance/`, since no writer of those versions wrote them.
@@ -427,6 +428,32 @@ a hash that does not match. Version 21 is one that no release writes, but it
 could not change in place, since a file under `test-data/`,
 `seattle_backyard_ground_truth_v01.sfmr`, stores distances the former way
 ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
+
+### Version 22 → Version 23
+
+Version 23 records, for each patch, the larger patch whose surface it is a
+part of.
+
+| Entry | Version 22 | Version 23 |
+|-------|------------|------------|
+| `points3d/patch_parent_point_indexes` | Not defined | Present exactly when `has_uv_frames` is `true`: per point, one `uint32`, the index of the point whose patch is the parent of this point's patch, or `0xFFFFFFFF` ([the column](#points3dpatch_parent_point_indexesnuint32zst-version-23-with-the-patch-frame)) |
+
+Nothing else changes. A file without the patch frame differs from a version 22
+one only in the version its `metadata.json` states and in the hashes that
+cover it, `metadata_xxh128` and `content_xxh128`; with the frame,
+`points3d_xxh128` covers the column too.
+
+A file of version 16 to 22 reads with every row `0xFFFFFFFF` where it has the
+patch frame, and with no column where it has none. A read followed by a write
+rewrites it at version 23. A reader and a verifier refuse a version 23 file
+that has the patch frame and not the column, a file that has the column and no
+patch frame, and a file of an older version that has the column, since no
+writer of those versions wrote it.
+
+The version changed because the column is required with the patch frame, and
+the version is what tells a reader whether a file with a frame must have it.
+Version 22 is one that no release writes, but changing it in place would make
+a reader refuse the version 22 files that development builds have written.
 
 ## Coordinate System Conventions
 
@@ -675,6 +702,7 @@ reconstruction.sfmr (ZIP archive)
 │   ├── patch_v_halfvec_xyz.{N}.3.float32.zst          # (Optional) in-plane half-extent vector v
 │   ├── patch_bitmaps_y_x_rgba.{N}.{R}.{R}.4.uint8.zst # (Optional) R×R RGBA patch textures, alpha = confidence
 │   ├── patch_height_codes_y_x.{N}.{R}.{R}.int8.zst         # (Optional, version 18+, with the patch frame) per-texel height codes, −128 excluded
+│   ├── patch_parent_point_indexes.{N}.uint32.zst      # (version 23+, with the patch frame) point whose patch is the parent of this one's (0xFFFFFFFF for none)
 │   └── patch_surface_status.{N}.uint8.zst             # (Optional, version 18+, with the height codes) code into patch_surface_status_names
 ├── tracks/
 │   ├── blur_matched_bitmap_zncc_deficit.{M}.float16.zst  # (Optional, readings) 1 − the blur-matched ZNCC against the stored bitmap
@@ -742,7 +770,8 @@ are present exactly when a flag, the `feature_source` or another section says
 they are: an optional column with its `has_*` flag, the `sift_files` and
 `embedded_patches` entries with their mode, the `rigs/` columns with
 `rigs/metadata.json.zst`, a per-image adjustment column with a camera that
-lists it, `tracks/reference_observations` and the patch
+lists it, `tracks/reference_observations`,
+`points3d/patch_parent_point_indexes` and the patch
 frame with `has_uv_frames`, the patch surface's three entries with
 `has_patch_surface`. A section's hash covers only the entries its rules call
 for, so a file holding such an entry where its rule says the file holds none
@@ -991,7 +1020,7 @@ in the `content_xxh128` entry below.
 - `rigs_xxh128`: (Optional) The `rigs/` section hash. Present only when the `rigs/` section exists.
 - `frames_xxh128`: (Optional) The `frames/` section hash. Present only when the `frames/` section exists.
 - `images_xxh128`: The `images/` section hash. It does not cover the depth statistics and histogram files, which are the `derived/` section. The mode-dependent per-image hash files are included as present: `feature_tool_hashes` + `sift_content_hashes` for a `sift_files` file, or `image_file_hashes` for an `embedded_patches` file. The optional `thumbnails_y_x_rgb` participates only when present, in its lexicographic slot (after `sift_content_hashes`, before `translations_xyz`). The optional per-image intrinsic adjustment columns participate only when present, each in its lexicographic slot: `focal_adjustments` after `feature_tool_hashes` (in an `embedded_patches` file, after `camera_indexes`) and before `image_file_hashes` and `metadata.json`; `principal_point_adjustments_xy` after `names.json` and before `quaternions_wxyz`. The optional per-image radial B-spline correction and rolling-shutter rates participate the same way, `radial_bspline_adjustments` then `rolling_shutter_rates_xyz`, after `quaternions_wxyz` and before `sift_content_hashes` (in an `embedded_patches` file, before `thumbnails_y_x_rgb` and `translations_xyz`). The two image-reading columns (required) take their lexicographic slots: `gradient_structure_tensors_xx_yy_xy` after `focal_adjustments` (after `feature_tool_hashes` in a file without focal adjustments, after `camera_indexes` in an `embedded_patches` file without them) and before `image_file_hashes` and `metadata.json`; `sharpness` after `rolling_shutter_rates_xyz` (after `radial_bspline_adjustments` or `quaternions_wxyz` when those are absent) and before `sift_content_hashes` (in an `embedded_patches` file, before `thumbnails_y_x_rgb` and `translations_xyz`). The `images/metadata.json` bytes, which carry the `has_thumbnails` flag and the readings' `image_to_gray`, are always included, so two files that differ only in whether they carry thumbnails hash differently.
-- `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, and the patch surface's `patch_height_codes_y_x` and `patch_surface_status` (version 18+; in that order, after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`) — only when they are present.
+- `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, the patch surface's `patch_height_codes_y_x` and `patch_surface_status` (version 18+; in that order, after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`), and `patch_parent_point_indexes` (version 23+; after `patch_height_codes_y_x`, or where that would be, and before `patch_surface_status`) — only when they are present.
 - `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The patch surface's `patch_visibility_y_x_bits` (version 18+) participates when present, after `observation_counts` and before `plain_bitmap_zncc_deficit` (before `point_indexes` without the observation readings). The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
 - `annotations_xxh128`: (Optional, version 21+) The `annotations/` section hash, over the entries of every kind present in lexicographic path order: `annotations/distance/distances`, `annotations/distance/endpoints_xy`, `annotations/distance/image_indexes`, `annotations/distance/labels.json`, `annotations/distance/metadata.json` and `annotations/distance/units` for the distance kind, then `annotations/edge/image_indexes`, `annotations/edge/labels.json`, `annotations/edge/metadata.json`, `annotations/edge/vertex_counts`, `annotations/edge/vertex_sides_left_right`, `annotations/edge/vertex_tangents_xy` and `annotations/edge/vertices_xy` for the edge kind. Present if and only if the `annotations/` section exists, that is, if at least one kind is present. In a file of version 17 to 21 the distances have a hash of their own instead, `measurements_xxh128` ([Version 21 → Version 22](#version-21--version-22)). It is part of `content_xxh128`: an annotation is stated by the file's author and derived from nothing else in the file, so drawing an edge or adding a distance changes `content_xxh128` and with it the hash prefix of every [Point ID](#point-id-portable-3d-point-references) of the file.
 - `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, thirteen in a file of version 21 or later: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offset_standard_errors`, `image_channel_offsets_rgb`, `image_exposure_offset_standard_errors`, `image_exposure_offsets`, `image_status`, `metadata.json`, `point_view_direction_coefficients` and `point_view_direction_status`; in a version 20 file, the eleven of them that do not start `point_view_direction_`, and in a version 19 file, the eight of those that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
@@ -2339,7 +2368,9 @@ the flag:
   column onto that order. See
   [Per-point constraints](#per-point-constraints-optional).
 - `has_uv_frames`: Whether the optional per-point patch
-  frame (`patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`) is present. See
+  frame (`patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`) is present, and with
+  it, in a file of version 23 or later,
+  `patch_parent_point_indexes`. See
   [Per-point patch frame](#per-point-patch-frame-optional).
 - `has_patch_bitmaps`: Whether `patch_bitmaps_y_x_rgba` is present.
 - `patch_bitmap_resolution`: The `R` dimension of the square patch
@@ -2350,7 +2381,8 @@ the flag:
   entries, `points3d/patch_height_codes_y_x`, `points3d/patch_surface_status` and
   `tracks/patch_visibility_y_x_bits`, are present: one flag for the three,
   here, as `has_uv_frames` here decides whether
-  `tracks/reference_observations` is present. See
+  `patch_parent_point_indexes` and `tracks/reference_observations` are
+  present. See
   [Patch surface](#patch-surface-optional-version-18).
 - `patch_surface_resolution`: (version 18+) The patch surface's `R`, or `null`
   when `has_patch_surface` is `false`. It is a key of its own because a file
@@ -2675,10 +2707,6 @@ patch and its bitmap row); promotion and materialisation multiply the angular
 half-vectors by the new point's distance from the same centroid, yielding a
 fronto-parallel world surfel.
 
-The format does not record that one patch is a part of the surface another
-covers. A column that names each patch's parent is proposed in
-[sfmr-patch-parents-amendment.md](../drafts/sfmr-patch-parents-amendment.md).
-
 These arrays are **optional** (present only when
 `points3d/metadata.json`'s `has_uv_frames` is `true`) and **per 3D point**,
 parallel to the other `points3d/` arrays. A point with **no patch** stores
@@ -2842,6 +2870,72 @@ decide what a reader and a verifier look at: an optional entry whose flag is
   a later edit removed from the point, which keeps the bitmap (§ 9, "Keeping it
   true"); or a zero row. A writer that renders the bitmaps and finds no
   observation of a point that it can render writes a zero row and `-1`.
+
+##### `points3d/patch_parent_point_indexes.{N}.uint32.zst` (version 23+, with the patch frame)
+
+- **Shape**: `(N,)` where N = point_count
+- **Data type**: `uint32` (little-endian)
+- **Format**: The index into the `points3d/` arrays of the point whose patch
+  is the **parent** of this point's patch. `0xFFFFFFFF` marks a **top-level**
+  patch, which has no parent, and a point that has no patch.
+
+A patch belongs to one point and has that point's index, so a patch's index is
+a point index.
+
+Patches differ in size, and a small one can be a part of the surface that a
+larger one covers. A parent states that one thing: the child's patch is a part
+of the surface that the parent's patch covers. Two patches that only overlap in
+a photograph, one in front of the other, are not parent and child. Both are
+patches in full. Each has its own row in every `points3d/` array and its own
+observations in `tracks/`, and one image may observe both. The column fixes
+nothing: a consumer that re-estimates the reconstruction may move either.
+
+The links form a forest. A patch has at most one parent and any number of
+children, a child may be a parent in turn, and the depth is not limited. The
+children of a patch and the number of its ancestors are read from the column
+and are not stored.
+
+**Presence and validity.** The column is present exactly when
+`points3d/metadata.json` has `has_uv_frames: true`, and absent otherwise, as
+`tracks/reference_observations` is, so it needs no flag of its own. A file
+without a patch frame has no patches to link. In a file with patches and no
+links every row is `0xFFFFFFFF`. A valid column satisfies:
+
+- every row is `0xFFFFFFFF` or below `point_count`;
+- a point that has a parent has a patch (its `u` is non-zero), and so has the
+  parent;
+- following the parents from any point reaches a top-level patch. No patch is
+  its own ancestor.
+
+A reader and a writer both enforce these, and a verifier checks them off the
+archive bytes. All three refuse the column missing beside a patch frame, and
+present without one.
+
+That a parent is the larger of the two, that the child lies within its extent
+and near its surface, and that the two are both finite or both at infinity
+are **producer conventions, not format-enforced invariants**. They depend on
+positions and frames that a consumer may re-estimate, and a file does not
+become invalid because an estimate moved. Rows are in no order: a parent may
+come before or after its children.
+
+**What an edit does to them.** A consumer that reshapes a reconstruction and
+writes it back keeps the links true:
+
+- **Dropping or reordering points** rewrites every row to the new indexes. A
+  child whose parent is dropped takes the nearest ancestor that is kept, and
+  is top-level where there is none: a part of a part of a surface is a part of
+  that surface.
+- **Clearing a point's patch**, with the point kept, does the same to its
+  children and makes the point's own row `0xFFFFFFFF`.
+- **Joining two points into one** gives the children of both to the joined
+  point. Its parent is the nearest ancestor of the point whose patch it keeps
+  that is neither of the two points nor a descendant of either, or none.
+- **Dropping or reordering images**, and **a similarity transform**, leave the
+  column as it is, except where they drop points.
+- **Adding the patch frame** to a file without one adds the column, with every
+  patch top-level, and **dropping the patch frame** drops it.
+- **Rebuilding the point set from scratch**, where no mapping leads from the
+  old points to the new ones, carries no links, and every patch is top-level.
 
 #### Patch surface (Optional, version 18+)
 
@@ -5319,6 +5413,7 @@ frame is per point (not per observation), two views of the same point share
 - `image_indexes[j]` → index into `images` arrays
 - `feature_indexes[j]` (sift_files) → index into feature file for `images[image_indexes[j]]`; in `embedded_patches`, `keypoints_xy[j]` carries the 2D coordinate directly
 - `point_indexes[j]` → index into `points3d` arrays
+- `points3d/patch_parent_point_indexes[i]` → index into `points3d` arrays, the point whose patch is the parent of point `i`'s, or `0xFFFFFFFF` for none
 - `annotations/distance/image_indexes[i, k]` → index into `images` arrays (for endpoint `k ∈ {0, 1}` of distance `i`), or `0xFFFFFFFF` for an absent endpoint
 - `annotations/distance/units[i]` → index into `annotations/distance/metadata.json`'s `unit_names` legend
 - `annotations/edge/image_indexes[j]` → index into `images` arrays (for vertex `j` of the edges)
@@ -5403,6 +5498,12 @@ For the structure, a file fails verification when:
   constraint
   [`tracks/reference_observations`](#tracksreference_observationsnint32zst-with-the-patch-frame)
   states;
+- with `has_uv_frames` set in a file of version 23 or later,
+  `patch_parent_point_indexes` is missing, is not `point_count` rows of 4
+  bytes, or breaks one of the three rules
+  [its section](#points3dpatch_parent_point_indexesnuint32zst-version-23-with-the-patch-frame)
+  states: a row that is neither `0xFFFFFFFF` nor below `point_count`, a parent
+  or a child with no patch, or a patch that is its own ancestor;
 - `has_feature_indexes` in `tracks/metadata.json` disagrees with
   `feature_source`, an `embedded_patches` file sets `has_keypoints_xy` to
   `false`, or a `sift_files` file of version 17 or later does not set it to `true`;
@@ -5606,6 +5707,14 @@ describes. Other parts of this spec are implemented by:
   given together or all `None`, as stored. `SfmrReconstruction` holds them as
   `PointSet::patch_surface`, and `SfmrReconstruction.patch_height_codes_y_x`,
   `patch_visibility_y_x_bits` and `patch_surface_status` read them in Python.
+- The patch parents: the column is `SfmrData::patch_parent_point_indexes`, and
+  `validate_patch_parents` in
+  [`patch_parents.rs`](../../crates/sfmtool-sfmr-format/src/patch_parents.rs)
+  is the one check of its rows that read, write and verify call, and so does
+  the in-memory reconstruction. It marks the chain it follows from each point
+  and passes each point once, so its time is linear in the point count
+  whatever the depth, and it does not recurse. How an edit moves the links is
+  [core/reconstruction/patch-parents.md](../core/reconstruction/patch-parents.md).
 - The image readings: the columns are `ImageReadingColumns` and their rules
   `validate_image_readings`, which read, write and verify all call
   ([source](../../crates/sfmtool-sfmr-format/src/image_readings.rs)); the
@@ -6358,10 +6467,15 @@ appropriate units (e.g., "xyz: (1234.0, -567.0, 2891.0) mm" instead of bare numb
 ## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that
-reads versions 1 to 15; this build reads versions 16 to 22
+reads versions 1 to 15; this build reads versions 16 to 23
 ([Format versions](#format-versions)).
 
-- **Version 22**: the current version. Stores the distances as a kind of
+- **Version 23**: the current version. Adds
+  `points3d/patch_parent_point_indexes`, required with the patch frame and
+  absent without it: per point, the index of the point whose patch is the
+  parent of its patch, or `0xFFFFFFFF`. A file of version 16 to 22 with the
+  frame reads with every patch top-level.
+- **Version 22**: Stores the distances as a kind of
   annotation, beside the edges: the six entries of `measurements/distance/`
   move to `annotations/distance/`, unchanged but for the count key in their
   `metadata.json`; `distance_measurement_count` becomes

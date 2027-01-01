@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `.sfmr` versions this build reads: versions 16 to 22. A file of an older
+"""The `.sfmr` versions this build reads: versions 16 to 23. A file of an older
 version some release wrote is refused by every reader with one message,
 raised as `OSError`, naming sfmtool 0.4.1 as the last release that reads it,
 and a version above the current one is refused as unsupported. See
@@ -38,11 +38,14 @@ def _rewrite(src: Path, dst: Path, version: int, widen: bool) -> Path:
     and with `widen` each `float16` entry stored as the `float32` entry a
     version 15 writer stored (a score's deficit `w` as the score `1 - w`).
     For a version below 19 the `colour_model/` section and its hash key are
-    left out, since no file of such a version holds them."""
+    left out, and for one below 23 the patch parents, since no file of such a
+    version holds them."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
             if version < 19 and name.startswith("colour_model/"):
+                continue
+            if version < 23 and name.startswith("points3d/patch_parent_point_"):
                 continue
             if version < 19 and name == "content_hash.json.zst":
                 hashes = json.loads(zstd.decompress(data))
@@ -69,7 +72,7 @@ def _assert_the_dict_writes(data: dict, out: Path) -> None:
     write_sfmr(out, data)
     assert verify_sfmr(out) == (True, [])
     again = read_sfmr(out)
-    assert again["metadata"]["version"] == 22
+    assert again["metadata"]["version"] == 23
     assert again.keys() == data.keys()
     assert again["positions_xyzw"].tobytes() == data["positions_xyzw"].tobytes()
 
@@ -110,22 +113,22 @@ def test_a_version_15_file_is_refused_naming_the_last_release_that_reads_it(
 def test_a_version_above_the_current_one_is_refused_as_unsupported(tmp_path):
     """A version this build does not know yet is refused as unsupported,
     naming no release."""
-    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v23.sfmr", 23, widen=False)
+    path = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "v24.sfmr", 24, widen=False)
     for read in _READERS:
-        with pytest.raises(OSError, match="unsupported .sfmr format version 23"):
+        with pytest.raises(OSError, match="unsupported .sfmr format version 24"):
             read(path)
     ok, errors = verify_sfmr(path)
     assert not ok
     assert errors == [
-        "Invalid format: unsupported .sfmr format version 23 (this build reads "
-        "versions 16 to 22)"
+        "Invalid format: unsupported .sfmr format version 24 (this build reads "
+        "versions 16 to 23)"
     ]
 
 
 @pytest.mark.parametrize("version", [16, 17])
 def test_a_version_16_or_17_file_is_read(tmp_path, version):
     """A version 16 or 17 file (no patch surface, no colour model) is accepted
-    by every reader and rewritten at version 22 on save, without a patch
+    by every reader and rewritten at version 23 on save, without a patch
     surface and with the identity colour model."""
     shutil.copy(
         SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
@@ -144,9 +147,9 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert len(read_sfmr_content_hash(path)) == 32
     recon = SfmrReconstruction.load(path)
     assert recon.metadata()["version"] == version
-    out = tmp_path / "v22.sfmr"
+    out = tmp_path / "saved.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 22
+    assert read_sfmr_metadata(out)["version"] == 23
     saved = read_sfmr(out)
     assert saved["patch_height_codes_y_x"] is None
     assert saved["colour_model"]["calibration"] is None
@@ -283,6 +286,7 @@ def _as_version_19(src: Path, dst: Path) -> Path:
                 (
                     "colour_model/camera_response_",
                     "colour_model/point_view_direction_",
+                    "points3d/patch_parent_point_indexes.",
                 )
             ):
                 continue
@@ -313,7 +317,12 @@ def _as_version_20(src: Path, dst: Path) -> Path:
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
-            if name.startswith("colour_model/point_view_direction_"):
+            if name.startswith(
+                (
+                    "colour_model/point_view_direction_",
+                    "points3d/patch_parent_point_indexes.",
+                )
+            ):
                 continue
             if name == "metadata.json.zst":
                 metadata = json.loads(zstd.decompress(data))
@@ -333,7 +342,7 @@ def _as_version_20(src: Path, dst: Path) -> Path:
 def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
     """A version 20 file with a fitted model reads, through the dict and a
     reconstruction, with every value as stored and no colour test, and is
-    saved at version 22 with `colour_test` `None`."""
+    saved at version 23 with `colour_test` `None`."""
     from tests.test_colour_model_sfmr import calibrated_model
 
     shutil.copy(
@@ -365,9 +374,9 @@ def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
 
     recon = SfmrReconstruction.load(path)
     assert recon.colour_model["calibration"]["colour_test"] is None
-    out = tmp_path / "v22.sfmr"
+    out = tmp_path / "saved.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 22
+    assert read_sfmr_metadata(out)["version"] == 23
     assert verify_sfmr(out) == (True, [])
     assert read_sfmr(out)["colour_model"]["calibration"]["colour_test"] is None
 
@@ -376,7 +385,7 @@ def test_a_version_19_file_reads_with_the_identity_response(tmp_path):
     """A version 19 file with a fitted model reads, through the dict and a
     reconstruction, with every record as stored, every camera with the
     identity response and the leftover in stored levels `None`, and is
-    saved at version 22."""
+    saved at version 23."""
     from tests.test_colour_model_sfmr import calibrated_model
 
     shutil.copy(
@@ -407,9 +416,9 @@ def test_a_version_19_file_reads_with_the_identity_response(tmp_path):
 
     recon = SfmrReconstruction.load(path)
     assert recon.colour_model["camera_response_status"].tolist() == [0]
-    out = tmp_path / "v22.sfmr"
+    out = tmp_path / "saved.sfmr"
     recon.save(out)
-    assert read_sfmr_metadata(out)["version"] == 22
+    assert read_sfmr_metadata(out)["version"] == 23
     assert verify_sfmr(out) == (True, [])
     saved = read_sfmr(out)["colour_model"]
     assert saved["calibration"]["held_out_leftover_levels_rgb"] is None
@@ -523,7 +532,7 @@ def test_distances_stored_under_measurements_are_saved_under_annotations(tmp_pat
     result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)], input="y\n")
     assert result.exit_code == 0, result.output
     metadata = read_sfmr_metadata(path)
-    assert metadata["version"] == 22
+    assert metadata["version"] == 23
     assert metadata["annotation_distance_count"] == 3
     assert "distance_measurement_count" not in metadata
     assert _entry_names(path, "measurements/") == []

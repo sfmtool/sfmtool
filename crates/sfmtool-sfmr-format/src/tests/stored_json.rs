@@ -44,7 +44,9 @@ fn edit(entries: &mut BTreeMap<String, Vec<u8>>, name: &str, f: impl Fn(&str) ->
 
 /// `entries` of a file this build wrote, edited as text into what a writer
 /// of `version` wrote for the same value: the version in `metadata.json`,
-/// without the `colour_model/` section, which no version before 19 defines,
+/// without the patch parents, which no version before 23 holds, which is all
+/// version 22 differs by, and, for a version before 19, without the
+/// `colour_model/` section, which those versions do not define,
 /// the distances under `measurements/distance/` with their number named
 /// `distance_measurement_count`, and, for a file without a patch surface,
 /// without the two patch surface keys of `points3d/metadata.json`, which
@@ -54,8 +56,7 @@ fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
     if version == SFMR_FORMAT_VERSION {
         return;
     }
-    assert!(version < COLOUR_MODEL_FORMAT_VERSION, "version {version}");
-    entries.retain(|name, _| !name.starts_with("colour_model/"));
+    entries.retain(|name, _| !name.starts_with("points3d/patch_parent_point_indexes."));
     edit(entries, "metadata.json.zst", |text| {
         let current = format!("{{\"version\":{SFMR_FORMAT_VERSION},");
         replace_once(
@@ -65,6 +66,11 @@ fn as_written_at(entries: &mut BTreeMap<String, Vec<u8>>, version: u32) {
             "version",
         )
     });
+    if version == 22 {
+        return;
+    }
+    assert!(version < COLOUR_MODEL_FORMAT_VERSION, "version {version}");
+    entries.retain(|name, _| !name.starts_with("colour_model/"));
     if entries.contains_key("annotations/distance/metadata.json.zst") {
         for name in [
             "metadata.json.zst",
@@ -221,7 +227,7 @@ const UNGUARDED: &[&str] = &[
 const FIXED_VALUE_JSON: &[(&str, &str)] = &[
     (
         "metadata.json.zst",
-        r#"{"version":22,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
+        r#"{"version":23,"operation":"sfm_solve","tool":"colmap","tool_version":"3.10","tool_options":{"nested":{"alpha":null,"zeta":[{"a":2,"b":1}]}},"workspace":{"absolute_path":"/tmp/workspace","relative_path":"..","contents":{"feature_tool":"colmap","feature_type":"sift","feature_options":{"domain_size_pooling":false,"image_to_gray":{"formula":"G","quantize_bits":8},"peak_ratio":0.8},"feature_prefix_dir":""}},"image_count":3,"point_count":5,"infinity_point_count":0,"observation_count":8,"camera_count":1,"feature_source":"sift_files"}"#,
     ),
     (
         "cameras/metadata.json.zst",

@@ -11,7 +11,7 @@ use ndarray::{Array1, Array2};
 use super::colour_model::{
     as_version_20, calibrated_model, read_error, stored_metadata, with_metadata_edit,
 };
-use super::{decompressed_entries, make_test_data, write_restamped};
+use super::{decompressed_entries, make_test_data, no_patch_parents, write_restamped};
 use crate::*;
 
 const COEFFICIENTS: &str = "colour_model/point_view_direction_coefficients.5.3.float16.zst";
@@ -46,6 +46,7 @@ fn data_with_terms() -> SfmrData {
     let mut data = make_test_data();
     data.positions_xyzw[[3, 3]] = 0.0;
     let row = |p: usize, r: [f32; 3], c: usize| if p == 2 { 0.0 } else { r[c] };
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(p, c)| {
         row(p, [0.1, 0.0, 0.0], c)
     }));
@@ -250,6 +251,7 @@ fn the_writer_refuses_terms_the_format_does_not_allow() {
         ),
         (
             |d| {
+                d.patch_parent_point_indexes = None;
                 d.patch_u_halfvec_xyz = None;
                 d.patch_v_halfvec_xyz = None;
                 d.reference_observations = None;

@@ -18,7 +18,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use sfmtool_archive_io::row_major_elements;
 use sfmtool_sfmr_format::{
     resolve_workspace_dir, SfmrCamera, SfmrData, SfmrError, FEATURE_SOURCE_EMBEDDED_PATCHES,
-    NO_REFERENCE_OBSERVATION,
+    NO_PATCH_PARENT, NO_REFERENCE_OBSERVATION,
 };
 
 use crate::camera::intrinsics::IntrinsicAdjustment;
@@ -736,6 +736,10 @@ impl SfmrReconstruction {
                 reference_observations: data.reference_observations.map(|r| r.to_vec()).or_else(
                     || has_patch_frame.then(|| vec![NO_REFERENCE_OBSERVATION; point_count]),
                 ),
+                patch_parent_point_indexes: data
+                    .patch_parent_point_indexes
+                    .map(|p| p.to_vec())
+                    .or_else(|| has_patch_frame.then(|| vec![NO_PATCH_PARENT; point_count])),
                 display_only_references: None,
                 patch_surface: data.patch_surface.map(Arc::new),
                 // Set below, once the points and frames it is checked
@@ -1046,6 +1050,13 @@ impl SfmrReconstruction {
                         .unwrap_or_else(|| {
                             vec![NO_REFERENCE_OBSERVATION; self.point_set.points.len()]
                         }),
+                )
+            }),
+            // Likewise present exactly with the patch frame.
+            patch_parent_point_indexes: self.point_set.patch_u_halfvec_xyz.as_ref().map(|_| {
+                let parents = self.point_set.patch_parent_point_indexes.clone();
+                Array1::from_vec(
+                    parents.unwrap_or_else(|| vec![NO_PATCH_PARENT; self.point_set.points.len()]),
                 )
             }),
             depth_statistics: self.image_set.depth_statistics.clone(),

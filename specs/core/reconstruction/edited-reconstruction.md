@@ -71,6 +71,7 @@ pub struct PointSet {
     pub observation_confidence: Option<Vec<u8>>,
     pub observation_readings: Option<ObservationReadings>, // per observation, its render's readings
     pub reference_observations: Option<Vec<i32>>, // per point, within its track; -1 none
+    pub patch_parent_point_indexes: Option<Vec<u32>>, // per point, whose patch its patch is a part of
     pub display_only_references: Option<Vec<bool>>, // picks only the display render made
     pub patch_surface: Option<Arc<PatchSurfaceColumns>>, // heights per point, visibility bits per observation
     pub view_direction_terms: Option<Vec<Option<[f32; 3]>>>, // per point, its view-direction coefficients
@@ -608,6 +609,14 @@ those rows replaced when only patches changed. The patch surface's rows and
 statuses move with their points and observations, and are shared with the
 base outright when no row moves.
 
+The parents of the patches ([patch-parents.md](patch-parents.md)) are the one
+column whose values are themselves point indexes, so materialising rewrites
+them. A point edit does not look for the children of the point it deletes: the
+addition set and the base keep the indexes they were given, and the overlay
+keeps, beside the deleted points, which added point took the place of each one
+that was replaced or joined into another. Materialising resolves every link
+through those at once.
+
 ## The patch surface
 
 Where the base holds a patch surface ([patch-surface.md](patch-surface.md)),
@@ -1045,6 +1054,9 @@ that omits or invents one is a visible failure. What they pin:
 - Indexes are stable: an index that resolved before an edit and was neither
   deleted nor replaced resolves to the same record after it, and a deleted or
   replaced index resolves to nothing.
+- The patch parents of a materialisation are those the edits leave by the rule
+  of [patch-parents.md](patch-parents.md), over the edits that spec's § Testing
+  lists.
 - Materialisation is deterministic and idempotent, its row map is a bijection
   from the surviving indexes onto the materialised rows, a modified point lands
   back at the base index it replaced, and a version that changed no patch shares

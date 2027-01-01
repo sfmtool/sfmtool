@@ -373,7 +373,7 @@ fn neither_layout_is_accepted_in_a_version_of_the_other() {
     set("metadata.json.zst", "distance_measurement_count", 5.into());
     refused_by_every_reader(
         "the old count",
-        "version 22 .sfmr file must not carry distance_measurement_count (version 22 names it \
+        "version 23 .sfmr file must not carry distance_measurement_count (version 22 names it \
          annotation_distance_count)",
     );
     for entry in [
@@ -388,13 +388,13 @@ fn neither_layout_is_accepted_in_a_version_of_the_other() {
         );
         refused_by_every_reader(
             "an old entry",
-            "version 22 .sfmr file must not carry measurements/ entries (version 22 stores \
+            "version 23 .sfmr file must not carry measurements/ entries (version 22 stores \
              distances under annotations/distance/)",
         );
     }
     let zeros: serde_json::Value = "0".repeat(32).into();
     set("content_hash.json.zst", "measurements_xxh128", zeros);
-    let message = "version 22 .sfmr file must not carry measurements_xxh128 (from version 22 on, \
+    let message = "version 23 .sfmr file must not carry measurements_xxh128 (from version 22 on, \
                    annotations_xxh128 covers the distances)";
     assert_read_and_verify_refuse(&bad, "the old hash", message);
     let error = read_sfmr_content_hash(&bad).unwrap_err().to_string();
@@ -403,7 +403,7 @@ fn neither_layout_is_accepted_in_a_version_of_the_other() {
     // The whole old layout, relabelled as the current version.
     let old = tmp.path().join("old.sfmr");
     write_as_version(&old, &mut data_of_version(21), 21);
-    relabel_version(&old, &bad, 22);
+    relabel_version(&old, &bad, SFMR_FORMAT_VERSION.into());
     refused_by_every_reader(
         "the old layout",
         "must not carry distance_measurement_count",

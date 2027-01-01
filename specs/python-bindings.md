@@ -325,7 +325,8 @@ depends on how `sfmtool-core` stores the column:
   `None`.
 - **A view.** A column already stored as one contiguous block
   (`observation_counts`, `track_feature_indexes`, `keypoints_xy`,
-  `observation_confidence`, `normal_confidence`, `reference_observations`, the
+  `observation_confidence`, `normal_confidence`, `reference_observations`,
+  `patch_parent_point_indexes`, the
   three point-constraint columns, `patch_bitmaps`, the patch surface's
   `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
   `patch_surface_status`, and
@@ -460,6 +461,32 @@ input's observation with the same point index and image name, each matched
 once, or the default row; with the point count changed every patch is
 unmeasured; with the patch frames dropped (`patches=None`) the surface goes
 with them. A value without a surface gains none.
+
+### The patch parents
+
+`SfmrReconstruction.patch_parent_point_indexes` (`(N,)` `uint32`) holds, per
+point, the index of the point whose patch is the parent of its patch, or
+`0xFFFFFFFF` for none, and is `None` exactly where the reconstruction has no
+patch frames
+([formats/sfmr-file-format.md](formats/sfmr-file-format.md#points3dpatch_parent_point_indexesnuint32zst-version-23-with-the-patch-frame)).
+`clone_with_changes(patch_parent_point_indexes=...)` replaces the column. The
+rows are the result's own indexes, and one that breaks a rule of the format
+raises `ValueError`, as do an array for a result without patch frames and
+`None` for a result with them. When it is not passed, the links follow the
+points by the rule every edit follows
+([core/reconstruction/patch-parents.md](core/reconstruction/patch-parents.md)):
+with the point count unchanged each point is the input's point of the same
+index, with `source_point_indexes` each is the input's point it names, and with
+the count changed and no `source_point_indexes` no patch has a parent.
+A result that gains its patch frames has no links, and one that loses them has
+no column.
+
+`read_sfmr` returns the column under the same key, `None` for a file without
+the patch frame, and with every row `0xFFFFFFFF` for a file of an older version
+with it. `write_sfmr` writes `0xFFFFFFFF` in every row for a dict that has the
+patch frame and leaves the key out or `None`, as it writes `-1` for a missing
+`reference_observations`, and raises `ValueError` for a column without the
+frame.
 
 The record dicts of `EditedReconstruction` carry a point's height row as
 `patch_height_codes_y_x` (`(R, R)` `int8`), its status as `patch_surface_status`

@@ -243,7 +243,7 @@ def test_the_dict_round_trips_a_calibrated_model_bit_for_bit(calibrated):
     path, model = calibrated
     assert verify_sfmr(path) == (True, [])
     data = read_sfmr(path)
-    assert data["metadata"]["version"] == 22
+    assert data["metadata"]["version"] == 23
     assert_same_model(data["colour_model"], model)
     assert data["colour_model"]["calibration"]["held_out_leftover_levels_rgb"] == [
         5.5,
@@ -1102,8 +1102,8 @@ def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_the_current_version(
     tmp_path, name
 ):
     """A version 16 and a version 18 checked-in file, copied with their
-    workspace marker: `sfm ws upgrade` rewrites each at version 22 with the
-    identity model, and a calibrated version 22 file is left as it is."""
+    workspace marker: `sfm ws upgrade` rewrites each at version 23 with the
+    identity model, and a calibrated version 23 file is left as it is."""
     shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
     path = Path(shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name))
     before = read_sfmr(path)
@@ -1119,7 +1119,7 @@ def test_ws_upgrade_rewrites_a_copy_of_a_checked_in_file_at_the_current_version(
     result = CliRunner().invoke(main, ["ws", "upgrade", str(tmp_path)], input="y\n")
     assert result.exit_code == 0, result.output
     after = read_sfmr(path)
-    assert after["metadata"]["version"] == 22
+    assert after["metadata"]["version"] == 23
     assert verify_sfmr(path) == (True, [])
     assert_same_model(after["colour_model"], before["colour_model"])
     assert after["colour_model"]["calibration"] is None

@@ -21,6 +21,8 @@
 //!   column, filled from its `.sift` files.
 //! - [`select_rows`] — the value with some observation rows and points taken
 //!   out, every per-point and per-observation column kept in step.
+//! - [`patch_parents`] — the parent of each patch, and the one rule every edit
+//!   moves the links by.
 //! - [`patch_surface`] — the patch surface a point set holds, and the one rule
 //!   every edit carries each patch's rows and status by.
 //!
@@ -53,6 +55,7 @@ mod conversion;
 mod demo;
 mod demo_scene;
 mod image_set;
+mod patch_parents;
 mod patch_surface;
 mod point_set;
 mod readings;
@@ -73,6 +76,7 @@ pub(crate) mod test_support {
     pub(crate) use super::patch_surface::test_support::*;
     pub(crate) use super::view_direction_terms::test_support::*;
 }
+pub(crate) use patch_parents::{has_links, nearest_landings};
 pub use patch_surface::{
     carry_patch_surface_rows, carry_visibility_row, march_patch_surface, OldPatchRows,
     PatchFrameEdit, PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame,
@@ -523,6 +527,7 @@ impl SfmrReconstruction {
                 ));
             }
         }
+        self.point_set.validate_patch_parents()?;
         if let Some(marks) = &self.point_set.display_only_references {
             if self.point_set.reference_observations.is_none() {
                 return Err("display_only_references requires reference_observations".to_string());

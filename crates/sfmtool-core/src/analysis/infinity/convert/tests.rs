@@ -792,6 +792,16 @@ fn classify_demotes_a_point_seen_from_one_centre() {
     let mut references = vec![-1; recon.point_count()];
     references[0] = 1;
     recon.point_set.reference_observations = Some(references);
+    // Point 1's patch is a part of point 0's, and that one of point 2's.
+    for p in [1, 2] {
+        let set = &mut recon.point_set;
+        set.patch_u_halfvec_xyz.as_mut().unwrap()[[p, 0]] = 0.1;
+        set.patch_v_halfvec_xyz.as_mut().unwrap()[[p, 1]] = 0.1;
+    }
+    let none = sfmtool_sfmr_format::NO_PATCH_PARENT;
+    let mut parents = vec![none; recon.point_count()];
+    parents[..2].copy_from_slice(&[2, 0]);
+    recon.point_set.patch_parent_point_indexes = Some(parents);
     let c0 = recon.image_set.images[0].camera_center();
     let r1 = recon.image_set.images[1].quaternion_wxyz;
     recon.image_set.images[1].translation_xyz = -(r1 * c0.coords);
@@ -831,6 +841,13 @@ fn classify_demotes_a_point_seen_from_one_centre() {
             .as_ref()
             .unwrap()[0],
         1
+    );
+    // It has no patch to be a part of another's, and its child goes to the
+    // parent it had.
+    classified.point_set.validate_patch_parents().unwrap();
+    assert_eq!(
+        classified.point_set.patch_parent_point_indexes.unwrap()[..3],
+        [none, 2, none]
     );
 }
 
