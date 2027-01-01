@@ -5,7 +5,8 @@
 Amends [formats/sfmr-file-format.md](../formats/sfmr-file-format.md) §
 "Points3D". A reconstruction's patches differ in size, and a small patch can
 be a part of the surface that a larger patch covers. The file has no way to
-say so. This draft adds one required column that gives each patch the index of
+say so. This draft adds one column, in every file that has patches, that gives each
+patch the index of
 its parent, the larger patch whose surface it is a part of, or
 `0xFFFFFFFF` where it has none.
 
@@ -41,13 +42,15 @@ children, a child may be a parent in turn, and the depth is not limited. The
 children of a patch and the number of its ancestors are read from the column
 and are not stored.
 
-**Presence and validity.** Every version 23 file has the column, with no flag
-for it. In a file with no links, one without a patch frame included, every row
-is `0xFFFFFFFF`. A valid column satisfies:
+**Presence and validity.** The column is present exactly when
+`points3d/metadata.json` has `has_uv_frames: true`, and absent otherwise, so it
+needs no flag of its own. A file without a patch frame has no patches to link.
+In a file with patches and no links every row is `0xFFFFFFFF`. A valid column
+satisfies:
 
 - every row is `0xFFFFFFFF` or below `point_count`;
 - a point that has a parent has a patch (its `u` is non-zero), and so has the
-  parent, so a file whose `has_uv_frames` is `false` has no links;
+  parent;
 - following the parents from any point reaches a top-level patch. No patch is
   its own ancestor.
 
@@ -87,14 +90,16 @@ needs no hash of its own.
 
 | Entry | Version 22 | Version 23 |
 |-------|------------|------------|
-| `points3d/patch_parent_point_indexes` | Not defined | Required: per point, one `uint32`, the index of the point whose patch is the parent of this point's patch, or `0xFFFFFFFF` |
+| `points3d/patch_parent_point_indexes` | Not defined | Present exactly when `has_uv_frames` is `true`: per point, one `uint32`, the index of the point whose patch is the parent of this point's patch, or `0xFFFFFFFF` |
 
-Nothing else changes. A file of version 16 to 22 reads with every row
-`0xFFFFFFFF`, and a read followed by a write rewrites it at version 23 with
-the column. A reader and a verifier refuse a version 23 file without the
-column, and a file of an older version that carries it.
+Nothing else changes. A file of version 16 to 22 that has a patch frame reads
+with every row `0xFFFFFFFF`, and a read followed by a write rewrites it at
+version 23 with the column; one without a patch frame gains no column. A reader
+and a verifier refuse a version 23 file that has a patch frame and not the
+column, a file that has the column and no patch frame, and a file of an older
+version that has the column.
 
-The version changes because the column is required, and the version is what
+The version changes because a file with patches must have the column, and the version is what
 tells a reader whether a file must have it. Version 22 is one that no release
 writes, but changing it in place would make a reader refuse the version 22
 files that development builds have written.
@@ -107,10 +112,10 @@ files that development builds have written.
 - **An index on the point, not a table of patches.** The format stores a patch
   as columns of its point. A parent that is a point has a position, a frame, a
   surface and a track with no new kind of row.
-- **Required, with no flag.** A file without links has one form, a column of
-  `0xFFFFFFFF`, so a reader has no absent case to handle and two files with the
-  same content do not differ in whether they hold the column. A constant column
-  compresses to almost nothing.
+- **Present with the patch frame, with no flag**, as
+  `tracks/reference_observations` is. A file with patches and no links has one
+  form, a column of `0xFFFFFFFF`, which compresses to almost nothing, and a
+  file without patches carries nothing.
 - **`0xFFFFFFFF` for none**, as `constraint_reference_images` and the
   annotations' absent endpoints store it.
 - **No stored level.** The depth follows from the links, and a stored one
