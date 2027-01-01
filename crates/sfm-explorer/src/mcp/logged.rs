@@ -39,6 +39,7 @@ impl Command {
             Command::ListAnnotations { .. } => "list_annotations",
             Command::GetAnnotation { .. } => "get_annotation",
             Command::GetDistanceEndpointViews { .. } => "get_distance_endpoint_views",
+            Command::GetEdgeVertexViews { .. } => "get_edge_vertex_views",
             Command::GetPointReferencePixel { .. } => "get_point_reference_pixel",
             Command::FindPoints { .. } => "find_points",
             Command::GetActionLog { .. } => "get_action_log",
@@ -443,6 +444,7 @@ impl Command {
             | Command::ListAnnotations { .. }
             | Command::GetAnnotation { .. }
             | Command::GetDistanceEndpointViews { .. }
+            | Command::GetEdgeVertexViews { .. }
             | Command::GetPointReferencePixel { .. }
             | Command::FindPoints { .. }
             | Command::GetActionLog { .. }
@@ -704,6 +706,14 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             "get_distance_endpoint_views {reconstruction_label} {} endpoint {}",
             item.as_deref().unwrap_or("(focused item)"),
             endpoint.letter()
+        ),
+        Command::GetEdgeVertexViews {
+            reconstruction_label,
+            item,
+            vertex,
+        } => format!(
+            "get_edge_vertex_views {reconstruction_label} {} vertex {vertex}",
+            item.as_deref().unwrap_or("(focused item)"),
         ),
         Command::GetPointReferencePixel {
             reconstruction_label,

@@ -694,6 +694,14 @@ fn the_endpoint_tools_refuse_in_the_panel_s_words() {
         json!({ "reconstruction_label": "measured", "endpoint": "c" }),
     );
     assert!(error.0.contains("expected a or b"), "{error}");
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "get_edge_vertex_views",
+        json!({ "reconstruction_label": "measured", "vertex": 0 }),
+    );
+    let why = "distance #2 is a distance, not an edge.";
+    assert!(error.0.starts_with(why), "{error}");
 }
 
 /// `get_point_reference_pixel` gives a point's reference pixel, named by

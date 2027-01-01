@@ -66,7 +66,10 @@ pub use edge_vertex::{
     resolve_edge_annotations, resolve_edge_vertex, resolve_edge_vertices, EdgeSide,
     EdgeVertexRefusal, EdgeVertexResolution, NoPatchOnFlaggedSides, UnrestrictedResolution,
 };
-pub use moved_vertex::{edge_direction_in_image, move_edge_vertices, move_measurement_endpoints};
+pub use moved_vertex::{
+    edge_direction_in_image, edge_vertex_views, move_edge_vertices, move_measurement_endpoints,
+    EdgeVertexView,
+};
 
 use continued_surface::{continue_surface, least_past_border, Photograph};
 
@@ -1561,7 +1564,8 @@ pub fn endpoint_views(
             if k == candidate.observation {
                 continue;
             }
-            if let Some(offer) = view_at(edited, &view, &patch, k, obs.image_index, candidate, grid)
+            if let Some((offer, _)) =
+                view_at(edited, &view, &patch, k, obs.image_index, candidate, grid)
             {
                 views.push(offer);
             }
@@ -1750,8 +1754,8 @@ fn texel_sighting(
 }
 
 /// Observation `k` of `view`, in image `image`, as a view of `candidate`'s
-/// texel, or `None` where it is dropped ([`endpoint_views`]). Its
-/// `resolves_to` is left for the caller.
+/// texel, with what it was worked out from, or `None` where it is dropped
+/// ([`endpoint_views`]). Its `resolves_to` is left for the caller.
 fn view_at(
     edited: &EditedReconstruction,
     view: &PointView<'_>,
@@ -1760,7 +1764,7 @@ fn view_at(
     image: u32,
     candidate: &EndpointCandidate,
     grid: usize,
-) -> Option<EndpointView> {
+) -> Option<(EndpointView, TexelSighting)> {
     let sighting = texel_sighting(
         edited,
         view,
@@ -1778,7 +1782,7 @@ fn view_at(
         .and_then(stored_ellipse)
         .and_then(|ellipse| ellipse.on_patch(patch, grid))
         .map(|e| e.ellipse().axes[0]);
-    Some(EndpointView {
+    let offer = EndpointView {
         point: candidate.point,
         observation: k,
         image,
@@ -1788,7 +1792,8 @@ fn view_at(
         viewing_angle_deg: viewing_angle(&sighting.square, &sighting.cam_from_world)
             .map(|a| a.angle_deg),
         resolves_to: None,
-    })
+    };
+    Some((offer, sighting))
 }
 
 /// Resolve both endpoints of every distance measurement the reconstruction

@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 use sfmtool_core::bench::{BenchItem, EditableMeasurement};
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition, EndpointRefusal,
-    EndpointResolution, ExtrapolatedFrom, MeasurementEndpointOptions,
+    EndpointResolution, EndpointView, ExtrapolatedFrom, MeasurementEndpointOptions,
 };
 
 use super::super::{
@@ -343,6 +343,27 @@ pub(in crate::mcp) fn set_bench_stated_distance(
     Ok(Value::Object(reply))
 }
 
+/// One offer of the *Switch image…* popup, of an endpoint or of an edge's vertex.
+pub(super) fn view_json(node: &SceneNode, view: &EndpointView) -> Value {
+    let images = &node.recon().image_set.images;
+    json!({
+        "point": view.point,
+        "point_id": crate::scene::point_id(node, view.point as usize),
+        "observation": view.observation,
+        "camera_image": view.image,
+        "camera_image_name": images.get(view.image as usize).map(|i| i.name.clone()),
+        "pixel": view.pixel,
+        "patch_coords": view.patch_coords,
+        "localization": view.localization,
+        "viewing_angle_deg": view.viewing_angle_deg,
+        "resolves_to": view.resolves_to,
+        "resolves_to_point_id": view
+            .resolves_to
+            .map(|point| crate::scene::point_id(node, point as usize)),
+        "resolves_elsewhere": view.resolves_elsewhere(),
+    })
+}
+
 /// `get_distance_endpoint_views`: the offers of Annotation View's *Switch
 /// image…* popup for endpoint `side` of the item named, or of the focused one
 /// (core's `endpoint_views`), in the popup's order: the chosen candidate's
@@ -392,27 +413,7 @@ pub(in crate::mcp) fn get_distance_endpoint_views(
             .get(image as usize)
             .map(|i| i.name.clone())
     };
-    let listed: Vec<Value> = views
-        .iter()
-        .map(|view| {
-            json!({
-                "point": view.point,
-                "point_id": crate::scene::point_id(node, view.point as usize),
-                "observation": view.observation,
-                "camera_image": view.image,
-                "camera_image_name": image_name(view.image),
-                "pixel": view.pixel,
-                "patch_coords": view.patch_coords,
-                "localization": view.localization,
-                "viewing_angle_deg": view.viewing_angle_deg,
-                "resolves_to": view.resolves_to,
-                "resolves_to_point_id": view
-                    .resolves_to
-                    .map(|point| crate::scene::point_id(node, point as usize)),
-                "resolves_elsewhere": view.resolves_elsewhere(),
-            })
-        })
-        .collect();
+    let listed: Vec<Value> = views.iter().map(|view| view_json(node, view)).collect();
     Ok(json!({
         "reconstruction_label": node.label,
         "item": item,

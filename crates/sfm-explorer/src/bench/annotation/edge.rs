@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use sfmtool_core::bench::{self, BenchItem, EdgeSides, EdgeTangentSource, EditableAnnotation};
+use sfmtool_core::EdgeVertex;
 
 use super::adding::add_with_offer;
 use super::{AnnotationItem, AutoCommit};
@@ -60,6 +61,17 @@ pub(crate) enum EdgeStep {
         vertex: usize,
         /// The image.
         image: u32,
+    },
+    /// A vertex moved to the same place in another photograph, as Annotation
+    /// View's *Switch image…* offers it (core's `edge_vertex_views`): its image,
+    /// its pixel and its tangent together (core's `set_edge_vertex`), and its side
+    /// flags where that photograph shows the surface mirrored
+    /// (`set_edge_vertex_sides`).
+    SwitchVertex {
+        /// The vertex.
+        vertex: usize,
+        /// The vertex as it is in the other photograph.
+        to: EdgeVertex,
     },
     /// A vertex's tangent (core's `set_edge_vertex_tangent`).
     SetVertexTangent {
@@ -359,6 +371,28 @@ impl AppState {
                 let text = format!(
                     "Moved vertex {vertex} of {label} to {}",
                     place(*image, pixel)
+                );
+                (next, text, "the vertex is there already")
+            }
+            EdgeStep::SwitchVertex { vertex, to } => {
+                let refused = |e| format!("Cannot move vertex {vertex} of {label}: {e}.");
+                let sides = EdgeSides {
+                    left: to.surface_left,
+                    right: to.surface_right,
+                };
+                let tangent = Some(to.tangent_xy.map(f64::from));
+                let pixel = to.xy.map(f64::from);
+                let next = bench::set_edge_vertex(edited, &item, *vertex, to.image, pixel, tangent)
+                    .and_then(|next| bench::set_edge_vertex_sides(&next, *vertex, sides))
+                    .map_err(refused)?;
+                done.vertex = Some(*vertex);
+                let from = item.as_edge().and_then(|edge| edge.vertices.get(*vertex));
+                let name =
+                    |image: u32| crate::annotations::distance::image_name(node.recon(), image);
+                let text = format!(
+                    "Moved vertex {vertex} of {label} from {} to {}",
+                    name(from.map_or(to.image, |v| v.image)),
+                    name(to.image)
                 );
                 (next, text, "the vertex is there already")
             }

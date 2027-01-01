@@ -28,7 +28,7 @@ use crate::state::AppState;
 mod block;
 mod sides;
 
-use super::vertex_fields::FieldsOf;
+use super::vertex_fields::{BlockVertex, FieldsOf};
 use block::BlockLayout;
 
 /// What the panel calls an edge in a hover text.
@@ -405,8 +405,17 @@ impl AnnotationView {
                 reading,
                 selected: selected == Some(index),
                 rows: &rows,
+                state,
             };
             self.show_vertex(ui, &layout, rect, &block, key, response);
+        }
+        let drawn = |vertex| match vertex {
+            BlockVertex::Edge(index) => self.vertex_rows.iter().any(|(row, _)| *row == index),
+            BlockVertex::Endpoint(_) => false,
+        };
+        // A popup whose row is scrolled away is closed, and so lets go of its offers.
+        if self.offers.as_ref().is_some_and(|held| !drawn(held.vertex)) {
+            self.drop_offers();
         }
         self.pictures.retain(|key, _| kept.contains(key));
         self.picture_needs.retain(|key, _| kept.contains(key));

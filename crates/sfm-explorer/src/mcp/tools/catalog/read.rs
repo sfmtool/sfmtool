@@ -752,6 +752,41 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "get_edge_vertex_views",
+            description: "The other images that show the place one vertex of an edge item is at \
+                          on the surface, as Annotation View's Switch image… popup lists them: \
+                          what get_distance_endpoint_views gives for an endpoint, read under the \
+                          vertex's two side flags. views lists each with the fields that tool's \
+                          views have, and tangent (the edge's direction in that image, a unit \
+                          vector in its pixel axes), surface_left and surface_right (the vertex's \
+                          flags, exchanged where that image shows the surface mirrored); those \
+                          three are null where the edge has no direction there, and the vertex \
+                          then cannot be moved to that view. resolves_to is the point the vertex \
+                          would read there under its flags. \
+                          The views of the point the vertex reads come first. Refused, in the \
+                          button's words, where the vertex has no position. Naming no item reads \
+                          the focused one. \
+                          Pass a view's camera_image, pixel and tangent to \
+                          set_bench_edge_vertex to make the switch, which keeps the vertex's \
+                          flags; where the view's flags are the other way round, \
+                          set_bench_edge_vertex_sides then sets them.",
+            kind: Read,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[
+                    ("reconstruction_label", reconstruction_label_schema()),
+                    ("vertex", edge_vertex_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "List the other camera images that show vertex 3 of the item `edge #0`",
+                    json!({ "reconstruction_label": DINO, "item": "edge #0", "vertex": 3 }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "get_point_reference_pixel",
             description: "A 3D point's reference pixel: the camera image and keypoint of its \
                           reference observation (tracks/reference_observations, the observation \

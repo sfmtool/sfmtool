@@ -252,7 +252,7 @@ fn an_endpoint_over_a_hole_is_past_the_surfaces_edge() {
             "the same place, past the edge of the patch's measured surface, seen",
         ),
     ] {
-        let said = switch_introduction(Some(&candidate));
+        let said = switch_introduction(BlockVertex::Endpoint(EndpointSide::A), Some(&candidate));
         assert!(said.contains(place), "{said}");
     }
 }

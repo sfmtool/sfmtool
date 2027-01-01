@@ -20,18 +20,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Color32, Pos2, Rect, Stroke};
-use sfmtool_core::bench::{EdgeSides, EditableMeasurement};
+use sfmtool_core::bench::{EdgeSides, EditableAnnotation, EditableMeasurement};
 use sfmtool_core::camera::{PhotographReadError, TileKey};
 use sfmtool_core::reconstruction::measurement_endpoint::{
-    endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition, EndpointRefusal,
-    EndpointResolution, EndpointView, ExtrapolatedFrom, MeasurementEndpointOptions,
-    ResolvedDistanceMeasurement,
+    edge_vertex_views, endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition,
+    EndpointRefusal, EndpointResolution, EndpointView, ExtrapolatedFrom,
+    MeasurementEndpointOptions, ResolvedDistanceMeasurement,
 };
-use sfmtool_core::LengthUnit;
+use sfmtool_core::{EdgeVertex, LengthUnit};
 
 use crate::annotations::distance::{
     self, DistanceRef, DistanceResult, DistanceRow, EndpointSide, ItemReading, MINUS,
 };
+use crate::annotations::edge::reading::VertexReading;
 use crate::annotations::AnnotationRef;
 use crate::bench::annotation::AnnotationItem;
 use crate::bench::annotation::{EdgeStep, AUTO_COMMIT_LABEL};
@@ -525,13 +526,94 @@ pub(crate) struct AnnotationView {
     sides_to_all_pressed: Option<usize>,
 }
 
-/// The offers of one endpoint of the focused item, read once per item value,
-/// document and side ([`sfmtool_core::reconstruction::measurement_endpoint::endpoint_views`]).
+/// The focused item a *Switch image…* popup is on.
+#[derive(Clone)]
+enum SwitchItem {
+    Distance(Arc<EditableMeasurement>),
+    Edge(Arc<EditableAnnotation>),
+}
+
+impl SwitchItem {
+    /// Whether `other` is this same value of the item.
+    fn is(&self, other: &SwitchItem) -> bool {
+        match (self, other) {
+            (SwitchItem::Distance(a), SwitchItem::Distance(b)) => Arc::ptr_eq(a, b),
+            (SwitchItem::Edge(a), SwitchItem::Edge(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    /// The other photographs that show the place of `vertex`, or why it is at no
+    /// place: core's [`endpoint_views`] for an endpoint and [`edge_vertex_views`]
+    /// for an edge's vertex.
+    fn offers(&self, node: &SceneNode, vertex: BlockVertex) -> Result<Vec<Offer>, String> {
+        let options = MeasurementEndpointOptions::default();
+        let edited = node.edited();
+        match (self, vertex) {
+            (SwitchItem::Distance(item), BlockVertex::Endpoint(side)) => {
+                let held = item.as_distance().and_then(|d| d.endpoints[side.index()]);
+                let Some(endpoint) = held else {
+                    return Ok(Vec::new());
+                };
+                let views = endpoint_views(edited, endpoint.image, endpoint.pixel, &options)
+                    .map_err(|refusal| refusal.to_string())?;
+                let offers = views.into_iter().map(|view| Offer {
+                    view,
+                    to: OfferTo::Endpoint,
+                });
+                Ok(offers.collect())
+            }
+            (SwitchItem::Edge(item), BlockVertex::Edge(index)) => {
+                let Some(held) = item.as_edge().and_then(|edge| edge.vertices.get(index)) else {
+                    return Ok(Vec::new());
+                };
+                let views = edge_vertex_views(edited, &EdgeVertex::from(held), &options)
+                    .map_err(|refusal| refusal.to_string())?;
+                let offers = views.into_iter().map(|offer| Offer {
+                    view: offer.view,
+                    to: offer.moved.map_or(OfferTo::NoDirection, OfferTo::Vertex),
+                });
+                Ok(offers.collect())
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+}
+
+/// One row of the *Switch image…* popup.
+#[derive(Debug, Clone, PartialEq)]
+struct Offer {
+    view: EndpointView,
+    to: OfferTo,
+}
+
+/// What a click on an offer makes of the endpoint or vertex.
+#[derive(Debug, Clone, PartialEq)]
+enum OfferTo {
+    /// An endpoint at the view's image and pixel.
+    Endpoint,
+    /// An edge's vertex as it is in the view's image.
+    Vertex(EdgeVertex),
+    /// Nothing: the edge has no direction in the view's image, and a vertex needs
+    /// one.
+    NoDirection,
+}
+
+/// What a *Switch image…* popup is on: a vertex of an item, and the candidate it
+/// reads, or `None` where it has no position.
+struct Switch<'a> {
+    item: SwitchItem,
+    vertex: BlockVertex,
+    chosen: Option<&'a EndpointCandidate>,
+}
+
+/// The offers of one endpoint or vertex of the focused item, read once per item
+/// value, document and vertex ([`SwitchItem::offers`]).
 struct HeldOffers {
-    item: Arc<EditableMeasurement>,
+    item: SwitchItem,
     document: VersionSerial,
-    side: EndpointSide,
-    views: Result<Vec<EndpointView>, EndpointRefusal>,
+    vertex: BlockVertex,
+    offers: Result<Vec<Offer>, String>,
 }
 
 /// Which row's crop a cached offer crop is: the observation it is cut
@@ -791,9 +873,9 @@ impl AnnotationView {
         self.reading = None;
         self.drafts = [None, None];
         self.endpoint_fields = Default::default();
-        self.offers = None;
-        self.offer_crops.clear();
-        self.offer_needs.clear();
+        if editing_annotation.is_none() {
+            self.drop_offers();
+        }
         let Some(measurement) = selected.filter(|_| !new_edge) else {
             if new_edge {
                 self.pictures.clear();
@@ -1214,17 +1296,22 @@ impl AnnotationView {
             this.names[side.index()] = Some(drawn.name);
             this.note_block(side, &drawn);
             if let (Some(edit), Some(button)) = (edit, &drawn.switch_button) {
-                this.show_switch_popup(
-                    ui,
-                    state,
-                    node,
-                    edit,
-                    endpoint,
-                    side,
-                    button,
-                    drawn.open_switch,
-                    response,
-                );
+                let switch = Switch {
+                    item: SwitchItem::Distance(Arc::clone(edit.item)),
+                    vertex: BlockVertex::Endpoint(side),
+                    chosen: endpoint.resolution.as_ref().ok().map(|r| r.chosen()),
+                };
+                let clicked =
+                    this.show_switch_popup(ui, state, node, &switch, button, drawn.open_switch);
+                if let Some(Offer { view, .. }) = clicked {
+                    response.switch_endpoint = Some(EndpointSwitch {
+                        node: node.id,
+                        item: edit.label.to_string(),
+                        side,
+                        image: view.image,
+                        pixel: view.pixel,
+                    });
+                }
             }
         };
         // Each block is as wide as its share of `panel_width`, as
@@ -1255,32 +1342,27 @@ impl AnnotationView {
         self.menu_entries[side.index()] = drawn.menu_entry;
     }
 
-    /// The *Switch image…* popup of endpoint `side`, anchored on its button:
-    /// opened by the button or by the block's right-click menu
-    /// (`open_from_menu`), and closed by a click outside it or on a row.
+    /// The *Switch image…* popup of an endpoint or of an edge's vertex, anchored
+    /// on its button: opened by the button or by the block's right-click menu
+    /// (`open_from_menu`), and closed by a click outside it or on a row. The row
+    /// clicked comes back.
     ///
-    /// It lists the offers of core's `endpoint_views`, grouped by point, the
-    /// chosen candidate's point first. Each row is the image name, a crop of
-    /// that image around the observation's square with a cross at the offered
-    /// pixel and the endpoint crop's hover view, the observation's `ℓ` and
-    /// viewing angle, and a mark where the endpoint would resolve to another
-    /// point there, or to none. A click on a row asks for the switch.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the block's inputs, each read once"
-    )]
+    /// It lists the offers of core's `endpoint_views` or `edge_vertex_views`,
+    /// grouped by point, the chosen candidate's point first. Each row is the image
+    /// name, a crop of that image around the observation's square with a mark at
+    /// the offered pixel and the block's hover view, the observation's `ℓ` and
+    /// viewing angle, and a mark where the endpoint or vertex would read another
+    /// point there, or none. A row whose photograph gives an edge's vertex no
+    /// direction says so and takes no click.
     fn show_switch_popup(
         &mut self,
         ui: &egui::Ui,
         state: &AppState,
         node: &SceneNode,
-        edit: &ItemEdit<'_>,
-        endpoint: &Endpoint,
-        side: EndpointSide,
+        switch: &Switch<'_>,
         button: &egui::Response,
         open_from_menu: bool,
-        response: &mut AnnotationViewResponse,
-    ) {
+    ) -> Option<Offer> {
         let popup = egui::Popup::from_toggle_button_response(button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let popup_id = popup.get_id();
@@ -1289,68 +1371,64 @@ impl AnnotationView {
         }
         if !button.enabled() {
             egui::Popup::close_id(ui.ctx(), popup_id);
-            return;
+            return None;
         }
+        let vertex = switch.vertex;
         let document = node.history.current_version().document_serial;
         let held = self.offers.as_ref().is_some_and(|held| {
-            Arc::ptr_eq(&held.item, edit.item) && held.document == document && held.side == side
+            held.item.is(&switch.item) && held.document == document && held.vertex == vertex
         });
         let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id) || button.clicked();
         if is_open && !held {
             self.offer_crops.clear();
             self.offer_needs.clear();
             self.offers = Some(HeldOffers {
-                item: Arc::clone(edit.item),
+                item: switch.item.clone(),
                 document,
-                side,
-                views: endpoint_views(
-                    node.edited(),
-                    endpoint.image,
-                    endpoint.pixel,
-                    &MeasurementEndpointOptions::default(),
-                ),
+                vertex,
+                offers: switch.item.offers(node, vertex),
             });
         }
         let mut clicked = None;
         let shown = popup.show(|ui| {
-            let Some(held) = self.offers.as_ref().filter(|held| held.side == side) else {
+            let Some(held) = self.offers.as_ref().filter(|held| held.vertex == vertex) else {
                 return;
             };
             ui.set_max_width(OFFER_CROP_SIDE + 260.0);
-            ui.label(
-                egui::RichText::new(format!(
-                    "Switch endpoint {} to another image",
-                    side.letter()
-                ))
-                .strong(),
-            );
-            let chosen = endpoint.resolution.as_ref().ok().map(|r| r.chosen());
-            ui.weak(switch_introduction(chosen));
-            let views = match &held.views {
-                Ok(views) => views.clone(),
+            ui.label(egui::RichText::new(format!("Switch {vertex} to another image")).strong());
+            let chosen = switch.chosen;
+            ui.weak(switch_introduction(vertex, chosen));
+            let offers = match &held.offers {
+                Ok(offers) => offers.clone(),
                 Err(refusal) => {
                     ui.colored_label(ui.visuals().warn_fg_color, format!("{refusal}."));
                     return;
                 }
             };
-            if views.is_empty() {
+            if offers.is_empty() {
                 ui.weak("No other observation of these points shows this place.");
                 return;
             }
             let extrapolated = chosen.is_some_and(EndpointCandidate::is_extrapolated);
             let chosen = chosen.map(|candidate| candidate.point);
             egui::ScrollArea::vertical()
-                .id_salt(("measurement_switch", side.index()))
+                .id_salt(("annotation_switch", vertex))
                 .max_height(420.0)
                 .show(ui, |ui| {
                     let mut last_point = None;
-                    for view in &views {
-                        if last_point != Some(view.point) {
-                            last_point = Some(view.point);
+                    for offer in &offers {
+                        let point = offer.view.point;
+                        if last_point != Some(point) {
+                            last_point = Some(point);
                             ui.separator();
-                            let id = crate::scene::point_id(node, view.point as usize);
-                            let which = if Some(view.point) == chosen {
-                                "the point the endpoint resolves to"
+                            let id = crate::scene::point_id(node, point as usize);
+                            let which = if Some(point) == chosen {
+                                match vertex {
+                                    BlockVertex::Endpoint(_) => {
+                                        "the point the endpoint resolves to"
+                                    }
+                                    BlockVertex::Edge(_) => "the point the vertex reads",
+                                }
                             } else if extrapolated {
                                 "another patch near the pixel"
                             } else {
@@ -1358,29 +1436,33 @@ impl AnnotationView {
                             };
                             ui.label(egui::RichText::new(format!("Point {id}: {which}")).strong());
                         }
-                        if self.show_offer(ui, state, node, document, view) {
-                            clicked = Some(view.clone());
+                        if self.show_offer(ui, state, node, document, vertex, offer) {
+                            clicked = Some(offer.clone());
                         }
                     }
                 });
         });
-        // A closed popup lets go of its offers and their crops; the other
-        // endpoint's popup, if open, keeps its own.
-        if shown.is_none() && self.offers.as_ref().is_some_and(|held| held.side == side) {
-            self.offers = None;
-            self.offer_crops.clear();
-            self.offer_needs.clear();
+        // A closed popup lets go of its offers and their crops; another
+        // block's popup, if open, keeps its own.
+        if shown.is_none()
+            && self
+                .offers
+                .as_ref()
+                .is_some_and(|held| held.vertex == vertex)
+        {
+            self.drop_offers();
         }
-        if let Some(view) = clicked {
+        if clicked.is_some() {
             egui::Popup::close_id(ui.ctx(), popup_id);
-            response.switch_endpoint = Some(EndpointSwitch {
-                node: node.id,
-                item: edit.label.to_string(),
-                side,
-                image: view.image,
-                pixel: view.pixel,
-            });
         }
+        clicked
+    }
+
+    /// Let go of the *Switch image…* popup's offers and their crops.
+    fn drop_offers(&mut self) {
+        self.offers = None;
+        self.offer_crops.clear();
+        self.offer_needs.clear();
     }
 
     /// One row of the *Switch image…* popup. Whether it was clicked.
@@ -1390,8 +1472,10 @@ impl AnnotationView {
         state: &AppState,
         node: &SceneNode,
         document: VersionSerial,
-        view: &EndpointView,
+        vertex: BlockVertex,
+        offer: &Offer,
     ) -> bool {
+        let view = &offer.view;
         let key = OfferKey {
             node: node.id,
             document,
@@ -1465,26 +1549,20 @@ impl AnnotationView {
                          it sees the patch at, 0\u{00b0} facing it. Smaller is sharper on both.",
                     ),
                 );
-                if let Some(mark) = offer_mark(node, view) {
-                    targets.push(
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(mark).color(ui.visuals().warn_fg_color),
-                            )
-                            .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(
-                            "Another patch holds this pixel in that photograph, or ends \
-                             nearer it, so the endpoint would land on a different point \
-                             there, or on none.",
-                        ),
-                    );
+                let mark = match offer.to {
+                    OfferTo::NoDirection => Some((NO_DIRECTION_MARK.to_string(), NO_DIRECTION)),
+                    _ => offer_mark(node, view).map(|mark| (mark, elsewhere_hover(vertex))),
+                };
+                if let Some((mark, hover)) = mark {
+                    let mark = egui::RichText::new(mark).color(ui.visuals().warn_fg_color);
+                    let mark = egui::Label::new(mark).sense(egui::Sense::click());
+                    targets.push(ui.add(mark).on_hover_text(hover));
                 }
             });
         });
         self.offer_rows
             .push((targets[1].rect, view.image, view.pixel));
-        targets.iter().any(egui::Response::clicked)
+        offer.to != OfferTo::NoDirection && targets.iter().any(egui::Response::clicked)
     }
 
     /// No annotation selected: one line saying so, then the reconstruction's
@@ -1782,7 +1860,11 @@ fn show_unplaced(
             .inner,
         );
         if let Some(refusal) = &switch {
-            button = Some(switch_button(ui, refusal.clone()));
+            button = Some(switch_button(
+                ui,
+                BlockVertex::Endpoint(side),
+                refusal.clone(),
+            ));
         }
     });
     let refusal = switch.flatten();
@@ -1850,9 +1932,48 @@ pub(crate) fn switch_refusal(
     }
 }
 
-/// What the *Switch image…* popup says its rows are, for an endpoint resolved
-/// to `chosen`: an extrapolated place is on no patch.
-fn switch_introduction(chosen: Option<&EndpointCandidate>) -> String {
+/// Why *Switch image…* is greyed for vertex `vertex` of an edge, or `None`, as
+/// [`switch_refusal`] is for an endpoint: a step on the item refused
+/// (`bench_refusal`), or the vertex without a position (`reading`).
+pub(crate) fn vertex_switch_refusal(
+    bench_refusal: Option<&str>,
+    vertex: usize,
+    reading: &VertexReading,
+) -> Option<String> {
+    bench_refusal.map(str::to_string).or_else(|| {
+        let refusal = reading.as_ref().err()?;
+        Some(format!(
+            "Vertex {vertex} has no position, so no other image can be offered: {refusal}."
+        ))
+    })
+}
+
+/// The mark of a popup row whose photograph gives the edge no direction.
+const NO_DIRECTION_MARK: &str = "\u{26a0} no direction there";
+
+/// The hover text of [`NO_DIRECTION_MARK`].
+const NO_DIRECTION: &str = "The edge has no direction in that photograph there, as where it runs \
+                            straight toward the camera, and a vertex needs one. The vertex cannot \
+                            be moved there.";
+
+/// The hover text of a popup row's mark that `vertex` would read another point.
+fn elsewhere_hover(vertex: BlockVertex) -> &'static str {
+    match vertex {
+        BlockVertex::Endpoint(_) => {
+            "Another patch holds this pixel in that photograph, or ends nearer it, so the \
+             endpoint would land on a different point there, or on none."
+        }
+        BlockVertex::Edge(_) => {
+            "On the sides flagged for the vertex, another patch holds this pixel in that \
+             photograph, or ends nearer it, so the vertex would land on a different point there, \
+             or on none."
+        }
+    }
+}
+
+/// What the *Switch image…* popup says its rows are, for an endpoint or vertex that
+/// reads `chosen`: an extrapolated place is on no patch.
+fn switch_introduction(vertex: BlockVertex, chosen: Option<&EndpointCandidate>) -> String {
     let past = match chosen.and_then(|c| c.extrapolated_from) {
         None => " on the surface",
         Some(ExtrapolatedFrom::PatchPlane) => ", past the patch's border",
@@ -1862,18 +1983,26 @@ fn switch_introduction(chosen: Option<&EndpointCandidate>) -> String {
     };
     format!(
         "Each row is the same place{past}, seen in another photograph. Click one to move the \
-         endpoint there."
+         {} there.",
+        vertex.noun()
     )
 }
 
-/// An endpoint block's *Switch image…* button, greyed with `refusal` as its
-/// hover text where there is one.
-fn switch_button(ui: &mut egui::Ui, refusal: Option<String>) -> egui::Response {
+/// A block's *Switch image…* button, greyed with `refusal` as its hover text
+/// where there is one.
+fn switch_button(
+    ui: &mut egui::Ui,
+    vertex: BlockVertex,
+    refusal: Option<String>,
+) -> egui::Response {
     let enabled = refusal.is_none();
     let button = ui.add_enabled(enabled, egui::Button::new(SWITCH_LABEL).small());
     match refusal {
         Some(why) => button.on_disabled_hover_text(why),
-        None => button.on_hover_text("Move this endpoint to the same place in another photograph"),
+        None => button.on_hover_text(format!(
+            "Move this {} to the same place in another photograph",
+            vertex.noun()
+        )),
     }
 }
 
@@ -1883,18 +2012,22 @@ fn switch_button(ui: &mut egui::Ui, refusal: Option<String>) -> egui::Response {
 fn switch_menu(target: &egui::Response, refusal: Option<String>, drawn: &mut Option<Rect>) -> bool {
     let mut asked = false;
     crate::context_menu::on_secondary_click(target).show(|ui| {
-        let entry = ui.add_enabled(refusal.is_none(), egui::Button::new(SWITCH_ENTRY));
-        *drawn = Some(entry.rect);
-        let entry = match &refusal {
-            Some(why) => entry.on_disabled_hover_text(why),
-            None => entry,
-        };
-        if entry.clicked() {
-            asked = true;
-            ui.close();
-        }
+        asked = switch_entry(ui, refusal.as_deref(), drawn);
     });
     asked
+}
+
+/// The menu entry *Switch Image…*, greyed with `refusal`. Whether it was clicked,
+/// which closes the menu; where it was drawn goes in `drawn`.
+fn switch_entry(ui: &mut egui::Ui, refusal: Option<&str>, drawn: &mut Option<Rect>) -> bool {
+    let entry = ui
+        .add_enabled(refusal.is_none(), egui::Button::new(SWITCH_ENTRY))
+        .on_disabled_hover_text(refusal.unwrap_or_default());
+    *drawn = Some(entry.rect);
+    if entry.clicked() {
+        ui.close();
+    }
+    entry.clicked()
 }
 
 /// The readings line of a popup row: `ℓ` in the file's unit, scene units, or
@@ -2258,7 +2391,11 @@ impl EndpointBlock<'_> {
                 }
             }
             if let Some(refusal) = &self.switch {
-                button = Some(switch_button(ui, refusal.clone()));
+                button = Some(switch_button(
+                    ui,
+                    BlockVertex::Endpoint(self.side),
+                    refusal.clone(),
+                ));
             }
             ui.horizontal_wrapped(|ui| {
                 targets.push(show_crop(

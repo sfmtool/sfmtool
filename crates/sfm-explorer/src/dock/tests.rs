@@ -872,6 +872,25 @@ fn an_edge_vertexs_block_reaches_its_steps() {
     state.redo(id).unwrap();
     assert_eq!((vertex(&state), stored(&state)), (after, 1));
 
+    // The photograph picked in the popup gives image, pixel, tangent and flags at once.
+    let to = sfmtool_core::EdgeVertex {
+        image: 0,
+        xy: [300.5, 200.25],
+        tangent_xy: [0.6, 0.8],
+        surface_left: false,
+        surface_right: true,
+    };
+    let row = ask(&mut state, EdgeStep::SwitchVertex { vertex: 1, to });
+    let said = "Moved vertex 1 of edge #0 from image_001.jpg to image_000.jpg and committed edge \
+                #0 in ";
+    assert!(row.starts_with(said), "{row}");
+    assert_eq!(sfmtool_core::EdgeVertex::from(&vertex(&state)), to);
+    assert_eq!(stored(&state), 0);
+    state.undo(id).unwrap();
+    assert_eq!((vertex(&state), stored(&state)), (after, 1));
+    state.redo(id).unwrap();
+    assert_eq!(sfmtool_core::EdgeVertex::from(&vertex(&state)), to);
+
     assert_eq!(
         ask(&mut state, put(9)),
         "Cannot move vertex 1 of edge #0: vertex 1 is in image 9, past the reconstruction's 3 \

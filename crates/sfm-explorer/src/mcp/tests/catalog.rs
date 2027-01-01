@@ -139,6 +139,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha", "endpoint": "a" }),
         ),
         (
+            "get_edge_vertex_views",
+            json!({ "reconstruction_label": "alpha", "vertex": 1 }),
+        ),
+        (
             "get_point_reference_pixel",
             json!({ "reconstruction_label": "alpha", "point": 0 }),
         ),
@@ -1732,6 +1736,7 @@ fn only_the_reads_are_annotated_read_only() {
             "list_annotations",
             "get_annotation",
             "get_distance_endpoint_views",
+            "get_edge_vertex_views",
             "get_annotation_auto_commit",
             "get_op_values",
             "get_fill_surface_gaps_report",
@@ -1750,10 +1755,10 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Thirty-two JSON reads, the one read that hands back a picture,
+    // Thirty-three JSON reads, the one read that hands back a picture,
     // one hundred and one writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 144, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 145, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()

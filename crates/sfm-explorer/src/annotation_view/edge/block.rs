@@ -5,6 +5,8 @@
 //! goes, worked out before anything is drawn, and its drawing. The fields, the
 //! crop and the patch are the ones an endpoint's block has.
 
+use std::sync::Arc;
+
 use egui::{Align, Id, Layout, Pos2, Rect, Sense, UiBuilder, Vec2};
 use sfmtool_core::bench::EdgeSides;
 use sfmtool_core::reconstruction::measurement_endpoint::EdgeSide;
@@ -13,8 +15,9 @@ use super::super::vertex_fields::{
     is_standard_width, pixel_text, BlockVertex, PixelAxis, PixelTyped, PlaceFields,
 };
 use super::super::{
-    show_crop, show_patch, AnnotationView, AnnotationViewResponse, EdgeAlong, PictureKey,
-    CROP_SIDE, PATCH_SIDE,
+    show_crop, show_patch, switch_button, switch_entry, vertex_switch_refusal, AnnotationView,
+    AnnotationViewResponse, EdgeAlong, OfferTo, PictureKey, Switch, SwitchItem, CROP_SIDE,
+    PATCH_SIDE, SWITCH_LABEL,
 };
 use super::sides::{surface_on_label, SideToggles, SIDES_TO_ALL_VERTICES_LABEL};
 use super::{EdgeEdit, RowsOf, VertexReading, VertexShown, VERTEX_LINES};
@@ -22,6 +25,7 @@ use crate::annotations::edge::reading::reading_line_count;
 use crate::bench::annotation::EdgeStep;
 use crate::click::Click;
 use crate::scene::{ImageRef, SceneNode};
+use crate::state::AppState;
 use crate::widget_name::set_widget_name;
 
 /// The space between a block's edges and what is in it, in points.
@@ -37,6 +41,7 @@ pub(super) struct VertexBlock<'a> {
     pub(super) reading: &'a VertexReading,
     pub(super) selected: bool,
     pub(super) rows: &'a RowsOf<'a>,
+    pub(super) state: &'a AppState,
 }
 
 /// The sizes the blocks of one frame are laid out with. A block's height is a
@@ -60,8 +65,9 @@ pub(super) struct BlockLayout {
     pixel: [Vec2; 2],
     /// The width of each side toggle.
     toggles: [f32; 2],
-    /// The width of *Sides to All Vertices*.
+    /// The widths of *Sides to All Vertices* and of *Switch image…*.
     sides_to_all: f32,
+    switch: f32,
     /// Whether the vertex's fields and side toggles are drawn, rather than their
     /// values as text.
     editing: bool,
@@ -75,13 +81,15 @@ struct Controls {
     /// block has the room for it, so that none changes its height, and moves those
     /// below it, when a click selects a vertex.
     sides_to_all: Rect,
+    /// *Switch image…*.
+    switch: Rect,
 }
 
 /// Where the parts of one block go.
 struct Places {
     /// The vertex's index and its image: a line of text, or of controls.
     name: Rect,
-    /// The pixel fields and the side toggles, for a block that has them.
+    /// The controls of a block that has them.
     controls: Option<Controls>,
     /// The top of the lines of text above the pictures but the first.
     texts: f32,
@@ -113,8 +121,7 @@ impl BlockLayout {
             let text = text_width(surface_on_label(side));
             spacing.icon_width + spacing.icon_spacing + text + 1.0
         });
-        let sides_to_all =
-            text_width(SIDES_TO_ALL_VERTICES_LABEL) + 2.0 * spacing.button_padding.x + 1.0;
+        let button_width = |label: &str| text_width(label) + 2.0 * spacing.button_padding.x + 1.0;
         Self {
             inner,
             line: ui.text_style_height(&egui::TextStyle::Body),
@@ -124,7 +131,8 @@ impl BlockLayout {
             crop: (inner - PATCH_SIDE - beside).clamp(PATCH_SIDE, CROP_SIDE),
             pixel,
             toggles,
-            sides_to_all,
+            sides_to_all: button_width(SIDES_TO_ALL_VERTICES_LABEL),
+            switch: button_width(SWITCH_LABEL),
             editing,
         }
     }
@@ -181,20 +189,20 @@ impl BlockLayout {
             });
             let pixel = two(&mut row, widths);
             let toggles = two(&mut row, self.toggles);
-            let size = Vec2::new(self.sides_to_all, self.control);
-            let beside = Rect::from_min_size(
-                Pos2::new(toggles[1].right() + self.beside, toggles[1].top()),
-                size,
-            );
-            let sides_to_all = if beside.right() <= left + self.inner {
-                beside
+            let beside = toggles[1].right() + self.beside;
+            let (sides_to_all, switch);
+            if beside + self.sides_to_all <= left + self.inner {
+                let size = Vec2::new(self.sides_to_all, self.control);
+                sides_to_all = Rect::from_min_size(Pos2::new(beside, toggles[1].top()), size);
+                switch = row(self.control, self.gap);
             } else {
-                Rect::from_min_size(row(self.control, self.gap).min, size)
-            };
+                [switch, sides_to_all] = two(&mut row, [self.switch, self.sides_to_all]);
+            }
             controls = Some(Controls {
                 pixel,
                 toggles,
                 sides_to_all,
+                switch,
             });
             texts = row(self.line, self.gap).top();
         } else {
@@ -286,6 +294,7 @@ impl AnnotationView {
             width
         };
         let color = ui.visuals().text_color();
+        let mut switch = None;
         let mut targets = Vec::new();
         match (block.rows, &places.controls) {
             (RowsOf::Item(edit), Some(controls)) => {
@@ -368,6 +377,9 @@ impl AnnotationView {
                         self.sides_to_all_pressed = Some(index);
                     }
                 }
+                let refusal = vertex_switch_refusal(edit.refusal.as_deref(), index, reading);
+                let mut line = control_line(ui, id.with("switch"), controls.switch);
+                switch = Some(switch_button(&mut line, BlockVertex::Edge(index), refusal));
                 if let Some(step) = asked {
                     response.edit_edge = Some((node.id, edit.label.to_string(), step));
                 }
@@ -420,12 +432,25 @@ impl AnnotationView {
         if held {
             self.report_vertex_gestures(ui, block, &targets, response);
         }
-        if let RowsOf::Item(edit) = block.rows {
+        if let (RowsOf::Item(edit), Some(button)) = (block.rows, &switch) {
+            let mut chosen = None;
             for target in &targets {
-                if vertex_menu(target, edit, index, vertex.sides()) {
-                    let step = EdgeStep::SetSides(vertex.sides());
-                    response.edit_edge = Some((node.id, edit.label.to_string(), step));
-                }
+                chosen = vertex_menu(target, edit, index, vertex.sides(), reading).or(chosen);
+            }
+            let switch = Switch {
+                item: SwitchItem::Edge(Arc::clone(edit.item)),
+                vertex: BlockVertex::Edge(index),
+                chosen: reading.as_ref().ok().map(|r| r.chosen()),
+            };
+            let open = chosen == Some(MenuEntry::SwitchImage);
+            let offer = self.show_switch_popup(ui, block.state, node, &switch, button, open);
+            let step = match offer.map(|offer| offer.to) {
+                Some(OfferTo::Vertex(to)) => Some(EdgeStep::SwitchVertex { vertex: index, to }),
+                _ => (chosen == Some(MenuEntry::SidesToAll))
+                    .then(|| EdgeStep::SetSides(vertex.sides())),
+            };
+            if let Some(step) = step {
+                response.edit_edge = Some((node.id, edit.label.to_string(), step));
             }
         }
         let row = targets.pop().expect("pushed above");
@@ -467,21 +492,33 @@ impl AnnotationView {
     }
 }
 
+/// An entry of a vertex block's menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuEntry {
+    SwitchImage,
+    SidesToAll,
+}
+
 /// The right-click menu of `target`, a part of the block of vertex `index` of the
-/// item `edit` edits, which selects nothing (G3): *Sides to All Vertices*. Whether
-/// it was chosen.
+/// item `edit` edits, which selects nothing (G3): *Switch Image…* and *Sides to All
+/// Vertices*. The entry that was chosen.
 fn vertex_menu(
     target: &egui::Response,
     edit: &EdgeEdit<'_>,
     index: usize,
     sides: EdgeSides,
-) -> bool {
-    let mut asked = false;
+    reading: &VertexReading,
+) -> Option<MenuEntry> {
+    let mut asked = None;
     crate::context_menu::on_secondary_click(target).show(|ui| {
+        let no_switch = vertex_switch_refusal(edit.refusal.as_deref(), index, reading);
+        if switch_entry(ui, no_switch.as_deref(), &mut None) {
+            asked = Some(MenuEntry::SwitchImage);
+        }
         let button = egui::Button::new(SIDES_TO_ALL_VERTICES_LABEL);
         let entry = sides_to_all(ui, button, edit, index, sides);
         if entry.clicked() {
-            asked = true;
+            asked = Some(MenuEntry::SidesToAll);
             ui.close();
         }
     });

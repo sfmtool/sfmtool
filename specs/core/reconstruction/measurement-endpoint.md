@@ -1083,6 +1083,39 @@ reconstruction that the search reads (medians of 7 runs, 32 cores). On the
 tabletop, whose surfaces are read for each vertex, the 100 took 0.07 s. So it
 takes no `&Progress`.
 
+### The photographs a person can choose from
+
+SfM Explorer's *Switch image…* popup also moves an edge's vertex, to the photograph
+a person picks. `edge_vertex_views`, in the same file, lists them:
+
+```rust
+pub fn edge_vertex_views(
+    edited: &EditedReconstruction,
+    vertex: &EdgeVertex,
+    options: &MeasurementEndpointOptions,
+) -> Result<Vec<EdgeVertexView>, EdgeVertexRefusal>;
+
+pub struct EdgeVertexView {
+    /// The observation that shows the place, as an endpoint's view.
+    pub view: EndpointView,
+    /// The vertex in the view's image, `None` where the edge has no direction there.
+    pub moved: Option<EdgeVertex>,
+}
+```
+
+It is `endpoint_views` (§ "The views of an endpoint") with three differences. The
+candidates are those of the vertex's flagged sides: the one it reads first, then the
+others on that side, then the other side's where both are flagged. Each view has the
+vertex as it would be there, with the tangent and the flags `move_edge_vertices` gives
+it. And `resolves_to` is the point the vertex would read there under those flags, so
+a surface on the side that is not flagged does not count. Where the vertex has no
+direction in an image it cannot be there, so that view's `moved` and `resolves_to`
+are `None`.
+
+Unlike `move_edge_vertices`, it passes over no view for reading another place: the
+popup marks it, and the person decides. The refusal is `resolve_edge_vertex`'s, for
+a vertex that is at no place.
+
 ### A direction in another image at the same pixel
 
 A person can also put a vertex in another image before saying where in it the vertex
