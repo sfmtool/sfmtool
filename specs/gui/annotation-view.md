@@ -1834,8 +1834,10 @@ that reads no position, is behind the camera, is outside what the lens model cov
 or lands outside the photograph is not drawn. A fisheye's lens model covers the
 directions out to where it folds back, past which it would put what is behind the
 camera in the middle of the picture, and never the last 0.003 radians around
-straight behind. An image with no pose shows no projected vertex. An image of a rig
-has its own pose, and needs nothing else.
+straight behind. With a rolling shutter a direction is covered only where it would
+land within the photograph's own size of it without the shutter, since far outside
+the shutter's step leads back into the picture. An image with no pose shows no
+projected vertex. An image of a rig has its own pose, and needs nothing else.
 
 **Where a line to one runs.** It is the segment between the two positions as the
 lens shows it, a curve under a wide lens or a rolling shutter, as the outline of a
@@ -2495,9 +2497,10 @@ at-infinity case is covered by the Rust tests.
   made once for each image and version, and again for another pose or camera.
   `image_detail/edges/projected/tests.rs` compares the lines with each place on them
   projected on its own, through a fisheye lens, a rolling shutter and a pinhole, cut
-  off at the border, behind the camera and where a fisheye's model folds back, to
-  infinity and across a panorama's seam. `dock/tests.rs` covers the image that stays
-  selected, and `image_detail/new_vertex/tests.rs` the line to a new vertex.
+  off at the border, behind the camera and where a fisheye's model folds back, close
+  by the camera, to infinity and across a panorama's seam. `dock/tests.rs` covers the
+  image that stays selected, and `image_detail/new_vertex/tests.rs` the line to a new
+  vertex.
 - **Adding vertices** (`image_detail/new_vertex/tests.rs`): an edge drawn from
   the menu's entry at two zoom levels with the photograph panned, its pixels,
   tangents and flags; the first vertex dragged from its mark and from elsewhere,

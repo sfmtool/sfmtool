@@ -192,6 +192,80 @@ fn nothing_behind_a_fisheye_is_drawn_in_the_picture() {
     assert!((end - (320.0 + 243.4)).abs() < 1.0, "ends at {end}");
 }
 
+/// A line that passes close by the camera turns through most of its angle in a
+/// small part of its length, and is still the curve the segment is seen as: in
+/// front it crosses the picture, and close to straight behind a fisheye it goes
+/// round the outside of the picture and leaves nothing across it.
+#[test]
+fn a_line_close_by_the_camera_is_the_curve_it_is_seen_as() {
+    // The corners of the picture are 176 degrees off the axis, so the line round
+    // straight behind is just outside it and a chord of that curve is not.
+    let wide = CameraModel::SimpleFisheye {
+        focal_length: 130.0,
+        principal_point_x: 320.0,
+        principal_point_y: 240.0,
+    };
+    let view = view(wide, None);
+    for (z, off) in [
+        (-0.01, 0.0),
+        (-0.01, 1e-3),
+        (0.01, 0.0),
+        (0.01, 1e-5),
+        (0.01, 5e-5),
+        (0.03, 1e-4),
+        (0.1, 4e-4),
+        (0.1, 2e-3),
+        (0.0, 0.02),
+    ] {
+        let (a, b) = ([-1.0, 0.3 + off, z], [1.2, -0.36 + off, z]);
+        let edge = all(&view, &[other(a), other(b)]);
+        let (from, to) = (Vector3::from(a).normalize(), Vector3::from(b).normalize());
+        // The curve, evenly spread over the angle between the two.
+        let angle = from.angle(&to);
+        let curve: Vec<_> = (0..=20_000)
+            .filter_map(|i| {
+                let s = f64::from(i) / 20_000.0 * angle;
+                view.project(from * (angle - s).sin() + to * s.sin())
+            })
+            .collect();
+        let runs = &edge.lines[0].runs;
+        for chord in runs.iter().flat_map(|run| run.windows(2)) {
+            let middle = [0, 1].map(|k| 0.5 * (chord[0][k] + chord[1][k]));
+            let near = curve
+                .iter()
+                .map(|p| (p[0] - middle[0]).hypot(p[1] - middle[1]));
+            let near = near.fold(f64::INFINITY, f64::min);
+            assert!(near < 0.5, "{z}, {off}: {middle:?} is {near} off the curve");
+        }
+        for p in curve.iter().step_by(50).filter(|p| view.holds(**p)) {
+            let near = distance_to(runs, *p);
+            assert!(near < 1.0, "{z}, {off}: {p:?} is {near} off the line");
+        }
+    }
+}
+
+/// With a rolling shutter a line to a vertex behind the camera leaves the
+/// photograph once and is not drawn again on the other side of the middle, where
+/// the shutter's step puts what is nearly at a right angle to the view.
+#[test]
+fn a_rolling_shutter_brings_no_line_back_into_the_photograph() {
+    for rate in [0.003, 0.02, 0.1] {
+        let view = view(spline_pinhole(), Some([0.0, rate, 0.0]));
+        // Along this diagonal the step is against the distance from the middle.
+        let far = [4.0, 3.0, -0.2];
+        let core = view.camera.ray_to_pixel(far).unwrap();
+        assert!(rate < 0.02 || core.0 < 320.0, "test setup: {core:?}");
+        assert!(view.edge(0, &[other(far), other(far)], 0..2).is_none());
+        let edge = all(&view, &[other([0.1, 0.075, -5.0]), other([4.0, 3.0, 5.0])]);
+        assert_eq!(edge.vertices.len(), 1);
+        for pixel in edge.lines[0].runs.concat() {
+            assert!(pixel[0] > 320.0, "{rate}: {pixel:?}");
+        }
+        let end = *edge.lines[0].runs.concat().last().unwrap();
+        assert!(end[0] > 639.9 || end[1] < 0.1, "{rate}: ends at {end:?}");
+    }
+}
+
 /// A vertex at infinity is drawn where its direction projects, and the line to
 /// it is the one to a point very far along that direction. One behind the
 /// camera is not drawn.

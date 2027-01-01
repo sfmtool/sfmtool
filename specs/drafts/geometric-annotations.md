@@ -4534,7 +4534,9 @@ can carry the edges.
    - *What a fisheye covers.* Nothing is drawn past the angle where its lens model
      folds back (`forward_fold_deg`), nor within 0.003 radians of straight behind
      it. Core's projection puts the first inside the picture, and a line past the
-     second would be drawn across it.
+     second would be drawn across it. Nor is anything drawn that would be further
+     than the photograph's own size outside it without its rolling shutter, whose
+     step leads back into the picture from there.
    - *The selected stored edge* shows what every other stored edge shows, not what
      the one on the bench does.
    - *The 0.6 is times the edge's own opacity*, so an edge dimmed to 0.55 by *Show

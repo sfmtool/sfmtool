@@ -35,18 +35,21 @@ mod tests;
 const TOLERANCE: f64 = 0.1;
 
 /// How many times a line is halved at most: where it runs off the lens model's
-/// domain, the place it stops at is found to a 1024th of its length.
-const MOST_HALVINGS: u32 = 10;
+/// domain, the place it stops at is found to a 4096th of the angle it is seen
+/// across.
+const MOST_HALVINGS: u32 = 12;
 
-/// A camera-frame vector shorter than this is no ray: the place on a line
-/// between two opposite directions, or a vertex at the camera's centre.
+/// A camera-frame vector shorter than this has no direction: a vertex at the
+/// camera's centre, or what is left of one direction across another that is the
+/// same or opposite.
 const LEAST_RAY: f64 = 1e-9;
 
 /// How near to straight away from where it looks a fisheye shows nothing, in
 /// radians. Directions that close together there are on opposite sides of the
 /// picture, and the lens models put the one exactly there in the middle of it, so
 /// a line through there would be drawn across the photograph. It is wider than the
-/// step between two places of a line halved [`MOST_HALVINGS`] times.
+/// angle between two places of a line halved [`MOST_HALVINGS`] times, which is at
+/// most a 4096th of a half turn.
 const BEHIND: f64 = 3e-3;
 
 /// A vertex of a drawn edge as the edge holds it, whatever image it is in.
@@ -197,7 +200,7 @@ struct View {
 /// picture, in radians. A fisheye's is where its lens model folds back, past which
 /// it gives directions behind the camera places nearer and nearer the middle, and
 /// otherwise all but [`BEHIND`] of straight behind. The other models refuse what
-/// they do not show.
+/// they do not show, but for a rolling shutter's step ([`View::out_of_step`]).
 fn reach_of(camera: &CameraIntrinsics) -> f64 {
     if !camera.model.needs_ray_path() || camera.model.is_equirectangular() {
         return f64::INFINITY;
@@ -294,14 +297,31 @@ impl View {
 
     /// Where the camera-frame direction `ray` lands, in or outside the
     /// photograph. `None` behind a camera whose lens does not see there, and
-    /// outside the domain of the lens model or past its [`reach_of`].
+    /// outside the domain of the lens model or past its [`reach_of`], and where
+    /// its rolling shutter's step means nothing ([`Self::out_of_step`]).
     fn project(&self, ray: Vector3<f64>) -> Option<[f64; 2]> {
-        if ray.x.hypot(ray.y).atan2(-ray.z) > self.reach {
+        if ray.x.hypot(ray.y).atan2(-ray.z) > self.reach || self.out_of_step(ray) {
             return None;
         }
         self.camera
             .project_homogeneous(&RigidTransform::identity(), ray, 0.0)
             .filter(|pixel| pixel.iter().all(|v| v.is_finite()))
+    }
+
+    /// Whether `ray` would land further than the photograph's own size outside it
+    /// without the camera's rolling shutter. The step of one grows with the cube of
+    /// the distance from the middle, so near a right angle from where the camera
+    /// looks it is longer than that distance and can lead back into the photograph.
+    fn out_of_step(&self, ray: Vector3<f64>) -> bool {
+        if self.camera.rolling_shutter.is_none() {
+            return false;
+        }
+        let Some((x, y)) = self.camera.model.distort_ray(ray.into()) else {
+            return true;
+        };
+        let (focal, middle) = (self.camera.focal_lengths(), self.camera.principal_point());
+        let still = [focal.0 * x + middle.0, focal.1 * y + middle.1];
+        (0..2).any(|k| !(-self.size[k]..=2.0 * self.size[k]).contains(&still[k]))
     }
 
     fn holds(&self, pixel: [f64; 2]) -> bool {
@@ -312,11 +332,14 @@ impl View {
     ///
     /// The segment between two positions is seen along the rays between theirs,
     /// whatever their distances, so a position at infinity needs no case of its
-    /// own. An end that is the image's own vertex is at its pixel, which can be
-    /// off its position's projection by the error of the keypoint its patch is
-    /// seen at; the line is moved by that much there and by less toward its
-    /// other end. Where a vertex of the image has no position, or one the image
-    /// does not see, the line is straight to where the other is drawn.
+    /// own. The places on it are taken by the angle from the first ray ([`Turn`]),
+    /// since a segment that passes close to the camera turns through most of its
+    /// angle in a small part of its length. An end that is the image's own vertex
+    /// is at its pixel, which can be off its position's projection by the error of
+    /// the keypoint its patch is seen at; the line is moved by that much there and
+    /// by less toward its other end. Where a vertex of the image has no position,
+    /// or one the image does not see, the line is straight to where the other is
+    /// drawn.
     fn line(&self, a: &Seen, b: &Seen) -> Vec<Vec<[f64; 2]>> {
         let mut runs = Runs::new(self.size);
         let moved = |seen: &Seen| match (seen.own, seen.at, seen.projected) {
@@ -325,9 +348,9 @@ impl View {
             (true, ..) => None,
         };
         if let (Some(from), Some(to), Some(by_a), Some(by_b)) = (a.ray, b.ray, moved(a), moved(b)) {
+            let turn = Turn::new(from, to);
             let at = |t: f64| {
-                let ray = (from * (1.0 - t) + to * t).try_normalize(LEAST_RAY)?;
-                let [x, y] = self.project(ray)?;
+                let [x, y] = self.project(turn.at(t)?)?;
                 let by = |k: usize| by_a[k] * (1.0 - t) + by_b[k] * t;
                 Some([x + by(0), y + by(1)])
             };
@@ -390,6 +413,49 @@ impl View {
         if beside != to {
             let round = to[0] - beside[0];
             runs.chord([from[0] + round, from[1]], to);
+        }
+    }
+}
+
+/// The turn from one direction to another, the shorter way round.
+struct Turn {
+    from: Vector3<f64>,
+    to: Vector3<f64>,
+    /// The unit vector at a right angle to `from` that it turns toward, or `None`
+    /// where the two are the same or opposite.
+    toward: Option<Vector3<f64>>,
+    /// How far it turns, in radians.
+    angle: f64,
+}
+
+impl Turn {
+    /// `from` and `to` are unit vectors.
+    fn new(from: Vector3<f64>, to: Vector3<f64>) -> Self {
+        let along = from.dot(&to);
+        let across = to - from * along;
+        Self {
+            from,
+            to,
+            toward: across.try_normalize(LEAST_RAY),
+            angle: across.norm().atan2(along),
+        }
+    }
+
+    /// The direction a fraction `t` of the way. `None` between two opposite
+    /// directions, which have no one way between them.
+    fn at(&self, t: f64) -> Option<Vector3<f64>> {
+        if t <= 0.0 {
+            return Some(self.from);
+        }
+        if t >= 1.0 {
+            return Some(self.to);
+        }
+        match self.toward {
+            Some(toward) => {
+                let (sin, cos) = (self.angle * t).sin_cos();
+                Some(self.from * cos + toward * sin)
+            }
+            None => (self.from.dot(&self.to) > 0.0).then_some(self.from),
         }
     }
 }
