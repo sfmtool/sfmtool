@@ -11,6 +11,7 @@
 
 use eframe::egui;
 use sfmtool_core::bench::EdgeSides;
+use sfmtool_core::reconstruction::measurement_endpoint::EdgeSide;
 
 use crate::bench::annotation::adding::ADD_VERTICES_LABEL;
 use crate::bench::annotation::EdgeStep;
@@ -40,6 +41,77 @@ const NO_VERTEX_SELECTED: &str = "No vertex of the edge is selected. Click a ver
 
 /// Why *Sides to All Vertices* is greyed before a new edge has a vertex.
 const NO_VERTEX_YET: &str = "The edge has no vertex yet.";
+
+/// The label of the toggle of a surface on `side`.
+pub(crate) fn surface_on_label(side: EdgeSide) -> &'static str {
+    match side {
+        EdgeSide::Left => SURFACE_ON_LEFT_LABEL,
+        EdgeSide::Right => SURFACE_ON_RIGHT_LABEL,
+    }
+}
+
+/// *Surface on left* and *Surface on right* of one vertex: the toolbar's, and
+/// those of a vertex's block in Annotation View.
+pub(crate) struct SideToggles<'a> {
+    /// What the hover texts call the edge.
+    pub(crate) edge: &'a str,
+    /// What they call the vertex.
+    pub(crate) name: &'a str,
+    /// The vertex's flags, or `None` where there is no vertex to show them of.
+    pub(crate) sides: Option<EdgeSides>,
+    /// Why both are greyed.
+    pub(crate) refusal: Option<&'a str>,
+}
+
+impl SideToggles<'_> {
+    /// Draw the toggle of `side`. The flags a click on it asks for come back.
+    ///
+    /// The flag set alone cannot be cleared: the other is ticked first. The
+    /// step's refusal is about the vertex the click would leave, and would read
+    /// as false beside a ticked box, so the toggle is greyed with its own.
+    pub(crate) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        side: EdgeSide,
+    ) -> (egui::Response, Option<EdgeSides>) {
+        let Self { edge, name, .. } = self;
+        let other = match side {
+            EdgeSide::Left => EdgeSide::Right,
+            EdgeSide::Right => EdgeSide::Left,
+        };
+        let held = self.sides.unwrap_or(EdgeSides {
+            left: false,
+            right: false,
+        });
+        let mut on = match side {
+            EdgeSide::Left => held.left,
+            EdgeSide::Right => held.right,
+        };
+        let only = (on && held.left != held.right).then(|| {
+            format!(
+                "A vertex needs a surface on at least one side, and {name} has one on the {side} \
+                 alone. To clear it, tick {} first.",
+                surface_on_label(other)
+            )
+        });
+        let refusal = self.refusal.or(only.as_deref());
+        let toggle = ui
+            .add_enabled(
+                refusal.is_none(),
+                egui::Checkbox::new(&mut on, surface_on_label(side)),
+            )
+            .on_disabled_hover_text(refusal.unwrap_or_default())
+            .on_hover_text(format!(
+                "Whether there is a surface on the {side} of {edge} at {name}, seen along its \
+                 arrow."
+            ));
+        let asked = (toggle.clicked() && self.sides.is_some()).then_some(match side {
+            EdgeSide::Left => EdgeSides { left: on, ..held },
+            EdgeSide::Right => EdgeSides { right: on, ..held },
+        });
+        (toggle, asked)
+    }
+}
 
 /// What a click on one of the toolbar's controls for edges asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -181,42 +253,14 @@ impl EdgeSidesControls {
         if matches!(self.of, SidesOf::Next(_)) {
             ui.label(NEXT_VERTEX_LABEL);
         }
-        let one_alone = self.sides.is_some_and(|s| s.left != s.right);
-        for (label, other, side, left) in [
-            (SURFACE_ON_LEFT_LABEL, SURFACE_ON_RIGHT_LABEL, "left", true),
-            (
-                SURFACE_ON_RIGHT_LABEL,
-                SURFACE_ON_LEFT_LABEL,
-                "right",
-                false,
-            ),
-        ] {
-            let mut on = self
-                .sides
-                .is_some_and(|s| if left { s.left } else { s.right });
-            // The flag set alone cannot be cleared: the other is ticked first.
-            // The step's refusal is about the vertex the click would leave,
-            // and would read as false beside a ticked box.
-            let only = (on && one_alone).then(|| {
-                format!(
-                    "A vertex needs a surface on at least one side, and {name} has one on the \
-                     {side} alone. To clear it, tick {other} first."
-                )
-            });
-            let refusal = self.refusal.as_deref().or(only.as_deref());
-            let toggle = ui
-                .add_enabled(refusal.is_none(), egui::Checkbox::new(&mut on, label))
-                .on_disabled_hover_text(refusal.unwrap_or_default())
-                .on_hover_text(format!(
-                    "Whether there is a surface on the {side} of {edge} at {name}, seen along its \
-                     arrow."
-                ));
-            if let (true, Some(held)) = (toggle.clicked(), self.sides) {
-                let sides = if left {
-                    EdgeSides { left: on, ..held }
-                } else {
-                    EdgeSides { right: on, ..held }
-                };
+        let toggles = SideToggles {
+            edge,
+            name: &name,
+            sides: self.sides,
+            refusal: self.refusal.as_deref(),
+        };
+        for side in EdgeSide::BOTH {
+            if let (_, Some(sides)) = toggles.show(ui, side) {
                 gesture = match self.of {
                     SidesOf::None => None,
                     SidesOf::Next(_) => Some(EdgeToolbarGesture::NextVertexSides(sides)),

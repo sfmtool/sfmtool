@@ -3388,9 +3388,17 @@ fn a_double_click_puts_an_edge_on_the_bench_and_its_menu_deletes_it() {
             find_widget(listing, "check_box", "Auto-Commit")?;
             find_widget(listing, "text_input", "annotation label")
                 .filter(|field| field["value"] == "sill")?;
-            if find_widget(listing, "button", "Commit").is_some() {
-                return None;
-            }
+            find_widget(listing, "button", "Commit")
+                .is_none()
+                .then_some(())
+        },
+    );
+    // The panel is too short to draw both vertices at once.
+    wait_for_in_annotation_view(
+        &viewer,
+        "Annotation View never drew the item's last vertex",
+        Toward::End,
+        |listing| {
             entries(listing)
                 .iter()
                 .any(|widget| {

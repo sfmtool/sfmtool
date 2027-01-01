@@ -16,7 +16,7 @@ use crate::patch::normal_refine::viewing_angle;
 use crate::reconstruction::{EditedReconstruction, PointView};
 use crate::{EdgeVertex, RotQuaternion};
 
-use super::edge_vertex::resolve_vertex_among;
+use super::edge_vertex::{resolve_edge_vertex, resolve_vertex_among};
 use super::{
     meet_plane, observations_by_image, resolve_among, texel_sighting, EdgeSide, EndpointCandidate,
     EndpointPosition, ExtrapolatedFrom, MeasurementEndpointOptions, TexelSighting,
@@ -34,6 +34,17 @@ const SAME_PLACE_PATCH_WIDTHS: f64 = 0.01;
 /// rays are that carry a direction onto the patch's plane.
 const PIXEL_STEP: f64 = 0.5;
 
+/// How far to each side of a pixel's ray, as a fraction of the ray's length, the
+/// two rays are that give a direction in space its direction at the pixel: about
+/// a tenth of a pixel at a focal length of 1000 pixels.
+const RAY_STEP: f64 = 1e-4;
+
+/// The least sine of the angle between a pixel's ray and a direction in space at
+/// which the direction has one in the image there, about half a degree. Nearer
+/// the ray, a small error of the direction in space turns the one in the image
+/// by a large angle.
+const LEAST_SINE_TO_RAY: f64 = 0.01;
+
 /// Move each vertex whose image is not kept to a kept image that sees the same
 /// place: entry `i` is `vertices[i]` itself where `kept[vertices[i].image]` is
 /// `true`, the moved vertex where another image was found, and `None` where
@@ -41,7 +52,7 @@ const PIXEL_STEP: f64 = 0.5;
 /// named by their indexes in `edited` throughout.
 ///
 /// A vertex is moved from where it reads under its side flags
-/// ([`resolve_edge_vertex`](super::resolve_edge_vertex)). The images it can go
+/// ([`resolve_edge_vertex`]). The images it can go
 /// to are those of the other observations of the point it reads, at the pixel
 /// where each one's square holds the same texel, as
 /// [`endpoint_views`](super::endpoint_views) offers them. Of those it takes the
@@ -142,6 +153,81 @@ pub fn move_measurement_endpoints(
         kept,
         |endpoint, search| moved_endpoint(endpoint, search, options),
     )
+}
+
+/// The direction an edge has at `vertex`, as image `image` shows that direction
+/// at the vertex's own pixel coordinates, a unit vector: the tangent for a
+/// vertex that is put in another image without another pixel being chosen for it.
+///
+/// The edge's direction in space is that of the vertex's tangent on the surface
+/// it reads ([`resolve_edge_vertex`]), carried
+/// through the plane of the patch as [`move_edge_vertices`] carries it. A line
+/// along that direction runs the same way in `image` at a given pixel however
+/// far from the camera it is, so what the pixel shows there does not matter. At
+/// the pixel where `image` shows the vertex's place the result is the tangent
+/// [`move_edge_vertices`] gives the vertex in `image`.
+///
+/// `None` where the vertex has no position, where `image` is not in the
+/// reconstruction, has no pose or has no ray at the pixel, and where the edge
+/// runs toward or away from the camera there, to within about half a degree.
+///
+/// ```
+/// use std::sync::Arc;
+/// use sfmtool_core::reconstruction::measurement_endpoint::{
+///     edge_direction_in_image, MeasurementEndpointOptions,
+/// };
+/// use sfmtool_core::reconstruction::EditedReconstruction;
+/// use sfmtool_core::{EdgeVertex, SfmrReconstruction};
+///
+/// // The demo reconstruction stores no patch frames, so no vertex has a position.
+/// let edited = EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)));
+/// let vertex = EdgeVertex {
+///     image: 0,
+///     xy: [960.0, 540.0],
+///     tangent_xy: [1.0, 0.0],
+///     surface_left: true,
+///     surface_right: false,
+/// };
+/// let options = MeasurementEndpointOptions::default();
+/// assert_eq!(edge_direction_in_image(&edited, &vertex, 1, &options), None);
+/// ```
+pub fn edge_direction_in_image(
+    edited: &EditedReconstruction,
+    vertex: &EdgeVertex,
+    image: u32,
+    options: &MeasurementEndpointOptions,
+) -> Option<[f64; 2]> {
+    let image_set = &edited.base.image_set;
+    let i = image as usize;
+    let posed = image_set.images.get(i).filter(|posed| posed.is_posed())?;
+    let resolution = resolve_edge_vertex(edited, vertex, options).ok()?;
+    let from = resolution.chosen();
+    let view = edited.point(from.point)?;
+    let patch = view.patch_frame()?;
+    let along = PlaneCarrier::new(edited, vertex, &view, &patch, from)?.along_in_space;
+
+    let pixel = vertex.xy.map(f64::from);
+    let ray = image_set.world_ray(i, pixel)?;
+    let across = along - ray * along.dot(&ray);
+    if across.norm() < LEAST_SINE_TO_RAY * along.norm() {
+        return None;
+    }
+    let step = across.try_normalize(0.0)? * RAY_STEP;
+    let intrinsics = image_set.image_intrinsics(i);
+    let [from, to] = [ray - step, ray + step].map(|ray| {
+        let local = posed.quaternion_wxyz * ray;
+        let (x, y) = intrinsics.ray_to_pixel([local.x, local.y, local.z])?;
+        // On a panorama, the copy of it beside the vertex.
+        Some(intrinsics.pixel_beside(pixel, [x, y]))
+    });
+    unit_direction(from?, to?)
+}
+
+/// The unit direction from pixel `from` to pixel `to`, or `None` where the two
+/// are one pixel or not finite.
+fn unit_direction([x0, y0]: [f64; 2], [x1, y1]: [f64; 2]) -> Option<[f64; 2]> {
+    let length = (x1 - x0).hypot(y1 - y0);
+    (length.is_finite() && length > 0.0).then(|| [(x1 - x0) / length, (y1 - y0) / length])
 }
 
 /// What the search for one vertex or endpoint reads.
@@ -338,6 +424,9 @@ struct PlaneCarrier {
     /// From the patch's plane to the place read, along the normal: `0` but on a
     /// measured surface, whose plane is taken at the height of the place.
     offset: Vector3<f64>,
+    /// From the first of [`Self::along`]'s places to the second, in the world, or
+    /// between the two directions they are of a patch at infinity.
+    along_in_space: Vector3<f64>,
 }
 
 impl PlaneCarrier {
@@ -377,10 +466,13 @@ impl PlaneCarrier {
             let ray = image_set.world_ray(i, [x + dx * step, y + dy * step])?;
             meet_plane(&plane, &origin, &ray).map(|(_, st)| st)
         };
+        let along = [place([-tx, -ty])?, place([tx, ty])?];
+        let [back, ahead] = along.map(|[s, t]| plane.corner_homogeneous(s, t).0);
         Some(Self {
-            along: [place([-tx, -ty])?, place([tx, ty])?],
+            along,
             across: [place([ty, -tx])?, place([-ty, tx])?],
             offset,
+            along_in_space: ahead - back,
         })
     }
 
@@ -404,9 +496,7 @@ impl PlaneCarrier {
                 // On a panorama, the copy of it beside the vertex.
                 Some(intrinsics.pixel_beside(sighting.pixel, [x, y]))
             });
-            let ([x0, y0], [x1, y1]) = (from?, to?);
-            let length = (x1 - x0).hypot(y1 - y0);
-            (length.is_finite() && length > 0.0).then(|| [(x1 - x0) / length, (y1 - y0) / length])
+            unit_direction(from?, to?)
         };
         let [tx, ty] = direction(self.along)?;
         let [rx, ry] = direction(self.across)?;

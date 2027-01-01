@@ -1083,6 +1083,31 @@ reconstruction that the search reads (medians of 7 runs, 32 cores). On the
 tabletop, whose surfaces are read for each vertex, the 100 took 0.07 s. So it
 takes no `&Progress`.
 
+### A direction in another image at the same pixel
+
+A person can also put a vertex in another image before saying where in it the vertex
+is. `edge_direction_in_image`, in the same file, gives the vertex its tangent there:
+
+```rust
+pub fn edge_direction_in_image(
+    edited: &EditedReconstruction,
+    vertex: &EdgeVertex,
+    image: u32,
+    options: &MeasurementEndpointOptions,
+) -> Option<[f64; 2]>;
+```
+
+The edge's direction in space is the one from the first to the second of the two
+places where the rays along the tangent meet the patch's plane, above. A line with
+that direction through a given pixel of the new image runs the same way there
+however far from the camera it is, so the answer does not depend on what that pixel
+shows. It is the direction between the projections of two rays, one a small step
+along the direction from the pixel's own ray and one a step against it, so lens
+distortion is accounted for. At the pixel where the image shows the vertex's place
+it is the tangent `move_edge_vertices` gives. There is no answer for a vertex with
+no position, an image with no pose, or an edge within about half a degree of the
+pixel's ray, whose direction in the image a small error would turn by a large angle.
+
 ## Moving a distance's endpoint to another image
 
 A command that drops images moves each endpoint of a distance in one of them to a

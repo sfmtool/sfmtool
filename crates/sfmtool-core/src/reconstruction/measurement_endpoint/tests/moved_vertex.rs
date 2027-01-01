@@ -268,6 +268,128 @@ fn the_tangent_is_carried_through_a_distorted_camera() {
     assert!((a[0] - b[0]).hypot(a[1] - b[1]) > 5e-3, "{a:?} {b:?}");
 }
 
+/// Put in another image at any pixel, a vertex has the direction a line parallel
+/// to the edge has there, whatever its distance: through a bent lens, in an image
+/// that observes neither patch, and on a patch at infinity. At the pixel that
+/// shows the vertex's place that is the direction it is moved with.
+#[test]
+fn a_vertex_put_in_another_image_has_the_edges_direction_there() {
+    let bent = CameraModel::OpenCV {
+        focal_length_x: 500.0,
+        focal_length_y: 480.0,
+        principal_point_x: 330.0,
+        principal_point_y: 235.0,
+        radial_distortion_k1: 0.4,
+        radial_distortion_k2: 0.0,
+        tangential_distortion_p1: 0.02,
+        tangential_distortion_p2: -0.01,
+    };
+    let shots = [(-0.3, 0.4, plain()), (0.2, 1.9, bent), (0.5, 0.0, plain())];
+    let options = MeasurementEndpointOptions::default();
+    let direction = |rig: &Rig, vertex: &EdgeVertex, image| {
+        edge_direction_in_image(&edited(rig.recon.clone()), vertex, image, &options)
+    };
+    let assert_direction = |found: Option<[f64; 2]>, expected: [f32; 2]| {
+        let found = found.expect("a direction");
+        for c in 0..2 {
+            assert_close(found[c], expected[c].into(), 1e-4, "direction");
+        }
+    };
+    let rig = Rig::new(&two_sides(&[0]), shots.clone());
+    let vertex = rig.vertex(0, &[LEFT]);
+    for image in [1_u32, 2] {
+        let i = image as usize;
+        // Two places on the ray of the kept pixel, one near and one far.
+        let pixel = vertex.xy.map(f64::from);
+        let ray = rig.recon.image_set.world_ray(i, pixel).unwrap();
+        let centre = rig.recon.image_set.images[i].camera_center().coords;
+        for far in [2.0, 40.0] {
+            let expected = rig.vertex_on(i, (centre + ray * far, 1.0), ALONG.into(), &[]);
+            assert_close(expected.xy[0].into(), pixel[0], 1e-2, "the kept pixel");
+            assert_direction(direction(&rig, &vertex, image), expected.tangent_xy);
+        }
+    }
+
+    // The place at the vertex's own pixel: a camera turned about its centre.
+    let mut turned = Rig::level(&two_sides(&[0, 1]), [-0.3, -0.3, 0.5]);
+    let on = turned.recon.image_set.images[0].quaternion_wxyz * Vector3::from(ON_LINE)
+        + turned.recon.image_set.images[0].translation_xyz;
+    let about = UnitQuaternion::from_axis_angle(&nalgebra::Unit::new_normalize(on), 0.7);
+    let image = &mut turned.recon.image_set.images[1];
+    image.quaternion_wxyz = about * image.quaternion_wxyz;
+    image.translation_xyz = about * image.translation_xyz;
+    let expected = turned.vertex(1, &[LEFT]);
+    let vertex = turned.vertex(0, &[LEFT]);
+    assert_close(
+        expected.xy[0].into(),
+        vertex.xy[0].into(),
+        1e-2,
+        "the same pixel",
+    );
+    assert_direction(direction(&turned, &vertex, 1), expected.tangent_xy);
+    assert!((expected.tangent_xy[0] - vertex.tangent_xy[0]).abs() > 0.5);
+
+    let sky = Vector3::new(0.05, 0.02, -1.0).normalize();
+    let far = Pt {
+        pos: sky.into(),
+        w: 0.0,
+        u: [0.05, 0.0, 0.0],
+        v: [0.0, 0.05, 0.0],
+        images: vec![0],
+    };
+    let rig = Rig::new(
+        &[far],
+        [(-0.1, 0.0, plain()), (0.1, 0.8, plain()), shots[2].clone()],
+    );
+    let at = sky + Vector3::new(0.02, 0.01, 0.0);
+    let on_sky = rig.vertex_on(0, (at, 0.0), ALONG.into(), &[sky]);
+    let ray = rig
+        .recon
+        .image_set
+        .world_ray(1, on_sky.xy.map(f64::from))
+        .unwrap();
+    let expected = rig.vertex_on(1, (ray, 0.0), ALONG.into(), &[]);
+    assert_direction(direction(&rig, &on_sky, 1), expected.tangent_xy);
+}
+
+/// No direction is given for a vertex with no position, in an image that is
+/// missing or has no pose, or where the edge runs along the pixel's ray.
+#[test]
+fn an_edge_with_no_direction_in_an_image_is_given_none() {
+    let mut rig = Rig::level(&two_sides(&[0]), [-0.3, 0.2, 0.5]);
+    let options = MeasurementEndpointOptions::default();
+    let vertex = rig.vertex(0, &[LEFT]);
+    let direction = |rig: &Rig, vertex: &EdgeVertex, image| {
+        edge_direction_in_image(&edited(rig.recon.clone()), vertex, image, &options)
+    };
+    assert!(direction(&rig, &vertex, 1).is_some());
+    let nowhere = EdgeVertex {
+        xy: [2.0, 2.0],
+        ..vertex
+    };
+    assert_eq!(direction(&rig, &nowhere, 1), None);
+    assert_eq!(direction(&rig, &vertex, 3), None);
+
+    // Image 1 turned so that the kept pixel looks along the edge, and then a
+    // degree away from it.
+    let ray = rig
+        .recon
+        .image_set
+        .world_ray(1, vertex.xy.map(f64::from))
+        .unwrap();
+    let level = rig.recon.image_set.images[1].quaternion_wxyz;
+    let onto = UnitQuaternion::rotation_between(&Vector3::from(ALONG), &ray).unwrap();
+    rig.recon.image_set.images[1].quaternion_wxyz = level * onto;
+    assert_eq!(direction(&rig, &vertex, 1), None);
+    let off = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.02);
+    rig.recon.image_set.images[1].quaternion_wxyz = level * onto * off;
+    assert!(direction(&rig, &vertex, 1).is_some());
+
+    rig.recon.image_set.images[1].quaternion_wxyz = level;
+    rig.recon.image_set.images[1].translation_xyz = Vector3::new(f64::NAN, f64::NAN, f64::NAN);
+    assert_eq!(direction(&rig, &vertex, 1), None);
+}
+
 /// Of the kept images that see the place the one with the smallest viewing angle
 /// is taken, and between two that see it alike the one with the lower index,
 /// whatever order the images are listed in.

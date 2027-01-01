@@ -53,6 +53,14 @@ pub(crate) enum EdgeStep {
         /// Its tangent there, which a move to another image needs.
         tangent: Option<[f64; 2]>,
     },
+    /// A vertex put in another image at the pixel it has (core's
+    /// `set_edge_vertex_image`, which works its tangent there out).
+    SetVertexImage {
+        /// The vertex.
+        vertex: usize,
+        /// The image.
+        image: u32,
+    },
     /// A vertex's tangent (core's `set_edge_vertex_tangent`).
     SetVertexTangent {
         /// The vertex.
@@ -209,8 +217,8 @@ impl AppState {
     }
 
     /// Make one editing step on the edge item `label` on `id`'s bench: a
-    /// gesture in Image Detail ([`Self::edit_edge`], [`Self::place_vertex`]),
-    /// and the wire's
+    /// gesture in Image Detail or Annotation View ([`Self::edit_edge`],
+    /// [`Self::place_vertex`]), and the wire's
     /// `add_bench_edge_vertex`, `set_bench_edge_vertex`,
     /// `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
     /// `set_bench_edge_sides`, `reverse_bench_edge` and
@@ -342,6 +350,18 @@ impl AppState {
                 );
                 (next, text, "the vertex is there already")
             }
+            EdgeStep::SetVertexImage { vertex, image } => {
+                let next = bench::set_edge_vertex_image(edited, &item, *vertex, *image)
+                    .map_err(|e| format!("Cannot move vertex {vertex} of {label}: {e}."))?;
+                done.vertex = Some(*vertex);
+                let held = next.as_edge().and_then(|edge| edge.vertices.get(*vertex));
+                let pixel = held.map_or([0.0; 2], |v| v.pixel);
+                let text = format!(
+                    "Moved vertex {vertex} of {label} to {}",
+                    place(*image, pixel)
+                );
+                (next, text, "the vertex is there already")
+            }
             EdgeStep::SetVertexTangent { vertex, tangent } => {
                 let next =
                     bench::set_edge_vertex_tangent(&item, *vertex, *tangent).map_err(|e| {
@@ -393,7 +413,8 @@ impl AppState {
 
     /// Make `step` on the edge item `label` on `id`'s bench, as a gesture
     /// asked: a drag of a vertex's mark or arrow, *Remove Vertex* and the side
-    /// toggles in Image Detail. One [`Self::step_bench_edge`]; a refusal is
+    /// toggles in Image Detail, and the controls of a vertex's block in
+    /// Annotation View. One [`Self::step_bench_edge`]; a refusal is
     /// one failed `Bench` row in the step's words, since a gesture has no
     /// caller to hand it back to.
     pub(crate) fn edit_edge(&mut self, id: ReconId, label: &str, step: &EdgeStep) {

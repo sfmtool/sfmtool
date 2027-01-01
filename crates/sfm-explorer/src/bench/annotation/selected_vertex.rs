@@ -201,6 +201,7 @@ fn after_step(step: &EdgeStep, count: usize, vertex: usize) -> Option<usize> {
         }
         EdgeStep::Reverse => Some(count - 1 - vertex),
         EdgeStep::MoveVertex { .. }
+        | EdgeStep::SetVertexImage { .. }
         | EdgeStep::SetVertexTangent { .. }
         | EdgeStep::SetVertexSides { .. }
         | EdgeStep::SetSides(_) => Some(vertex),

@@ -1371,7 +1371,7 @@ fn a_pixel_that_is_not_a_number_is_refused() {
     assert!(sets(&responses).is_empty());
     let refused: Vec<String> = responses
         .iter()
-        .filter_map(|r| r.endpoint_refused.clone())
+        .filter_map(|r| r.move_refused.clone())
         .collect();
     assert_eq!(
         refused,
