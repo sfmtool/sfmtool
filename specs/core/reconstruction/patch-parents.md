@@ -56,7 +56,8 @@ parent, so a caller cannot break the column through one.
 
 - **One column of parents, not lists of children.** A child has one parent, so
   one index per point holds every link, and no second array can disagree with
-  it.
+  it. A patch on the border of two larger ones that lie side by side is a part
+  of both, and names one of them.
 - **An index on the point, not a table of patches.** A patch is columns of its
   point, so a parent that is a point has a position, a frame, a surface and a
   track with no new kind of row.

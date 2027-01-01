@@ -61,19 +61,23 @@ pub fn validate_patch_parents(parents: &[u32], u: &[f32]) -> Result<(), String> 
         if parent == NO_PATCH_PARENT {
             continue;
         }
-        let row =
-            format_args!("points3d/patch_parent_point_indexes row {p} = {parent}").to_string();
+        // Formatted only for a row that breaks a rule.
+        let row = || format!("points3d/patch_parent_point_indexes row {p} = {parent}");
         if parent as usize >= point_count {
             return Err(format!(
-                "{row} is neither {NO_PATCH_PARENT} nor the index of one of the {point_count} \
-                 points"
+                "{} is neither {NO_PATCH_PARENT} nor the index of one of the {point_count} \
+                 points",
+                row()
             ));
         }
         if !has_patch(p) {
-            return Err(format!("{row} gives a parent to a point that has no patch"));
+            return Err(format!(
+                "{} gives a parent to a point that has no patch",
+                row()
+            ));
         }
         if !has_patch(parent as usize) {
-            return Err(format!("{row} names a point that has no patch"));
+            return Err(format!("{} names a point that has no patch", row()));
         }
     }
     // Every row names a point or nothing. `walk[p]` is the walk that first

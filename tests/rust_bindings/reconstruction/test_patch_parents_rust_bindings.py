@@ -104,6 +104,26 @@ def test_clone_with_changes_sets_checks_and_carries_the_links(linked):
     kept = linked.filter_points_by_mask(np.isin(np.arange(n), [0, 2, 3]))
     assert kept.patch_parent_point_indexes.tolist() == [_NONE, 0, 1]
 
+    # The same three points, in another order.
+    sources = np.array([3, 0, 2], dtype=np.int64)
+    cloud = PatchCloud.from_reconstruction(
+        kept, normal="mean_viewing", extent="fixed", extent_value=0.05
+    )
+    shorter = dict(
+        positions=linked.positions_xyzw[sources],
+        colors=linked.colors[sources],
+        patches=cloud,
+        patch_bitmaps=None,
+        track_image_indexes=np.zeros(3, dtype=np.uint32),
+        track_feature_indexes=np.zeros(3, dtype=np.uint32),
+        track_point_indexes=np.arange(3, dtype=np.uint32),
+        keypoints_xy=np.ones((3, 2), dtype=np.float32),
+    )
+    named = linked.clone_with_changes(source_point_indexes=sources, **shorter)
+    assert named.patch_parent_point_indexes.tolist() == [2, _NONE, 1]
+    unnamed = linked.clone_with_changes(**shorter)
+    assert unnamed.patch_parent_point_indexes.tolist() == [_NONE] * 3
+
 
 def test_the_column_comes_and_goes_with_the_patch_frame(seoul_bull_sfmr_only):
     """A `sift_files` value has none until it is given a patch frame, and has

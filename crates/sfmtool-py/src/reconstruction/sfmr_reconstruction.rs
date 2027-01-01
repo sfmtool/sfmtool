@@ -1046,8 +1046,7 @@ impl PySfmrReconstruction {
     /// operation that drops or reorders points moves the links with them: a
     /// patch whose parent was dropped, or lost its patch, goes to the nearest
     /// ancestor that is kept, and has no parent where none is. An operation
-    /// that builds its points from scratch, as a merge does, leaves every patch
-    /// without a parent.
+    /// that builds its points from scratch leaves every patch without a parent.
     ///
     /// A read-only view of the column this object holds: it copies nothing,
     /// and keeps the object alive while it is.
