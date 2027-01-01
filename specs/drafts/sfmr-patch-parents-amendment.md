@@ -5,7 +5,7 @@
 Amends [formats/sfmr-file-format.md](../formats/sfmr-file-format.md) §
 "Points3D". A reconstruction's patches differ in size, and a small patch can
 be a part of the surface that a larger patch covers. The file has no way to
-say so. This draft adds one optional column that gives each patch the index of
+say so. This draft adds one required column that gives each patch the index of
 its parent, the larger patch whose surface it is a part of, or
 `0xFFFFFFFF` where it has none.
 
@@ -18,12 +18,7 @@ of its own.
 
 The text below is written as it would stand in the format spec.
 
-### `points3d/metadata.json.zst`
-
-- `has_patch_parents`: (version 22+) Whether the optional
-  `patch_parent_point_indexes` array is present.
-
-### `points3d/patch_parent_point_indexes.{N}.uint32.zst` (Optional, version 22+)
+### `points3d/patch_parent_point_indexes.{N}.uint32.zst` (version 23+)
 
 - **Shape**: `(N,)` where N = point_count
 - **Data type**: `uint32` (little-endian)
@@ -46,15 +41,13 @@ children, a child may be a parent in turn, and the depth is not limited. The
 children of a patch and the number of its ancestors are read from the column
 and are not stored.
 
-**Presence and validity.** A set in which every patch is top-level says what
-an absent column says, so a writer emits nothing in that case, and a reader
-of a file without the column treats every patch as top-level. A file with the
-column satisfies:
+**Presence and validity.** Every version 23 file has the column, with no flag
+for it. In a file with no links, one without a patch frame included, every row
+is `0xFFFFFFFF`. A valid column satisfies:
 
-- `has_uv_frames` is `true`;
 - every row is `0xFFFFFFFF` or below `point_count`;
 - a point that has a parent has a patch (its `u` is non-zero), and so has the
-  parent;
+  parent, so a file whose `has_uv_frames` is `false` has no links;
 - following the parents from any point reaches a top-level patch. No patch is
   its own ancestor.
 
@@ -85,17 +78,26 @@ writes it back keeps the links true:
 - **Rebuilding the point set from scratch**, where no mapping leads from the
   old points to the new ones, carries no links, and every patch is top-level.
 
-### Hash and version
+### Hash
 
-The array is hashed into `points3d_xxh128` in its lexicographic place, and the
-flag with its section's metadata, so neither needs a hash of its own.
+The array is hashed into `points3d_xxh128` in its lexicographic place, so it
+needs no hash of its own.
 
-The column joins version 22 in place. No release writes version 22 and no file
-under `test-data/` is at it, which is the case
-[format-versions.md](../formats/format-versions.md#when-a-formats-version-changes)
-allows. Version 22 files that development builds wrote hold no links and read
-unchanged, a missing `has_patch_parents` being `false`. If a release writes
-version 22 first, the column takes the next version.
+### Version 22 → Version 23
+
+| Entry | Version 22 | Version 23 |
+|-------|------------|------------|
+| `points3d/patch_parent_point_indexes` | Not defined | Required: per point, one `uint32`, the index of the point whose patch is the parent of this point's patch, or `0xFFFFFFFF` |
+
+Nothing else changes. A file of version 16 to 22 reads with every row
+`0xFFFFFFFF`, and a read followed by a write rewrites it at version 23 with
+the column. A reader and a verifier refuse a version 23 file without the
+column, and a file of an older version that carries it.
+
+The version changes because the column is required, and the version is what
+tells a reader whether a file must have it. Version 22 is one that no release
+writes, but changing it in place would make a reader refuse the version 22
+files that development builds have written.
 
 ## Why this shape
 
@@ -105,6 +107,10 @@ version 22 first, the column takes the next version.
 - **An index on the point, not a table of patches.** The format stores a patch
   as columns of its point. A parent that is a point has a position, a frame, a
   surface and a track with no new kind of row.
+- **Required, with no flag.** A file without links has one form, a column of
+  `0xFFFFFFFF`, so a reader has no absent case to handle and two files with the
+  same content do not differ in whether they hold the column. A constant column
+  compresses to almost nothing.
 - **`0xFFFFFFFF` for none**, as `constraint_reference_images` and the
   annotations' absent endpoints store it.
 - **No stored level.** The depth follows from the links, and a stored one
@@ -115,12 +121,13 @@ version 22 first, the column takes the next version.
 
 ## What the change consists of
 
-The format crate's types, reader, writer, entry list and verifier; the column
-on the in-memory reconstruction, with the edit rules above in each operation
-that drops, reorders or joins points or clears a patch; its getter and its
-keyword in `clone_with_changes`, `read_sfmr` and `write_sfmr`; its line in
-`sfm inspect`; and tests of each validity rule, each edit rule, and a file
-without the column. No operation makes links in this change. A caller sets
+The version constant; the format crate's types, reader, writer, entry list and
+verifier, with the conversion of older versions, which `sfm ws upgrade` uses;
+the column on the in-memory reconstruction, with the edit rules above in each
+operation that drops, reorders or joins points or clears a patch; its getter
+and its keyword in `clone_with_changes`, `read_sfmr` and `write_sfmr`; its line
+in `sfm inspect`; and tests of each validity rule, each edit rule, and a file
+of an older version. No operation makes links in this change. A caller sets
 them through the binding.
 
 ## Open questions
