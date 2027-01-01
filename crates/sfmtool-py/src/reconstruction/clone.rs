@@ -164,6 +164,10 @@ struct DeferredChanges {
     /// is "was the kwarg passed", the inner one "with an array, or with `None`
     /// to drop the column".
     reference_observations: Option<Option<Vec<i32>>>,
+    /// `patch_parent_point_indexes`, settled after the patch surface: the outer
+    /// `Option` is "was the kwarg passed", the inner one "with an array, or with
+    /// `None`".
+    patch_parent_point_indexes: Option<Option<Vec<u32>>>,
     /// `observation_readings`, settled after the tracks and the references:
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
     /// dict, or with `None` to drop the columns".
@@ -414,6 +418,14 @@ fn apply_point_field(
             } else {
                 let arr = extract_array1!(value, "reference_observations", i32)?;
                 Some(to_contiguous!(arr).into_owned())
+            });
+        }
+        "patch_parent_point_indexes" => {
+            deferred.patch_parent_point_indexes = Some(if value.is_none() {
+                None
+            } else {
+                let arr = extract_array1!(value, "patch_parent_point_indexes", u32)?;
+                Some(arr.as_array().to_vec())
             });
         }
         "patch_height_codes_y_x" => {
@@ -882,9 +894,11 @@ fn apply_observation_field(
 ///     replaced, which reads image names and the rebuilt tracks.
 /// 11. The reference observations, which read the rebuilt tracks
 ///     ([`settle_reference_observations`]).
-/// 12. The checks that every per-observation and per-point column, and the
+/// 12. The patch surface, with the view-direction terms and the patches'
+///     parents carried by the same points, and then the parents passed.
+/// 13. The checks that every per-observation and per-point column, and the
 ///     thumbnails, match their count.
-/// 13. The colour model, and then the view-direction terms, which are checked
+/// 14. The colour model, and then the view-direction terms, which are checked
 ///     against its calibration record.
 fn finalize(
     inner: &SfmrReconstruction,
@@ -907,6 +921,7 @@ fn finalize(
         constraint_distances,
         constraint_reference_images,
         reference_observations,
+        patch_parent_point_indexes,
         observation_readings,
         patch_height_codes_y_x,
         patch_visibility_y_x_bits,
@@ -1088,6 +1103,7 @@ fn finalize(
         ),
         source_point_indexes,
     )?;
+    settle_patch_parents(&mut recon, patch_parent_point_indexes)?;
 
     // The track arrays and the observation-source columns can be supplied in the
     // same call (and are applied in separate passes), so guard against leaving a
@@ -1742,6 +1758,33 @@ fn settle_reference_observations(
     Ok(())
 }
 
+/// Put the `patch_parent_point_indexes` keyword argument, where `given` (outer
+/// `None` when it was not passed), in place of the parents
+/// [`settle_patch_surface`] carried from the input. It is refused where it would
+/// leave the column present without patch frames or absent with them, and its
+/// rows are checked with the other point columns.
+fn settle_patch_parents(
+    recon: &mut SfmrReconstruction,
+    given: Option<Option<Vec<u32>>>,
+) -> PyResult<()> {
+    let Some(given) = given else {
+        return Ok(());
+    };
+    let framed = recon.point_set.patch_u_halfvec_xyz.is_some();
+    if given.is_some() != framed {
+        return Err(pyo3::exceptions::PyValueError::new_err(if framed {
+            "clone_with_changes(): a reconstruction with patch frames carries \
+             patch_parent_point_indexes; pass 4294967295 for a patch with no parent rather \
+             than None"
+        } else {
+            "clone_with_changes(): patch_parent_point_indexes requires patch frames, and \
+             this reconstruction has none"
+        }));
+    }
+    recon.point_set.patch_parent_point_indexes = given;
+    Ok(())
+}
+
 /// The deferred `patch_height_codes_y_x`, `patch_visibility_y_x_bits` and
 /// `patch_surface_status` kwargs, in that order.
 type DeferredPatchSurface = (
@@ -1776,7 +1819,8 @@ type DeferredPatchSurface = (
 ///
 /// The view-direction terms go with the same points, turned into the new
 /// patch frames or dropped by [`sfmtool_core::PointSet::carry_view_direction_terms`],
-/// whether or not a surface is passed.
+/// whether or not a surface is passed, and so do the patches' parents, by
+/// [`sfmtool_core::PointSet::carry_patch_parents`].
 fn settle_patch_surface(
     inner: &SfmrReconstruction,
     recon: &mut SfmrReconstruction,
@@ -1823,6 +1867,8 @@ fn settle_patch_surface(
         &point_rows,
         PatchFrameEdit::Compared,
     );
+    // So do the patches' parents.
+    (recon.point_set).carry_patch_parents(&inner.point_set, &point_rows);
     match (heights, bits, status) {
         (None, None, None) => {}
         (Some(None), Some(None), Some(None)) => {

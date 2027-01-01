@@ -164,8 +164,9 @@ fn read_metadata<R: std::io::Read + std::io::Seek>(
 /// Refuse an archive of `version` that holds an entry no writer of that
 /// version wrote: an entry of the annotations where that version keeps none
 /// ([`annotation_entry_errors`]), a `colour_model/` entry before
-/// [`COLOUR_MODEL_FORMAT_VERSION`], or a patch surface entry before
-/// [`PATCH_SURFACE_FORMAT_VERSION`]. Only entry names are read, so every
+/// [`COLOUR_MODEL_FORMAT_VERSION`], a patch surface entry before
+/// [`PATCH_SURFACE_FORMAT_VERSION`], or the patch parents before
+/// [`PATCH_PARENTS_FORMAT_VERSION`]. Only entry names are read, so every
 /// reader asks this, the cheap ones included.
 fn refuse_entries_of_another_version<R: std::io::Read + std::io::Seek>(
     archive: &zip::ZipArchive<R>,
@@ -201,11 +202,17 @@ fn refuse_entries_of_another_version<R: std::io::Read + std::io::Seek>(
              entries (introduced in version {VIEW_DIRECTION_TERM_FORMAT_VERSION})"
         )));
     }
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|n| n.map(|n| n.into_owned()))
+        .collect::<Result<_, _>>()?;
+    if let Some(e) = crate::patch_parents::parents_before_their_version(
+        version,
+        names.iter().map(String::as_str),
+    ) {
+        return Err(SfmrError::InvalidFormat(e));
+    }
     if version < PATCH_SURFACE_FORMAT_VERSION {
-        let names: Vec<String> = archive
-            .file_names()
-            .map(|n| n.map(|n| n.into_owned()))
-            .collect::<Result<_, _>>()?;
         let keys = crate::patch_surface::PatchSurfaceKeys {
             flagged: false,
             resolution: None,
@@ -718,6 +725,7 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
         constraint_reference_images: points.constraint_reference_images,
         patch_u_halfvec_xyz: points.patch_u_halfvec_xyz,
         patch_v_halfvec_xyz: points.patch_v_halfvec_xyz,
+        patch_parent_point_indexes: points.patch_parent_point_indexes,
         patch_bitmaps_y_x_rgba: points.patch_bitmaps_y_x_rgba,
         patch_surface,
         image_indexes: tracks.image_indexes,
@@ -1094,6 +1102,7 @@ struct PointsSection {
     constraint_reference_images: Option<Array1<u32>>,
     patch_u_halfvec_xyz: Option<Array2<f32>>,
     patch_v_halfvec_xyz: Option<Array2<f32>>,
+    patch_parent_point_indexes: Option<Array1<u32>>,
     patch_bitmaps_y_x_rgba: Option<Array4<u8>>,
     /// The patch surface's height field and status, where the file flags the
     /// patch surface; its visibility bits are read with the tracks.
@@ -1265,6 +1274,27 @@ fn read_points_section(
     } else {
         (None, None)
     };
+    // The parent of each patch, present exactly with the patch frame. A file
+    // older than the column has the frame without it, and no patch of it has
+    // a parent.
+    let patch_parent_point_indexes = match &patch_u_halfvec_xyz {
+        None => None,
+        Some(_) if metadata.version < PATCH_PARENTS_FORMAT_VERSION => {
+            Some(Array1::from_elem(point_count, crate::NO_PATCH_PARENT))
+        }
+        Some(u) => {
+            let name = entries::points3d_patch_parent_point_indexes(point_count);
+            if archive.index_for_name(&name).is_none() {
+                return Err(SfmrError::InvalidFormat(
+                    crate::patch_parents::missing_parents_entry(&name),
+                ));
+            }
+            let parents: Vec<u32> = read_binary_array(archive, &name, point_count)?;
+            crate::validate_patch_parents(&parents, u.as_slice().expect("read in standard layout"))
+                .map_err(SfmrError::InvalidFormat)?;
+            Some(Array1::from_vec(parents))
+        }
+    };
     let patch_bitmaps_y_x_rgba = if has_patch_bitmaps {
         let r = points3d_meta
             .get("patch_bitmap_resolution")
@@ -1387,6 +1417,7 @@ fn read_points_section(
         constraint_reference_images,
         patch_u_halfvec_xyz,
         patch_v_halfvec_xyz,
+        patch_parent_point_indexes,
         patch_bitmaps_y_x_rgba,
         patch_height_codes_y_x,
     })

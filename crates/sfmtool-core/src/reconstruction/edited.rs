@@ -11,7 +11,8 @@
 //!
 //! `specs/core/reconstruction/edited-reconstruction.md` is the design; this
 //! module is the whole of it, apart from the `.sfmr` writer's hashing, which
-//! `sfmtool_sfmr_format::content_hash_of` supplies.
+//! `sfmtool_sfmr_format::content_hash_of` supplies. The parents of the patches
+//! through an overlay's edits are in `edited/patch_parents.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -21,8 +22,8 @@ use xxhash_rust::xxh3::Xxh3;
 
 use sfmtool_archive_io::format_hash;
 use sfmtool_sfmr_format::{
-    AnnotationsData, ContentHash, PatchSurfaceStatus, SfmrError, NO_REFERENCE_IMAGE,
-    NO_REFERENCE_OBSERVATION, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD,
+    AnnotationsData, ContentHash, PatchSurfaceStatus, SfmrError, NO_PATCH_PARENT,
+    NO_REFERENCE_IMAGE, NO_REFERENCE_OBSERVATION, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD,
     POINT_CONSTRAINT_RANGED,
 };
 
@@ -43,6 +44,7 @@ use super::inconsistent_colour::{
     ColourTest,
 };
 
+mod patch_parents;
 mod row_map;
 
 pub use row_map::RowMap;
@@ -690,12 +692,17 @@ pub struct EditedReconstruction {
     pub deleted_points: HashSet<u32>,
     /// The points this version holds and the base does not, as a point set with
     /// exactly the base's columns, whose observations index the base's image
-    /// set.
+    /// set, and whose patch parents are indexes of this version, as `replaces`
+    /// and `deleted_points` are.
     pub added: PointSet,
     /// For each added point, the base index it replaces (a modified point), or
     /// `None` for a point that is new. What puts a modified point back in its
     /// place at materialisation.
     pub replaces: Vec<Option<u32>>,
+    /// For each deleted point whose patch another point's took the place of,
+    /// that point: its replacement, or the point it was joined into. The
+    /// patches inside the deleted point's patch are inside that one's.
+    successors: HashMap<u32, u32>,
     /// The annotations this version holds in place of the base's, or `None`
     /// where it holds the base's own. Read them through
     /// [`Self::annotations`]; set them with [`Self::with_annotations`].
@@ -770,6 +777,7 @@ impl Clone for EditedReconstruction {
             deleted_points: self.deleted_points.clone(),
             added: self.added.clone(),
             replaces: self.replaces.clone(),
+            successors: self.successors.clone(),
             annotations: self.annotations.clone(),
             base_hash: self.base_hash.clone(),
             base_measures: Arc::clone(&self.base_measures),
@@ -794,6 +802,7 @@ impl PartialEq for EditedReconstruction {
         // between two versions of the same base.
         self.deleted_points == other.deleted_points
             && self.replaces == other.replaces
+            && self.successors == other.successors
             && point_sets_equal(&self.added, &other.added)
             && self.annotations() == other.annotations()
             && (Arc::ptr_eq(&self.base, &other.base)
@@ -814,6 +823,7 @@ fn point_sets_equal(a: &PointSet, b: &PointSet) -> bool {
         && a.patch_u_halfvec_xyz == b.patch_u_halfvec_xyz
         && a.patch_v_halfvec_xyz == b.patch_v_halfvec_xyz
         && a.patch_bitmaps_y_x_rgba.as_deref() == b.patch_bitmaps_y_x_rgba.as_deref()
+        && a.patch_parent_point_indexes == b.patch_parent_point_indexes
         && a.normal_confidence == b.normal_confidence
         && constraints_agree(&a.point_constraints, &b.point_constraints)
         && a.reference_observations == b.reference_observations
@@ -885,6 +895,7 @@ impl EditedReconstruction {
             deleted_points: HashSet::new(),
             added,
             replaces: Vec::new(),
+            successors: HashMap::new(),
             annotations: None,
             base_hash: OnceLock::new(),
             base_measures: Arc::default(),
@@ -1487,6 +1498,11 @@ impl EditedReconstruction {
     /// every edit follows. So is the point's view-direction term, which a
     /// record does not state ([`carry_view_direction_term`], with
     /// [`PatchFrameEdit::Compared`]).
+    ///
+    /// Nor does a record state the parent of its patch: the patch has the
+    /// parent the replaced point's had, and the patches inside that one are
+    /// inside it. A record with no patch has no parent, and the patches inside
+    /// the replaced point's go to the nearest ancestor that has one.
     pub fn replace_point(&mut self, index: u32, record: PointRecord) -> Result<u32, EditError> {
         self.replace_point_by(index, record, Some(PatchFrameEdit::Compared))
     }
@@ -1521,6 +1537,7 @@ impl EditedReconstruction {
             )
         });
         let new_index = self.push_record(record, replaces, old.as_ref(), term)?;
+        self.pass_patch_parent(index, new_index);
         self.deleted_points.insert(index);
         Ok(new_index)
     }
@@ -1532,7 +1549,8 @@ impl EditedReconstruction {
     /// new point has the rows the record states, and is unmeasured where it
     /// states none, since nothing says which patch's rows it would continue;
     /// a record that states the patch measured with no height row is refused
-    /// for that reason. A new point's view-direction term is not fitted.
+    /// for that reason. A new point's view-direction term is not fitted, and
+    /// its patch has no parent.
     pub fn add_point(&mut self, record: PointRecord) -> Result<u32, EditError> {
         self.push_record(record, None, None, None)
     }
@@ -1621,6 +1639,10 @@ impl EditedReconstruction {
         }
         if let Some(v) = &mut set.patch_v_halfvec_xyz {
             push_halfvec(v, record.patch_v_halfvec.expect("validated present"));
+        }
+        // A replacement is given its parent once it is in place.
+        if let Some(parents) = &mut set.patch_parent_point_indexes {
+            parents.push(NO_PATCH_PARENT);
         }
         if let Some(b) = &mut set.patch_bitmaps_y_x_rgba {
             // The addition set's bitmaps are its own array, never the base's,
@@ -2254,6 +2276,7 @@ impl EditedReconstruction {
             display_only_references,
             patch_u_halfvec_xyz: self.merge_halfvec(&base.patch_u_halfvec_xyz, &point_rows, true),
             patch_v_halfvec_xyz: self.merge_halfvec(&base.patch_v_halfvec_xyz, &point_rows, false),
+            patch_parent_point_indexes: self.merge_patch_parents(&point_rows),
             patch_bitmaps_y_x_rgba: self.merge_bitmaps(&point_rows),
             patch_bitmaps_for_display: base.patch_bitmaps_for_display,
             has_normals: base.has_normals,
@@ -2757,6 +2780,7 @@ fn empty_like(base: &PointSet, image_count: usize) -> PointSet {
             .patch_v_halfvec_xyz
             .as_ref()
             .map(|_| Array2::<f32>::zeros((0, 3))),
+        patch_parent_point_indexes: base.patch_parent_point_indexes.as_ref().map(|_| Vec::new()),
         patch_bitmaps_y_x_rgba: base.patch_bitmaps_y_x_rgba.as_ref().map(|b| {
             let s = b.shape();
             Arc::new(Array4::<u8>::zeros((0, s[1], s[2], s[3])))

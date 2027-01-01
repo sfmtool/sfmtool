@@ -261,6 +261,7 @@ impl SfmrReconstruction {
                 observation_readings: None,
                 patch_surface: None,
                 view_direction_terms: None,
+                patch_parent_point_indexes: None,
                 reference_observations: None,
                 display_only_references: None,
                 observations: ObservationSource::SiftFiles {

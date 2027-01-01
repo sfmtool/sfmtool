@@ -1226,7 +1226,7 @@ fn write_points3d<S: EntrySink>(
     };
 
     // Optional patch frame, in lexicographic order: bitmaps, the patch
-    // surface's heights and status, u, v.
+    // surface's heights, the patches' parents, the surface's status, u, v.
     if let Some(bitmaps) = &data.patch_bitmaps_y_x_rgba {
         let r = bitmaps.shape()[1];
         binary_hashed(
@@ -1243,6 +1243,16 @@ fn write_points3d<S: EntrySink>(
             &row_major_bytes(&surface.height_codes_y_x),
             &mut points3d_hasher,
         )?;
+    }
+    if let Some(parents) = &data.patch_parent_point_indexes {
+        binary_hashed(
+            sink,
+            &entries::points3d_patch_parent_point_indexes(point_count),
+            &row_major_bytes(parents),
+            &mut points3d_hasher,
+        )?;
+    }
+    if let Some(surface) = &data.patch_surface {
         binary_hashed(
             sink,
             &entries::points3d_patch_surface_status(point_count),
@@ -2169,8 +2179,26 @@ fn validate_dimensions_with(
             data.observation_counts.len()
         )
     );
-    // The reference observations are present exactly with the patch frame.
+    // The reference observations and the patches' parents are present exactly
+    // with the patch frame.
     let has_patch_frame = data.patch_u_halfvec_xyz.is_some();
+    check!(
+        data.patch_parent_point_indexes.is_some() == has_patch_frame,
+        if has_patch_frame {
+            "patch_parent_point_indexes is required with the patch frame".to_string()
+        } else {
+            "patch_parent_point_indexes requires the patch frame".to_string()
+        }
+    );
+    if let (Some(parents), Some(u)) = (
+        &data.patch_parent_point_indexes,
+        data.patch_u_halfvec_xyz
+            .as_ref()
+            .filter(|u| u.shape() == [point_count, 3]),
+    ) {
+        crate::validate_patch_parents(&row_major_elements(parents), &row_major_elements(u))
+            .map_err(SfmrError::InvalidFormat)?;
+    }
     check!(
         data.reference_observations.is_some() == has_patch_frame,
         if has_patch_frame {

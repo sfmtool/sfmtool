@@ -184,6 +184,26 @@ pub struct PointSet {
     /// is the point's `normal`. See [`crate::patch::PatchCloud`].
     pub patch_u_halfvec_xyz: Option<Array2<f32>>,
     pub patch_v_halfvec_xyz: Option<Array2<f32>>,
+    /// Per point (parallel to `points`), the index of the point whose patch is
+    /// the **parent** of this point's patch, the larger patch whose surface
+    /// this one is a part of. [`NO_PATCH_PARENT`] where the patch has no
+    /// parent, and where the point has no patch. The links form a forest
+    /// ([`Self::validate_patch_parents`]). Persisted as
+    /// `points3d/patch_parent_point_indexes`.
+    ///
+    /// `Some` exactly when the patch frame is:
+    /// [`to_sfmr_data`](super::SfmrReconstruction::to_sfmr_data) writes no
+    /// parents for a value that has a frame and no column. In the addition set
+    /// of an [`EditedReconstruction`](crate::reconstruction::EditedReconstruction)
+    /// a row is an index of that value rather than of this set.
+    ///
+    /// No computation reads it. Every edit that drops or reorders points, or
+    /// takes the patch of one away, moves the links with them by one rule
+    /// ([`Self::carry_patch_parents`]); one that builds its point set from
+    /// scratch leaves every patch without a parent.
+    ///
+    /// [`NO_PATCH_PARENT`]: sfmtool_sfmr_format::NO_PATCH_PARENT
+    pub patch_parent_point_indexes: Option<Vec<u32>>,
     /// Optional `(P, R, R, 4)` per-point RGBA patch bitmaps; the alpha channel
     /// holds a per-pixel confidence.
     ///

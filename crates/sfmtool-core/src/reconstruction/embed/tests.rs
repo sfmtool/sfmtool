@@ -296,6 +296,15 @@ fn the_conversion_gives_every_point_an_empty_reference() {
             embedded.point_set.points.len()
         ])
     );
+    // And the patch parents, with no patch having one.
+    assert_eq!(recon.point_set.patch_parent_point_indexes, None);
+    assert_eq!(
+        embedded.point_set.patch_parent_point_indexes,
+        Some(vec![
+            sfmtool_sfmr_format::NO_PATCH_PARENT;
+            embedded.point_set.points.len()
+        ])
+    );
 }
 
 #[test]

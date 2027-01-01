@@ -247,6 +247,10 @@ impl TiedEntryContext<'_> {
         if !(flag("has_normals") && flag("has_uv_frames")) {
             expected.push(entries::points3d_normals(p));
         }
+        // A file of an older version that holds one is refused for its version.
+        if metadata.version >= crate::PATCH_PARENTS_FORMAT_VERSION {
+            expected.push(entries::points3d_patch_parent_point_indexes(p));
+        }
         if let Some(s) = self.section_counts.sensor_count {
             expected.extend([
                 entries::rigs_sensor_camera_indexes(s),
@@ -437,6 +441,10 @@ impl TiedEntryContext<'_> {
             ),
             (
                 entries::points3d_patch_v_halfvec_xyz(0),
+                patch_frame.clone(),
+            ),
+            (
+                entries::points3d_patch_parent_point_indexes(0),
                 patch_frame.clone(),
             ),
             (

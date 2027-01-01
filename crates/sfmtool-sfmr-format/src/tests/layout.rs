@@ -48,6 +48,7 @@ fn make_full_test_data() -> SfmrData {
     data.translations_xyz = Array2::from_shape_fn((n, 3), |(i, k)| 0.01 * (i * 3 + k) as f64);
     data.normal_confidence = Some(Array1::from_vec(vec![255u8, 0, 128, 64, 32]));
     with_point_constraints(&mut data);
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((p, 3), |(i, k)| {
         [0.5, 0.01 * i as f32, 0.0][k]
     }));
@@ -94,6 +95,7 @@ fn to_non_standard(data: &mut SfmrData) {
     swap(data.constraint_reference_images.as_mut().unwrap());
     swap(data.patch_u_halfvec_xyz.as_mut().unwrap());
     swap(data.patch_v_halfvec_xyz.as_mut().unwrap());
+    swap(data.patch_parent_point_indexes.as_mut().unwrap());
     swap(data.patch_bitmaps_y_x_rgba.as_mut().unwrap());
     swap(&mut data.image_indexes);
     swap(data.feature_indexes.as_mut().unwrap());

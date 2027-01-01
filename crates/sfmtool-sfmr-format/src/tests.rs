@@ -16,6 +16,7 @@ mod layout;
 mod lens_corrections;
 mod observation_readings;
 mod patch_normals;
+mod patch_parents;
 mod patch_surface;
 mod per_image_adjustments;
 mod sift_files_keypoints;
@@ -35,6 +36,20 @@ pub(crate) fn test_image_readings(image_count: usize) -> ImageReadingColumns {
             [0.002 * (i + 1) as f32, 0.001 * (i + 1) as f32, -0.0005][k]
         }),
     }
+}
+
+/// The patch parents of `data` with its patch frame and no patch that has a
+/// parent.
+pub(crate) fn no_patch_parents(data: &SfmrData) -> Option<Array1<u32>> {
+    let point_count = data.metadata.point_count as usize;
+    Some(Array1::from_elem(point_count, NO_PATCH_PARENT))
+}
+
+/// `entries` (decompressed) without the patch parents, which no file older
+/// than version 23 holds. The hashes are left as they are.
+pub(crate) fn without_patch_parents(mut entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    entries.retain(|(name, _)| !name.starts_with("points3d/patch_parent_point_indexes."));
+    entries
 }
 
 /// What `err`, an error of reading the file at `path`, says is wrong with it,
@@ -212,6 +227,7 @@ fn make_test_data() -> SfmrData {
         point_indexes,
         observation_counts,
         reference_observations: None,
+        patch_parent_point_indexes: None,
         depth_statistics: DepthStatistics {
             num_histogram_buckets: num_buckets as u32,
             images: vec![
@@ -344,6 +360,7 @@ fn make_embedded_test_data() -> SfmrData {
     // An embedded_patches file requires the per-point patch frame (has_uv_frames).
     let u: Vec<f32> = (0..p).flat_map(|_| [0.5f32, 0.0, 0.0]).collect();
     let v: Vec<f32> = (0..p).flat_map(|_| [0.0f32, 0.5, 0.0]).collect();
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_vec((p, 3), u).unwrap());
     data.patch_v_halfvec_xyz = Some(Array2::from_shape_vec((p, 3), v).unwrap());
     data.reference_observations = Some(Array1::from_elem(p, NO_REFERENCE_OBSERVATION));
@@ -515,6 +532,7 @@ fn test_embedded_patches_requires_patch_frame() {
     // An embedded_patches file without the per-point patch frame is rejected
     // (the keypoint anchors a patch that only exists with a u/v frame).
     let mut data = make_embedded_test_data();
+    data.patch_parent_point_indexes = None;
     data.patch_u_halfvec_xyz = None;
     data.patch_v_halfvec_xyz = None;
     let tmp = tempfile::tempdir().unwrap();
@@ -743,7 +761,11 @@ fn test_content_hash_populated() {
 
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
-    // Frozen at format version 22, which stamps the new version into
+    // Frozen at format version 23, which stamps the new version into
+    // `metadata.json`, hashed; the fixture has no patch frame, so no patch
+    // parents, and nothing else of it changed, which the end of this test
+    // checks against the two hashes frozen before. Before that it was frozen
+    // at format version 22, which stamps the new version into
     // `metadata.json`, hashed; the fixture has no annotation, so nothing else
     // of it changed, which the end of this test checks against the hash
     // frozen before. Before that it was frozen at format version 21 as it
@@ -800,25 +822,32 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "05821d0f3eb6f9206214713acda38d55"
+        "29752aef271074c49d985ae5b9f8a3c5"
     );
-    // The same entries labelled version 21 have the hash frozen then.
-    let entries: Vec<(String, Vec<u8>)> = decompressed_entries(&path)
-        .into_iter()
-        .map(|(name, raw)| {
-            if name != "metadata.json.zst" {
-                return (name, raw);
-            }
-            let text = String::from_utf8(raw).unwrap();
-            let relabelled = text.replace("\"version\":22", "\"version\":21");
-            assert_ne!(relabelled, text);
-            (name, relabelled.into_bytes())
-        })
-        .collect();
-    assert_eq!(
-        restamped_content_hash(&entries).hash.content_xxh128,
-        "8cb1aa25b93a2386b76a834a2d74974d"
-    );
+    // The same entries labelled with each version before have the hash frozen
+    // then.
+    for (version, frozen) in [
+        (22, "05821d0f3eb6f9206214713acda38d55"),
+        (21, "8cb1aa25b93a2386b76a834a2d74974d"),
+    ] {
+        let entries: Vec<(String, Vec<u8>)> = decompressed_entries(&path)
+            .into_iter()
+            .map(|(name, raw)| {
+                if name != "metadata.json.zst" {
+                    return (name, raw);
+                }
+                let text = String::from_utf8(raw).unwrap();
+                let relabelled = text.replace("\"version\":23", &format!("\"version\":{version}"));
+                assert_ne!(relabelled, text);
+                (name, relabelled.into_bytes())
+            })
+            .collect();
+        assert_eq!(
+            restamped_content_hash(&entries).hash.content_xxh128,
+            frozen,
+            "version {version}"
+        );
+    }
 
     // All hashes should be non-empty 32-char hex strings
     assert_eq!(loaded.content_hash.metadata_xxh128.len(), 32);
@@ -836,12 +865,16 @@ fn test_content_hash_populated() {
 /// `version`. For a version before the colour model the `colour_model/`
 /// section and its hash key are left out too
 /// ([`without_colour_model`]), since no file of such a version holds them,
-/// and for one before the distances were annotations they are stored as such
-/// a version stores them ([`with_distances_in_measurements`]). Nothing else
+/// for one before the distances were annotations they are stored as such
+/// a version stores them ([`with_distances_in_measurements`]), and for one
+/// before the patch parents those are left out. Nothing else
 /// is changed, and no other hash is recomputed.
 fn relabel_version(src: &std::path::Path, dst: &std::path::Path, version: u64) {
     use std::io::Write;
     let mut entries = decompressed_entries(src);
+    if version < u64::from(PATCH_PARENTS_FORMAT_VERSION) {
+        entries = without_patch_parents(entries);
+    }
     if version < u64::from(COLOUR_MODEL_FORMAT_VERSION) {
         entries = without_colour_model(entries);
     }
@@ -1087,7 +1120,8 @@ pub(crate) fn as_version_before_patch_surface(
     version: u32,
 ) -> Vec<(String, Vec<u8>)> {
     assert!(version < PATCH_SURFACE_FORMAT_VERSION);
-    let entries = with_distances_in_measurements(without_colour_model(entries));
+    let entries =
+        with_distances_in_measurements(without_colour_model(without_patch_parents(entries)));
     let edit = |raw: &[u8], f: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
         let mut json: serde_json::Value = serde_json::from_slice(raw).unwrap();
         f(json.as_object_mut().unwrap());
@@ -1308,7 +1342,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let dst = dir.join(format!("v{version}.sfmr"));
         relabel_version(&src, &dst, version.into());
         let expected = format!(
-            "unsupported .sfmr format version {version} (this build reads versions 16 to 22)"
+            "unsupported .sfmr format version {version} (this build reads versions 16 to 23)"
         );
         for (reader, error) in every_reader_error(&dst) {
             match error.map(|e| problem_in(e, &dst)) {
@@ -1333,7 +1367,7 @@ fn a_version_at_or_beyond_the_largest_u32_is_refused_by_its_own_number() {
             Err(SfmrError::InvalidFormat(message)) => assert_eq!(
                 message,
                 format!(
-                    "unsupported .sfmr format version {version} (this build reads versions 16 to 22)"
+                    "unsupported .sfmr format version {version} (this build reads versions 16 to 23)"
                 )
             ),
             other => panic!("version {version} gave {other:?}"),
@@ -1458,6 +1492,7 @@ fn test_empty_reconstruction() {
         point_indexes: Array1::from_vec(vec![]),
         observation_counts: Array1::from_vec(vec![]),
         reference_observations: None,
+        patch_parent_point_indexes: None,
         depth_statistics: DepthStatistics {
             num_histogram_buckets: num_buckets as u32,
             images: vec![],
@@ -2739,6 +2774,7 @@ fn test_observation_confidence_reordered_in_lockstep_by_sort() {
 /// reference observations.
 fn make_framed_test_data(references: Vec<i32>) -> SfmrData {
     let mut data = make_test_data();
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_elem((5, 3), 0.5));
     data.patch_v_halfvec_xyz = Some(Array2::from_elem((5, 3), 0.25));
     data.patch_bitmaps_y_x_rgba = Some(Array4::<u8>::zeros((5, 4, 4, 4)));
@@ -3365,6 +3401,7 @@ fn test_round_trip_with_patches_and_bitmaps() {
     let bitmaps = Array4::<u8>::from_shape_fn((point_count, r, r, 4), |(i, y, x, c)| {
         ((i * 37 + y * 11 + x * 5 + c) % 256) as u8
     });
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(u_halfvec_xyz.clone());
     data.patch_v_halfvec_xyz = Some(v_halfvec_xyz.clone());
     data.patch_bitmaps_y_x_rgba = Some(bitmaps.clone());
@@ -3427,6 +3464,7 @@ fn test_round_trip_with_patches_no_bitmaps() {
     // A patch frame without bitmaps exercises the has_patch_bitmaps=false path.
     let u_halfvec_xyz = Array2::from_shape_fn((5, 3), |(i, j)| (i * 3 + j) as f32 * 0.1);
     let v_halfvec_xyz = Array2::from_shape_fn((5, 3), |(i, j)| (i * 3 + j) as f32 * 0.05 - 0.5);
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(u_halfvec_xyz.clone());
     data.patch_v_halfvec_xyz = Some(v_halfvec_xyz.clone());
     data.reference_observations = Some(Array1::from_elem(5, NO_REFERENCE_OBSERVATION));
@@ -3455,6 +3493,7 @@ fn test_patch_frame_without_normals_round_trips() {
     data.normals_xyz = None;
     let u_halfvec_xyz = Array2::from_shape_fn((5, 3), |(i, j)| (i * 3 + j) as f32 * 0.1);
     let v_halfvec_xyz = Array2::from_shape_fn((5, 3), |(i, j)| (i * 3 + j) as f32 * 0.05 - 0.5);
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(u_halfvec_xyz.clone());
     data.patch_v_halfvec_xyz = Some(v_halfvec_xyz.clone());
     data.reference_observations = Some(Array1::from_elem(5, NO_REFERENCE_OBSERVATION));
@@ -3532,6 +3571,7 @@ fn assert_points3d_flags_refused(
 #[test]
 fn test_patch_bitmaps_without_frame_refused_on_read_and_verify() {
     let mut data = make_test_data();
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_elem((5, 3), 0.5));
     data.patch_v_halfvec_xyz = Some(Array2::from_elem((5, 3), 0.25));
     data.patch_bitmaps_y_x_rgba = Some(Array4::<u8>::zeros((5, 4, 4, 4)));
@@ -3574,6 +3614,7 @@ fn test_verify_reports_every_broken_presence_rule() {
     let dir = tmp.path().to_path_buf();
     let mut data = make_test_data();
     data.normal_confidence = Some(Array1::from_vec(vec![255u8, 0, 255, 0, 128]));
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_elem((5, 3), 0.5));
     data.patch_v_halfvec_xyz = Some(Array2::from_elem((5, 3), 0.25));
     data.patch_bitmaps_y_x_rgba = Some(Array4::<u8>::zeros((5, 4, 4, 4)));
@@ -3666,6 +3707,7 @@ fn test_patch_frame_half_present_rejected() {
     // `u` and `v` form the frame as a pair: one without the other is not a
     // frame and must be rejected.
     let mut data = make_test_data();
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(i, j)| {
         (i * 3 + j) as f32 * 0.1
     }));
@@ -4118,6 +4160,7 @@ fn archive_entry_names_pin_call_sites() {
     data.annotations.edge = Some(annotations::sample_edges_of_six_vertices());
     // A patch frame and a patch surface at R = 9, whose rows take 11 bytes:
     // both distinct from every count above.
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
     data.patch_v_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.0, 0.1, 0.0][c]));
     data.reference_observations = Some(Array1::from_vec(vec![0; 5]));
@@ -4178,6 +4221,7 @@ fn archive_entry_names_pin_call_sites() {
         "points3d/constraint_reference_images.5.uint32.zst",
         "points3d/metadata.json.zst",
         "points3d/patch_height_codes_y_x.5.9.9.int8.zst",
+        "points3d/patch_parent_point_indexes.5.uint32.zst",
         "points3d/patch_surface_status.5.uint8.zst",
         "points3d/patch_u_halfvec_xyz.5.3.float32.zst",
         "points3d/patch_v_halfvec_xyz.5.3.float32.zst",
@@ -4211,6 +4255,7 @@ fn data_with_every_optional_column() -> SfmrData {
     data.keypoints_xy = Some(Array2::<f32>::from_shape_fn((8, 2), |(i, c)| {
         (i * 2 + c) as f32
     }));
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(Array2::<f32>::from_shape_fn((5, 3), |(i, c)| {
         (i + c) as f32 * 0.25
     }));

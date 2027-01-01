@@ -259,6 +259,12 @@ pub(crate) fn points3d_patch_height_codes_y_x(
     format!("points3d/patch_height_codes_y_x.{point_count}.{r}.{r}.int8.zst")
 }
 
+/// `points3d/patch_parent_point_indexes` — per point, the index of the point
+/// whose patch is the parent of this point's patch.
+pub(crate) fn points3d_patch_parent_point_indexes(point_count: impl std::fmt::Display) -> String {
+    format!("points3d/patch_parent_point_indexes.{point_count}.uint32.zst")
+}
+
 /// `points3d/patch_surface_status` — per point, one `uint8`
 /// [`crate::PatchSurfaceStatus`] code (optional, the patch surface).
 pub(crate) fn points3d_patch_surface_status(point_count: impl std::fmt::Display) -> String {

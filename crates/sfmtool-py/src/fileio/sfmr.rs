@@ -76,6 +76,7 @@ where
 ///   feature_indexes, keypoints_xy, observation_confidence,
 ///   observation_readings (a dict of the eight reading columns and their
 ///   `"options"`, or `None`), point_indexes, observation_counts, reference_observations,
+///   patch_parent_point_indexes,
 ///   observed_depth_histogram_counts, thumbnails_y_x_rgb (numpy arrays;
 ///   `thumbnails_y_x_rgb` is `None` for a file without thumbnails),
 ///   focal_adjustments, principal_point_adjustments_xy,
@@ -142,7 +143,9 @@ where
 /// and `1` for a measured one, which are present together), the
 /// mode-dependent observation columns, the
 /// `(M,)` uint8 `observation_confidence`, and the `(P,)` int32
-/// `reference_observations`, which is present exactly with the patch frame.
+/// `reference_observations` and `(P,)` uint32 `patch_parent_point_indexes` (the
+/// point whose patch is the parent of each point's patch, `4294967295` for
+/// none), which are present exactly with the patch frame.
 ///
 /// Everything `write_sfmr` stores is emitted here, so
 /// `write_sfmr(out, read_sfmr(path))` round-trips a file of either observation
@@ -316,6 +319,10 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
         Some(r) => dict.set_item("reference_observations", r.into_pyarray(py))?,
         None => dict.set_item("reference_observations", py.None())?,
     }
+    match data.patch_parent_point_indexes {
+        Some(p) => dict.set_item("patch_parent_point_indexes", p.into_pyarray(py))?,
+        None => dict.set_item("patch_parent_point_indexes", py.None())?,
+    }
     dict.set_item(
         "observed_depth_histogram_counts",
         data.observed_depth_histogram_counts.into_pyarray(py),
@@ -464,7 +471,7 @@ pub fn read_sfmr_content_hash(path: PathBuf) -> PyResult<String> {
 
 /// The keys of the dict `read_sfmr` returns and [`parse_sfmr_data_from_dict`]
 /// takes. `workspace_dir` and `content_hash` are taken and not read.
-const DATA_KEYS: [&str; 50] = [
+const DATA_KEYS: [&str; 51] = [
     "workspace_dir",
     "metadata",
     "content_hash",
@@ -501,6 +508,7 @@ const DATA_KEYS: [&str; 50] = [
     "point_indexes",
     "observation_counts",
     "reference_observations",
+    "patch_parent_point_indexes",
     "observed_depth_histogram_counts",
     "thumbnails_y_x_rgb",
     "focal_adjustments",
@@ -861,6 +869,22 @@ pub(crate) fn parse_sfmr_data_from_dict(
                 })
             });
 
+    // The patches' parents, by the same rule: a dict with a frame and no
+    // column states that no patch has one.
+    let patch_parent_point_indexes = optional_array::<u32, ndarray::Ix1>(
+        data,
+        "patch_parent_point_indexes",
+        "a 1D uint32 array",
+    )?
+    .or_else(|| {
+        patch_u_halfvec_xyz.as_ref().map(|_| {
+            ndarray::Array1::from_elem(
+                observation_counts.as_array().len(),
+                sfmtool_sfmr_format::NO_PATCH_PARENT,
+            )
+        })
+    });
+
     // The per-image intrinsic adjustment columns, each `None` or absent where
     // no camera varies its parameter.
     let focal_adjustments =
@@ -979,6 +1003,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
             .as_standard_layout()
             .into_owned(),
         reference_observations,
+        patch_parent_point_indexes,
         depth_statistics,
         observed_depth_histogram_counts,
         annotations,
@@ -1031,7 +1056,11 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// Apart from `normals_xyz` (see below), a missing
 /// or `None` value means the column is absent — which is what a `sift_files` dict carries for the patch frame,
 /// while an `embedded_patches` dict must carry it, since the format requires
-/// the frame there. A missing `per_image_adjustments` means no camera varies
+/// the frame there. `reference_observations` and `patch_parent_point_indexes`
+/// are stored exactly where the patch frame is: a dict that has the frame and
+/// lacks one of them is written with a row of `-1` (no reference) or
+/// `4294967295` (no parent) for every point, and one that has either without
+/// the frame is refused with `ValueError`. A missing `per_image_adjustments` means no camera varies
 /// anything per image, and a missing `rolling_shutter_scanlines` that no
 /// camera has a scanlines setting. The image readings (`image_to_gray`,
 /// `sharpness` and `gradient_structure_tensors_xx_yy_xy`) are required: this

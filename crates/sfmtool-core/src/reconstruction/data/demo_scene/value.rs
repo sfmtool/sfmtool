@@ -354,6 +354,10 @@ impl DemoScene {
                 observation_readings: None,
                 patch_surface: None,
                 view_direction_terms: None,
+                patch_parent_point_indexes: Some(vec![
+                    sfmtool_sfmr_format::NO_PATCH_PARENT;
+                    point_count
+                ]),
                 reference_observations: Some(vec![-1; point_count]),
                 display_only_references: None,
                 observations: ObservationSource::EmbeddedPatches { image_file_hashes },

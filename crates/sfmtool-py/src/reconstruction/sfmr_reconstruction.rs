@@ -1036,6 +1036,33 @@ impl PySfmrReconstruction {
         })
     }
 
+    /// Per point, the index of the point whose patch is the **parent** of this
+    /// point's patch, the larger patch whose surface this one is a part of, as
+    /// a 1-D uint32 array; ``None`` for a reconstruction without patch frames.
+    /// ``4294967295`` where the patch has no parent, and where the point has no
+    /// patch.
+    ///
+    /// Set it with ``clone_with_changes(patch_parent_point_indexes=...)``. An
+    /// operation that drops or reorders points moves the links with them: a
+    /// patch whose parent was dropped, or lost its patch, goes to the nearest
+    /// ancestor that is kept, and has no parent where none is. An operation
+    /// that builds its points from scratch, as a merge does, leaves every patch
+    /// without a parent.
+    ///
+    /// A read-only view of the column this object holds: it copies nothing,
+    /// and keeps the object alive while it is.
+    #[getter]
+    fn patch_parent_point_indexes<'py>(
+        self_: &Bound<'py, Self>,
+    ) -> Option<Bound<'py, PyArray1<u32>>> {
+        view(self_, |r| {
+            r.point_set
+                .patch_parent_point_indexes
+                .as_deref()
+                .map(ArrayView1::from)
+        })
+    }
+
     /// Per-image source-image hashes as ``list[bytes]`` (16-byte XXH128 each), or
     /// ``None`` unless :attr:`feature_source` is ``"embedded_patches"``. The same
     /// value the image's ``.sift`` records as ``image_file_xxh128``.
@@ -3262,6 +3289,12 @@ impl PySfmrReconstruction {
     /// ``reference_observations`` (an ``(N,)`` int32 array, each point's
     /// reference observation within its track or ``-1``; see
     /// :attr:`reference_observations` for what happens when it is not passed),
+    /// ``patch_parent_point_indexes`` (an ``(N,)`` uint32 array, the point whose
+    /// patch is the parent of each point's patch or ``4294967295``, checked
+    /// against the format's rules; when it is not passed, the links follow the
+    /// points as :attr:`patch_parent_point_indexes` says, and a changed point
+    /// count without ``source_point_indexes`` leaves every patch without a
+    /// parent),
     /// ``patch_height_codes_y_x``, ``patch_visibility_y_x_bits`` and
     /// ``patch_surface_status`` (the patch surface: an ``(N, R, R)`` int8
     /// array, an ``(M, ceil(R * R / 8))`` uint8 array and an ``(N,)`` uint8
@@ -3278,8 +3311,8 @@ impl PySfmrReconstruction {
     /// ``source_point_indexes`` (an ``(N,)`` int64 array naming, for each
     /// point of the result, the point of this reconstruction it is, or ``-1``
     /// for a new one, so that a call that drops, reorders or adds points
-    /// carries the patch surface rows and the view-direction term of each
-    /// point it names by the same rules),
+    /// carries the patch surface rows, the view-direction term and the patch
+    /// parent of each point it names by the same rules),
     /// ``point_view_direction_coefficients`` and
     /// ``point_view_direction_status`` (the view-direction terms: an
     /// ``(N, 3)`` float32 array and an ``(N,)`` uint8 array, passed together

@@ -4,7 +4,7 @@
 //! The derived normals: a finite point with a patch has the normal of
 //! its frame, `normalize(u × v)`, which the file derives rather than stores.
 
-use super::{archive_names, make_test_data, rewrite_renaming};
+use super::{archive_names, make_test_data, no_patch_parents, rewrite_renaming};
 use crate::*;
 use ndarray::{Array1, Array2};
 
@@ -39,6 +39,7 @@ impl MapF64 for Vec<f32> {
 fn data_with_every_kind_of_point() -> SfmrData {
     let mut data = make_test_data();
     data.positions_xyzw[[4, 3]] = 0.0;
+    data.patch_parent_point_indexes = no_patch_parents(&data);
     data.patch_u_halfvec_xyz = Some(
         Array2::from_shape_vec(
             (5, 3),

@@ -45,6 +45,7 @@ VIEWS = [
     "observation_counts",
     "observation_confidence",
     "reference_observations",
+    "patch_parent_point_indexes",
     "normal_confidence",
     "point_constraints",
     "constraint_distances",
@@ -57,6 +58,7 @@ VIEWS = [
 ]
 
 _HELD, _RANGED, _NO_REFERENCE_IMAGE = 2, 1, 0xFFFFFFFF
+_NO_PATCH_PARENT = 0xFFFFFFFF
 
 
 def _expected(data: dict, extra: dict) -> dict:
@@ -108,7 +110,13 @@ def every_column(seoul_bull_ground_truth_sfmr):
     references[finite[1]] = 0
     heights, bits, status = mixed_patch_surface(data, 4)
 
+    # Each patch a part of the patch two before it that has one.
+    framed = np.flatnonzero(data["patch_u_halfvec_xyz"].any(axis=1))
+    parents = np.full(n, _NO_PATCH_PARENT, dtype=np.uint32)
+    parents[framed[2:]] = framed[:-2]
+
     extra = {
+        "patch_parent_point_indexes": parents,
         "normal_confidence": rng.integers(0, 256, n, dtype=np.uint8),
         "observation_confidence": rng.integers(0, 256, k, dtype=np.uint8),
         "point_constraints": constraints,
@@ -251,6 +259,7 @@ class TestEmpty:
             ("normals", np.float32, (0, 3)),
             ("observation_counts", np.uint32, (0,)),
             ("reference_observations", np.int32, (0,)),
+            ("patch_parent_point_indexes", np.uint32, (0,)),
             ("track_image_indexes", np.uint32, (0,)),
             ("track_point_indexes", np.uint32, (0,)),
             ("keypoints_xy", np.float32, (0, 2)),
