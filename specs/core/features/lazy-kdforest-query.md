@@ -436,7 +436,7 @@ Per-query dedup uses reusable bitsets for feature IDs and logical node IDs, with
 lists of touched words to clear between queries. Scratch includes bits proportional
 to corpus and tree size per Rayon job. Queue memory grows with explored branches. Batch output is O(M*k);
 metadata, scratch, output, compressed buffers and decoder workspace are additional
-to the cache. Checked arithmetic and configurable worker count constrain growth;
+to the cache. Checked arithmetic and the size of the rayon pool constrain growth;
 this is bounded residency of file data, not constant total memory for arbitrary k.
 
 An open file is treated as immutable for the handle's lifetime. Atomic replacement can
@@ -488,8 +488,8 @@ and waiters register before checking capacity.
 
 The cache is split into up to 16 independently locked shards, because every node
 and descriptor a query touches takes a cache lock, and with one lock the threads
-of a batch only wait on each other. The shard count is not free to choose. Admission is per
-shard, so a shard smaller than the largest item a caller may ask for could never
+of a batch only wait on each other. The shard count is not free to choose.
+Admission is per shard, so a shard smaller than the largest item a caller may ask for could never
 admit it and the caller would block forever; the count is therefore capped at
 `cache_bytes` divided by the largest validated item in the file, not by the
 caller's permissive `max_chunk_bytes` ceiling. A cache only just large enough for
@@ -659,10 +659,10 @@ reversed storage order, checks that `search_batch_with_distances_ordered` return
 the same ties as the in-memory batch, and checks that it rejects a schedule with
 a repeated or out-of-range query index. Another case checks that rebuilding a
 tree from the file rejects a node cycle and a feature that no leaf or more than
-one leaf covers. The worker case starts four jobs on a pool of one thread, each of
-which runs a batch or a self-join. It asserts that no job starts while another is
-running, and that each gives the answer and the counts that a caller outside the
-pool gets.
+one leaf covers. The worker case calls each batch and the self-join from a worker
+of a pool of four threads. It asserts that every count is reported from that
+worker, that the counts are those of every step in order, that the answer is the
+one a caller outside the pool gets, and that a cancel stops the call.
 
 [`sfmtool-kdf-format/src/tests.rs`](../../../crates/sfmtool-kdf-format/src/tests.rs)
 covers the format in isolation: a round trip down to node

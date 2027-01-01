@@ -60,11 +60,15 @@ OS page cache was never flushed.
 **Threads.** A figure given for a number of query workers was taken with a build
 whose file-backed forest ran a batch on that many threads of its own, with a read
 handle for each. The in-memory forest and the index build ran on rayon's global
-pool. The file-backed forest runs a batch on the global pool, so the scripts named
-below take `--workers` as the thread count of the whole process, builds and
+pool. The file-backed forest runs a batch on the global pool, so a script below
+that has `--workers` takes it as the thread count of the whole process, builds and
 in-memory searches included, and
 [`benchmark_kdf_layouts.py`](../../../scripts/benchmark_kdf_layouts.py) runs the
 file-backed searches in a process of that many threads.
+[`kdf_descriptor_orderings.py`](../../../scripts/kdf_descriptor_orderings.py) and
+[`kdf_constellation_progressive_eval.py`](../../../scripts/kdf_constellation_progressive_eval.py)
+have no `--workers`. Their figures here were taken with one query worker, and
+`RAYON_NUM_THREADS=1` gives their batches one thread.
 
 The quantities recorded are:
 - open time and resident metadata;

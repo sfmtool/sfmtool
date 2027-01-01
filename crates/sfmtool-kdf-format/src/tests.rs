@@ -52,8 +52,8 @@ fn roomy() -> KdfOpenOptions {
     }
 }
 
-/// A `archive_readers` outside `1..=MAX_ARCHIVE_READERS` is refused by name before
-/// the file is opened. The file does not exist, so a count that passes the
+/// An `archive_readers` outside `1..=MAX_ARCHIVE_READERS` is refused by name
+/// before the file is opened. The file does not exist, so a count that passes the
 /// check, by right or because the check is missing, ends as an I/O error with
 /// no handle opened.
 #[test]

@@ -47,6 +47,9 @@ Three modes:
 * `analyze` replays schedules, acceptance bars and stopping rules over the
   stored tables and prints the comparison.
 
+A batch search runs on every thread of the process's pool, so the times depend on
+it: set RAYON_NUM_THREADS=1 to time a batch on one thread.
+
 Run:
     pixi run -e test python scripts/kdf_constellation_progressive_eval.py measure \\
         --workspace WS --kdf capture.kdf --sfmr WS/sfmr/solve.sfmr \\

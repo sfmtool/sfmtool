@@ -26,6 +26,9 @@ Policies:
   and emits their still-unplaced members together, so descriptors that a query
   evaluates together land in the same block when they can.
 
+A batch search runs on every thread of the process's pool, so the times depend on
+it: set RAYON_NUM_THREADS=1 to time a batch on one thread.
+
 Run:
     pixi run python scripts/kdf_descriptor_orderings.py --workspace WS
 """

@@ -25,6 +25,42 @@ fn independent_handles_keep_the_open_snapshot_after_replacement() {
     );
 }
 
+/// Each thread keeps to one of the corpus's handles, and threads numbered one
+/// after another use different ones, also where there are more threads than
+/// handles.
+#[cfg(windows)]
+#[test]
+fn threads_divide_among_the_handles_of_a_corpus() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("handles.bin");
+    std::fs::write(&path, b"abc").unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    let corpus = Corpus {
+        readers: (0..3)
+            .map(|_| independent_read_handle(&file).unwrap())
+            .collect(),
+        file,
+        data_start: 0,
+        offsets: vec![0],
+    };
+    let handle = || {
+        let at = corpus.reader() as *const std::fs::File as usize;
+        assert_eq!(at, corpus.reader() as *const std::fs::File as usize);
+        let slot = READER_SLOT.with(|slot| *slot);
+        (slot, at)
+    };
+    let mut used: Vec<(usize, usize)> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..8).map(|_| s.spawn(handle)).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    used.sort();
+    for pair in used.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        assert_ne!(a.0, b.0, "two threads took one number");
+        assert_eq!(a.1 == b.1, (b.0 - a.0) % 3 == 0, "{used:?}");
+    }
+}
+
 #[test]
 fn chunk_shapes_cannot_understate_admission_bytes() {
     let dir = tempfile::tempdir().unwrap();
