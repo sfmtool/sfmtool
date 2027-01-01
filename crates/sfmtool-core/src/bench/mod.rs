@@ -102,10 +102,10 @@ pub use annotation::{
     add_edge_vertex, annotation_title, commit_annotation, commit_annotation_preconditions,
     default_edge_label, delete_annotation, offer_edge_vertex_tangent, put_annotation,
     remove_edge_vertex, reverse_edge, set_annotation_label, set_edge_sides, set_edge_vertex,
-    set_edge_vertex_sides, set_edge_vertex_tangent, start_edge, AnnotationCommit,
-    AnnotationCommitRefusal, AnnotationImageDeletion, AnnotationKind, AnnotationOrigin, EdgeSides,
-    EdgeStepRefusal, EdgeTangentOffer, EdgeTangentSource, EditableAnnotation,
-    EditableAnnotationBody, EditableEdge, EditableEdgeVertex, NoSuchAnnotation,
+    set_edge_vertex_image, set_edge_vertex_sides, set_edge_vertex_tangent, start_edge,
+    AnnotationCommit, AnnotationCommitRefusal, AnnotationImageDeletion, AnnotationKind,
+    AnnotationOrigin, EdgeSides, EdgeStepRefusal, EdgeTangentOffer, EdgeTangentSource,
+    EditableAnnotation, EditableAnnotationBody, EditableEdge, EditableEdgeVertex, NoSuchAnnotation,
     EDGE_DOUBLE_BACK_TURN_DEG,
 };
 pub use classify::{classify_track_rays, ClassificationReason, TrackClassification, TrackRays};

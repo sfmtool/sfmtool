@@ -23,8 +23,9 @@ along an edge of the scene, each of its vertices a pixel in one image. It is a
 line fixed on the object, such as a table's border, and not the outline of a
 rounded surface, which moves with the camera
 ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#edges-annotationsedge)). The
-panel lists its vertices, and sets the label of, commits, renames or discards one that is
-on the bench (§ "The edge"). Image Detail draws the selected edge and the one
+panel lists its vertices. For an edge on the bench each has the controls that edit it,
+and the panel sets the edge's label and commits, renames or discards it (§ "The
+edge"). Image Detail draws the selected edge and the one
 being edited on the photograph, with the direction of the edge at each vertex
 and the sides that have a surface. On the one being edited a person drags a
 vertex or the arrow of its direction, removes a vertex and sets its sides (§
@@ -792,7 +793,8 @@ with core's default options.
   only white space.
 - **The count line**: `3 vertices in 2 images`, as the Scene tree's row has it
   (`annotations::edge::count_text`).
-- **One row per vertex**, in the edge's order. Its first three lines are its index and
+- **One row per vertex**, in the edge's order, a block like an endpoint's. Its first
+  three lines are its index and
   its image's name (`Vertex 0  IMG_0004.jpg`); its pixel and its tangent
   (`(412.3, 230.5)  tangent (0.600, 0.800)`), the edge's unit direction there
   pointing the way the vertex index increases; and on which sides of the edge
@@ -812,6 +814,14 @@ with core's default options.
   position: no patch on the left reaches the pixel`), and under it which point
   would give a position without the flags (`Without the flags: a position from
   pt3d_1a2b_9, on the right`).
+
+  Between the first three lines and the reading are the two pictures of an
+  endpoint block (§ "The distance body"), side by side: the photograph around the
+  pixel, with the vertex's mark, the arrow along its tangent and the short lines
+  on its flagged sides as Image Detail draws them, and the patch the position is
+  on with the place marked. In a panel too narrow for both at the endpoint
+  block's size the crop is made smaller, so that the two stay side by side. The
+  code of both pictures and of their caches is the endpoint block's.
   The hover text gives the whole name, the pixel and the tangent unrounded, the
   whole sentence of a refusal, and two lines for each side: its position (`Left:
   (0.2200, 0.0000, 0.0000) m`), and its patch (`From pt3d_1a2b_17, which holds the
@@ -823,8 +833,9 @@ with core's default options.
   them, but for `get_annotation` with `item`, which reads the item's vertices
   itself, as it does a distance item's endpoints.
 
-**An edge item**, with the **Edit** box ticked, has the same count line
-and rows, read from the item, under:
+**An edge item**, with the **Edit** box ticked, has the same count line and one
+block per vertex, read from the item and edited in place (§ "Setting a vertex by
+hand"), under:
 
 - **The toolbar**, a measurement item's: **Auto-Commit**, the one setting for
   both kinds; *Commit*, which writes the item into the reconstruction
@@ -852,14 +863,14 @@ and rows, read from the item, under:
   item it was typed for, and is dropped when another item is focused, also one
   with the same label on another node's bench.
 
-The panel has no control that changes a vertex. The vertices are changed in Image
-Detail (§ "Drawing edges", "The focused item's handles", and § "The side
-controls") and by the step tools over MCP
+The vertices are also changed in Image Detail (§ "Drawing edges", "The focused
+item's handles", and § "The side controls") and by the step tools over MCP
 ([mcp-server.md](mcp-server.md#the-edge-items-step-tools)), and a step made
 either way is on the panel's next frame.
 
 **A vertex row's gestures** are an endpoint block's (§ "Endpoint gestures"),
-under the same rules. The whole row is the target.
+under the same rules. The whole row is the target, but for its controls, which do
+their own thing and select nothing.
 
 - **Click** (G1, G5): select the vertex and its image, and reveal its pixel in Image
   Detail, on a row of a stored edge (`AppState::click_vertex`) and of the item
@@ -876,16 +887,60 @@ under the same rules. The whole row is the target.
 A vertex whose image index is past the image set, which only a value built by
 hand holds, is drawn as `image #99` and takes no gesture.
 
-**The rows' cost.** A row is as high as its own lines, four to six, so the space
-between any two rows is the same. Only the rows the panel
-shows are laid out, drawn and tested against the pointer, however many
-vertices the edge has; a frame counts the lines of the others from their cached
-readings. The rows are placed by
+**The rows' cost.** A row is as high as what is in it, its pictures, its controls
+and the lines of its reading, so the space between any two rows is the same. Only
+the rows the panel shows are laid out, drawn and tested against the pointer,
+however many vertices the edge has, and only their pictures are asked for; a frame
+counts the lines of the others from their cached readings. The one exception is a
+row with a field being typed in, which is laid out wherever it is so that the text
+is not lost. The rows are placed by
 hand inside the panel's one vertical scroll area rather than with
 `ScrollArea::show_rows`, since the header scrolls with them. That needs the
-height of a row before it is drawn, which is why a name too long for the panel
-is shortened with an ellipsis rather than wrapped. The edge's own label is
+height of a row before it is drawn (`annotation_view/edge/block.rs`,
+`BlockLayout`), which is why a name too long for the panel
+is shortened with an ellipsis rather than wrapped, and why the two pixel fields,
+and the two checkboxes, go on one line or on two by a width worked out in
+advance. The edge's own label is
 kept to one line in the same way, a line break in it drawn as a space.
+
+### Setting a vertex by hand
+
+[annotation_view/edge/block.rs](../../crates/sfm-explorer/src/annotation_view/edge/block.rs)
+draws the controls of a vertex of an edge item. Each acts on the vertex of its own
+row, whether or not that vertex is the selected one, and selects nothing. Each
+change is one step through `AppState::edit_edge`: one version, committed with it
+while Auto-Commit is ticked, and one failed `Bench` row where it is refused.
+
+- **The image**, a drop-down of the reconstruction's images named `vertex 3 image`
+  in the widget listing, and **the pixel**, two number fields `vertex 3 pixel x` and
+  `vertex 3 pixel y`. They are an endpoint block's own (§ "Setting an endpoint by
+  hand"; [annotation_view/vertex_fields.rs](../../crates/sfm-explorer/src/annotation_view/vertex_fields.rs)),
+  with the same drafts, Enter, Escape and loss of focus. What is typed is for the
+  vertex the row had then: where the row gets another vertex or that coordinate changes
+  before it is committed, as when an agent removes a vertex before it, the field takes
+  the new value and commits nothing. The row has another vertex where its image
+  changed, where its pixel and its tangent both did, or where either did and the number
+  of vertices too. A coordinate is the step
+  `MoveVertex`, `Moved vertex 3 of edge #2 to A.jpg (412.0, 230.5)`, which keeps the
+  tangent and the flags. Text that is not a number is refused as an endpoint's is:
+  *Cannot move vertex 3 of edge #2: "abc" is not a number.*
+- **Picking another image** is the step `SetVertexImage`, with the same label. It
+  keeps the numbers of the pixel, as an endpoint's drop-down does, and the flags. The
+  tangent is a direction in the axes of one photograph, so it cannot be kept in the
+  same way: it becomes the edge's direction on the surface, as the new image shows
+  that direction at the pixel. Where there is no such direction, because the vertex
+  has no position or the edge runs toward the new camera there, the numbers of the
+  tangent are kept as those of the pixel are, for the person to turn the arrow in
+  Image Detail
+  ([core/bench/editable-annotation.md](../core/bench/editable-annotation.md) § "The
+  steps on the vertices").
+- **Surface on left** and **Surface on right**, two checkboxes that show and set the
+  vertex's two flags, named `vertex 3 surface on left` and `vertex 3 surface on
+  right`, by the rule of § "The side controls".
+
+All are greyed while a step on the item would be refused
+(`AppState::bench_edit_refusal`), with that sentence as their hover text. A stored
+edge's rows have none of them.
 
 ## The Edit box
 
@@ -1132,7 +1187,7 @@ is commits nothing. Each field is wide enough for that text: for eleven
 characters of digits and a decimal point, which hold any such coordinate from
 0.1 up to 100,000 pixels (`117.847664`, `0.123456789`), or for the text it
 holds where that is wider, as a smaller coordinate's leading zeros can make it
-(`annotation_view::pixel_field_width`).
+(`vertex_fields::pixel_field_width`).
 
 - **Picking another image** in the drop-down is one step that sets that image
   and the pixel the endpoint holds; picking the image it holds asks for
@@ -2030,7 +2085,8 @@ absent otherwise, a selected stored edge included. The code is
 (`EdgeToolbar`).
 
 - **Surface on left** and **Surface on right**: checkboxes that show the
-  selected vertex's two flags, a click setting or clearing one and keeping the
+  selected vertex's two flags, as the ones on its row in Annotation View do
+  (`SideToggles` draws both), a click setting or clearing one and keeping the
   other. A vertex has at least one flag set, so where one alone is set its
   checkbox is greyed, and its hover text says so in words of its own: *A vertex
   needs a surface on at least one side, and vertex 3 has one on the right alone.
@@ -2227,12 +2283,18 @@ at-infinity case is covered by the Rust tests.
   long or two-line label taking one line; an edge of 600 vertices drawing only
   the rows in view, and its last row clicked after a scroll; rows of five and of
   six lines with the same space between them; a row's text
-  shortened to a narrow panel; an open *Rename* field closed by the focus of
+  shortened to a narrow panel; an item's row's pixel fields and drop-down asking for
+  steps on its own vertex with another selected, text that is no number refused; its
+  side toggles, their hover texts, the only flag set greyed, and a task greying every
+  control; a stored edge's rows without controls; a field typed in kept while its row
+  is scrolled out, and put back where its row gets another vertex, also one at the same
+  coordinate of the same image; an open *Rename* field closed by the focus of
   another item of either kind; the empty state's links, the last of a long list
   clicked after a scroll, and its line for a reconstruction that stores neither
   kind; and the
   **Edit** box's state, hover text and greying. `annotation_view/tests/layout.rs`
-  covers an edge with long names at every width, `dock/tests.rs` the vertex
+  covers an edge with long names at every width and that a row's height holds what is
+  in it, `dock/tests.rs` the block's steps with undo, redo and Auto-Commit, the vertex
   row's effect on the vertex, the image and the camera and the edge's requests reaching
   their steps, and `bench/annotation/tests.rs` the box's steps and *Commit*'s
   refusals.

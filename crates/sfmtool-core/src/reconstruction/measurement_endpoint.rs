@@ -66,7 +66,7 @@ pub use edge_vertex::{
     resolve_edge_annotations, resolve_edge_vertex, resolve_edge_vertices, EdgeSide,
     EdgeVertexRefusal, EdgeVertexResolution, NoPatchOnFlaggedSides, UnrestrictedResolution,
 };
-pub use moved_vertex::{move_edge_vertices, move_measurement_endpoints};
+pub use moved_vertex::{edge_direction_in_image, move_edge_vertices, move_measurement_endpoints};
 
 use continued_surface::{continue_surface, least_past_border, Photograph};
 

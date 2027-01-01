@@ -102,9 +102,40 @@ impl Driver {
             .unwrap_or_else(|| panic!("no row {index} in {rows:?}"))
             .1
     }
+
+    /// A place on the first line of the row of vertex `index`, off its crop and
+    /// its controls.
+    #[track_caller]
+    fn first_line(&self, index: usize) -> Pos2 {
+        self.row(index).left_top() + egui::vec2(12.0, 12.0)
+    }
+
+    /// Click `pos` with the primary button and then type `text` over what the
+    /// field there holds, giving every frame's response.
+    fn type_at(&mut self, state: &AppState, pos: Pos2, text: &str) -> Vec<AnnotationViewResponse> {
+        let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+        let mut out = self.click_at(state, pos, primary, none, 1);
+        out.push(self.frame(state, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]));
+        out.push(self.frame(state, vec![egui::Event::Text(text.into())]));
+        out
+    }
+}
+
+/// `key` pressed with `modifiers` held.
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
 }
 
 const SIZE: egui::Vec2 = egui::vec2(420.0, 700.0);
+
+/// A window that shows every row of the fixtures' edges.
+const TALL: egui::Vec2 = egui::vec2(420.0, 1500.0);
 
 fn edge(id: ReconId, index: usize) -> EdgeRef {
     EdgeRef::new(id, index)
@@ -202,7 +233,7 @@ fn a_selected_edge_draws_its_header_and_a_row_per_vertex() {
         "surface on the right",
     ];
     state.select_annotation(edge(id, 0));
-    let mut driver = Driver::new(&state, SIZE);
+    let mut driver = Driver::new(&state, TALL);
     assert!(driver.paints("Edge #0"));
     assert_eq!(driver.panel.vertex_rows().len(), 3);
     assert!(driver.paints("surface on the left and right"));
@@ -219,7 +250,7 @@ fn a_selected_edge_draws_its_header_and_a_row_per_vertex() {
     assert_eq!(driver.panel.vertex_rows().len(), 2);
     assert!(driver.panel.toolbar().is_empty());
 
-    let over = driver.row(0).center();
+    let over = driver.first_line(0);
     assert!(!driver.form.paints("0.6, 0.8"));
     driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
     driver.frame(&state, Vec::new());
@@ -255,7 +286,7 @@ fn reading_of(driver: &Driver, index: usize) -> Vec<String> {
 fn a_vertex_row_gives_its_position_and_what_each_side_has() {
     let (mut state, id) = cliff_state();
     state.select_annotation(edge(id, 0));
-    let mut driver = Driver::new(&state, SIZE);
+    let mut driver = Driver::new(&state, TALL);
     let point = |p: usize| crate::scene::point_id(&state.scene[0], p);
     let [zero, one, two] = [0, 1, 2].map(point);
     let past = "0.050 patch widths past the patch's border";
@@ -290,7 +321,7 @@ fn a_vertex_row_gives_its_position_and_what_each_side_has() {
     // The last line of a row is inside the row.
     let mut panel = AnnotationView::new();
     let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, TALL)),
         ..Default::default()
     };
     let texts = crate::test_support::painted_text_rects(&egui::Context::default(), input, |ui| {
@@ -300,7 +331,7 @@ fn a_vertex_row_gives_its_position_and_what_each_side_has() {
     let (last, (_, row)) = (last.expect("the other side's line"), panel.vertex_rows()[1]);
     assert!(row.contains_rect(last.rect), "{:?} in {row:?}", last.rect);
 
-    let over = driver.row(1).center();
+    let over = driver.first_line(1);
     let whole = "The vertex's position is the one on the right";
     assert!(!driver.form.paints(whole));
     driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
@@ -320,16 +351,17 @@ fn a_vertex_row_gives_its_position_and_what_each_side_has() {
     }
 }
 
-/// A row is as high as its own lines, five for a vertex with one side flagged
-/// or none in reach and six for one with both, so the space from the last line
-/// of a row to the first of the next is the same between any two rows.
+/// A row is as high as what is in it: its crop, and five lines for a vertex with
+/// one side flagged or none in reach and six for one with both. So the space from
+/// the last line of a row to the first of the next is the same between any two
+/// rows.
 #[test]
 fn the_space_between_vertex_rows_is_even() {
     let (mut state, id) = cliff_state();
     state.select_annotation(edge(id, 0));
     let mut panel = AnnotationView::new();
     let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, TALL)),
         ..Default::default()
     };
     let texts = crate::test_support::painted_text_rects(&egui::Context::default(), input, |ui| {
@@ -345,14 +377,16 @@ fn the_space_between_vertex_rows_is_even() {
         lines.push(bottoms.len());
         below.push(row.bottom() - bottoms.into_iter().fold(f32::MIN, f32::max));
     }
-    assert_eq!(lines, [5, 6, 5, 6]);
+    // The crop's own text is one: the fixture has no photographs.
+    assert_eq!(lines, [6, 7, 6, 7]);
     assert!(
         below.iter().all(|space| (space - below[0]).abs() < 0.5),
         "{below:?}"
     );
-    for pair in rows.windows(2) {
-        assert_eq!(pair[0].1.bottom(), pair[1].1.top());
-    }
+    let apart = |pair: &[(usize, Rect)]| pair[1].1.top() - pair[0].1.bottom();
+    let gap = apart(&rows[..2]);
+    assert!(gap > 0.0);
+    assert!(rows.windows(2).all(|pair| (apart(pair) - gap).abs() < 0.01));
 }
 
 /// An item's rows read the vertices as the item holds them: a step that
@@ -387,7 +421,7 @@ fn an_annotation_item_draws_its_toolbar_header_and_vertices() {
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.annotation_auto_commit = false;
     state.select_annotation(edge(id, 1));
-    let mut driver = Driver::new(&state, SIZE);
+    let mut driver = Driver::new(&state, TALL);
     assert!(driver.paints("Label: sill"));
     assert!(!driver.paints("From Edge #1: Commit replaces it"));
     state.put_annotation_on_bench(edge(id, 1)).unwrap();
@@ -421,8 +455,11 @@ fn an_annotation_item_draws_its_toolbar_header_and_vertices() {
         "my edge",
         "sill",
         "3 vertices in 3 images",
-        "Vertex 2  image_004.jpg",
-        "(30.0, 40.0)  tangent (0.000, 1.000)",
+        "Vertex 2",
+        "image_004.jpg",
+        "30",
+        "40",
+        "tangent (0.000, 1.000)",
     ] {
         assert!(driver.paints(text), "{text:?} in {:?}", driver.form.texts);
     }
@@ -900,7 +937,7 @@ fn a_vertex_of_an_image_the_reconstruction_lacks_takes_no_gesture() {
     // refuses.
     state.put_annotation_on_bench(edge(id, 0)).unwrap();
     driver.frame(&state, Vec::new());
-    assert!(driver.paints("Vertex 1  image #99"));
+    assert!(driver.paints("Vertex 1") && driver.paints("image #99"));
     assert!(driver.panel.toolbar()[0].1.is_some());
 }
 
@@ -1094,7 +1131,7 @@ fn a_long_edge_draws_only_the_rows_in_view_and_scrolls_to_the_last() {
     };
     let first = drawn(&driver);
     assert_eq!(first[0], 0);
-    assert!((5..40).contains(&first.len()), "{first:?}");
+    assert!((2..8).contains(&first.len()), "{first:?}");
 
     let over = driver.row(0).center();
     driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
@@ -1104,7 +1141,7 @@ fn a_long_edge_draws_only_the_rows_in_view_and_scrolls_to_the_last() {
     }
     let last = drawn(&driver);
     assert_eq!(last.last(), Some(&(COUNT - 1)));
-    assert!(last[0] > 500 && last.len() < 40, "{last:?}");
+    assert!(last.len() < 8 && last[0] + last.len() == COUNT, "{last:?}");
     let at = driver.row(COUNT - 1).center();
     let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
     let clicked = driver.click_at(&state, at, primary, none, 1);
@@ -1155,4 +1192,287 @@ fn the_edit_box_covers_an_annotation() {
     state.select_annotation(edge(id, 1));
     driver.frame(&state, Vec::new());
     assert!(boxed(&driver).enabled);
+}
+
+/// The steps on the item `edge #0` that `responses` ask for.
+fn steps(id: ReconId, responses: &[AnnotationViewResponse]) -> Vec<EdgeStep> {
+    let asked = responses.iter().filter_map(|r| r.edit_edge.clone());
+    asked
+        .map(|(node, label, step)| {
+            assert_eq!((node, label.as_str()), (id, "edge #0"));
+            step
+        })
+        .collect()
+}
+
+/// An item's vertex is set by the controls of its own row, whichever vertex is
+/// selected: a coordinate typed is one step that moves it in its image, text that
+/// is no number is refused in a sentence that names the vertex, and another image
+/// picked in the drop-down is one step that puts it there. None of them selects
+/// the row's vertex.
+#[test]
+fn a_vertex_rows_fields_ask_for_steps_on_that_vertex() {
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    state.click_item_vertex(id, 0, Click::Select);
+    let mut driver = Driver::new(&state, TALL);
+    let fields = |driver: &Driver, index| {
+        let fields = driver.panel.edge_field_rects(index);
+        fields.expect("the row's fields")
+    };
+    let enter = || vec![key(egui::Key::Enter, egui::Modifiers::NONE)];
+
+    let y = fields(&driver, 1).pixel[1].center();
+    let mut typed = driver.type_at(&state, y, "31.5");
+    assert_eq!(steps(id, &typed), [], "typing alone made a step");
+    typed.push(driver.frame(&state, enter()));
+    let moved = EdgeStep::MoveVertex {
+        vertex: 1,
+        image: 1,
+        pixel: [11.0, 31.5],
+        tangent: None,
+    };
+    assert_eq!(steps(id, &typed), [moved]);
+
+    let mut typed = driver.type_at(&state, y, "abc");
+    typed.push(driver.frame(&state, enter()));
+    assert_eq!(steps(id, &typed), []);
+    let refused: Vec<_> = typed
+        .iter()
+        .filter_map(|r| r.move_refused.clone())
+        .collect();
+    assert_eq!(
+        refused,
+        ["Cannot move vertex 1 of edge #0: \"abc\" is not a number."]
+    );
+
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let mut asked = typed;
+    for image in [1, 5] {
+        let at = fields(&driver, 1).image.center();
+        asked.extend(driver.click_at(&state, at, primary, none, 1));
+        driver.frame(&state, Vec::new());
+        let choices = fields(&driver, 1).choices;
+        assert_eq!(choices.len(), 8);
+        let at = choices[image].0.center();
+        asked.extend(driver.click_at(&state, at, primary, none, 1));
+    }
+    let put = EdgeStep::SetVertexImage {
+        vertex: 1,
+        image: 5,
+    };
+    assert_eq!(steps(id, &asked), [put], "picking its own image is no step");
+    assert!(asked.iter().all(|r| r.select_item_vertex.is_none()));
+    assert_eq!(state.selected_item_vertex(id), Some(0));
+}
+
+/// Each row of an item has its vertex's two side toggles, which set that vertex's
+/// flags, selected or not, and say in their hover text what they show. The only
+/// flag set is greyed with a text that says how to clear it. A task holding the
+/// node greys every control of the row with its own sentence.
+#[test]
+fn a_vertex_rows_side_toggles_set_that_vertexs_flags() {
+    use crate::background::{Finished, Operation};
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    state.click_item_vertex(id, 0, Click::Select);
+    let mut driver = Driver::new(&state, TALL);
+    let toggle = |driver: &Driver, index: usize, side: &str| {
+        let name = format!("vertex {index} surface on {side}");
+        let toggle = driver.form.the(Role::CheckBox, &name);
+        (
+            toggle.rect.left_center() + egui::vec2(6.0, 0.0),
+            toggle.enabled,
+        )
+    };
+    // In a panel of its own, since egui shows no tooltip after a click until the
+    // pointer has left the widget.
+    let shown = |state: &AppState, at: Pos2| {
+        let mut driver = Driver::new(state, TALL);
+        driver.frame(state, vec![egui::Event::PointerMoved(at)]);
+        driver.frame(state, Vec::new());
+        driver.frame(state, Vec::new());
+        driver.form.texts
+    };
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    // `ridge`: the left alone at vertices 0 and 1, both at vertex 2.
+    for (index, enabled) in [(0, [false, true]), (1, [false, true]), (2, [true, true])] {
+        let drawn = ["left", "right"].map(|side| toggle(&driver, index, side).1);
+        assert_eq!(drawn, enabled, "vertex {index}");
+    }
+    let (at, _) = toggle(&driver, 1, "left");
+    let why = "A vertex needs a surface on at least one side, and vertex 1 has one on the left \
+               alone. To clear it, tick Surface on right first.";
+    let texts = shown(&state, at);
+    assert!(texts.iter().any(|t| t == why), "{texts:?}");
+    assert_eq!(
+        steps(id, &driver.click_at(&state, at, primary, none, 1)),
+        []
+    );
+
+    let sides = |left, right| EdgeSides { left, right };
+    for (index, side, want) in [
+        (1, "right", sides(true, true)),
+        (1, "left", sides(false, true)),
+        (2, "right", sides(true, false)),
+    ] {
+        let (at, _) = toggle(&driver, index, side);
+        let texts = shown(&state, at);
+        let hover = format!(
+            "Whether there is a surface on the {side} of edge #0 at vertex {index}, seen along \
+             its arrow."
+        );
+        assert!(texts.contains(&hover), "{texts:?}");
+        let asked = steps(id, &driver.click_at(&state, at, primary, none, 1));
+        let step = EdgeStep::SetVertexSides {
+            vertex: index,
+            sides: want,
+        };
+        assert_eq!(asked, std::slice::from_ref(&step));
+        state.edit_edge(id, "edge #0", &step);
+        driver.frame(&state, Vec::new());
+    }
+    assert!(!toggle(&driver, 1, "right").1 && !toggle(&driver, 2, "left").1);
+
+    state
+        .start_background_task(
+            Operation::BENCH_FIT,
+            id,
+            Box::new(move |_| Finished::Cancelled),
+        )
+        .expect("nothing else is running");
+    driver.frame(&state, Vec::new());
+    let (at, enabled) = toggle(&driver, 1, "left");
+    assert!(!enabled);
+    let busy = state.busy_refusal(id).expect("a task");
+    let texts = shown(&state, at);
+    assert!(texts.contains(&busy), "{texts:?}");
+    for (role, name) in [
+        (Role::ComboBox, "vertex 1 image"),
+        (Role::TextInput, "vertex 1 pixel x"),
+        (Role::TextInput, "vertex 1 pixel y"),
+    ] {
+        assert!(!driver.form.the(role, name).enabled, "{name}");
+    }
+}
+
+/// A stored edge's rows have no controls.
+#[test]
+fn a_stored_edges_rows_are_read_only() {
+    let (mut state, id) = editable_edged_state();
+    state.select_annotation(edge(id, 0));
+    let mut driver = Driver::new(&state, TALL);
+    let controls = |driver: &Driver| {
+        let named = |w: &&crate::test_support::NamedWidget| w.name.starts_with("vertex 1 ");
+        driver.form.widgets.iter().filter(named).count()
+    };
+    assert_eq!(controls(&driver), 0);
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    driver.frame(&state, Vec::new());
+    assert_eq!(controls(&driver), 5);
+}
+
+/// What is typed in a row's field stays there while the row is scrolled out of
+/// the panel, and is committed when the field loses the focus.
+#[test]
+fn a_field_being_typed_in_is_kept_out_of_view() {
+    let (mut state, id) = state_storing(EdgeAnnotationRow {
+        vertices: (0..40).map(|k| vertex(k % 8, 10.0 + k as f32)).collect(),
+        label: "gutter".into(),
+    });
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    let mut driver = Driver::new(&state, SIZE);
+    let x = driver.panel.edge_field_rects(0).expect("the fields").pixel[0];
+    let mut asked = driver.type_at(&state, x.center(), "77");
+    asked.push(driver.frame(&state, vec![wheel_down()]));
+    for _ in 0..60 {
+        asked.push(driver.frame(&state, Vec::new()));
+    }
+    let first = driver.panel.vertex_rows()[0].0;
+    assert!(first > 30, "row {first} is the first in view");
+    assert_eq!(steps(id, &asked), []);
+    let enter = vec![key(egui::Key::Enter, egui::Modifiers::NONE)];
+    let entered = driver.frame(&state, enter);
+    let moved = EdgeStep::MoveVertex {
+        vertex: 0,
+        image: 0,
+        pixel: [77.0, 20.0],
+        tangent: None,
+    };
+    assert_eq!(steps(id, &[entered]), [moved]);
+    // With nothing typed the row is no longer laid out.
+    driver.frame(&state, Vec::new());
+    driver.frame(&state, Vec::new());
+    assert!(driver.panel.edge_field_rects(0).is_none());
+}
+
+/// Text typed in a row's field stays there through a step on another vertex, and is
+/// dropped where a step gives the row another vertex, which Enter then leaves as it
+/// is.
+#[test]
+fn text_typed_for_a_vertex_does_not_move_another() {
+    let (mut state, id) = editable_edged_state();
+    state.put_annotation_on_bench(edge(id, 0)).unwrap();
+    let sides = EdgeStep::SetVertexSides {
+        vertex: 0,
+        sides: EdgeSides::BOTH,
+    };
+    for (step, moves) in [(sides, true), (EdgeStep::RemoveVertex { vertex: 0 }, false)] {
+        let mut driver = Driver::new(&state, TALL);
+        let x = driver.panel.edge_field_rects(1).expect("the fields").pixel[0];
+        driver.type_at(&state, x.center(), "77");
+        state.edit_edge(id, "edge #0", &step);
+        let mut asked = vec![driver.frame(&state, Vec::new())];
+        let enter = vec![key(egui::Key::Enter, egui::Modifiers::NONE)];
+        asked.push(driver.frame(&state, enter));
+        let asked = steps(id, &asked);
+        assert_eq!(asked.len(), usize::from(moves), "{step:?}: {asked:?}");
+    }
+}
+
+/// Text typed in a row's x field is dropped also where the vertex that takes the row
+/// is in the same image at the same x. A step on the row's own vertex that leaves its
+/// x, such as the y field's or a turn of its arrow, and one on a vertex after it keep
+/// the text.
+#[test]
+fn text_typed_for_a_vertex_does_not_move_another_at_the_same_x() {
+    let upright = |y: f32, tangent_xy: [f32; 2]| EdgeVertex {
+        xy: [40.0, y],
+        tangent_xy,
+        ..vertex(0, 40.0)
+    };
+    let y_moved = EdgeStep::MoveVertex {
+        vertex: 1,
+        image: 0,
+        pixel: [40.0, 25.0],
+        tangent: None,
+    };
+    let turned = EdgeStep::SetVertexTangent {
+        vertex: 1,
+        tangent: [0.6, 0.8],
+    };
+    for (step, moves) in [
+        (EdgeStep::RemoveVertex { vertex: 0 }, false),
+        (EdgeStep::Reverse, false),
+        (EdgeStep::RemoveVertex { vertex: 3 }, true),
+        (y_moved, true),
+        (turned, true),
+    ] {
+        let (mut state, id) = state_storing(EdgeAnnotationRow {
+            vertices: [10.0, 20.0, 30.0, 45.0]
+                .map(|y| upright(y, [0.0, 1.0]))
+                .into(),
+            label: "post".into(),
+        });
+        state.put_annotation_on_bench(edge(id, 0)).unwrap();
+        let mut driver = Driver::new(&state, egui::vec2(420.0, 2000.0));
+        let x = driver.panel.edge_field_rects(1).expect("the fields").pixel[0];
+        driver.type_at(&state, x.center(), "77");
+        state.step_bench_edge(id, "edge #0", &step).unwrap();
+        let mut asked = vec![driver.frame(&state, Vec::new())];
+        let enter = vec![key(egui::Key::Enter, egui::Modifiers::NONE)];
+        asked.push(driver.frame(&state, enter));
+        let asked = steps(id, &asked);
+        assert_eq!(asked.len(), usize::from(moves), "{step:?}: {asked:?}");
+    }
 }

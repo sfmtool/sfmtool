@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Color32, Pos2, Rect, Stroke};
-use sfmtool_core::bench::EditableMeasurement;
+use sfmtool_core::bench::{EdgeSides, EditableMeasurement};
 use sfmtool_core::camera::{PhotographReadError, TileKey};
 use sfmtool_core::reconstruction::measurement_endpoint::{
     endpoint_views, CandidateStanding, EndpointCandidate, EndpointPosition, EndpointRefusal,
@@ -34,7 +34,7 @@ use crate::annotations::distance::{
 };
 use crate::annotations::AnnotationRef;
 use crate::bench::annotation::AnnotationItem;
-use crate::bench::annotation::AUTO_COMMIT_LABEL;
+use crate::bench::annotation::{EdgeStep, AUTO_COMMIT_LABEL};
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::document::VersionSerial;
@@ -47,6 +47,10 @@ use crate::state::{AppState, PeekedRead, PhotographSource};
 mod edge;
 #[cfg(test)]
 mod tests;
+mod vertex_fields;
+
+pub(crate) use vertex_fields::{pixel_text, PixelAxis};
+use vertex_fields::{BlockVertex, PixelTyped, PlaceFields, VertexFields};
 
 /// The side of the square of photograph a crop shows around an endpoint no
 /// square holds, in photograph pixels.
@@ -121,7 +125,10 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) set_endpoint: Option<crate::bench::annotation::distance::EndpointSet>,
     /// A pixel field was committed with text that is not a number: the
     /// sentence the dock writes as a failed row.
-    pub(crate) endpoint_refused: Option<String>,
+    pub(crate) move_refused: Option<String>,
+    /// A control of a vertex's block of the edge item with this label was used:
+    /// the step it asks for.
+    pub(crate) edit_edge: Option<(ReconId, String, EdgeStep)>,
 }
 
 /// A row of the *Switch image…* popup that was clicked: move endpoint `side`
@@ -347,125 +354,37 @@ struct ToolbarItem<'a> {
     refusal_expected: bool,
 }
 
-/// One of an endpoint block's two pixel fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PixelAxis {
-    X,
-    Y,
-}
-
-impl PixelAxis {
-    const BOTH: [PixelAxis; 2] = [PixelAxis::X, PixelAxis::Y];
-
-    fn index(self) -> usize {
-        match self {
-            PixelAxis::X => 0,
-            PixelAxis::Y => 1,
-        }
-    }
-
-    fn letter(self) -> &'static str {
-        match self {
-            PixelAxis::X => "x",
-            PixelAxis::Y => "y",
-        }
-    }
-}
-
-/// The name of endpoint `side`'s image drop-down in the widget listing.
-pub(crate) fn image_field_name(side: EndpointSide) -> &'static str {
-    match side {
-        EndpointSide::A => "endpoint A image",
-        EndpointSide::B => "endpoint B image",
-    }
-}
-
-/// The name of endpoint `side`'s pixel field `axis` in the widget listing.
-pub(crate) fn pixel_field_name(side: EndpointSide, axis: PixelAxis) -> &'static str {
-    match (side, axis) {
-        (EndpointSide::A, PixelAxis::X) => "endpoint A pixel x",
-        (EndpointSide::A, PixelAxis::Y) => "endpoint A pixel y",
-        (EndpointSide::B, PixelAxis::X) => "endpoint B pixel x",
-        (EndpointSide::B, PixelAxis::Y) => "endpoint B pixel y",
-    }
-}
-
-/// What a pixel field shows of a stored coordinate: the shortest text that
-/// reads back as the same `float32`, which is how the file stores it, so a
-/// field left as it is commits nothing and one typed over holds what was
-/// typed.
-pub(crate) fn pixel_text(coordinate: f64) -> String {
-    format!("{}", coordinate as f32)
-}
-
-/// The widest text a pixel field is sized for, besides the value it holds:
-/// ten digits and a decimal point, which holds the shortest text that reads
-/// back as any `float32` pixel coordinate from 0.1 up to 100,000 (nine
-/// significant digits at most, `117.847664`, `0.123456789`). A smaller
-/// coordinate's leading zeros can make its text wider, and the field then
-/// takes the width of the value.
-const PIXEL_FIELD_TEXT: &str = "00000.00000";
-
-/// The width of a pixel field holding `value`: room for
-/// [`PIXEL_FIELD_TEXT`], or for `value` where it is wider, in the field's
-/// font, with the field's margins and the cursor.
-pub(crate) fn pixel_field_width(ui: &egui::Ui, value: &str) -> f32 {
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let text_width = [PIXEL_FIELD_TEXT, value]
-        .into_iter()
-        .map(|text| {
-            ui.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap(text.to_string(), font.clone(), egui::Color32::WHITE)
-                    .size()
-                    .x
-            })
-        })
-        .fold(0.0, f32::max);
-    // `TextEdit`'s default margin is 4 points on each side, and the cursor
-    // takes a point or two beyond the last character.
-    text_width + 2.0 * 4.0 + 2.0
-}
-
-/// What an endpoint block's fields keep between frames: each pixel field's
-/// draft, and where the fields and the drop-down's rows were drawn on the
-/// last frame, for the tests that aim at them.
-#[derive(Default)]
-struct EndpointFields {
-    drafts: [Option<FieldDraft>; 2],
-    pixel_rects: [Option<Rect>; 2],
-    image_rect: Option<Rect>,
-    /// The drop-down's rows while it is open: where each was drawn, and the
-    /// image it names.
-    choices: Vec<(Rect, u32)>,
-}
-
-/// Which picture of which endpoint of which version a cached picture is: the
-/// endpoint's image and pixel, which is all a picture is cut from, so a
-/// stored row and an item with the same endpoint share one.
+/// Which picture of which vertex of which version a cached picture is: the
+/// vertex's image and pixel and the observation its position is read from,
+/// which is all a picture is cut from, so a stored row and an item with the same
+/// vertex share one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct PictureKey {
     node: ReconId,
     document: VersionSerial,
-    side: EndpointSide,
+    vertex: usize,
     image: u32,
     pixel: [u64; 2],
+    /// The point and its observation, or `None` with no position.
+    square: Option<(u32, usize)>,
 }
 
 impl PictureKey {
     fn new(
         node: ReconId,
         document: VersionSerial,
-        side: EndpointSide,
+        vertex: usize,
         image: u32,
         pixel: [f64; 2],
+        chosen: Option<&EndpointCandidate>,
     ) -> Self {
         Self {
             node,
             document,
-            side,
+            vertex,
             image,
             pixel: pixel.map(f64::to_bits),
+            square: chosen.map(|c| (c.point, c.observation)),
         }
     }
 }
@@ -589,7 +508,12 @@ pub(crate) struct AnnotationView {
     offer_rows: Vec<(Rect, u32, [f64; 2])>,
     /// Each endpoint block's image drop-down and pixel fields in the edited
     /// mode, indexed by [`EndpointSide::index`].
-    endpoint_fields: [EndpointFields; 2],
+    endpoint_fields: [VertexFields; 2],
+    /// The edge item [`Self::edge_fields`] is of.
+    edge_fields_of: Option<(ReconId, String)>,
+    /// The fields of the edge item's vertices whose blocks the last frame drew,
+    /// by the vertex's index.
+    edge_fields: HashMap<usize, VertexFields>,
 }
 
 /// The offers of one endpoint of the focused item, read once per item value,
@@ -610,6 +534,17 @@ struct OfferKey {
     point: u32,
     observation: usize,
     pixel: [u64; 2],
+}
+
+/// Where the fields of an edge vertex's block were drawn, for the tests that aim
+/// at them.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct EdgeFieldRects {
+    pub(crate) image: Rect,
+    pub(crate) pixel: [Rect; 2],
+    /// The open drop-down's rows, each with the image it names.
+    pub(crate) choices: Vec<(Rect, u32)>,
 }
 
 impl AnnotationView {
@@ -716,6 +651,18 @@ impl AnnotationView {
         self.endpoint_fields[side.index()].pixel_rects[axis.index()]
     }
 
+    /// The fields of vertex `index` of the focused edge item, where the last
+    /// frame drew its block.
+    #[cfg(test)]
+    pub(crate) fn edge_field_rects(&self, index: usize) -> Option<EdgeFieldRects> {
+        let fields = self.edge_fields.get(&index)?;
+        Some(EdgeFieldRects {
+            image: fields.image_rect?,
+            pixel: [fields.pixel_rects[0]?, fields.pixel_rects[1]?],
+            choices: fields.choices.clone(),
+        })
+    }
+
     /// Where endpoint `side`'s image drop-down was drawn on the last frame, in
     /// the edited mode.
     #[cfg(test)]
@@ -755,11 +702,10 @@ impl AnnotationView {
         self.switches = [None, None];
         self.menu_entries = [None, None];
         self.offer_rows.clear();
-        for fields in &mut self.endpoint_fields {
-            fields.pixel_rects = [None, None];
-            fields.image_rect = None;
-            fields.choices.clear();
-        }
+        self.endpoint_fields
+            .iter_mut()
+            .chain(self.edge_fields.values_mut())
+            .for_each(VertexFields::forget_places);
         let Some(node) = crate::scene::selected_node(&state.scene, state.selected_recon) else {
             self.pictures.clear();
             self.picture_needs.clear();
@@ -803,6 +749,7 @@ impl AnnotationView {
             &mut response,
         );
         ui.separator();
+        self.keep_edge_fields_of(node.id, editing_annotation.as_deref());
         if let Some(label) = editing {
             self.show_item(
                 ui,
@@ -822,13 +769,13 @@ impl AnnotationView {
         self.offer_crops.clear();
         self.offer_needs.clear();
         let Some(measurement) = selected else {
-            self.pictures.clear();
-            self.picture_needs.clear();
             if let Some(label) = editing_annotation {
                 self.show_annotation_item(ui, state, node, &label, &mut response);
             } else if let Some(edge) = selected_edge {
                 self.show_annotation(ui, state, node, edge, &mut response);
             } else {
+                self.pictures.clear();
+                self.picture_needs.clear();
                 self.show_empty_state(ui, node, &rows, &readings.distance, &mut response);
             }
             return response;
@@ -1196,13 +1143,7 @@ impl AnnotationView {
             .into_iter()
             .filter_map(|side| {
                 let endpoint = blocks[side.index()].as_ref()?;
-                Some(PictureKey::new(
-                    node.id,
-                    document,
-                    side,
-                    endpoint.image,
-                    endpoint.pixel,
-                ))
+                Some(endpoint.picture_key(node.id, document, side))
             })
             .collect();
         self.pictures.retain(|key, _| keys.contains(key));
@@ -1220,7 +1161,7 @@ impl AnnotationView {
                 this.note_block(side, &drawn);
                 return;
             };
-            let key = PictureKey::new(node.id, document, side, endpoint.image, endpoint.pixel);
+            let key = endpoint.picture_key(node.id, document, side);
             let block = EndpointBlock {
                 node,
                 target,
@@ -1232,7 +1173,7 @@ impl AnnotationView {
                 unit,
                 switch,
             };
-            this.ensure_pictures(ui.ctx(), state, &block, key);
+            this.ensure_pictures(ui.ctx(), state, node, key);
             let pictures = this.pictures.get(&key);
             let fields = edit.map(|edit| BlockFields {
                 item: edit.label,
@@ -1461,6 +1402,7 @@ impl AnnotationView {
                 view.image,
                 self.offer_crops.get(&key),
                 OFFER_CROP_SIDE,
+                None,
             ));
             ui.vertical(|ui| {
                 targets.push(
@@ -1559,9 +1501,9 @@ impl AnnotationView {
             });
     }
 
-    /// Cut the pictures of the endpoint `block` shows when they are not held
-    /// for `key` yet: its crop once the photograph tiles it needs are there,
-    /// and its point's stored patch.
+    /// Cut the pictures `key` names when they are not held yet: the vertex's
+    /// crop once the photograph tiles it needs are there, and its point's stored
+    /// patch.
     ///
     /// Tiles still loading leave nothing held, so the next frame asks again;
     /// [`crate::state::read_peeked`] repaints when they land. A crop held as
@@ -1571,7 +1513,7 @@ impl AnnotationView {
         &mut self,
         ctx: &egui::Context,
         state: &AppState,
-        block: &EndpointBlock<'_>,
+        node: &SceneNode,
         key: PictureKey,
     ) {
         if self
@@ -1581,24 +1523,21 @@ impl AnnotationView {
         {
             return;
         }
-        let square = block.resolution.as_ref().ok().map(|resolution| {
-            let chosen = resolution.chosen();
-            (chosen.point, chosen.observation)
-        });
-        let name = format!(
-            "measurement_crop_{:?}_{}_{}",
-            block.node.id,
-            block.texture_stem(),
-            block.side.letter()
-        );
+        let pixel = key.pixel.map(f64::from_bits);
+        let name = |picture: &str| {
+            format!(
+                "annotation_{picture}_{:?}_{}_{:.3}_{:.3}_{}",
+                key.node, key.image, pixel[0], pixel[1], key.vertex
+            )
+        };
         let Some(crop) = endpoint_crop(
             ctx,
             state,
-            block.node,
-            block.image,
-            block.pixel,
-            square,
-            name,
+            node,
+            key.image,
+            pixel,
+            key.square,
+            name("crop"),
             &self.regions,
             self.picture_needs.entry(key).or_default(),
         ) else {
@@ -1621,19 +1560,10 @@ impl AnnotationView {
             held.crop = crop;
             return;
         }
-        let patch = block.resolution.as_ref().ok().and_then(|resolution| {
-            let view = block.node.edited().point(resolution.chosen().point)?;
+        let patch = key.square.and_then(|(point, _)| {
+            let view = node.edited().point(point)?;
             let image = crate::patch_pictures::stored_patch_image(view.patch_bitmap()?)?;
-            Some(ctx.load_texture(
-                format!(
-                    "measurement_patch_{:?}_{}_{}",
-                    key.node,
-                    block.texture_stem(),
-                    block.side.letter()
-                ),
-                image,
-                egui::TextureOptions::NEAREST,
-            ))
+            Some(ctx.load_texture(name("patch"), image, egui::TextureOptions::NEAREST))
         });
         self.pictures.insert(key, EndpointPictures { crop, patch });
     }
@@ -1654,6 +1584,19 @@ struct Endpoint {
     image: u32,
     pixel: [f64; 2],
     resolution: Result<EndpointResolution, EndpointRefusal>,
+}
+
+impl Endpoint {
+    /// The key its pictures are kept by, as endpoint `side`.
+    fn picture_key(
+        &self,
+        node: ReconId,
+        document: VersionSerial,
+        side: EndpointSide,
+    ) -> PictureKey {
+        let chosen = self.resolution.as_ref().ok().map(|r| r.chosen());
+        PictureKey::new(node, document, side.index(), self.image, self.pixel, chosen)
+    }
 }
 
 /// What the panel calls a measurement in a hover text.
@@ -2213,12 +2156,6 @@ struct EndpointBlock<'a> {
 }
 
 impl EndpointBlock<'_> {
-    /// What the block's textures are named by: the endpoint's image and
-    /// pixel, which is all its pictures are cut from.
-    fn texture_stem(&self) -> String {
-        format!("{}_{:.3}_{:.3}", self.image, self.pixel[0], self.pixel[1])
-    }
-
     /// Draw the block, `width` points wide with its frame, and report its
     /// gestures into `response`. In the edited mode (`fields`) the image name
     /// is a drop-down of the reconstruction's images and the pixel is two
@@ -2288,9 +2225,12 @@ impl EndpointBlock<'_> {
                     image,
                     pictures.map(|p| &p.crop),
                     CROP_SIDE.min(ui.available_width()),
+                    None,
                 ));
                 if let Some(patch) = pictures.and_then(|p| p.patch.as_ref()) {
-                    targets.push(self.show_patch(ui, patch));
+                    let chosen = self.resolution.as_ref().ok().map(|r| r.chosen());
+                    let vertex = BlockVertex::Endpoint(self.side);
+                    targets.push(show_patch(ui, patch, vertex, chosen));
                 }
             });
             self.show_resolution(ui, response);
@@ -2339,14 +2279,16 @@ impl EndpointBlock<'_> {
 
 /// A crop cell `side` points square of image `image`, with its hover view: the
 /// photograph's full name, the crop in context with the square's outline and
-/// the cross, and the caption. Used by an endpoint block and by each row of
-/// the *Switch image…* popup.
+/// the cross, and the caption. Used by an endpoint block, a vertex's block and
+/// each row of the *Switch image…* popup. `along`, for an edge's vertex, is
+/// drawn from the cross in both.
 fn show_crop(
     ui: &mut egui::Ui,
     recon: &sfmtool_core::SfmrReconstruction,
     image: u32,
     crop: Option<&Crop>,
     side: f32,
+    along: Option<EdgeAlong>,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
     let painter = ui.painter_at(rect);
@@ -2359,7 +2301,7 @@ fn show_crop(
             caption,
         }) => {
             cell.paint_cell(&painter, rect);
-            paint_cross(&painter, cell.keypoint_in(rect));
+            paint_vertex(&painter, cell.keypoint_in(rect), along);
             let context = context.as_ref();
             response.on_hover_ui(|ui| {
                 ui.label(egui::RichText::new(&full_name).strong());
@@ -2378,7 +2320,7 @@ fn show_crop(
                         Color32::WHITE,
                         &[halo, Stroke::new(1.5, outline_color())],
                     );
-                    paint_cross(&painter, context.keypoint_in(view));
+                    paint_vertex(&painter, context.keypoint_in(view), along);
                 }
                 ui.set_max_width(CONTEXT_HOVER_SIDE);
                 ui.label(caption);
@@ -2414,28 +2356,65 @@ fn show_crop(
     }
 }
 
+/// The stored patch of the point `vertex` is read from, with a cross at the
+/// vertex's texel, or with none where it was extrapolated past the patch's border.
+fn show_patch(
+    ui: &mut egui::Ui,
+    patch: &egui::TextureHandle,
+    vertex: BlockVertex,
+    chosen: Option<&EndpointCandidate>,
+) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(PATCH_SIDE, PATCH_SIDE), egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    painter.image(
+        patch.id(),
+        rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    let cross = chosen.and_then(cross_texel);
+    if let Some(texel) = cross {
+        painter_cross_at_texel(&painter, rect, texel);
+    }
+    let noun = vertex.noun();
+    response.on_hover_text(
+        match (chosen.and_then(distance::extrapolated_text), cross) {
+            (None, _) => format!(
+                "The point's stored patch, with a cross at the place on it the {noun} names"
+            ),
+            (Some(past), Some(_)) => format!(
+                "The point's stored patch, with a cross at the {noun}'s place. The {noun} is \
+                 {past}"
+            ),
+            (Some(past), None) => {
+                format!("The point's stored patch. The {noun} is {past}, so no cross marks it here")
+            }
+        },
+    )
+}
+
 /// What the edited mode hands an endpoint block for its fields: the item, by
 /// its label on the bench, why a step on it would be refused, which greys
 /// them, and what the block keeps between frames.
 struct BlockFields<'a> {
     item: &'a str,
     refusal: Option<&'a str>,
-    kept: &'a mut EndpointFields,
+    kept: &'a mut VertexFields,
 }
 
 impl EndpointBlock<'_> {
     /// The edited mode's first two lines of a block: the endpoint's letter,
     /// the block's click target on that line, beside a drop-down of the
     /// reconstruction's images, then the pixel as two number fields, `x` and
-    /// `y`. The letter's response comes back.
+    /// `y` ([`PlaceFields`]). The letter's response comes back.
     ///
     /// Picking another image in the drop-down is one step that sets the image
-    /// and the pixel the endpoint holds. A pixel field commits as the header's
-    /// fields do ([`draft_field`]), as one step that sets the image the
-    /// endpoint holds and the pixel with that coordinate typed. Text that is
-    /// not a finite number asks for no step and is reported as a refusal.
-    /// Both are greyed, with the step's refusal as hover text, while a step
-    /// on the item would be refused.
+    /// and the pixel the endpoint holds. A pixel field commits as one step that
+    /// sets the image the endpoint holds and the pixel with that coordinate
+    /// typed. Text that is not a finite number asks for no step and is reported
+    /// as a refusal. Both are greyed, with the step's refusal as hover text,
+    /// while a step on the item would be refused.
     fn show_fields(
         &self,
         ui: &mut egui::Ui,
@@ -2447,7 +2426,6 @@ impl EndpointBlock<'_> {
             refusal,
             kept,
         } = fields;
-        let recon = self.node.recon();
         let side = self.side;
         let set = |image: u32, pixel: [f64; 2]| crate::bench::annotation::distance::EndpointSet {
             node: self.node.id,
@@ -2456,156 +2434,48 @@ impl EndpointBlock<'_> {
             image,
             pixel,
         };
+        let place = PlaceFields {
+            vertex: BlockVertex::Endpoint(side),
+            item,
+            image: self.image,
+            pixel: self.pixel,
+            refusal,
+        };
         let letter = ui
             .horizontal(|ui| {
                 let letter = ui.add(
                     egui::Label::new(egui::RichText::new(side.letter()).strong())
                         .sense(egui::Sense::click()),
                 );
-                let mut chosen = None;
-                let width = (ui.available_width() - 8.0).max(80.0);
-                let combo = ui
-                    .add_enabled_ui(refusal.is_none(), |ui| {
-                        egui::ComboBox::from_id_salt(("measurement_endpoint_image", side.index()))
-                            .selected_text(distance::image_name(recon, self.image))
-                            .width(width)
-                            .truncate()
-                            .show_ui(ui, |ui| {
-                                for (i, image) in recon.image_set.images.iter().enumerate() {
-                                    let i = i as u32;
-                                    let row = ui.selectable_label(i == self.image, &image.name);
-                                    kept.choices.push((row.rect, i));
-                                    if row.clicked() {
-                                        chosen = Some(i);
-                                    }
-                                }
-                            })
-                    })
-                    .inner
-                    .response;
-                crate::widget_name::set_widget_name(&combo, image_field_name(side));
-                kept.image_rect = Some(combo.rect);
-                match refusal {
-                    Some(why) => {
-                        combo.on_disabled_hover_text(why);
-                    }
-                    None => {
-                        combo.on_hover_text(
-                            "The photograph this endpoint is in. Picking another keeps the \
-                             pixel, which has to be inside that photograph.",
-                        );
-                    }
-                }
-                if let Some(image) = chosen.filter(|&image| image != self.image) {
+                if let Some(image) = place.show_image(ui, self.node.recon(), kept, "") {
                     response.set_endpoint = Some(set(image, self.pixel));
                 }
                 letter
             })
             .inner;
         // Each axis's letter and field stay together, and `y` goes under `x`
-        // where the block is too narrow for both on one line. Each pair is
-        // laid out at its own width, since a row the wrapping line hands the
-        // rest of its width to never wraps.
+        // where the block is too narrow for both on one line.
         ui.horizontal_wrapped(|ui| {
-            let font = egui::TextStyle::Body.resolve(ui.style());
             for axis in PixelAxis::BOTH {
                 let value = pixel_text(self.pixel[axis.index()]);
-                let hint = format!(
-                    "The endpoint's {} pixel coordinate. Enter or clicking elsewhere sets it; \
-                     Escape puts it back.",
-                    axis.letter()
-                );
-                let width = pixel_field_width(ui, &value);
-                let letter = ui.fonts_mut(|fonts| {
-                    fonts
-                        .layout_no_wrap(axis.letter().to_string(), font.clone(), Color32::WHITE)
-                        .size()
-                        .x
-                });
-                // As tall as the field: a line of text with `TextEdit`'s
-                // default margin of 2 points above and below, so two pairs
-                // on one line sit level.
-                let field_height = ui.fonts_mut(|fonts| fonts.row_height(&font)) + 4.0;
-                let pair = egui::vec2(
-                    letter + ui.spacing().item_spacing.x + width,
-                    field_height.max(ui.spacing().interact_size.y),
-                );
-                let (committed, rect) = ui
+                let size = PlaceFields::pixel_size(ui, axis, &value);
+                let typed = ui
                     .allocate_ui_with_layout(
-                        pair,
+                        size,
                         egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.label(axis.letter());
-                            draft_field(
-                                ui,
-                                &mut kept.drafts[axis.index()],
-                                DraftField {
-                                    item,
-                                    value: &value,
-                                    refusal,
-                                    empty: "",
-                                    hint: &hint,
-                                    width,
-                                    name: pixel_field_name(side, axis),
-                                },
-                            )
-                        },
+                        |ui| place.show_pixel(ui, axis, kept),
                     )
                     .inner;
-                kept.pixel_rects[axis.index()] = Some(rect);
-                let Some(text) = committed else {
-                    continue;
-                };
-                match text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
-                    Some(coordinate) => {
-                        let mut pixel = self.pixel;
-                        pixel[axis.index()] = coordinate;
+                match typed {
+                    Some(PixelTyped::Pixel(pixel)) => {
                         response.set_endpoint = Some(set(self.image, pixel));
                     }
-                    None => {
-                        response.endpoint_refused = Some(format!(
-                            "Cannot move endpoint {} of {item}: \"{text}\" is not a number.",
-                            side.letter()
-                        ));
-                    }
+                    Some(PixelTyped::NotANumber(why)) => response.move_refused = Some(why),
+                    None => {}
                 }
             }
         });
         letter
-    }
-
-    /// The chosen point's stored patch, with a cross at the endpoint's texel, or
-    /// with none where the endpoint was extrapolated past the patch's border.
-    fn show_patch(&self, ui: &mut egui::Ui, patch: &egui::TextureHandle) -> egui::Response {
-        let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(PATCH_SIDE, PATCH_SIDE), egui::Sense::click());
-        let painter = ui.painter_at(rect);
-        painter.image(
-            patch.id(),
-            rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
-        let chosen = self.resolution.as_ref().ok().map(|r| r.chosen());
-        let cross = chosen.and_then(cross_texel);
-        if let Some(texel) = cross {
-            painter_cross_at_texel(&painter, rect, texel);
-        }
-        response.on_hover_text(
-            match (chosen.and_then(distance::extrapolated_text), cross) {
-                (None, _) => {
-                    "The point's stored patch, with a cross at the place on it the endpoint names"
-                        .to_string()
-                }
-                (Some(past), Some(_)) => format!(
-                    "The point's stored patch, with a cross at the endpoint's place. The endpoint \
-                     is {past}"
-                ),
-                (Some(past), None) => format!(
-                    "The point's stored patch. The endpoint is {past}, so no cross marks it here"
-                ),
-            },
-        )
     }
 
     /// How the endpoint was resolved: the point, the texel and the position,
@@ -2731,10 +2601,29 @@ fn outline_color() -> Color32 {
     Color32::from_rgb(120, 200, 255)
 }
 
+/// How an edge runs at a vertex: its tangent and the sides that have a surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EdgeAlong {
+    tangent: [f32; 2],
+    sides: EdgeSides,
+}
+
+/// The cross at `at` in a crop, and for an edge's vertex the arrow and the ticks
+/// Image Detail draws at its mark, from the cross outward.
+fn paint_vertex(painter: &egui::Painter, at: Pos2, along: Option<EdgeAlong>) {
+    if let Some(EdgeAlong { tangent, sides }) = along {
+        crate::image_detail::draw_along_edge(painter, at, CROSS_ARM + 1.0, tangent, sides);
+    }
+    paint_cross(painter, at);
+}
+
+/// How far a cross reaches from its centre, in points.
+const CROSS_ARM: f32 = 6.0;
+
 /// A cross at `at`: two light strokes over wider dark ones, so it reads over
 /// a bright photograph and a dark one alike.
 fn paint_cross(painter: &egui::Painter, at: Pos2) {
-    let arm = 6.0;
+    let arm = CROSS_ARM;
     let halo = Stroke::new(3.0, Color32::from_black_alpha(190));
     let light = Stroke::new(1.5, Color32::from_rgb(255, 80, 80));
     for stroke in [halo, light] {
@@ -2847,9 +2736,7 @@ fn endpoint_crop(
         }
     };
     let Some(picture) = cell else {
-        return Some(Crop::Absent(
-            "The endpoint's place does not land in the photograph",
-        ));
+        return Some(Crop::Absent("The place does not land in the photograph"));
     };
     let [w, h] = picture.crop.size;
     let axes = |axis: Option<f64>| {

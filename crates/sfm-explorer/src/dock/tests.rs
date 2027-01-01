@@ -903,6 +903,79 @@ fn an_edge_items_gestures_reach_their_steps() {
         .all(|(_, name, _)| !name.starts_with("Surface") && !name.starts_with("Sides")));
 }
 
+/// A control of an edge vertex's block in Annotation View reaches its step through
+/// the dock: a pixel and another image are each one version with an endpoint's
+/// label, undone and redone, the image keeps the pixel, and a refused step and
+/// text that is no number are one failed row each. While Auto-Commit is ticked the
+/// stored edge follows in the same version.
+#[test]
+fn an_edge_vertexs_block_reaches_its_steps() {
+    use crate::annotation_view::AnnotationViewResponse;
+    use crate::bench::annotation::EdgeStep;
+    let (mut state, id) = crate::annotations::edge::fixture::cliff_state();
+    state
+        .put_annotation_on_bench(crate::annotations::EdgeRef::new(id, 0))
+        .unwrap();
+    let mut track_view = TrackView::new();
+    let mut ask = |state: &mut AppState, step| {
+        with_tabs(state, &mut track_view, |tabs, ui| {
+            let response = AnnotationViewResponse {
+                edit_edge: Some((id, "edge #0".into(), step)),
+                ..Default::default()
+            };
+            tabs.apply_annotation_view_response(ui, response);
+        });
+        state.action_log.entries().last().unwrap().text.clone()
+    };
+    let vertex = |state: &AppState| {
+        let item = state.bench_edge(id, "edge #0").unwrap();
+        item.as_edge().unwrap().vertices[1]
+    };
+    // Neither upright nor level, so each photograph shows it in a direction of its own.
+    let slanted = EdgeStep::SetVertexTangent {
+        vertex: 1,
+        tangent: [0.6, -0.8],
+    };
+    ask(&mut state, slanted);
+    let before = vertex(&state);
+    let moved = EdgeStep::MoveVertex {
+        vertex: 1,
+        image: 0,
+        pixel: [before.pixel[0] + 1.0, before.pixel[1]],
+        tangent: None,
+    };
+    let [x, y] = [before.pixel[0] + 1.0, before.pixel[1]];
+    let said = |image: &str| {
+        format!("Moved vertex 1 of edge #0 to {image} ({x:.1}, {y:.1}) and committed edge #0 in ")
+    };
+    let row = ask(&mut state, moved);
+    assert!(row.starts_with(&said("image_000.jpg")), "{row}");
+    let put = |image| EdgeStep::SetVertexImage { vertex: 1, image };
+    let row = ask(&mut state, put(1));
+    assert!(row.starts_with(&said("image_001.jpg")), "{row}");
+    let after = vertex(&state);
+    assert_eq!((after.image, after.pixel), (1, [x, y]));
+    assert_eq!(after.sides, before.sides);
+    // The cameras are near each other, so it turns a little.
+    let turned = (after.tangent[0] - before.tangent[0]).abs();
+    assert!((1e-3..0.1).contains(&turned), "{after:?} {before:?}");
+    let stored = |state: &AppState| {
+        let edges = state.node(id).unwrap().edited().annotations().edge.clone();
+        edges.unwrap().rows()[0].vertices[1].image
+    };
+    assert_eq!(stored(&state), 1);
+    state.undo(id).unwrap();
+    assert_eq!((vertex(&state).image, stored(&state)), (0, 0));
+    state.redo(id).unwrap();
+    assert_eq!((vertex(&state), stored(&state)), (after, 1));
+
+    assert_eq!(
+        ask(&mut state, put(9)),
+        "Cannot move vertex 1 of edge #0: vertex 1 is in image 9, past the reconstruction's 3 \
+         images."
+    );
+}
+
 /// Annotation View's requests on an edge reach their steps through the dock:
 /// a link selects the edge, the *Edit* box puts it on the bench, *Commit*
 /// writes the item, a tick of Auto-Commit writes what the item holds, the
@@ -1169,7 +1242,7 @@ fn the_endpoint_fields_reach_their_step() {
         tabs.apply_annotation_view_response(
             ui,
             crate::annotation_view::AnnotationViewResponse {
-                endpoint_refused: Some(why.into()),
+                move_refused: Some(why.into()),
                 ..Default::default()
             },
         );

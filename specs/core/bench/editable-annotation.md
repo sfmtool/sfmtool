@@ -180,6 +180,14 @@ pub fn set_edge_vertex(
     tangent: Option<[f64; 2]>,
 ) -> Result<EditableAnnotation, EdgeStepRefusal>;
 
+/// Vertex `vertex` in image `image` at the pixel coordinates it has.
+pub fn set_edge_vertex_image(
+    edited: &EditedReconstruction,
+    item: &EditableAnnotation,
+    vertex: usize,
+    image: u32,
+) -> Result<EditableAnnotation, EdgeStepRefusal>;
+
 pub fn set_edge_vertex_tangent(
     item: &EditableAnnotation,
     vertex: usize,
@@ -422,6 +430,15 @@ must be finite and not zero"*.
   keeps its tangent, which is allowed only within its image; a move to
   another image with no tangent is `TangentNeeded`. A tangent that is given
   is set with the place, in either case.
+- **`set_edge_vertex_image`** puts a vertex in another image at the pixel
+  coordinates it has, for a person who picks the image first and then says where in
+  it the vertex is. The vertex keeps its flags. Its tangent becomes the edge's
+  direction on the surface the vertex reads, as the new image shows it at that pixel
+  (`edge_direction_in_image`,
+  [measurement-endpoint.md](../reconstruction/measurement-endpoint.md#a-direction-in-another-image-at-the-same-pixel)).
+  Where there is none the vertex keeps the two numbers of its tangent, as it keeps
+  those of its pixel, since both are then to be set in the new image. The image the
+  vertex is in already changes nothing.
 - **`set_edge_vertex_tangent`** sets one vertex's tangent.
 - **`set_edge_vertex_sides`** sets one vertex's two flags together, and
   **`set_edge_sides`** those of every vertex. Both refuse a pair with
@@ -612,7 +629,9 @@ the label a new edge would take. `set_annotation_label(annotation, label)`,
 `set_edge_vertex_sides(annotation, vertex, sides)`,
 `set_edge_sides(annotation, sides)`, `reverse_edge(annotation)` and
 `remove_edge_vertex(annotation, vertex)` each return the next
-`EditableAnnotation` and leave their input as it was.
+`EditableAnnotation` and leave their input as it was. `set_edge_vertex_image`,
+the step of the viewer's image drop-down, has no binding: a script gives
+`set_edge_vertex` the pixel and the tangent.
 `offer_edge_vertex_tangent(annotation, vertex)` returns a dict with
 `tangent` (`(tx, ty)` or `None`), `from` (`"next_vertex"`,
 `"previous_vertex"`, `"bisector"` or `None`) and `reason` (the sentence, or

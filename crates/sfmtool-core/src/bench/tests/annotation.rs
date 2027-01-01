@@ -396,6 +396,33 @@ fn a_vertex_moves_within_its_image_or_to_another_with_its_tangent() {
     );
 }
 
+/// Put in another image, a vertex keeps its pixel and its flags, and its tangent
+/// is the edge's direction there where the vertex reads a surface; where it reads
+/// none it keeps the numbers it has.
+#[test]
+fn a_vertex_put_in_another_image_keeps_its_pixel() {
+    let value = annotated();
+    let item = rim(&value);
+    // The demo reconstruction has no patches, so no vertex has a position.
+    let put = set_edge_vertex_image(&value, &item, 1, 4).unwrap();
+    let expected = EditableEdgeVertex {
+        image: 4,
+        ..vertices(&item)[1]
+    };
+    assert_eq!(vertices(&put)[1], expected);
+    assert_eq!(vertices(&put)[0], vertices(&item)[0]);
+    assert_eq!(set_edge_vertex_image(&value, &item, 1, 0).unwrap(), item);
+    let refused = |vertex, image| {
+        let refused = set_edge_vertex_image(&value, &item, vertex, image);
+        refused.unwrap_err().to_string()
+    };
+    assert_eq!(
+        refused(1, 8),
+        "vertex 1 is in image 8, past the reconstruction's 8 images"
+    );
+    assert!(refused(3, 0).ends_with("so there is no vertex 3"));
+}
+
 #[test]
 fn a_tangent_is_held_normalised_whatever_its_length() {
     let item = rim(&annotated());

@@ -143,12 +143,16 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
         for side in EndpointSide::BOTH {
             let image = row.image(side);
             let pixel = row.pixel(side);
+            let resolution = crate::annotations::distance::endpoint(resolved, side)
+                .as_ref()
+                .ok();
             let key = PictureKey::new(
                 id,
                 node.history.current_version().document_serial,
-                side,
+                side.index(),
                 image,
                 pixel,
+                resolution.map(|resolution| resolution.chosen()),
             );
             let Crop::Ready {
                 cell,
@@ -158,9 +162,7 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
             else {
                 panic!("endpoint {side:?} has no crop");
             };
-            let square = crate::annotations::distance::endpoint(resolved, side)
-                .as_ref()
-                .ok()
+            let square = resolution
                 .map(|resolution| (resolution.chosen().point, resolution.chosen().observation));
             assert_eq!(square.is_some(), side == EndpointSide::A, "{caption}");
             let (outline, _) = endpoint_outline(node, image as usize, pixel, square);

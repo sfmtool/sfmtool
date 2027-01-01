@@ -229,6 +229,104 @@ fn an_edge_fits_every_width() {
     assert!(faults.is_empty(), "on the bench: {faults:#?}");
 }
 
+/// The height of an edge's row, worked out before it is drawn, holds everything
+/// in it at every width: each widget and each text of the row is inside it and
+/// over no other, on the bench, where the fields and the toggles go on one line
+/// or on two, and stored. A pixel close to 0, whose text is longer than most,
+/// widens its field and stays in the row.
+#[test]
+fn an_edges_rows_hold_what_is_in_them_at_every_width() {
+    let (mut state, id) = crate::annotations::edge::fixture::cliff_state();
+    let edge = crate::annotations::EdgeRef::new(id, 0);
+    state.annotation_auto_commit = false;
+    for editing in [false, true] {
+        if editing {
+            state.put_annotation_on_bench(edge).unwrap();
+            let step = crate::bench::annotation::EdgeStep::MoveVertex {
+                vertex: 2,
+                image: 0,
+                pixel: [0.001_234_567_8, 20.0],
+                tangent: None,
+            };
+            state.step_bench_edge(id, "edge #0", &step).unwrap();
+        } else {
+            state.select_annotation(edge);
+        }
+        let mut lines = std::collections::BTreeSet::new();
+        for width in [180.0, 200.0, 272.0, 300.0, 428.0, 900.0] {
+            let mut form = crate::test_support::FormDriver::new(egui::vec2(width, 2000.0));
+            let mut panel = AnnotationView::new();
+            for _ in 0..2 {
+                form.frame(Vec::new(), &mut |ui| {
+                    panel.show(ui, &state);
+                });
+            }
+            assert_eq!(panel.vertex_rows().len(), 4);
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 2000.0))),
+                ..Default::default()
+            };
+            let mut alone = AnnotationView::new();
+            let context = egui::Context::default();
+            let texts = crate::test_support::painted_text_rects(&context, input, |ui| {
+                alone.show(ui, &state);
+            });
+            for (_, row) in alone.vertex_rows() {
+                let own = texts
+                    .iter()
+                    .filter(|t| row.y_range().contains(t.rect.center().y));
+                let own: Vec<_> = own.collect();
+                assert!(own.len() > 5, "{width}: {own:?}");
+                for (k, text) in own.iter().enumerate() {
+                    assert!(
+                        row.expand(0.5).contains_rect(text.rect),
+                        "{width}: {text:?}"
+                    );
+                    for other in &own[..k] {
+                        let over = other.rect.shrink(1.0).intersects(text.rect.shrink(1.0));
+                        assert!(!over, "{width}: {text:?} is over {other:?}");
+                    }
+                }
+            }
+            for (index, row) in panel.vertex_rows() {
+                let named = format!("vertex {index} ");
+                let own = form.widgets.iter().filter(|w| w.name.starts_with(&named));
+                let own: Vec<_> = own.map(|w| (w.name.clone(), w.rect)).collect();
+                assert_eq!(own.len(), if editing { 5 } else { 0 });
+                for (k, (name, rect)) in own.iter().enumerate() {
+                    assert!(
+                        row.expand(0.5).contains_rect(*rect),
+                        "{width}: {name} at {rect:?} is not in {row:?}"
+                    );
+                    for (other, at) in &own[..k] {
+                        assert!(
+                            !at.shrink(1.0).intersects(rect.shrink(1.0)),
+                            "{width}: {name} at {rect:?} is over {other} at {at:?}"
+                        );
+                    }
+                }
+                if editing {
+                    let tops = |names: [&str; 2]| {
+                        names.map(|name| {
+                            let full = format!("{named}{name}");
+                            let found = own.iter().find(|(n, _)| *n == full);
+                            found.expect("the control").1.center().y.round() as i32
+                        })
+                    };
+                    let [x, y] = tops(["pixel x", "pixel y"]);
+                    let [left, right] = tops(["surface on left", "surface on right"]);
+                    lines.insert((x == y, left == right));
+                }
+            }
+        }
+        // Both arrangements of each pair were drawn.
+        let fields: std::collections::BTreeSet<bool> = lines.iter().map(|l| l.0).collect();
+        let toggles: std::collections::BTreeSet<bool> = lines.iter().map(|l| l.1).collect();
+        let want = if editing { 2 } else { 0 };
+        assert_eq!((fields.len(), toggles.len()), (want, want), "{lines:?}");
+    }
+}
+
 /// The first frame at a new width is laid out for that width: from 900
 /// points to each width where the blocks stack, and from 200 points to each
 /// where they sit side by side, read only and edited, nothing reaches past

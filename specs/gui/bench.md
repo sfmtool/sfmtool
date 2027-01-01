@@ -2001,6 +2001,7 @@ item and one `EdgeStep`:
 |---|---|---|
 | `AddVertex` | `add_edge_vertex` | `Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, 230.5)` |
 | `MoveVertex` | `set_edge_vertex` | `Moved vertex 1 of edge #1 to IMG_0042.jpg (412.0, 230.5)` |
+| `SetVertexImage` | `set_edge_vertex_image` | `Moved vertex 1 of edge #1 to IMG_0042.jpg (412.0, 230.5)` |
 | `SetVertexTangent` | `set_edge_vertex_tangent` | `Set the tangent of vertex 1 of edge #1 to (0.600, 0.800)` |
 | `SetVertexSides` | `set_edge_vertex_sides` | `Set the sides of vertex 1 of edge #1 to left and right` |
 | `SetSides` | `set_edge_sides` | `Set the sides of edge #1 to left` |
@@ -2055,8 +2056,10 @@ another image with no tangent, the only vertex of an edge removed, and a
 label the file does not store. A camera model proposal does not refuse a step,
 only its commit. The wire's eight step tools make them
 ([mcp-server.md](mcp-server.md) § "The edge item's step tools"). In the viewer
-the panel's label field makes the label step, and Image Detail makes five of the
-others on the focused item: a drag of a vertex's mark moves the vertex, a drag
+the panel's label field makes the label step and the controls of its vertex blocks
+move a vertex, put it in another image (`SetVertexImage`, which no tool makes) and set
+its flags ([`annotation-view.md`](annotation-view.md) § "Setting a vertex by hand").
+Image Detail makes five of the steps on the focused item: a drag of a vertex's mark moves the vertex, a drag
 of its arrow's tip sets its tangent, *Surface on left* and *Surface on right*
 set its flags, *Sides to All Vertices* sets the edge's, and *Remove Vertex* in
 the photograph's menu removes one ([`annotation-view.md`](annotation-view.md)

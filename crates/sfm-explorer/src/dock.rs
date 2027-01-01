@@ -1255,8 +1255,12 @@ impl TabContext<'_> {
         if let Some(set) = &response.set_endpoint {
             self.state.set_endpoint(set);
         }
-        if let Some(why) = response.endpoint_refused {
+        if let Some(why) = response.move_refused {
             self.state.action_log.fail(Kind::Bench, why);
+        }
+        // A control of a vertex's block: one step on the edge item.
+        if let Some((id, label, step)) = &response.edit_edge {
+            self.state.edit_edge(*id, label, step);
         }
         if let Some(switch) = response.switch_endpoint {
             if let Err(why) = self.state.set_bench_distance_endpoint(

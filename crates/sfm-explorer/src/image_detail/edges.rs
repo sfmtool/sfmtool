@@ -710,6 +710,30 @@ pub(super) fn draw_new_vertex(painter: &egui::Painter, new: &NewVertexDrawing) {
     measurement_marks::paint_mark(painter, new.pos, MARK_RADIUS, ITEM_LINE_WIDTH, color);
 }
 
+/// Draw at `pos` the arrow along `tangent` and the ticks toward `sides` that the
+/// focused edge item's vertices have, from `radius` points outward: how an edge
+/// runs at a vertex, for a picture of the vertex in another panel.
+pub(crate) fn draw_along_edge(
+    painter: &egui::Painter,
+    pos: Pos2,
+    radius: f32,
+    tangent: [f32; 2],
+    sides: EdgeSides,
+) {
+    let vertex = DrawnVertex {
+        index: 0,
+        pixel: [0.0; 2],
+        tangent,
+        left: sides.left,
+        right: sides.right,
+        elsewhere: [None; 2],
+    };
+    if let Some(shapes) = VertexShapes::of(&vertex, pos, radius) {
+        let color = crate::bench::verdict_color(sfmtool_core::bench::Verdict::In);
+        shapes.draw(painter, ITEM_LINE_WIDTH, color);
+    }
+}
+
 /// A vertex's arrow and ticks, in panel points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct VertexShapes {

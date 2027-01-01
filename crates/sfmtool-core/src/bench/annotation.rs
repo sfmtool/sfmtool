@@ -22,7 +22,9 @@ use std::sync::Arc;
 use sfmtool_sfmr_format::{validate_edge_annotations, SfmrCamera};
 
 use crate::reconstruction::edited::EditedReconstruction;
-use crate::reconstruction::measurement_endpoint::{move_edge_vertices, MeasurementEndpointOptions};
+use crate::reconstruction::measurement_endpoint::{
+    edge_direction_in_image, move_edge_vertices, MeasurementEndpointOptions,
+};
 use crate::{
     validate_stored_label, AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex,
     StoredLabelError, EDGE_MIN_VERTEX_COUNT, EDGE_TANGENT_LENGTH_TOLERANCE,
@@ -790,6 +792,36 @@ pub fn set_edge_vertex(
         sides: held.sides,
     };
     Ok(item.with_vertices(vertices))
+}
+
+/// The item with vertex `vertex` in image `image` at the pixel coordinates it
+/// has, and nothing else changed but its tangent: the step for a person who picks
+/// another image for a vertex and then says where in it the vertex is.
+///
+/// The tangent is the edge's direction on the surface the vertex reads, as
+/// `image` shows it at the pixel ([`edge_direction_in_image`], with the default
+/// options). Where that has no answer, as for a vertex with no position, the
+/// vertex keeps the two numbers of its tangent as it keeps those of its pixel:
+/// both are then to be set in the new image. A vertex already in `image` is not
+/// changed. The side flags are kept.
+///
+/// # Errors
+///
+/// [`EdgeStepRefusal::NoSuchVertex`], and the commit's refusals of an image past
+/// the image set and of a pixel outside its image.
+pub fn set_edge_vertex_image(
+    edited: &EditedReconstruction,
+    item: &EditableAnnotation,
+    vertex: usize,
+    image: u32,
+) -> Result<EditableAnnotation, EdgeStepRefusal> {
+    let (_, held) = vertex_of(item, vertex)?;
+    let tangent = (image != held.image).then(|| {
+        let options = MeasurementEndpointOptions::default();
+        edge_direction_in_image(edited, &EdgeVertex::from(&held), image, &options)
+            .unwrap_or(held.tangent.map(f64::from))
+    });
+    set_edge_vertex(edited, item, vertex, image, held.pixel, tangent)
 }
 
 /// The item with the tangent of vertex `vertex` set to `tangent`, normalised,

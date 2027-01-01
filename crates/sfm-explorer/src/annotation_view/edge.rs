@@ -3,25 +3,30 @@
 
 //! What Annotation View shows of an edge: a stored one's header, count line
 //! and vertex rows, read-only, an annotation item's toolbar, header and
-//! vertex rows, and the empty state's list of the stored edges. Specified in
+//! vertex rows with the controls that edit each vertex ([`block`]), and the
+//! empty state's list of the stored edges. Specified in
 //! `specs/gui/annotation-view.md` § "The edge".
 
-use egui::{Rect, Sense};
+use egui::Rect;
+use sfmtool_core::bench::EdgeSides;
 use sfmtool_core::EdgeAnnotationRow;
 
 use super::{
     draft_field, show_bench_origin, show_title, AnnotationView, AnnotationViewResponse, DraftField,
-    HeaderColumns, ToolbarItem,
+    HeaderColumns, PictureKey, ToolbarItem,
 };
-use crate::annotations::edge::reading::{
-    reading_hover, reading_line_count, reading_lines, VertexReading,
-};
+use crate::annotations::edge::reading::{reading_hover, reading_lines, VertexReading};
 use crate::annotations::{edge, EdgeRef};
 use crate::bench::annotation::AnnotationItem;
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
-use crate::scene::{ImageRef, SceneNode};
+use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
+
+mod block;
+
+use super::vertex_fields::FieldsOf;
+use block::BlockLayout;
 
 /// What the panel calls an edge in a hover text.
 pub(super) const EDGE_NOUN: &str = "edge";
@@ -37,9 +42,6 @@ pub(crate) const ANNOTATION_LABEL_FIELD_NAME: &str = "annotation label";
 /// gives the position, is the line of this index.
 const VERTEX_LINES: usize = 3;
 
-/// The space between a vertex row's text and its edges, in points.
-const ROW_MARGIN: f32 = 4.0;
-
 /// One vertex as a row draws it, of a stored edge or of an item.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct VertexShown {
@@ -51,18 +53,39 @@ struct VertexShown {
 }
 
 /// Which edge the vertex rows are of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RowsOf {
-    /// A stored edge.
+enum RowsOf<'a> {
+    /// A stored edge, whose rows are read-only.
     Stored(EdgeRef),
     /// The focused edge item.
-    Item,
+    Item(EdgeEdit<'a>),
+}
+
+/// What the vertex rows of the focused edge item need to edit it.
+struct EdgeEdit<'a> {
+    /// The item, by its label on the bench.
+    label: &'a str,
+    /// Why a step on it would be refused, which greys the controls
+    /// (`AppState::bench_edit_refusal`).
+    refusal: Option<String>,
 }
 
 impl VertexShown {
-    /// How many lines [`Self::lines`] gives, without writing them.
-    fn line_count(&self, reading: &VertexReading) -> usize {
-        VERTEX_LINES + reading_line_count(reading, self.left && self.right)
+    /// The vertex's side flags.
+    fn sides(&self) -> EdgeSides {
+        EdgeSides {
+            left: self.left,
+            right: self.right,
+        }
+    }
+
+    /// What tells the vertex from another of its edge, which has `vertices`.
+    fn fields_of(&self, vertices: usize) -> FieldsOf {
+        FieldsOf {
+            image: self.image,
+            pixel: self.pixel,
+            tangent: self.tangent,
+            vertices,
+        }
     }
 
     /// The row's lines: what the vertex holds, and what it reads (`reading`), with the
@@ -170,7 +193,8 @@ impl AnnotationView {
 
     /// The focused annotation item `label` on `node`'s bench: the toolbar,
     /// where it came from, its own label in a field, and the same count line
-    /// and vertex rows as a stored edge's, read from the item.
+    /// and vertex rows as a stored edge's, read from the item, each with the
+    /// controls that edit its vertex.
     pub(super) fn show_annotation_item(
         &mut self,
         ui: &mut egui::Ui,
@@ -224,7 +248,10 @@ impl AnnotationView {
                     node,
                     &vertices,
                     &readings,
-                    RowsOf::Item,
+                    RowsOf::Item(EdgeEdit {
+                        label,
+                        refusal: state.bench_edit_refusal(node.id, ViewOnlyStep::AnnotationEdit),
+                    }),
                     state,
                     response,
                 );
@@ -277,19 +304,28 @@ impl AnnotationView {
         });
     }
 
+    /// Drop the fields kept for another edge item than `label` of node `id`,
+    /// or all of them where the panel edits no edge.
+    pub(super) fn keep_edge_fields_of(&mut self, id: ReconId, label: Option<&str>) {
+        let held = self.edge_fields_of.as_ref();
+        if held.map(|(id, label)| (*id, label.as_str())) != label.map(|label| (id, label)) {
+            self.edge_fields.clear();
+            self.edge_fields_of = label.map(|label| (id, label.to_string()));
+        }
+    }
+
     /// The count line and a row per vertex, in the edge's order.
     ///
-    /// `readings` has what each vertex reads, in the same order. A row is as
-    /// high as its own lines, so the space between any two rows is the same,
-    /// and only those the panel shows are laid out, whatever the number of
-    /// vertices. What a frame does for every vertex is read it, count its image
-    /// for the count line and count its lines. A row is one
-    /// place to click: a click selects the vertex and its image and
-    /// reveals its pixel, a double-click also looks through it (G1, G2, G5),
-    /// and the pointer over it is a hover of the image. The selected vertex's
-    /// row is drawn with the selection's fill and outline, as a selected
-    /// endpoint's block is. A row whose image the reconstruction does not have
-    /// takes no gesture.
+    /// `readings` has what each vertex reads, in the same order. A row is a
+    /// block with the vertex's crop and its point's patch, as an endpoint's
+    /// block is, and for the focused item the controls that edit it
+    /// ([`Self::show_vertex`]). It is as high as what is in it, worked out
+    /// before it is drawn ([`BlockLayout`]), so the space between any two rows is
+    /// the same, and only those the panel shows are laid out and have their
+    /// pictures kept, whatever the number of vertices. What a frame does for
+    /// every vertex is read it, count its image for the count line and add up
+    /// its height. A row with a pixel field being typed in is laid out also where
+    /// it is scrolled out of the panel, so that what is typed is not lost.
     #[allow(
         clippy::too_many_arguments,
         reason = "the frame's inputs, read once by the caller"
@@ -300,104 +336,65 @@ impl AnnotationView {
         node: &SceneNode,
         vertices: &[VertexShown],
         readings: &[VertexReading],
-        rows: RowsOf,
+        rows: RowsOf<'_>,
         state: &AppState,
         response: &mut AnnotationViewResponse,
     ) {
         ui.label(edge::count_text(vertices.iter().map(|v| v.image)));
         ui.separator();
-        let recon = node.recon();
+        self.edge_fields.retain(|index, fields| {
+            vertices.get(*index).is_some_and(|vertex| {
+                fields.drop_text_of_another_vertex(vertex.fields_of(vertices.len()));
+                fields.is_typed_in()
+            })
+        });
+        let last_typed_in = self.edge_fields.keys().copied().max();
         let selected = state.selected_annotation_vertex();
-        let line_height = ui.text_style_height(&egui::TextStyle::Body);
-        let height_of = |vertex: &VertexShown, reading: &VertexReading| {
-            vertex.line_count(reading) as f32 * line_height + 2.0 * ROW_MARGIN
-        };
-        let shown = || vertices.iter().zip(readings);
+        let document = node.history.current_version().document_serial;
         let width = ui.available_width();
-        let whole = shown().map(|(v, r)| height_of(v, r)).sum::<f32>();
+        let layout = BlockLayout::new(ui, width, matches!(rows, RowsOf::Item(_)));
+        let shown = || vertices.iter().zip(readings);
+        let whole = shown().map(|(v, r)| layout.height(ui, v, r) + layout.gap);
+        let whole = whole.sum::<f32>();
         let (_, all) = ui.allocate_space(egui::vec2(width, whole));
         let clip = ui.clip_rect();
-        let mut bottom = all.top();
+        let mut top = all.top();
+        let mut kept: Vec<PictureKey> = Vec::new();
         for (index, (vertex, reading)) in shown().enumerate() {
-            let size = egui::vec2(width, height_of(vertex, reading));
-            let rect = Rect::from_min_size(egui::pos2(all.left(), bottom), size);
-            bottom = rect.bottom();
-            if bottom <= clip.top() {
+            let rect = Rect::from_min_size(
+                egui::pos2(all.left(), top),
+                egui::vec2(width, layout.height(ui, vertex, reading)),
+            );
+            top = rect.bottom() + layout.gap;
+            let in_view = rect.bottom() > clip.top() && rect.top() < clip.bottom();
+            if !in_view && !self.edge_fields.contains_key(&index) {
+                if rect.top() >= clip.bottom() && last_typed_in.is_none_or(|last| last < index) {
+                    break;
+                }
                 continue;
             }
-            if rect.top() >= clip.bottom() {
-                break;
-            }
-            let held = (vertex.image as usize) < recon.image_set.images.len();
-            let sense = if held { Sense::click() } else { Sense::hover() };
-            let row = ui.interact(rect, ui.scope_id().with(("edge_vertex", index)), sense);
-            self.vertex_rows.push((index, rect));
-            let lines = vertex.lines(node, index, reading);
-            row.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, held, lines.join("  "))
+            let key = in_view.then(|| {
+                let chosen = reading.as_ref().ok().map(|r| r.chosen());
+                PictureKey::new(node.id, document, index, vertex.image, vertex.pixel, chosen)
             });
-            let painter = ui.painter().with_clip_rect(rect.intersect(clip));
-            if selected == Some(index) {
-                let selection = &ui.visuals().selection;
-                painter.rect(
-                    rect,
-                    2.0,
-                    selection.bg_fill.gamma_multiply(0.35),
-                    selection.stroke,
-                    egui::StrokeKind::Inside,
-                );
+            if let Some(key) = key {
+                self.ensure_pictures(ui.ctx(), state, node, key);
+                self.vertex_rows.push((index, rect));
+                kept.push(key);
             }
-            if held && row.hovered() {
-                painter.rect_filled(rect, 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
-            }
-            let text_width = (width - 2.0 * ROW_MARGIN).max(0.0);
-            for (k, line) in lines.into_iter().enumerate() {
-                let text = if k == 0 {
-                    egui::RichText::new(line).strong()
-                } else {
-                    egui::RichText::new(line)
-                };
-                let galley = egui::WidgetText::from(text).into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    text_width,
-                    egui::TextStyle::Body,
-                );
-                let at = rect.min + egui::vec2(ROW_MARGIN, ROW_MARGIN + k as f32 * line_height);
-                let color = if k == VERTEX_LINES && reading.is_err() {
-                    ui.visuals().warn_fg_color
-                } else {
-                    ui.visuals().text_color()
-                };
-                painter.galley(at, galley, color);
-            }
-            if held {
-                let image = ImageRef::new(node.id, vertex.image as usize);
-                let pixel = vertex.pixel.map(|v| v as f32);
-                if row.hovered() {
-                    response.hovered_image = Some(image);
-                }
-                if row.clicked() {
-                    match rows {
-                        RowsOf::Stored(edge) => {
-                            response.select_vertex = Some((edge.into(), index));
-                        }
-                        RowsOf::Item => {
-                            response.select_item_vertex = Some((node.id, index));
-                        }
-                    }
-                    response.click = Click::now(ui);
-                }
-                // A Ctrl double-click is two Ctrl-clicks, and looks through
-                // nothing (G1).
-                if row.double_clicked() && !Click::now(ui).toggles() {
-                    response.look_through_vertex = Some((image, pixel));
-                }
-            }
-            row.on_hover_ui(|ui| {
-                ui.label(vertex.hover(node, index, reading, held));
-            });
+            let block = block::VertexBlock {
+                node,
+                index,
+                vertices: vertices.len(),
+                vertex,
+                reading,
+                selected: selected == Some(index),
+                rows: &rows,
+            };
+            self.show_vertex(ui, &layout, rect, &block, key, response);
         }
+        self.pictures.retain(|key, _| kept.contains(key));
+        self.picture_needs.retain(|key, _| kept.contains(key));
     }
 
     /// The empty state's list of the stored edges, each a link that selects

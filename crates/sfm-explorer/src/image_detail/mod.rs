@@ -33,7 +33,8 @@ mod photograph_tiles;
 mod tests;
 mod view;
 
-pub(crate) use edge_sides::{EdgeToolbar, EdgeToolbarGesture};
+pub(crate) use edge_sides::{surface_on_label, EdgeToolbar, EdgeToolbarGesture, SideToggles};
+pub(crate) use edges::draw_along_edge;
 pub(crate) use intrinsics::{
     show_intrinsics_controls, CameraLayer, ChangeLayer, ImageIntrinsicsKey, LayerModel,
 };
