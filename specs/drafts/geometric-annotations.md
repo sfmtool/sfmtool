@@ -36,6 +36,8 @@ and there a person moves, turns, flags and removes the vertices of the focused
 edge, the first part of the entering half, and starts an edge and adds vertices
 to it in one photograph or several, the second part
 ([gui/annotation-view.md § "Adding vertices"](../gui/annotation-view.md#adding-vertices)).
+Since step 9 gave a vertex a position, Image Detail also draws it where it projects
+into the other photographs.
 The rule that reads a measurement endpoint as a 3D position answers for a pixel
 a little past the nearest flat square, by continuing that patch's plane (step 6,
 [core/reconstruction/measurement-endpoint.md § "Past a square's border"](../core/reconstruction/measurement-endpoint.md#past-a-squares-border)),
@@ -4492,6 +4494,64 @@ can carry the edges.
    vertex is added (§ 6). *Not built here:* a tangent offered from a vertex in
    another image (step 8), and a gesture that inserts a vertex between two
    others.
+
+   *Built since: vertices of other images.* Image Detail draws a vertex in every
+   photograph its position projects into. Its text is the paragraphs on projected
+   vertices of
+   [gui/annotation-view.md § "Drawing edges"](../gui/annotation-view.md#drawing-edges);
+   the code is
+   [`image_detail/edges/projected.rs`](../../crates/sfm-explorer/src/image_detail/edges/projected.rs).
+   Decided by the maintainer on 2026-12-31: "once a vertex has a 3D coordinate, we
+   should render it projected in all images in some way"; of the edge being edited
+   on the bench, all its vertices and the lines that connect them; of other edges,
+   the vertices in the image and the ones before and after each of those that have
+   3D coordinates; and a projected vertex at 0.6 opacity, where one defined for the
+   image is at 1.0. The first list is what was proposed to the maintainer with that,
+   who has not objected; the second is this change's choice. Both stay the
+   maintainer's to change.
+
+   Proposed:
+
+   - *A line* is at full strength only where both its ends are in the image shown,
+     and at 0.6 otherwise.
+   - *The mark* is hollow, with no arrow and no ticks.
+   - *What is not drawn.* A vertex with no position, behind the camera or outside
+     what the lens model covers, and the line breaks there.
+   - *The gestures.* A click selects the vertex and leaves the image shown, a
+     double-click goes to the vertex's own image, and a drag does nothing. *Move
+     Vertex N to This Image* in the menu makes the step of *Switch image…*.
+   - *The signs* stay only where the neighbour cannot be drawn here.
+   - *A vertex behind a surface* is drawn anyway, to start with.
+
+   Chosen:
+
+   - *The line to a vertex behind the camera or outside the photograph* is cut off
+     where the photograph ends, rather than left out, so that the edge is seen to
+     go on. Only a vertex with no position breaks the line on both its sides.
+   - *The shape of a line.* The curve the lens makes of the segment, as the outline
+     of a patch on the bench is drawn. A distance's line is straight, and so is an
+     edge's between two vertices of the image shown, as before.
+   - *The selected stored edge* shows what every other stored edge shows, not what
+     the one on the bench does.
+   - *The 0.6 is times the edge's own opacity*, so an edge dimmed to 0.55 by *Show
+     all edges* has its projected vertices at 0.33.
+   - *A press between two marks.* Inside the ring of a vertex of the image shown it is
+     that vertex's, which is a handle, and elsewhere the nearest mark's.
+   - *The interaction rules.* A click on a mark selected the vertex's image before,
+     which G1 did not state. G1 says now that a click on something drawn over a
+     photograph leaves the photograph shown. The sign, which changes it, is a
+     control (G10).
+   - *A projected mark's menu* has *Remove Vertex N* too, since it is a vertex of the
+     edge on the bench. Of several places for the vertex in one photograph, *Move
+     Vertex N to This Image* takes the first that *Switch image…* does not warn about.
+   - *While vertices are added* the projected vertices stay, and the line to the next
+     vertex comes from the last one where it projects. A click still gives no
+     direction there.
+   - *Over MCP.* No tool lists the marks Image Detail draws, so none lists these.
+
+   *Open:* whether a vertex hidden behind a surface should be drawn otherwise, and
+   whether the other photographs should show an edge that is stored and has no vertex
+   in them.
 6. **The endpoint rule past a flat square.** The limit as a field of
    `MeasurementEndpointOptions`, what a
    candidate and a refusal report, the reworded refusal, the Python

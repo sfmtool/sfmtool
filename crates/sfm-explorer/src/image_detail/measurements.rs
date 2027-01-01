@@ -410,8 +410,15 @@ impl ImageDetail {
         let Some(pos) = interact.hover_pos() else {
             return;
         };
-        let sign_text;
+        let (sign_text, projected_text);
         let text = match &self.measurement_hover {
+            Some(Target::Edge {
+                edge,
+                vertex: Some(vertex),
+            }) if vertex.projected => {
+                projected_text = self.edges.layer().projected_text(*edge, vertex);
+                projected_text.as_deref()
+            }
             Some(Target::Edge { edge, .. }) => self.edges.layer().hover_text(*edge),
             Some(Target::EdgeSign { neighbour, .. }) => {
                 sign_text = self.edges.layer().sign_text(neighbour);

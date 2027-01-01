@@ -1952,7 +1952,8 @@ pub(crate) fn vertex_switch_refusal(
 const NO_DIRECTION_MARK: &str = "\u{26a0} no direction there";
 
 /// The hover text of [`NO_DIRECTION_MARK`].
-const NO_DIRECTION: &str = "The edge has no direction in that photograph there, as where it runs \
+pub(crate) const NO_DIRECTION: &str =
+    "The edge has no direction in that photograph there, as where it runs \
                             straight toward the camera, and a vertex needs one. The vertex cannot \
                             be moved there.";
 

@@ -165,6 +165,7 @@ impl EdgeLayer {
                     image: vertex.image,
                     pixel: vertex.pixel,
                     tip: false,
+                    projected: false,
                 }),
             })
         })

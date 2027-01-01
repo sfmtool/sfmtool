@@ -118,6 +118,21 @@ pub(crate) fn remove_vertex_label(index: usize) -> String {
     format!("Remove Vertex {index}")
 }
 
+/// The menu entry that puts vertex `index` of the focused edge item, which is in
+/// another image, in the image shown.
+pub(crate) fn move_vertex_label(index: usize) -> String {
+    format!("Move Vertex {index} to This Image")
+}
+
+/// What *Move Vertex to This Image* says it does.
+const MOVE_VERTEX_HINT: &str = "Put this vertex in this photograph, at the same place on the \
+                                surface, as Annotation View's Switch image\u{2026} does.";
+
+/// What it says besides where the vertex would read another point here.
+const MOVE_VERTEX_ELSEWHERE: &str = "\u{26a0} On the sides flagged for the vertex, another patch \
+                                     holds this pixel here, or ends nearer it, so the vertex would \
+                                     land on a different point, or on none.";
+
 /// Whether the menu's *Set Endpoint A Here* and *Set Endpoint B Here* are
 /// offered (`None` when no measurement item is focused), and whether they
 /// can run, with why not when they are greyed.
@@ -723,6 +738,32 @@ impl ImageDetail {
             if clicked {
                 response.new_edge = pixel;
                 ui.close();
+            }
+            // Move Vertex to This Image is there only on a mark of the focused
+            // edge item whose vertex is in another image.
+            if let Some(vertex) = vertex.filter(|vertex| vertex.projected) {
+                let button = egui::Button::new(move_vertex_label(vertex.index));
+                let moved = match bench_step_refusal(bench, ViewOnlyStep::AnnotationEdit) {
+                    Some(why) => Err(why),
+                    None => self.edges.layer().move_here(edited, at.image, &vertex),
+                };
+                let clicked = match &moved {
+                    Ok(moved) => {
+                        let mut hint = MOVE_VERTEX_HINT.to_string();
+                        if moved.elsewhere {
+                            hint = format!("{hint}\n{MOVE_VERTEX_ELSEWHERE}");
+                        }
+                        ui.add(button).on_hover_text(hint).clicked()
+                    }
+                    Err(why) => {
+                        ui.add_enabled(false, button).on_disabled_hover_text(why);
+                        false
+                    }
+                };
+                if clicked {
+                    response.move_vertex = moved.ok().map(|moved| (vertex.index, moved.vertex));
+                    ui.close();
+                }
             }
             // Remove Vertex is there only on a mark of the focused edge item:
             // it acts on that vertex, and every other entry on the pixel under

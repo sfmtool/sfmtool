@@ -36,7 +36,10 @@ of the focused annotation item, and the bench observation Track View edits. Othe
 the Image Browser and the Scene tree scroll it into view, the Track Table
 scrolls its row into view, Track View does so with the selected image's row,
 and Image Detail reveals a pixel it names under G5. A click never moves the 3D
-view, never raises a panel and never pushes a version. A click on the item
+view, never raises a panel and never pushes a version. A click on something drawn
+over the photograph in Image Detail leaves that photograph shown: a vertex of an
+edge that is in another image and drawn where it projects is selected, and its image
+is not. A click on the item
 already selected keeps it selected: a click never toggles. A click on empty
 space in the 3D view, or on a place in Image Detail where nothing a click
 selects is drawn
@@ -67,12 +70,13 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row, a bin of the Colour Model panel's histogram of the view-direction terms' sizes) | The point. A histogram bin names the point its click would select. A focused item stays focused. |
 | A view of a point (a bin of the Colour Model panel's histograms of the residuals), whose click selects the point and the image | The point. The image stays. A histogram bin names the view its click would select. |
 | A stored annotation (an Annotations row, its link in Annotation View with nothing selected, a measurement's or an edge's line in the 3D view or Image Detail) | The annotation, and its vertex. A focused bench item stays as it is, an annotation item and its vertex included. |
-| A vertex of an annotation, stored or the focused item (a distance's endpoint block in Annotation View or its mark in the 3D view or Image Detail, an edge's vertex row in Annotation View or its mark in the 3D view or Image Detail, the tip of an arrow of the focused edge item in Image Detail) | The vertex alone: the image and the stored annotation its click selected stay selected, and a focused item stays focused. |
+| A vertex of an annotation, stored or the focused item (a distance's endpoint block in Annotation View or its mark in the 3D view or Image Detail, an edge's vertex row in Annotation View or its mark in the 3D view or Image Detail, in the vertex's own image or projected into another, the tip of an arrow of the focused edge item in Image Detail) | The vertex alone: the image and the stored annotation its click selected stay selected, and a focused item stays focused. |
 | An item on the bench (a Bench row) | The focus: the focused item is unfocused, as clearing *Edit* does (`AppState::unfocus_bench_item`). Its node stays selected. |
 
 Both clicks of every target of a kind go through one `AppState::click_*`
-method for that kind, two for a vertex (a stored annotation's and the
-focused item's), so the panels cannot differ on what a Ctrl-click clears (G8).
+method for that kind, three for a vertex (a stored annotation's, the
+focused item's, and that of either where it is drawn projected, whose image the click
+does not select), so the panels cannot differ on what a Ctrl-click clears (G8).
 
 **G2. A double-click does what the target stands for, which a click does
 first.** It is the click, then one action chosen by what the target denotes:
@@ -80,7 +84,7 @@ first.** It is the click, then one action chosen by what the target denotes:
 | The target denotes | The double-click |
 |---|---|
 | An image (a thumbnail, an image row, a frustum, a row or a tick under a residuals' histogram in the Colour Model panel, the image name in the extrinsics header in Camera Intrinsics) | Enter camera view through it. |
-| A pixel of an image (a Track View observation row or its mark in the picture of the view-direction term, an Annotation View endpoint block or vertex row, an endpoint's mark in the 3D view or Image Detail, the mark of an edge's vertex in the 3D view or Image Detail, the tip of an arrow of the focused edge item in Image Detail) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
+| A pixel of an image (a Track View observation row or its mark in the picture of the view-direction term, an Annotation View endpoint block or vertex row, an endpoint's mark in the 3D view or Image Detail, the mark of an edge's vertex in the 3D view or Image Detail, projected or not, the tip of an arrow of the focused edge item in Image Detail) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Annotation View for an annotation), and move the 3D view onto a track's point under G4. |
 | A stored distance (an Annotations row) | Put it on the bench when it is not there already, which pushes a version, raise Annotation View on it, and frame its endpoints in the 3D view. |

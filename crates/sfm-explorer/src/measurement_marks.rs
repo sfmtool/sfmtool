@@ -62,6 +62,11 @@ pub(crate) const ITEM_LINE_WIDTH: f32 = 2.5;
 /// measurement is drawn, so the selected one reads as brighter.
 pub(crate) const OTHER_OPACITY: f32 = 0.55;
 
+/// How opaque a vertex of an edge, or a line to one, is in Image Detail where the
+/// vertex is in another image than the one shown and drawn where it projects,
+/// times its edge's own opacity.
+pub(crate) const PROJECTED_OPACITY: f32 = 0.6;
+
 /// How far from a mark's centre the pointer still takes it, in panel points.
 pub(crate) const MARK_REACH: f32 = 9.0;
 
@@ -588,6 +593,9 @@ pub(crate) struct VertexTarget {
     /// Whether the press is on the tip of the vertex's arrow, which only the
     /// focused item's take, rather than on its mark.
     pub(crate) tip: bool,
+    /// Whether the press is in Image Detail on the vertex as it projects into the
+    /// photograph of another image than its own, which the click leaves shown.
+    pub(crate) projected: bool,
 }
 
 /// The off-screen indicator: an arrow on the view's border pointing toward the
@@ -1031,7 +1039,8 @@ pub(crate) enum MeasurementGesture {
     /// A click on a vertex's mark of a stored edge, or on a vertex's mark or
     /// arrow tip of the focused edge item (`None`): select the vertex, as a
     /// click on its row in Annotation View does. A click on the sign that
-    /// names a vertex in another image is one on that vertex.
+    /// names a vertex in another image is one on that vertex. One on a projected
+    /// mark selects the vertex and leaves the image shown.
     SelectVertex(Option<EdgeRef>, VertexTarget, Click),
     /// A double-click on an edge's mark, or on an arrow's tip of the focused
     /// item (`None`), which stays focused: select the vertex, and do what a

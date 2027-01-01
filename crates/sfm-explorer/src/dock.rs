@@ -1021,6 +1021,12 @@ impl TabContext<'_> {
                 let step = crate::bench::annotation::EdgeStep::RemoveVertex { vertex };
                 self.state.edit_edge(id, label, &step);
             }
+            // Move Vertex to This Image in the menu: the step Annotation View's
+            // Switch image… makes.
+            if let (Some(label), Some((vertex, to))) = (&edge_label, detail_response.move_vertex) {
+                let step = crate::bench::annotation::EdgeStep::SwitchVertex { vertex, to };
+                self.state.edit_edge(id, label, &step);
+            }
             // A press while Add vertices is on adds a vertex, one step. *New Edge
             // from Here* is not applied here: it raises Annotation View, so the
             // panel keeps it for `app.rs` (`ImageDetail::take_edge_start`).
@@ -1338,7 +1344,10 @@ impl TabContext<'_> {
     /// vertex's mark or arrow tip selects the vertex, a Ctrl-click on the one
     /// selected clears it (`AppState::click_item_vertex`), a double-click
     /// selects it and enters camera view, leaving the item focused, and a
-    /// released drag is one step on the item (`AppState::edit_edge`).
+    /// released drag is one step on the item (`AppState::edit_edge`). A click on
+    /// a vertex where it projects into the photograph of another image selects
+    /// the vertex and leaves that photograph shown
+    /// (`AppState::click_projected_vertex`).
     pub(crate) fn apply_measurement_gesture(
         &mut self,
         ui: &egui::Ui,
@@ -1360,6 +1369,10 @@ impl TabContext<'_> {
             MeasurementGesture::SetEndpoint(set) => self.state.set_endpoint(&set),
             MeasurementGesture::SelectEdge(edge, click) => {
                 self.state.click_annotation(edge, click);
+            }
+            MeasurementGesture::SelectVertex(edge, vertex, click) if vertex.projected => {
+                self.state
+                    .click_projected_vertex(vertex.image.recon, edge, vertex.index, click);
             }
             MeasurementGesture::SelectVertex(edge, vertex, click) => match edge {
                 Some(edge) => self.state.click_vertex(edge, vertex.index, click),
