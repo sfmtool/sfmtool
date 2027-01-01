@@ -2675,6 +2675,10 @@ patch and its bitmap row); promotion and materialisation multiply the angular
 half-vectors by the new point's distance from the same centroid, yielding a
 fronto-parallel world surfel.
 
+The format does not record that one patch is a part of the surface another
+covers. A column that names each patch's parent is proposed in
+[sfmr-patch-parents-amendment.md](../drafts/sfmr-patch-parents-amendment.md).
+
 These arrays are **optional** (present only when
 `points3d/metadata.json`'s `has_uv_frames` is `true`) and **per 3D point**,
 parallel to the other `points3d/` arrays. A point with **no patch** stores
