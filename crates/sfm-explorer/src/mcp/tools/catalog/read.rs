@@ -1043,7 +1043,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           for a version made by refine_all_normals, expand_all_track_views, \
                           prune_covered_observations, resect_camera_image, \
                           convert_to_patch_surfaces, drop_patch_surfaces, \
-                          drop_colour_model, fill_surface_gaps, \
+                          drop_colour_model, fill_surface_gaps, build_patch_cover, \
                           calibrate_colour_model or calibrate_uncalibrated_images, or by the menu \
                           entry for one of them. serial is the version the run made, op the operation, label the \
                           version's label and cursor the version the viewer shows. values is \
@@ -1051,7 +1051,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           only the count of entries of each value that has one per point, per image \
                           or per camera, and of \
                           the sites of fill_surface_gaps, which get_fill_surface_gaps_report \
-                          reads. points \
+                          reads, and the starts of build_patch_cover. points \
                           has one entry per point asked about, in the order asked: point as it \
                           was given, index, the point's index in the run's version, and records, \
                           its record in each value per point, by the value's name, null where \

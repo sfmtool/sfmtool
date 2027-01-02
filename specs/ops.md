@@ -24,15 +24,16 @@ Observations, which retires the observations that finer ones cover, Resect
 Image, which estimates the pose of one image again, Convert to Patch Surfaces
 and Drop Patch Surfaces, which give a reconstruction patch surfaces and discard
 them, Drop Colour Model, which resets its colour model, Fill Surface Gaps,
-which adds a patch between neighbouring patch surfaces that overlap little,
-Calibrate Colour Model, which fits the colour model to the photographs, and
+which adds a patch between neighbouring patch surfaces that overlap little, Build
+Patch Cover, which replaces the points with a few large patches that together cover the
+photographs, Calibrate Colour Model, which fits the colour model to the photographs, and
 Calibrate Images Not Calibrated, which fits only the records of the images that the
 model holds as not calibrated. The
-ten whose input is a reconstruction, which are all but the normal steps, run
+eleven whose input is a reconstruction, which are all but the normal steps, run
 from Python through code that names no op, `sfmtool.ops.run`, with a Python
 function per op that calls the same code. Refine All Normals, Expand All Track
 Views and Prune Covered Observations run from `sfm xform` through `OpTransform`.
-In the viewer and its MCP endpoint the ten run through such code too,
+In the viewer and its MCP endpoint the eleven run through such code too,
 `start_op`, and the normal steps, which turn one track, through code of their own
 ([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
@@ -190,6 +191,7 @@ pub enum OpError {
     ExpandTrackViews(ExpandTrackViewsError),
     PruneCovered(PruneCoveredError),
     FillSurfaceGaps(FillSurfaceGapsError),
+    PatchCover(PatchCoverError),
     ColourCalibration(ColourCalibrationError),
     HoldsPatchSurfaces,
     NoFramesForPatchSurfaces,
@@ -246,6 +248,7 @@ pub struct ConvertToPatchSurfaces; // convert_to_patch_surfaces
 pub struct DropPatchSurfaces;     // drop_patch_surfaces
 pub struct DropColourModel;       // drop_colour_model
 pub struct FillSurfaceGaps;       // fill_surface_gaps
+pub struct BuildPatchCover;       // build_patch_cover
 pub struct CalibrateColourModel;  // calibrate_colour_model
 pub struct CalibrateUncalibratedImages; // calibrate_uncalibrated_images
 
@@ -304,7 +307,9 @@ pub struct SiftIndexViewSourceOptions {
 
 // Prune Covered Observations' params are core's PruneCoveredOptions, described
 // in core/reconstruction/prune-covered-observations.md, Fill Surface Gaps'
-// are core's FillSurfaceGapsOptions, described in core/bench/fill-surface-gaps.md, and
+// are core's FillSurfaceGapsOptions, described in core/bench/fill-surface-gaps.md,
+// Build Patch Cover's are core's PatchCoverOptions, described in
+// core/bench/patch-cover.md, and
 // Calibrate Colour Model's and Calibrate Images Not Calibrated's are core's
 // ColourCalibrationOptions and UncalibratedImageCalibrationOptions, described in
 // core/reconstruction/colour-model.md.
@@ -367,6 +372,7 @@ pub struct SiftIndexViewSourceOptions {
   core's own functions, which the core steps ask too
   (`refine_normals_preconditions`, `expand_track_views_preconditions`,
   `prune_covered_preconditions`, `fill_surface_gaps_preconditions`,
+  `build_patch_cover_preconditions`,
   `calibrate_colour_model_preconditions`, `calibrate_uncalibrated_images_preconditions`,
   `track_normal_preconditions`), so a surface
   needs no gate of its own: a reconstruction with no inline keypoints, patch
@@ -400,6 +406,7 @@ pub struct SiftIndexViewSourceOptions {
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
   | `FillSurfaceGaps` | `NoKeypoints`, `NoPatchFrames`, `NoPatchSurfaces`, `BadPatchSurface`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `BadMaskedPlaneOption` | `ViewsMissing`, `Photograph`, `Cancelled` |
+  | `PatchCover` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadColumns`, `BadOption` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ColourCalibration` | `NoInlineKeypoints`, `PatchFrames`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `Options` | every other: a photograph that could not be read, a model that the reconstruction cannot store, what a caller of the kernel gave it beside the reconstruction, and `Cancelled` |
 - **A run is given the workspace's cache.** Every surface passes in
   `OpContext::cache` the
@@ -426,7 +433,8 @@ pub struct SiftIndexViewSourceOptions {
   the read and the kernel, half each for a normal step, one part to four for Drop Patch
   Surfaces, and one part to nine for Refine
   All Normals and Expand All Track Views, whose kernels go over every point, and for
-  Fill Surface Gaps, whose kernel measures a track per site, Calibrate Colour Model,
+  Fill Surface Gaps, whose kernel measures a track per site, Build Patch Cover, whose
+  kernel measures a surface at several sizes for each start, Calibrate Colour Model,
   whose kernel fits the model again for each of its held-out and jackknife fits, and
   Calibrate Images Not Calibrated, whose kernel renders views of every point that an image
   not calibrated shares with enough calibrated ones. For Expand
@@ -753,6 +761,26 @@ belongs to neither, so the list is no value per point. It can hold thousands of
 entries, and its field is `advanced`, which has the viewer and MCP give its count in the
 summary ([below](#the-surfaces)). Its indexes are those of the returned reconstruction.
 
+**Build Patch Cover.** It reads a reconstruction and writes the next version of it, with
+the same cameras and images and the patches of a patch cover for its points: a few
+patches, each as large as the photographs agree on one surface, that together cover what
+they can of the photographs ([core/bench/patch-cover.md](core/bench/patch-cover.md)). Its
+params are core's `PatchCoverOptions`, and its two checks core's
+`PatchCoverOptions::check` and `build_patch_cover_preconditions`. Its run loads the
+photographs of the images that some live point observes, materialises a reconstruction
+with pending point edits, and runs `build_patch_cover` on that with a region pool of its
+own. No point of the input is in the output, so the map leads every point of the input
+nowhere and names every cover patch as created. A run that keeps no patch changes
+nothing, rather than giving a reconstruction with no points: its sentence begins `Built
+no patch cover of bull`, says how the starts ended and that the points stay.
+
+Its values are core's `PatchCoverReport`: the counts, among them `patches`,
+`measured_starts` and the starts by how they ended (`outcomes`), the `cover_share` and
+`stop`, and `starts`, the list of the starts with the sizes each was tried at. The list
+can be as long as the input has points, and is `advanced`. A start's `source_point` is a
+point of the input, which is not in the returned reconstruction, so it is not among the
+values; `sfmtool.bench.build_patch_cover` reports it.
+
 **Calibrate Colour Model.** It reads a reconstruction and writes the next version of it,
 with the colour model that its own tracks and photographs determine: an exposure and a
 colour balance per image, a vignetting curve and a response per camera, and the points'
@@ -1016,6 +1044,8 @@ with `images=uncalibrated`. Those are two ops, and `images` chooses between them
 option that `OpTransform` runs names one. On a model whose every image is calibrated the
 second gives back the model that is held, where its op refuses.
 
+Build Patch Cover has no `sfm xform` option.
+
 All five are to run through `OpTransform`
 ([drafts/operations.md § "Settled choices"](drafts/operations.md#settled-choices)).
 
@@ -1105,8 +1135,9 @@ taken. Every surface of the viewer goes through it:
   A list whose field is `advanced` ([params.md](params.md#attributes))
   is held in the same way, a count in its place and its entries apart as JSON text.
   Its indexes name no one point, so it is read as a whole (`OpRun::list`), and it is
-  neither counted toward the budget nor released. The one such list is `sites` of Fill
-  Surface Gaps, which `get_fill_surface_gaps_report` reads.
+  neither counted toward the budget nor released. There are two such lists: `sites` of
+  Fill Surface Gaps, which `get_fill_surface_gaps_report` reads, and `starts` of Build
+  Patch Cover, which no surface of the viewer reads and Python's values hold.
 - **The menu** has one entry per op, drawn by `show_op_entry`
   ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for an
   op with settings that works on the whole reconstruction and is not a member of an op
@@ -1134,8 +1165,8 @@ tool of Refine All Normals takes the normal step alone, as the bench's tool does
 and `point_indexes` is not among its arguments. The reply has the version, whether
 the reconstruction changed (`changed`, true where pending edits were merged and
 nothing else changed), the sentence, and the values of the whole run, with
-only the count of entries of a value per point, per image or per camera. The tool of
-Resect Image is `resect_camera_image`, which names the image as the other tools of one image do
+only the count of entries of a long list and of a value per point, per image or per
+camera. The tool of Resect Image is `resect_camera_image`, which names the image as the other tools of one image do
 (`camera_image`) and takes no setting; its reply is the same. `get_op_values` reads the entries
 of the points, images and cameras a call names, for the run that made a version
 ([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
@@ -1300,6 +1331,13 @@ report of several sites; and that the values hold every site. The scene is in
 [`tests/support/gap_scene.rs`](../crates/sfmtool-ops/tests/support/gap_scene.rs) and that
 report in [`tests/support/gap_report.rs`](../crates/sfmtool-ops/tests/support/gap_report.rs),
 which the viewer's tests of the op include.
+[`tests/build_patch_cover_ops.rs`](../crates/sfmtool-ops/tests/build_patch_cover_ops.rs)
+runs Build Patch Cover on the same scene. It checks that the output and values are the
+core step's on the merged value, with and without pending edits and with a point at
+infinity, and that the map leads no point of the input to a patch and no patch back; that
+a run which keeps no patch leaves the input's points and says so, with pending edits too;
+the settings; that a `sift_files` reconstruction is told to convert; the sentence over
+reports made without a run; and that the values count the starts.
 [`tests/calibrate_colour_model_ops.rs`](../crates/sfmtool-ops/tests/calibrate_colour_model_ops.rs)
 runs Calibrate Colour Model on photographs of the demo scene with an exposure of its own
 each. It checks that the output and values are the core method's on the merged value, with
@@ -1389,7 +1427,9 @@ checks the two patch surface ops through `start_op`: the versions, Action Log
 sentences, phases, undo and redo, refusals that name the node as it is called when
 they are shown, and the refusal while a camera model proposal is open. The tests of Fill
 Surface Gaps, in `tests/fill_surface_gaps.rs` beside it, are listed in its spec
-([gui/edits/fill-surface-gaps.md](gui/edits/fill-surface-gaps.md#testing)). The tests of Drop
+([gui/edits/fill-surface-gaps.md](gui/edits/fill-surface-gaps.md#testing)), and those of
+Build Patch Cover, in `tests/build_patch_cover.rs`, in its own
+([gui/edits/build-patch-cover.md](gui/edits/build-patch-cover.md#testing)). The tests of Drop
 Colour Model and the two calibrations are in `state/edits/colour_model/tests.rs`
 ([gui/edits/drop-colour-model.md](gui/edits/drop-colour-model.md#testing),
 [gui/edits/calibrate-colour-model.md](gui/edits/calibrate-colour-model.md#testing)).
@@ -1435,7 +1475,9 @@ checks the three ops with no settings against the methods of `SfmrReconstruction
 their words, refusals and cancel, and the drop without photographs.
 [`test_fill_surface_gaps_op_rust_bindings.py`](../tests/rust_bindings/ops/test_fill_surface_gaps_op_rust_bindings.py)
 checks Fill Surface Gaps against `sfmtool.bench.fill_surface_gaps` on the value with its
-pending edits merged, a run that writes no fill-in, and the refusals, and
+pending edits merged, a run that writes no fill-in, and the refusals,
+[`test_build_patch_cover_op_rust_bindings.py`](../tests/rust_bindings/ops/test_build_patch_cover_op_rust_bindings.py)
+Build Patch Cover against `sfmtool.bench.build_patch_cover` in the same way, and
 [`test_calibrate_colour_model_op_rust_bindings.py`](../tests/rust_bindings/ops/test_calibrate_colour_model_op_rust_bindings.py)
 Calibrate Colour Model against `SfmrReconstruction.calibrate_colour_model` in the same
 way, as

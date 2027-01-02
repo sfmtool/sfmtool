@@ -18,6 +18,7 @@ use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{registry, OpMeta, OutputValue, Port, PruneCoveredObservations};
 use sfmtool_params::Schema;
 
+mod build_patch_cover;
 mod context;
 mod expand_all_track_views;
 mod fill_surface_gaps;

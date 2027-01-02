@@ -8,7 +8,7 @@
 //! carries the whole-node actions (select, zoom to fit, align, reset and bake
 //! transform, scale to the median measurement, tint, bundle adjust,
 //! retriangulate, refit, prune covered
-//! observations, add images, sort images by name, switch the SIFT extraction to
+//! observations, build patch cover, add images, sort images by name, switch the SIFT extraction to
 //! sfmtool, convert to embedded patches, convert to and drop patch surfaces,
 //! calibrate and drop the colour model, clear inconsistent colour, close). The
 //! image row's menu is not here: it is the image menu of
@@ -63,6 +63,8 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     // Directly under the entries that re-read the points and that add to them,
     // since a reviewer uses it after them.
     show_op_entry(ui, node, &sfmtool_ops::PruneCoveredObservations, out);
+    // Last of the entries that read the points, since it replaces every one.
+    show_op_entry(ui, node, &sfmtool_ops::BuildPatchCover, out);
     show_add_images_entry(ui, node, out);
     show_sort_images_entry(ui, node, out);
     show_switch_sift_extraction_entry(ui, node, out);

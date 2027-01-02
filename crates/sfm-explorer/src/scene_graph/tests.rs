@@ -5028,6 +5028,46 @@ fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
     state.finish_background_tasks();
 }
 
+/// Clicks `Build Patch Cover...` on the row of `id`, and gives whether it was live.
+fn click_cover_entry(state: &mut AppState, id: crate::scene::ReconId) -> bool {
+    const ROW: &str = "build_patch_cover";
+    let (mut panel, ctx) = settled(state);
+    open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+    let [above, entry] =
+        [PRUNE_ROW, ROW].map(|row| panel.hit_rect(row_id(id, row)).expect("drawn"));
+    let gap = entry.top() - above.bottom();
+    assert!((-1.0..entry.height()).contains(&gap), "{above:?} {entry:?}");
+    let chosen = click(&mut panel, &ctx, state, row_id(id, ROW)).open_op_settings;
+    let cover: &dyn sfmtool_ops::DynOp = &sfmtool_ops::BuildPatchCover;
+    assert!(chosen.is_none() || chosen == Some((id, cover)));
+    chosen.is_some()
+}
+
+/// `Build Patch Cover...` is directly under `Prune Covered Observations...`. It is
+/// live on a node with patch frames, where it reports the node it was opened on
+/// rather than the selection, and dead on one whose observations are `.sift`
+/// features, where its reason names the conversion.
+#[test]
+fn the_cover_entry_is_live_with_patch_frames_and_dead_on_sift_files() {
+    let mut state = AppState::new();
+    for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
+        state.append_node(prunable_node(path));
+    }
+    state.selected_recon = Some(state.scene[0].id);
+    let id = state.scene[1].id;
+    assert!(click_cover_entry(&mut state, id));
+
+    let mut state = keypointless_shoot();
+    let id = state.scene[0].id;
+    assert!(!click_cover_entry(&mut state, id));
+    let cover = ConfiguredOp::at_defaults(&sfmtool_ops::BuildPatchCover);
+    let refusal = op_refusal(&state.scene[0], None, &cover).expect("refused");
+    assert!(
+        refusal.ends_with("so convert it to embedded patches first."),
+        "{refusal}"
+    );
+}
+
 /// Every registered op has an entry on the reconstruction row's menu, or this
 /// test says why not (`specs/ops.md` § "The surfaces"). An op `start_op` takes
 /// has a row keyed by its id, or an entry in the image menu when it takes an image

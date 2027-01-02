@@ -1331,6 +1331,16 @@ site's fill-in and inside the steps that measure one, and turns the op's
 that cannot be read fails it in its `decode images` phase. A run that writes no
 fill-in lands as `Finished::RanOp`, as one that writes some does.
 
+`Build patch cover` reports the same `decode images` and `materialise`, all from
+inside its op's run, then the core run's `read starts`, `measure patches` (which counts
+the points that are decided and sets its fraction), `render patches` and the same `read
+regions` ([edits/build-patch-cover.md](edits/build-patch-cover.md)). It polls the flag in
+the same places, the core polling inside `sfmtool_core::bench::build_patch_cover` in
+front of each stage and of each batch of starts and inside the steps that measure one,
+and turns the op's `OpError::Cancelled` into `Finished::Cancelled`. A photograph that
+cannot be read fails it in its `decode images` phase. A run that keeps no patch lands as
+`Finished::RanOp`, as one that keeps some does.
+
 `Refine all normals` reports the same `decode images` and `materialise`, all from
 inside its op's run, then
 the core refinement's `refine normals` (which counts the points and sets its

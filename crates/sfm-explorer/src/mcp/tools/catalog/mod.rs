@@ -112,7 +112,7 @@ fn op_tool(op: &dyn sfmtool_ops::DynOp, examples: Vec<ToolExample>) -> ToolSpec 
          whole new base, so a point index read before the call may no longer mean what it meant. A \
          run that changes nothing makes a version that holds the same reconstruction and replies \
          changed: false, or, where edits were pending, one with them merged and changed: true. \
-         values holds what the run measured, with only the count of entries of a \
+         values holds what the run measured, with only the count of entries of a long list and of a \
          value that has one per point, per image or per camera, whose entries get_op_values \
          gives. Runs on a worker \
          thread, so one still going after 200 ms replies with running: true and an operation_id \

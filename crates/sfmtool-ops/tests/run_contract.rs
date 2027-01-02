@@ -18,8 +18,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use sfmtool_core::bench::{
     ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
     ExpandTrackViewsSkipCounts, FillSurfaceGapsError, MaskedPlaneColourTest, MaskedPlaneOutcome,
-    MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
-    RefineNormalsOutcome, RefineNormalsReport, RefinedNormal,
+    MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned, PatchCoverError,
+    RefineNormalsError, RefineNormalsOutcome, RefineNormalsReport, RefinedNormal,
 };
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -36,12 +36,12 @@ use sfmtool_core::reconstruction::{DroppedSurfaces, ObservationSource, PointMap,
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
-    edits_one_reconstruction, registry, replaced_reconstruction, CalibrateColourModel,
-    CalibrateUncalibratedImages, ConvertToPatchSurfaces, DropColourModel, DropColourModelReport,
-    DropPatchSurfaces, DropPatchSurfacesReport, DynOp, DynRun, ExpandAllTrackViews,
-    FillSurfaceGaps, ObjectType, ObjectValue, Op, OpContext, OpError, PhotographScope,
-    PruneCoveredObservations, ReconstructionInput, RefineAllNormals, RefineAllNormalsOptions,
-    Replaced, ResectImage, SiftIndexAbsent,
+    edits_one_reconstruction, registry, replaced_reconstruction, BuildPatchCover,
+    CalibrateColourModel, CalibrateUncalibratedImages, ConvertToPatchSurfaces, DropColourModel,
+    DropColourModelReport, DropPatchSurfaces, DropPatchSurfacesReport, DynOp, DynRun,
+    ExpandAllTrackViews, FillSurfaceGaps, ObjectType, ObjectValue, Op, OpContext, OpError,
+    PhotographScope, PruneCoveredObservations, ReconstructionInput, RefineAllNormals,
+    RefineAllNormalsOptions, Replaced, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -124,6 +124,7 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
             "drop_patch_surfaces",
             "drop_colour_model",
             "fill_surface_gaps",
+            "build_patch_cover",
             "calibrate_colour_model",
             "calibrate_uncalibrated_images",
         ]
@@ -301,6 +302,7 @@ fn run_refusal_of(id: &str, edited: &EditedReconstruction, params: &Value) -> Op
         DropPatchSurfaces::ID => run_refusal::<DropPatchSurfaces>(edited, params),
         DropColourModel::ID => run_refusal::<DropColourModel>(edited, params),
         FillSurfaceGaps::ID => run_refusal::<FillSurfaceGaps>(edited, params),
+        BuildPatchCover::ID => run_refusal::<BuildPatchCover>(edited, params),
         CalibrateColourModel::ID => run_refusal::<CalibrateColourModel>(edited, params),
         CalibrateUncalibratedImages::ID => {
             run_refusal::<CalibrateUncalibratedImages>(edited, params)
@@ -485,6 +487,14 @@ fn the_check_refuses_each_input_the_run_refuses() {
             }),
         ),
         (
+            "build_patch_cover",
+            OpError::PatchCover(PatchCoverError::ImageOutOfRange {
+                point,
+                image: 99,
+                image_count,
+            }),
+        ),
+        (
             "calibrate_colour_model",
             OpError::ColourCalibration(ColourCalibrationError::ImageOutOfRange {
                 point,
@@ -605,6 +615,7 @@ fn a_context_that_holds_only_the_cache_serves_every_op() {
             RefineAllNormals::ID
             | DropPatchSurfaces::ID
             | FillSurfaceGaps::ID
+            | BuildPatchCover::ID
             | CalibrateColourModel::ID
             | CalibrateUncalibratedImages::ID => &["decode images"],
             ExpandAllTrackViews::ID => &["find the SIFT index", "decode images"],
@@ -1076,6 +1087,8 @@ fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
         PruneCoveredObservations::ID => Some(json!({ "ratio": 1e9 })),
         // One finite point has a measured surface, and a pair takes two.
         FillSurfaceGaps::ID => Some(json!({})),
+        // The photographs are blank, so no surface is measured in them.
+        BuildPatchCover::ID => Some(json!({})),
         // The photographs are blank, so nothing determines a record, and the solve
         // file holds the identity model that gives.
         CalibrateColourModel::ID => Some(json!({})),

@@ -396,7 +396,8 @@ fixed-height for virtualization.
   `Bundle Adjust...`, `Retriangulate All Points ▸` (All Observations /
   Consensus), `Refit All Points`, `Refine All Normals ▸` (Grown Plane / Masked
   Plane / With Settings...), `Fill Surface Gaps...`, `Expand All Track Views...`,
-  `Prune Covered Observations...`, `Add Images...`, `Sort Images by Name`,
+  `Prune Covered Observations...`, `Build Patch Cover...`, `Add Images...`,
+  `Sort Images by Name`,
   `Switch SIFT Extraction to sfmtool` (only on a node that records another feature tool),
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch Surfaces`,
   `Calibrate Colour Model...`, `Calibrate Images Not Calibrated...`, `Drop Colour Model`,
@@ -410,7 +411,8 @@ fixed-height for virtualization.
   `Scale to Median Measurement...`, `Bundle Adjust...`,
   `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`,
   `Fill Surface Gaps...`, `Expand All Track Views...`,
-  `Prune Covered Observations...`, `Add Images...`, `Sort Images by Name`,
+  `Prune Covered Observations...`, `Build Patch Cover...`, `Add Images...`,
+  `Sort Images by Name`,
   `Convert to Embedded Patches`,
   `Convert to Patch Surfaces`, `Drop Patch Surfaces`, `Calibrate Colour Model...`,
   `Calibrate Images Not Calibrated...`, `Drop
@@ -571,6 +573,16 @@ fixed-height for virtualization.
   entry and a call that asks anyway give one answer. A prune that finds nothing
   covered makes a version that holds the same reconstruction, with its pending
   edits merged where it has any, labelled with what the run found.
+- **`Build Patch Cover...`** replaces every point of the node with the patches of a patch
+  cover, a few patches, each as large as the photographs agree on one surface, that
+  together cover what they can of the photographs, as the node's next version and on a
+  worker thread ([background-tasks.md](background-tasks.md),
+  [edits/build-patch-cover.md](edits/build-patch-cover.md)), at the settings of the
+  dialog it opens. The cameras and images stay as they are, and Undo brings the points
+  back. It is the entry `show_op_entry` draws for the op Build Patch Cover
+  ([../ops.md](../ops.md)), and sits directly under `Prune Covered Observations...`, the
+  last of the entries that read the points, since it replaces every one. It is greyed for
+  the refit's reasons in the refit's order, in the op's sentences.
 - **`Add Images...`** adds photographs of the node's workspace to it as images
   without poses, as the node's next version and on a worker thread
   ([edits/add-images.md](edits/add-images.md)). It acts on the node the menu
@@ -2006,7 +2018,7 @@ bundle from `retain_nodes` on the next frame.
   § "Testing").
 - **The reconstruction row's `Add Images...`**, in
   [add_images/tests.rs](../../crates/sfm-explorer/src/add_images/tests.rs):
-  drawn directly **under** `Prune Covered Observations...`, reporting the node the
+  drawn directly **under** `Build Patch Cover...`, reporting the node the
   menu was opened on while another node is selected, and drawn and dead on a
   node with no workspace directory ([edits/add-images.md](edits/add-images.md)
   § "Testing").
@@ -2049,6 +2061,10 @@ bundle from `retain_nodes` on the next frame.
   is selected, and opening its dialog on that node with nothing started;
   drawn and dead, with the gate's sentence, on a `sift_files` node, on a node
   with no patch frames and on a busy one.
+- **The reconstruction row's `Build Patch Cover...`**, through the same whole frames:
+  drawn directly **under** `Prune Covered Observations...`, live on a node with patch
+  frames, reporting the node the menu was opened on while another node is selected, and
+  drawn and dead on a `sift_files` node, with a reason that names the conversion.
 - **The reconstruction row's `Convert to Patch Surfaces` and `Drop Patch
   Surfaces`**, through the same whole frames: drawn directly **under**
   `Convert to Embedded Patches`, in that order; on a node with patch frames and
@@ -2155,7 +2171,7 @@ bundle from `retain_nodes` on the next frame.
   is the demo scene, an `embedded_patches` file with patch frames and
   photographs, so `Refit All Points`, `Refine All Normals`, `Expand All Track
   Views...`, `Prune Covered
-  Observations...` and `Add
+  Observations...`, `Build Patch Cover...` and `Add
   Images...` are enabled, `Sort Images by
   Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps...` is greyed since the demo holds no

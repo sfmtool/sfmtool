@@ -1899,6 +1899,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Fill Surface Gaps...", false),
             ("Expand All Track Views...", true),
             ("Prune Covered Observations...", true),
+            ("Build Patch Cover...", true),
             ("Add Images...", true),
             ("Sort Images by Name", false),
             ("Convert to Embedded Patches", false),

@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and forty-five tools. Thirty-four read -- thirty-three that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- one hundred and one
+One hundred and forty-six tools. Thirty-four read -- thirty-three that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- one hundred and two
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -257,8 +257,9 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model`, `fill_surface_gaps`, `calibrate_colour_model` or `calibrate_uncalibrated_images` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`, `drop_colour_model`, `fill_surface_gaps`, `build_patch_cover`, `calibrate_colour_model` or `calibrate_uncalibrated_images` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
+| `build_patch_cover` | write | Replace every point with a patch cover, a few patches, each as large as the photographs agree on one surface, that together cover what they can of the photographs, with the settings of the op Build Patch Cover, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
 | `resect_camera_image` | write | Re-estimate one image's pose as the node's next version, on a worker thread, building the cluster patches it reads where the workspace has none |
@@ -369,8 +370,8 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the thirty-two reads that answer with JSON and `screenshot` carry
-`readOnlyHint: true`, the one hundred and one writes `destructiveHint: false` (none of them
+Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
+`readOnlyHint: true`, the one hundred and two writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
@@ -5056,14 +5057,14 @@ human's. Neither is special-cased anywhere.
 **`changed` is whether the call moved the history**, except for a run of
 `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`,
 `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces`,
-`drop_colour_model`, `fill_surface_gaps`, `calibrate_colour_model` or
+`drop_colour_model`, `fill_surface_gaps`, `build_patch_cover`, `calibrate_colour_model` or
 `calibrate_uncalibrated_images`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those ten tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those eleven tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -5105,7 +5106,8 @@ each in its place; it, the resection, the adjustment and every cursor move
 renumber points. An agent holding an index it
 read before such a call is holding a statement about something else, and should
 re-read rather than reuse. A qualified `pt3d_<hash>_<index>` id survives, which
-is what it is for.
+is what it is for. `build_patch_cover` replaces every point, so neither an index nor an
+id read before it names a point of the version it makes.
 
 **Point edits close up at the next whole new base.** A point edit
 (`delete_point`, `delete_points`, `retriangulate_point`, `commit_bench_track`)
@@ -5770,6 +5772,7 @@ got.
 table that say so: this one, `open_reconstruction`,
 `resect_camera_image`,
 `add_camera_image_to_tracks`, `add_camera_images`, `prune_covered_observations`,
+`build_patch_cover`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
 `fill_surface_gaps`, `expand_all_track_views`,
 `convert_to_embedded_patches`, `convert_to_patch_surfaces`,
@@ -7001,6 +7004,28 @@ points carry no patch frame has no footprint to read, one whose observations
 carry no pixel has nowhere for a footprint to sit, and one no image of which
 carries a pose projects nothing.
 
+### `build_patch_cover`
+
+The points are replaced by the patches of a patch cover
+([edits/build-patch-cover.md](edits/build-patch-cover.md)). It is the tool of the op
+Build Patch Cover, and what
+[`prune_covered_observations`](#prune_covered_observations) says of its schema, its
+parse, its command and its reply holds.
+
+```jsonc
+// build_patch_cover { "reconstruction_label": "seoul_bull" }
+// build_patch_cover { "reconstruction_label": "seoul_bull", "stop_share": 0 }
+```
+
+The arguments beside `reconstruction_label` are the nine settings of
+[../core/bench/patch-cover.md](../core/bench/patch-cover.md) § "Parameters". No point
+index read before the call names a point after it, and `undo` brings the points back. The
+reply's `values` have the counts of the run, the share of the photographs the patches
+cover, the starts by how they ended and, of the list of the starts, its length. A run
+that keeps no patch answers `changed: false`, with a version that has the points there
+were. A `sift_files` reconstruction is refused in the words of the greyed `Build Patch
+Cover...` entry, which say to convert it to embedded patches first.
+
 ### `get_op_values`
 
 What the run of an op that made one version of a reconstruction reported, with
@@ -7055,9 +7080,10 @@ op. The run's values are kept with the version it made
   values per image are not among the records of a point.
 - **An element that the run's version does not have** has `index` and `records` null
   and the reason in `refused`; the other elements of the call are answered.
-- **A long list that belongs to no point**, `sites` of `fill_surface_gaps`, is given
-  as its count, as it is in the run's own reply. `get_fill_surface_gaps_report` reads
-  its entries.
+- **A long list that belongs to no point**, `sites` of `fill_surface_gaps` or `starts`
+  of `build_patch_cover`, is given as its count, as it is in the run's own reply.
+  `get_fill_surface_gaps_report` reads the entries of the first, and no tool those of
+  the second.
 - **A version the history released** to keep within its memory budget
   ([document-model.md](document-model.md) § "The history budget") has lost its
   records. Its `values` are still given, and a call that names an element is refused.
@@ -8633,8 +8659,8 @@ shaped to avoid.
 `crates/sfm-explorer/src/mcp/tests.rs` supplies shared headless fixtures; its
 `tests/` children group the checks by read, display, view, write, log,
 layout, catalog, server, edit, bench, render, widget listing, the names
-controls are listed under, input, `find_points`, the Track Table query and
-`fill_surface_gaps` with its report
+controls are listed under, input, `find_points`, the Track Table query,
+`build_patch_cover` and `fill_surface_gaps` with its report
 concerns. The catalog child
 keeps the exact name/classification and schema/parser fixtures together. These
 tests need no GPU or window — which is
@@ -9164,7 +9190,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and forty-five tools**, thirty-four of them reads, six of the
+- **The catalog is one hundred and forty-six tools**, thirty-four of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

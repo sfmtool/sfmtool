@@ -221,6 +221,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "drop_patch_surfaces",
             "drop_colour_model",
             "fill_surface_gaps",
+            "build_patch_cover",
             "calibrate_colour_model",
             "calibrate_uncalibrated_images",
         ]

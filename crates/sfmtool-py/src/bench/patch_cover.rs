@@ -151,13 +151,13 @@ fn report_dict<'py>(py: Python<'py>, report: &PatchCoverReport) -> PyResult<Boun
     d.set_item("points_at_infinity", report.points_at_infinity)?;
     d.set_item("unusable_points", report.unusable_points)?;
     d.set_item("candidates", report.candidates)?;
-    d.set_item("patches", report.kept().count())?;
-    d.set_item("measured_starts", report.measured())?;
+    d.set_item("patches", report.patches)?;
+    d.set_item("measured_starts", report.measured_starts)?;
     d.set_item("cover_share", report.cover_share)?;
     d.set_item("stop", report.stop.name())?;
     let outcomes = PyDict::new(py);
-    for name in StartOutcome::NAMES {
-        outcomes.set_item(name, report.count(name))?;
+    for (name, count) in report.outcomes.named() {
+        outcomes.set_item(name, count)?;
     }
     d.set_item("outcomes", outcomes)?;
     let starts = PyList::empty(py);

@@ -70,6 +70,6 @@ type-erased `DynOp` a surface calls; the registry of ops and of op
 families; and the ops built so far, the two bench normal steps, Refine
 All Normals, which chooses one of them, Expand All Track Views, Prune
 Covered Observations, Resect Image, Convert to Patch Surfaces, Drop Patch
-Surfaces, Drop Colour Model, Fill Surface Gaps, Calibrate Colour Model and
-Calibrate Images Not Calibrated. It is a built
+Surfaces, Drop Colour Model, Fill Surface Gaps, Build Patch Cover, Calibrate
+Colour Model and Calibrate Images Not Calibrated. It is a built
 part of [drafts/operations.md](drafts/operations.md).
