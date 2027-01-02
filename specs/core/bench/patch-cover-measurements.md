@@ -90,7 +90,7 @@ One start at a time, the same solve stopped at 40.5% after 274 starts.
 
 The spread of the cover is the stop rule's and not the batches'. The curves of
 cover against starts lie within two points of one another up to where each
-run stops, and a run stops when 40 starts together add under 0.5%, which the
+run stops, and a run stops when 40 measured starts together add under 0.5%, which the
 later part of every run comes near several times. A caller who wants the last
 few percent sets `stop_share` to 0.
 

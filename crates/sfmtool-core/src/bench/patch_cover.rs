@@ -89,11 +89,12 @@ pub struct PatchCoverOptions {
     /// triangulate. Without it, a patch stays at the distance its start's
     /// photographs gave.
     pub recentre: bool,
-    /// The run stops when [`Self::stop_starts`] starts in a row together
-    /// cover less than this share of the photographs, 0 to 1. At 0 it goes on
-    /// until no start is left.
+    /// The run stops when [`Self::stop_starts`] measured starts in a row
+    /// together cover less than this share of the photographs, 0 to 1. A start
+    /// that is not measured ([`StartOutcome::Covered`]) does not count. At 0
+    /// the run goes on until no start is left.
     pub stop_share: f64,
-    /// The starts [`Self::stop_share`] is read over. At least 1.
+    /// The measured starts [`Self::stop_share`] is read over. At least 1.
     pub stop_starts: usize,
 }
 
@@ -278,7 +279,7 @@ pub enum PatchCoverStop {
     /// Every point was started from, or is covered or near a start that gave
     /// nothing.
     NoStartLeft,
-    /// The last [`PatchCoverOptions::stop_starts`] starts added less than
+    /// The last [`PatchCoverOptions::stop_starts`] measured starts added less than
     /// [`PatchCoverOptions::stop_share`].
     LittleAdded,
 }

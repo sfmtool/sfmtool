@@ -44,9 +44,9 @@ use crate::PySfmrReconstruction;
 /// patch must keep, ``min_observations`` (3) the observations it needs, and
 /// ``min_new_share`` (0.3) the share of what it covers that must be new.
 /// ``recentre`` (``True``) moves each patch at the end to where its own
-/// keypoints triangulate. The run stops when ``stop_starts`` (40) starts in a
-/// row together cover less than ``stop_share`` (0.005) of the photographs, or
-/// when no start is left.
+/// keypoints triangulate. The run stops when ``stop_starts`` (40) measured
+/// starts in a row together cover less than ``stop_share`` (0.005) of the
+/// photographs, or when no start is left.
 ///
 /// ``images`` is one decoded image per image of `recon`, or a prebuilt
 /// :class:`ImagePyramidSet`, as :func:`fit` takes them. ``progress``, a

@@ -167,8 +167,15 @@ is not measured (`Covered`). A start that is measured and gives no patch settles
 the points near it too: those within half the half-extent of its largest size
 that passed, or of its own patch where none did.
 
-The run ends when no start is left, or when `stop_starts` starts in a row
-together cover less than `stop_share` of the photographs.
+The run ends when no start is left, or when `stop_starts` measured starts in a
+row together cover less than `stop_share` of the photographs. Near the end of a
+run the sum over 40 starts is often close to that share, so a small change of
+the input or of the order of the starts can move the end by many starts: on one
+solve the cover was between 40.5% and 45.1% when only the number of starts
+measured at the same time changed
+([`patch-cover-measurements.md`](patch-cover-measurements.md) § "The batch
+size"). The same input and options always end at the same start. With
+`stop_share` at 0 the run ends only when no start is left.
 
 ### How a patch grows
 
