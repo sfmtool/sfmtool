@@ -49,8 +49,8 @@ impl Op for BuildPatchCover {
             doc: "Replace every point with a patch cover: a few patches, each as large as the \
                   photographs agree on one surface, that together cover what they can of the \
                   photographs. The patches start from the finite points, and the cameras and \
-                  images stay as they are. Undo brings the points back. A run that keeps no \
-                  patch leaves the reconstruction unchanged.",
+                  images stay as they are. A run that keeps no patch leaves the \
+                  reconstruction unchanged.",
             good_for: "",
             // The read of the photographs polls the flag between them, and
             // `build_patch_cover` in front of each stage and of each batch of

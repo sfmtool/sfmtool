@@ -864,6 +864,8 @@ says, with or without a `Progress`:
   whose workers cannot run the handlers, or that report nothing for long
   stretches: `sfmtool.bench.fill_surface_gaps`
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
+  `sfmtool.bench.build_patch_cover`
+  ([patch-cover.md](core/bench/patch-cover.md)),
   `sfmtool.ops.run` and the function of each op
   ([ops.md](ops.md#the-surfaces)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are

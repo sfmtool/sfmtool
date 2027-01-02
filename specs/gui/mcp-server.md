@@ -7022,8 +7022,9 @@ The arguments beside `reconstruction_label` are the nine settings of
 index read before the call names a point after it, and `undo` brings the points back. The
 reply's `values` have the counts of the run, the share of the photographs the patches
 cover, the starts by how they ended and, of the list of the starts, its length. A run
-that keeps no patch answers `changed: false`, with a version that has the points there
-were. A `sift_files` reconstruction is refused in the words of the greyed `Build Patch
+that keeps no patch makes a version that has the points there were and answers
+`changed: false`, or, where edits were pending, one with them merged and `changed: true`.
+A `sift_files` reconstruction is refused in the words of the greyed `Build Patch
 Cover...` entry, which say to convert it to embedded patches first.
 
 ### `get_op_values`
