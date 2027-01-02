@@ -61,15 +61,15 @@ fn scene() -> &'static Scene {
 
 /// A patch set by hand.
 #[derive(Clone)]
-struct Tile {
+pub(super) struct Tile {
     /// Its centre, or its unit direction where `w` is 0.
-    centre: Point3<f64>,
-    normal: Vector3<f64>,
-    half: f64,
-    w: f64,
+    pub(super) centre: Point3<f64>,
+    pub(super) normal: Vector3<f64>,
+    pub(super) half: f64,
+    pub(super) w: f64,
     /// The images that observe it.
-    images: Vec<u32>,
-    measured: bool,
+    pub(super) images: Vec<u32>,
+    pub(super) measured: bool,
 }
 
 /// A measured patch on the plane, `x` along world x from [`WORLD`], seen by
@@ -88,7 +88,7 @@ fn tile(x: f64) -> Tile {
 /// An `embedded_patches` value over `scene` holding `tiles`, each observed
 /// at its exact projection, with a patch surface at [`R`]: flat and measured
 /// for a measured tile, unmeasured otherwise.
-fn value_of(scene: &Scene, tiles: &[Tile]) -> SfmrReconstruction {
+pub(super) fn value_of(scene: &Scene, tiles: &[Tile]) -> SfmrReconstruction {
     let patch_of = |tile: &Tile| {
         if tile.w == 0.0 {
             OrientedPatch::from_infinity_direction(

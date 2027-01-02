@@ -220,6 +220,9 @@ photograph_failure! {
     sfmtool_core::bench::NearbyTracksError {
         cancelled: [Cancelled], photograph: [Photograph], wraps: [Layers],
     },
+    sfmtool_core::bench::PatchCoverError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
     sfmtool_core::bench::PatchReadError {
         cancelled: [], photograph: [Photograph], wraps: [],
     },

@@ -127,7 +127,7 @@ pub fn blurred_grey(image: &ImageU8) -> GreyImage {
 
 /// `image`'s pixels in grey on the 0 to 255 scale, row-major, as
 /// [`blurred_grey`] makes them before the blur.
-fn grey_values(image: &ImageU8) -> Vec<f32> {
+pub(in crate::bench) fn grey_values(image: &ImageU8) -> Vec<f32> {
     let c = image.channels() as usize;
     let data = image.data();
     if c >= 3 {
@@ -250,7 +250,7 @@ fn bilinear_cell(full: [u32; 2], x: f64, y: f64) -> Option<([u32; 2], [f32; 2])>
 
 /// The bilinear sample of the row-major `data` of `stride` columns whose
 /// first pixel is `at`, at offsets `f` from it.
-fn bilinear(data: &[f32], stride: usize, at: usize, f: [f32; 2]) -> f32 {
+pub(in crate::bench) fn bilinear(data: &[f32], stride: usize, at: usize, f: [f32; 2]) -> f32 {
     let (p00, p01) = (data[at], data[at + 1]);
     let (p10, p11) = (data[at + stride], data[at + stride + 1]);
     let top = p00 + f[0] * (p01 - p00);

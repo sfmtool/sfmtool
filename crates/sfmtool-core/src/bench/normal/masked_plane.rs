@@ -99,6 +99,7 @@ pub use report::{
     MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 
+pub(in crate::bench) use cells::components;
 use cells::{read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells, ViewCells};
 use colour::colour_crop;
 pub(crate) use colour::FlaggedViewPolicy;
@@ -825,7 +826,9 @@ fn masked_pass(
         .collect();
     let directions = view_directions(point, &in_views);
     let mean_view = mean_view_direction(&directions, start);
-    let chosen = choose_views(&directions, mean_view, MAX_VIEWS);
+    let chosen = reference_view(&directions, mean_view).map_or_else(Vec::new, |first| {
+        choose_views(&directions, first, MAX_VIEWS)
+    });
     let views: Vec<ProjectedImage<'_>> = chosen
         .iter()
         .map(|&k| images[attempted[k].1 as usize])
@@ -1309,21 +1312,25 @@ pub(in crate::bench) fn reference_among(
 }
 
 /// Up to `count` of the views whose unit directions from the point are
-/// `directions` (`None` for a view with none): the masked fit's reference
-/// ([`reference_view`]) first, then each the one farthest in angle from
-/// those chosen, ties to the earlier view.
-fn choose_views(
+/// `directions` (`None` for a view with none): `first`, and then each the one
+/// farthest in angle from those chosen, ties to the earlier view. None where
+/// `first` has no direction.
+///
+/// The masked fit's first is its reference ([`reference_view`]). A patch
+/// cover chooses the views it hands the step by the same rule, from the
+/// photograph its matches are made against.
+pub(in crate::bench) fn choose_views(
     directions: &[Option<Vector3<f64>>],
-    mean_view: Vector3<f64>,
+    first: usize,
     count: usize,
 ) -> Vec<usize> {
+    if directions[first].is_none() {
+        return Vec::new();
+    }
     let candidates: Vec<usize> = (0..directions.len())
         .filter(|&k| directions[k].is_some())
         .collect();
     let dir = |k: usize| directions[k].expect("a candidate has a direction");
-    let Some(first) = reference_view(directions, mean_view) else {
-        return Vec::new();
-    };
     let mut chosen = vec![first];
     while chosen.len() < count.min(candidates.len()) {
         let next = candidates
