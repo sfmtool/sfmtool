@@ -99,6 +99,7 @@ pub use report::{
     MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 
+pub(in crate::bench) use cells::components;
 use cells::{read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells, ViewCells};
 use colour::colour_crop;
 pub(crate) use colour::FlaggedViewPolicy;

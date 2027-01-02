@@ -29,6 +29,7 @@ mod normal;
 mod normal_params;
 mod observation_readings;
 mod panorama;
+mod patch_cover;
 mod reference_view;
 mod refine_normals;
 mod refit_points;

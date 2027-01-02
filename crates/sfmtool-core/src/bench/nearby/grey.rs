@@ -127,7 +127,7 @@ pub fn blurred_grey(image: &ImageU8) -> GreyImage {
 
 /// `image`'s pixels in grey on the 0 to 255 scale, row-major, as
 /// [`blurred_grey`] makes them before the blur.
-fn grey_values(image: &ImageU8) -> Vec<f32> {
+pub(in crate::bench) fn grey_values(image: &ImageU8) -> Vec<f32> {
     let c = image.channels() as usize;
     let data = image.data();
     if c >= 3 {

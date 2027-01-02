@@ -48,7 +48,7 @@ pub use grown_plane::{
 };
 #[cfg(test)]
 pub(in crate::bench) use grown_plane::{grown_plane_turning, Tuning as GrownPlaneTuning};
-pub(in crate::bench) use masked_plane::reference_among;
+pub(in crate::bench) use masked_plane::{components, reference_among};
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneCellPositions, MaskedPlaneColourTest,
     MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading,

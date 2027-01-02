@@ -25,6 +25,7 @@ _ERROR_TYPES = {
     "FarFieldError",
     "FillSurfaceGapsError",
     "NearbyTracksError",
+    "PatchCoverError",
     "PatchReadError",
     "RefineNormalsError",
     "RefitPointsError",

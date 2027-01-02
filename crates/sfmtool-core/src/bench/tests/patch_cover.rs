@@ -1,0 +1,447 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The patch cover, on a textured plane seen by six pinholes that look at it
+//! from 25 degrees off its normal, with a grid of small patches on it to
+//! start from: where the cover's patches lie, how large they are and what
+//! they record, their colours, where they stop, the move at the end, the
+//! thread count, the points that are no start, the refusals of a whole run,
+//! the stages and cancellation.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use sfmtool_sfmr_format::{PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
+
+use super::fill_surface_gaps::{value_of, Tile};
+use super::scene::{Scene, WORLD};
+use super::textured_scene::{camera, centres, grain, plane, DISTANCE};
+use super::*;
+use crate::bench::{
+    build_patch_cover, PatchCoverError, PatchCoverOptions, PatchCoverReport, PatchCoverStop,
+    SizeOutcome, StartOutcome,
+};
+use crate::camera::image::Gamma;
+use crate::camera::remap::{ImageU8, ImageU8Pyramid};
+use crate::camera::TiledPhotograph;
+use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::Event;
+
+/// The starts' half-extent: 5 px, far under the smallest cover patch.
+const HALF: f64 = 0.1;
+/// Texels a side of a cover patch.
+const R: usize = 24;
+
+/// The plane's normal, toward the cameras.
+fn normal() -> Vector3<f64> {
+    Vector3::new(0.0, 0.0, -1.0)
+}
+
+fn scene_of(surface: impl Fn([f64; 3], [f64; 3]) -> f64) -> Scene {
+    let azimuths = [0.0, 60.0, 120.0, 180.0, 240.0, 300.0];
+    let centres = centres(normal(), 25.0, &azimuths, DISTANCE);
+    Scene::looking_at(&centres, WORLD, camera(), surface)
+}
+
+/// The plane's scene, which every test only reads.
+fn scene() -> &'static Scene {
+    static SCENE: OnceLock<Scene> = OnceLock::new();
+    SCENE.get_or_init(|| scene_of(plane(normal(), 30.0, 2.0)))
+}
+
+/// A small patch on the plane, `(x, y)` from [`WORLD`], seen by every image.
+fn tile(x: f64, y: f64) -> Tile {
+    Tile {
+        centre: WORLD + Vector3::new(x, y, 0.0),
+        normal: normal(),
+        half: HALF,
+        w: 1.0,
+        images: vec![0, 1, 2, 3, 4, 5],
+        measured: false,
+    }
+}
+
+/// Patches 0.3 apart over the middle of the plane, `2 reach + 1` a side.
+fn grid(reach: i32) -> Vec<Tile> {
+    (-reach..=reach)
+        .flat_map(|i| (-reach..=reach).map(move |j| (i, j)))
+        .map(|(i, j)| tile(0.3 * f64::from(i), 0.3 * f64::from(j)))
+        .collect()
+}
+
+fn run_on(
+    recon: &SfmrReconstruction,
+    views: &[ProjectedImage<'_>],
+    options: &PatchCoverOptions,
+) -> Result<(SfmrReconstruction, PatchCoverReport), PatchCoverError> {
+    let pool = RegionPool::for_kernel_call();
+    build_patch_cover(recon, views, &pool, options, &Progress::none())
+}
+
+/// Point `p`'s patch.
+fn patch_of(recon: &SfmrReconstruction, p: usize) -> OrientedPatch {
+    let frame = recon.point_set.stored_patch_frame(p).expect("a patch");
+    let (u, v) = (
+        Vector3::from(frame.u.map(f64::from)),
+        Vector3::from(frame.v.map(f64::from)),
+    );
+    let centre = recon.point_set.points[p].position;
+    OrientedPatch::new(centre, u.normalize(), v.normalize(), [u.norm(), v.norm()])
+}
+
+/// The images and poses of `a` are those of `b`.
+fn assert_same_images(a: &SfmrReconstruction, b: &SfmrReconstruction) {
+    let of = |r: &SfmrReconstruction| -> Vec<_> {
+        let images = r.image_set.images.iter();
+        images
+            .map(|i| (i.name.clone(), i.quaternion_wxyz, i.translation_xyz))
+            .collect()
+    };
+    assert_eq!(of(a), of(b));
+    assert_eq!(a.image_set.cameras, b.image_set.cameras);
+}
+
+/// Each kept texel of point `p`, as `(s, t, height)`.
+fn kept_texels(recon: &SfmrReconstruction, p: usize) -> Vec<(f64, f64, f64)> {
+    let surface = recon.point_set.patch_surface.as_ref().expect("surfaces");
+    let at = |k: usize| (k as f64 + 0.5) / (R as f64 / 2.0) - 1.0;
+    surface
+        .height_codes_y_x
+        .index_axis(ndarray::Axis(0), p)
+        .iter()
+        .enumerate()
+        .filter(|(_, &code)| code != PATCH_HEIGHT_EXCLUDED)
+        .map(|(k, &code)| {
+            let height = sfmtool_sfmr_format::decode_patch_height(code).expect("a height");
+            (at(k % R), -at(k / R), f64::from(height))
+        })
+        .collect()
+}
+
+/// A few patches, each much larger than what it started from, lie on the
+/// plane, are observed where they project, and cover what the grid's 49 small
+/// ones are on.
+#[test]
+fn a_plane_is_covered_by_a_few_large_patches_on_it() {
+    let input = value_of(scene(), &grid(3));
+    let (out, report) =
+        run_on(&input, &scene().views(), &PatchCoverOptions::default()).expect("a cover");
+    assert_same_images(&out, &input);
+    assert!((1..=6).contains(&out.point_count()), "{report:?}");
+    assert_eq!(report.kept().count(), out.point_count());
+    assert_eq!(report.stop, PatchCoverStop::NoStartLeft);
+    assert!(report.cover_share > 0.5, "{}", report.cover_share);
+    let added: f64 = report.starts.iter().map(|s| s.new_cover_share).sum();
+    assert!((added - report.cover_share).abs() < 1e-9);
+
+    let set = &out.point_set;
+    set.validate_patch_surface().expect("valid surfaces");
+    let surface = set.patch_surface.as_ref().expect("surfaces");
+    let keypoints = set.keypoints_xy.as_ref().expect("keypoints");
+    for (p, start) in report.kept().enumerate() {
+        assert_eq!(start.outcome, StartOutcome::Kept { point: p as u32 });
+        let frame = patch_of(&out, p);
+        let half = frame.half_extent[0];
+        // 36 px at 1.5 px a texel, where a start has 10.
+        assert!(half >= 0.36, "patch {p}: half-extent {half}");
+        let last = start
+            .sizes
+            .iter()
+            .rfind(|s| s.outcome == SizeOutcome::Passed);
+        assert!((last.expect("a size").half_extent - half).abs() < 1e-6 * half);
+        assert_eq!(surface.status[p], PatchSurfaceStatus::Measured.code());
+
+        let texels = kept_texels(&out, p);
+        let share = texels.len() as f64 / (R * R) as f64;
+        assert!((share - start.kept_share.expect("kept")).abs() < 1e-9);
+        // The median kept texel is within a fifth of a pixel of parallax of
+        // the plane: a hundredth of the distance to the cameras.
+        let off: Vec<f64> = texels
+            .iter()
+            .map(|&(s, t, h)| {
+                let at = frame.center.coords
+                    + half * (frame.u_axis * s + frame.v_axis * t + frame.normal() * h);
+                (at - WORLD.coords).dot(&normal()).abs()
+            })
+            .collect();
+        assert!(crate::numeric::median(&off) < 0.01 * DISTANCE, "patch {p}");
+
+        let mut seen = 0;
+        for o in set.observation_offsets[p]..set.observation_offsets[p + 1] {
+            let image = set.tracks[o].image_index as usize;
+            let [x, y] = scene().project(image, frame.center);
+            let off = (f64::from(keypoints[[o, 0]]) - x).hypot(f64::from(keypoints[[o, 1]]) - y);
+            assert!(off < 1.0, "patch {p} in image {image}: {off} px");
+            seen += 1;
+        }
+        assert!(seen >= 3);
+    }
+}
+
+/// A grey scene's photographs tinted: each of red, green and blue a different
+/// share of the grey.
+fn tinted(scene: &Scene) -> Vec<TiledPhotograph> {
+    (0..scene.len())
+        .map(|i| {
+            let grey = scene.pyramid(i).level(0);
+            let data = grey
+                .data()
+                .iter()
+                .flat_map(|&v| [v, v / 2, v / 4])
+                .collect();
+            let image = ImageU8::new(grey.width(), grey.height(), 3, data).expect("an image");
+            let pyramid = ImageU8Pyramid::build(&image, 4, Gamma::SRGB).expect("a pyramid");
+            TiledPhotograph::cut(&pyramid, 64)
+        })
+        .collect()
+}
+
+/// The bitmaps and the points' colours hold red, green and blue in that
+/// order.
+#[test]
+fn the_bitmaps_and_colours_are_in_rgb_order() {
+    let photographs = tinted(scene());
+    let mut views = scene().views();
+    for (view, source) in views.iter_mut().zip(&photographs) {
+        view.source = source;
+    }
+    let (out, _) = run_on(
+        &value_of(scene(), &grid(1)),
+        &views,
+        &PatchCoverOptions::default(),
+    )
+    .expect("a cover");
+    assert!(out.point_count() > 0);
+    let tint = |[r, g, b]: [f64; 3]| (g / r - 0.5).abs() < 0.03 && (b / r - 0.25).abs() < 0.03;
+    for point in &out.point_set.points {
+        assert!(tint(point.color.map(f64::from)), "{:?}", point.color);
+    }
+    let bitmaps = out
+        .point_set
+        .patch_bitmaps_y_x_rgba
+        .as_ref()
+        .expect("bitmaps");
+    assert_eq!(bitmaps.shape(), [out.point_count(), R, R, 4]);
+    let mean = |c: usize| {
+        let channel = bitmaps.index_axis(ndarray::Axis(3), c);
+        channel.iter().map(|&v| f64::from(v)).sum::<f64>()
+    };
+    assert!(tint([mean(0), mean(1), mean(2)]));
+}
+
+/// A square stops growing at a part that half of the photographs show
+/// something else at, each its own, though the others agree on a surface
+/// there; on the plane alone the same start grows further.
+#[test]
+fn a_patch_stops_growing_where_the_photographs_disagree() {
+    let on_plane = plane(normal(), 30.0, 2.0);
+    let scene = scene_of(|c, d| {
+        let x = c[0] + (WORLD.z - c[2]) / d[2] * d[0];
+        if x < 0.3 || c[1] > 0.0 {
+            on_plane(c, d)
+        } else {
+            128.0 + grain(c, d, 40.0)
+        }
+    });
+    let options = PatchCoverOptions::default();
+    let sizes = |scene: &Scene| {
+        let recon = value_of(scene, &[tile(0.0, 0.0)]);
+        let (out, report) = run_on(&recon, &scene.views(), &options).expect("a cover");
+        assert_eq!(out.point_count(), 1);
+        let sizes: Vec<SizeOutcome> = report.starts[0].sizes.iter().map(|s| s.outcome).collect();
+        (patch_of(&out, 0).half_extent[0], sizes)
+    };
+    // The start is enlarged to 0.4, and then doubled.
+    let (half, outcomes) = sizes(&scene);
+    assert_eq!(
+        outcomes[..2],
+        [SizeOutcome::Passed, SizeOutcome::PhotographsDisagree]
+    );
+    assert!(half < 0.6, "{half}");
+    let (half, outcomes) = sizes(self::scene());
+    assert_eq!(outcomes[..2], [SizeOutcome::Passed; 2]);
+    assert!(half > 0.79, "{half}");
+}
+
+/// The move at the end puts a patch where its keypoints triangulate: they are
+/// nearer to where it projects than without it, and its texels nearer to the
+/// plane. The start lies behind the plane, where the first triangulation has
+/// only the start's own size to place it with.
+#[test]
+fn the_move_at_the_end_puts_a_patch_where_its_keypoints_meet() {
+    let recon = value_of(scene(), &[tile(0.0, 0.0), tile(0.3, 0.1)]);
+    let with = |recentre| {
+        let options = PatchCoverOptions {
+            recentre,
+            ..PatchCoverOptions::default()
+        };
+        run_on(&recon, &scene().views(), &options)
+            .expect("a cover")
+            .0
+    };
+    let (moved, kept) = (with(true), with(false));
+    assert_eq!(moved.point_count(), kept.point_count());
+    assert!(moved.point_count() > 0);
+    for (a, b) in moved.point_set.points.iter().zip(&kept.point_set.points) {
+        assert_ne!(a.position, b.position);
+        assert!(a.rms_reprojection_error < b.rms_reprojection_error);
+    }
+}
+
+/// One thread and several give the same value and the same report.
+#[test]
+fn the_cover_is_the_same_for_any_thread_count() {
+    let recon = value_of(scene(), &grid(2));
+    let run = || run_on(&recon, &scene().views(), &PatchCoverOptions::default());
+    let (many, many_report) = run().expect("a cover");
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .expect("a pool");
+    let (one, one_report) = pool.install(run).expect("a cover");
+    assert_eq!(
+        one.content_xxh128().expect("hashes").content_xxh128,
+        many.content_xxh128().expect("hashes").content_xxh128
+    );
+    assert_eq!(one_report, many_report);
+}
+
+/// A point at infinity and one that a single image observes start nothing and
+/// are counted; with no other point the cover is an empty reconstruction that
+/// keeps the format's rules.
+#[test]
+fn a_reconstruction_with_no_usable_point_gives_an_empty_cover() {
+    let far = Tile {
+        centre: Point3::new(0.0, 0.0, 1.0),
+        w: 0.0,
+        ..tile(0.0, 0.0)
+    };
+    let once = Tile {
+        images: vec![1],
+        ..tile(0.0, 0.0)
+    };
+    let recon = value_of(scene(), &[once.clone(), far.clone()]);
+    let options = PatchCoverOptions::default();
+    let (out, report) = run_on(&recon, &scene().views(), &options).expect("a cover");
+    assert_eq!((report.points_at_infinity, report.unusable_points), (1, 1));
+    assert_eq!((report.candidates, report.starts.len()), (0, 0));
+    assert_eq!(report.cover_share, 0.0);
+    assert_eq!(out.point_count(), 0);
+    assert_same_images(&out, &recon);
+    assert!(out.point_set.tracks.is_empty());
+
+    // Beside a point that is a start they stay out of the result.
+    let recon = value_of(scene(), &[far, tile(0.0, 0.0), once]);
+    let (out, report) = run_on(&recon, &scene().views(), &options).expect("a cover");
+    assert_eq!((report.points_at_infinity, report.unusable_points), (1, 1));
+    assert_eq!(out.point_count(), 1);
+    assert_eq!(out.point_set.points[0].w, 1.0);
+    assert_eq!(report.starts[0].source_point, 1);
+
+    // A value whose points were all removed.
+    let none = recon.filter_points_by_mask(&[false; 3]);
+    let (out, _) = run_on(&none, &scene().views(), &options).expect("a cover");
+    assert_eq!(out.point_count(), 0);
+}
+
+/// Each precondition of a whole run that does not hold is refused by name.
+#[test]
+fn a_run_that_cannot_start_says_why() {
+    let recon = value_of(scene(), &[tile(0.0, 0.0)]);
+    let views = scene().views();
+    let refused =
+        |recon: &SfmrReconstruction, views: &[ProjectedImage<'_>], options: &PatchCoverOptions| {
+            run_on(recon, views, options).err().expect("refused")
+        };
+    let defaults = PatchCoverOptions::default();
+
+    let mut flat = recon.clone();
+    flat.point_set.patch_surface = None;
+    flat.point_set.patch_u_halfvec_xyz = None;
+    flat.point_set.patch_v_halfvec_xyz = None;
+    assert_eq!(
+        refused(&flat, &views, &defaults),
+        PatchCoverError::NoPatchFrames
+    );
+    assert_eq!(
+        refused(&recon, &views[..4], &defaults),
+        PatchCoverError::ViewsMissing {
+            got: 4,
+            expected: 6
+        }
+    );
+    let sift = SfmrReconstruction::demo(3);
+    assert_eq!(
+        refused(&sift, &views, &defaults),
+        PatchCoverError::NoKeypoints
+    );
+    let mut beyond = recon.clone();
+    beyond.point_set.tracks[2].image_index = 9;
+    assert!(matches!(
+        refused(&beyond, &views, &defaults),
+        PatchCoverError::ImageOutOfRange { image: 9, .. }
+    ));
+
+    let d = || PatchCoverOptions::default();
+    #[rustfmt::skip]
+    let bad = [
+        ("min_texel_px", PatchCoverOptions { min_texel_px: 0.0, ..d() }),
+        ("min_texel_px", PatchCoverOptions { min_texel_px: f64::INFINITY, ..d() }),
+        ("max_measuring_views", PatchCoverOptions { max_measuring_views: 1, ..d() }),
+        ("min_zncc", PatchCoverOptions { min_zncc: 1.0, ..d() }),
+        ("min_kept_share", PatchCoverOptions { min_kept_share: -0.1, ..d() }),
+        ("min_observations", PatchCoverOptions { min_observations: 1, ..d() }),
+        ("min_new_share", PatchCoverOptions { min_new_share: f64::NAN, ..d() }),
+        ("stop_share", PatchCoverOptions { stop_share: 1.5, ..d() }),
+        ("stop_starts", PatchCoverOptions { stop_starts: 0, ..d() }),
+    ];
+    for (field, options) in bad {
+        let error = refused(&recon, &views, &options);
+        assert!(error.to_string().starts_with(field), "{field}: {error}");
+    }
+}
+
+/// The run names its stages, counts the candidates it decides, and writes
+/// nothing once it is cancelled, before it starts or while it measures.
+#[test]
+fn the_run_reports_its_stages_and_stops_when_cancelled() {
+    let recon = value_of(scene(), &[tile(0.0, 0.0), tile(0.3, 0.0)]);
+    let views = scene().views();
+    let (pool, options) = (RegionPool::for_kernel_call(), PatchCoverOptions::default());
+    let seen = Mutex::new((Vec::new(), 0));
+    let stop = AtomicBool::new(false);
+    let stop_when_measuring = AtomicBool::new(false);
+    let sink = |event: Event<'_>| {
+        let mut seen = seen.lock().expect("no panic");
+        match event {
+            Event::Enter { phase, .. } => seen.0.push(phase.to_string()),
+            // The render counts its patches too.
+            Event::Count {
+                done,
+                unit: "points",
+                ..
+            } => {
+                seen.1 = done;
+                if stop_when_measuring.load(Ordering::Relaxed) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            }
+            _ => {}
+        }
+    };
+    build_patch_cover(&recon, &views, &pool, &options, &Progress::to(&sink)).expect("a cover");
+    let (stages, decided) = std::mem::take(&mut *seen.lock().expect("no panic"));
+    assert_eq!(stages, ["read starts", "measure patches", "render patches"]);
+    assert_eq!(decided, 2);
+
+    for measuring in [true, false] {
+        stop_when_measuring.store(measuring, Ordering::Relaxed);
+        stop.store(!measuring, Ordering::Relaxed);
+        let progress = Progress::to(&sink);
+        let progress = progress.cancelled_by(&stop);
+        let error = build_patch_cover(&recon, &views, &pool, &options, &progress)
+            .err()
+            .expect("cancelled");
+        assert_eq!(error, PatchCoverError::Cancelled);
+    }
+}

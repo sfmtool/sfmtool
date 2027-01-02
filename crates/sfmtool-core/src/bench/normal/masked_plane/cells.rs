@@ -882,7 +882,7 @@ pub(super) fn summarise(
 
 /// The 4-connected components of the cells `passable` says, as one label per
 /// cell (`0` for a cell not passable, components from 1).
-pub(super) fn components(passable: &[bool], per_side: usize) -> Vec<usize> {
+pub(in crate::bench) fn components(passable: &[bool], per_side: usize) -> Vec<usize> {
     let mut label = vec![0usize; passable.len()];
     let mut next = 0;
     let mut stack = Vec::new();

@@ -65,6 +65,11 @@
 //! the pairs of neighbouring measured patches that look like one surface and
 //! overlap little, measures a new patch between each pair from the
 //! photographs, and appends the ones it accepts.
+//!
+//! One function builds a reconstruction of new points alone:
+//! [`build_patch_cover`](patch_cover::build_patch_cover()), which grows a few
+//! patches from the points of another, each as large as the photographs agree
+//! on one surface, until they cover what they can of the photographs.
 
 pub mod annotation;
 pub mod classify;
@@ -79,6 +84,7 @@ pub mod geometry_search;
 pub mod measurement;
 pub mod nearby;
 pub mod normal;
+pub mod patch_cover;
 pub mod patch_file;
 pub mod patch_surface;
 mod read_failure;
@@ -170,6 +176,10 @@ pub use normal::{
     MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
     MaskedPlaneWarmStart, NormalError, NormalEstimate, NormalReport, TrackNormal, WorkingCause,
     WorkingMemory, WorkingSizes, MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
+};
+pub use patch_cover::{
+    build_patch_cover, CoverStart, PatchCoverError, PatchCoverOptions, PatchCoverReport,
+    PatchCoverStop, SizeOutcome, SizeTried, StartOutcome,
 };
 pub use patch_file::{
     load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,

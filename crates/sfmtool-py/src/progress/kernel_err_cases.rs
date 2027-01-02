@@ -27,7 +27,7 @@ use sfmtool_core::bench::refit_points::RefitPointsError;
 use sfmtool_core::bench::track_at_pixel::TrackAtPixelError;
 use sfmtool_core::bench::{
     DepthLayerError, EvaluateError, ExpandTrackViewsError, FarFieldError, FillSurfaceGapsError,
-    FitError, NearbyTracksError, PatchReadError, StageError, WorkingCause,
+    FitError, NearbyTracksError, PatchCoverError, PatchReadError, StageError, WorkingCause,
 };
 use sfmtool_core::camera::PhotographReadError;
 use sfmtool_core::features::optical_flow::OpticalFlowError;
@@ -206,6 +206,19 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         "input",
         FillSurfaceGapsError::NoKeypoints
     );
+
+    case!(PatchCoverError, "cancelled", PatchCoverError::Cancelled);
+    case!(
+        PatchCoverError,
+        "cancelled",
+        PatchCoverError::Photograph(ReadCancelled)
+    );
+    case!(
+        PatchCoverError,
+        "photograph",
+        PatchCoverError::Photograph(not_found())
+    );
+    case!(PatchCoverError, "input", PatchCoverError::NoKeypoints);
 
     case!(NearbyTracksError, "cancelled", NearbyTracksError::Cancelled);
     case!(
