@@ -4,8 +4,9 @@
 //! What of the photographs the patches cover: one coarse raster per
 //! photograph, and the cells of it a part of a patch's square lies on.
 
-use nalgebra::{Matrix3, Vector3};
+use nalgebra::Vector3;
 
+use crate::geometry::homography_estimation::homography_4pt;
 use crate::patch::cloud::OrientedPatch;
 
 use super::starts::Photo;
@@ -28,6 +29,10 @@ pub(super) struct Cover {
     cells: usize,
     covered_cells: usize,
 }
+
+/// The corners of the unit square, in the order [`Cover::paint`] projects a
+/// patch's: `x` along its columns and `y` down its rows.
+const UNIT_SQUARE: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 /// The raster cells of one photograph a painting lies on.
 pub(super) type Painting = (u32, Vec<usize>);
@@ -80,7 +85,7 @@ impl Cover {
             corner(1.0, -1.0)?,
             corner(-1.0, -1.0)?,
         ];
-        let to_square = square_to_quad(&corners)?.try_inverse()?;
+        let to_square = homography_4pt(&corners, &UNIT_SQUARE)?;
         let [w, h] = self.sizes[image as usize];
         let span = |axis: usize, most: usize| {
             let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -161,50 +166,5 @@ impl Cover {
     /// The share of the photographs that is covered.
     pub(super) fn share(&self) -> f64 {
         self.share_of(self.covered_cells)
-    }
-}
-
-/// The projective map that takes the unit square's corners `(0, 0)`,
-/// `(1, 0)`, `(1, 1)`, `(0, 1)` to `q`, in that order. `None` where three
-/// corners are in line.
-fn square_to_quad(q: &[[f64; 2]; 4]) -> Option<Matrix3<f64>> {
-    let d = |i: usize, j: usize, axis: usize| q[i][axis] - q[j][axis];
-    let sum = |axis: usize| q[0][axis] - q[1][axis] + q[2][axis] - q[3][axis];
-    let (ax, ay, bx, by) = (d(1, 2, 0), d(1, 2, 1), d(3, 2, 0), d(3, 2, 1));
-    let det = ax * by - bx * ay;
-    if !(det.is_finite() && det != 0.0) {
-        return None;
-    }
-    let g = (sum(0) * by - bx * sum(1)) / det;
-    let h = (ax * sum(1) - sum(0) * ay) / det;
-    Some(Matrix3::new(
-        d(1, 0, 0) + g * q[1][0],
-        d(3, 0, 0) + h * q[3][0],
-        q[0][0],
-        d(1, 0, 1) + g * q[1][1],
-        d(3, 0, 1) + h * q[3][1],
-        q[0][1],
-        g,
-        h,
-        1.0,
-    ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_square_maps_onto_its_four_corners() {
-        let quad = [[3.0, 4.0], [20.0, 6.0], [25.0, 31.0], [1.0, 18.0]];
-        let map = square_to_quad(&quad).expect("a proper quadrilateral");
-        for (corner, at) in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
-            .iter()
-            .zip(&quad)
-        {
-            let x = map * Vector3::new(corner[0], corner[1], 1.0);
-            assert!((x.x / x.z - at[0]).abs() < 1e-9 && (x.y / x.z - at[1]).abs() < 1e-9);
-        }
-        assert!(square_to_quad(&[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]]).is_none());
     }
 }

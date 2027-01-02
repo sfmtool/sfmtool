@@ -13,6 +13,14 @@ two views and points off the surface among them. The fourth is a converged solve
 of the photographs of `dino_dog_toy`, with refined normals and expanded tracks,
 which is not checked in.
 
+The figures come from three sets of runs. The patches, covers, observations,
+starts, step runs and shares on the surface are those of the operation as it
+stands, run again after its last change, which left every patch of the four
+covers as it was. The times of the first table are of the runs before that
+change, with less other work on the machine; the last runs took 23, 40, 132 and
+138 s beside other work. The sections "Where the time goes" and "The batch size"
+are of the earlier runs too and were not run again.
+
 ## Patches, cover and time
 
 | Input | Points | Their cover | Cover patches | Cover share | Observations | Starts measured | Step runs | Time, s |

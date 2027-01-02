@@ -10,8 +10,8 @@
 //! samples; a cover needs a score for each texel through a surface that no
 //! reconstruction holds yet, and a search whose reach is a share of the
 //! square. The projection through the heights ([`WarpMap`]), the reads of the
-//! photographs ([`read_source_rect`]) and their grey (`grey_values`) are the
-//! crate's.
+//! photographs ([`read_source_rect`]), their grey (`grey_values`) and the sample
+//! between pixels (`bilinear`) are the crate's.
 //!
 //! Grey values, samples and scores are `f32`: a photograph's pixel has 8 bits,
 //! and a score is compared with bars of two digits. The running sums of the
@@ -20,7 +20,7 @@
 
 use nalgebra::Vector3;
 
-use crate::bench::nearby::grey_values;
+use crate::bench::nearby::{bilinear, grey_values};
 use crate::camera::sampler::{read_source_rect, LevelRect, RegionPool};
 use crate::camera::{PhotographReadError, WarpMap};
 use crate::patch::cloud::OrientedPatch;
@@ -418,13 +418,9 @@ impl GreyTile {
                             if x0 + 1 >= self.width || y0 + 1 >= self.height {
                                 return None;
                             }
-                            let (fx, fy) = ((x - x0 as f64) as f32, (y - y0 as f64) as f32);
+                            let from_first = [(x - x0 as f64) as f32, (y - y0 as f64) as f32];
                             let at = y0 * self.width + x0;
-                            let g = &self.grey;
-                            let top = g[at] + fx * (g[at + 1] - g[at]);
-                            let below = at + self.width;
-                            let bottom = g[below] + fx * (g[below + 1] - g[below]);
-                            Some(top + fy * (bottom - top))
+                            Some(bilinear(&self.grey, self.width, at, from_first))
                         })
                         .unwrap_or(f32::NAN),
                 );

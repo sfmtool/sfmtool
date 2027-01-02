@@ -6,6 +6,7 @@
 use std::collections::BinaryHeap;
 
 use crate::patch::cloud::OrientedPatch;
+use crate::progress::{Cancelled, Progress};
 
 use super::raster::{Cover, Painting, CELL_PX};
 use super::starts::{Candidates, Photo};
@@ -111,16 +112,23 @@ impl Queue {
     /// next one's. A candidate whose square the ones already in the batch
     /// would mostly cover waits for a later batch, when it is known whether
     /// they do.
+    ///
+    /// # Errors
+    ///
+    /// [`Cancelled`] where `progress` was: a batch can look at every candidate
+    /// left.
     pub(super) fn next_batch(
         &mut self,
         cover: &mut Cover,
         photos: &[Photo<'_>],
         options: &PatchCoverOptions,
         starts: &mut Vec<CoverStart>,
-    ) -> Vec<usize> {
+        progress: &Progress<'_>,
+    ) -> Result<Vec<usize>, Cancelled> {
         let mut batch = Vec::with_capacity(BATCH);
         let mut waiting = Vec::new();
         while batch.len() < BATCH && waiting.len() < MAX_PASSED_OVER {
+            progress.check_cancel()?;
             let Some((_, std::cmp::Reverse(k))) = self.heap.pop() else {
                 break;
             };
@@ -176,6 +184,6 @@ impl Queue {
         }
         cover.release();
         self.heap.extend(waiting);
-        batch
+        Ok(batch)
     }
 }

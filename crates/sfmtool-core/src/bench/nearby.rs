@@ -57,7 +57,7 @@ pub use find::{
     NearbyTrackSources, NearbyTracks, NearbyTracksError, NearbyTracksReport, SourceReport,
     StopRule,
 };
-pub(in crate::bench) use grey::grey_values;
+pub(in crate::bench) use grey::{bilinear, grey_values};
 pub use grey::{blurred_grey, sample_grey, GreyImage, GreyImageError, GREY_BLUR_SIGMA};
 pub use guided::{
     guided_matches, read_sift_files, DescriptorRowsError, GuidedOptions, GuidedSource,

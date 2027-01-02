@@ -18,7 +18,7 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::reconstruction::data::SfmrReconstruction;
 use crate::spatial::PointCloud3;
 
-use super::{square, MIN_FACING_COSINE};
+use super::MIN_FACING_COSINE;
 
 /// How far around a start the points of its group lie, in the start's
 /// half-extents.
@@ -27,10 +27,10 @@ const GROUP_RADIUS: f64 = 3.0;
 const MIN_GROUP_POINTS: usize = 5;
 /// The points that must lie on a group's plane.
 const MIN_PLANE_POINTS: usize = 4;
-/// How far from the plane a group's point may lie and count as on it, in the
-/// start's half-extents: a solve's points are off the surface by about half
-/// the size of their patches.
-const PLANE_TOLERANCE: f64 = 0.5;
+/// How far from a plane or a surface a point may lie and count as on it, in
+/// the half-extents of the point's own patch (the start's, for its group): a
+/// solve's points are off the surface by about half the size of their patches.
+pub(super) const PLANE_TOLERANCE: f64 = 0.5;
 /// The triples of points a group's plane is sought among.
 const PLANE_TRIPLES: usize = 60;
 /// The seed of the triples.
@@ -314,18 +314,10 @@ impl Candidates {
             // distance along the ray is kept.
             centre = camera.center + ray * (c.position - camera.center).dot(&ray);
         }
-        let u_axis = (c.u_axis - normal * c.u_axis.dot(&normal))
-            .try_normalize(1e-9)
-            .unwrap_or_else(|| {
-                let other = if normal.x.abs() < 0.9 {
-                    Vector3::x()
-                } else {
-                    Vector3::y()
-                };
-                normal.cross(&other).normalize()
-            });
+        // The `v` of the start's own `u` laid on the plane.
+        let up = normal.cross(&c.u_axis);
         Some(StartFrame {
-            patch: square(centre, u_axis, normal, c.half),
+            patch: OrientedPatch::from_center_normal(Point3::from(centre), normal, up, [c.half; 2]),
             reference,
             keypoint,
             ray,

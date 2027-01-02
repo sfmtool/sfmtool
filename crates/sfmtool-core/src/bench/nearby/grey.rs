@@ -250,7 +250,7 @@ fn bilinear_cell(full: [u32; 2], x: f64, y: f64) -> Option<([u32; 2], [f32; 2])>
 
 /// The bilinear sample of the row-major `data` of `stride` columns whose
 /// first pixel is `at`, at offsets `f` from it.
-fn bilinear(data: &[f32], stride: usize, at: usize, f: [f32; 2]) -> f32 {
+pub(in crate::bench) fn bilinear(data: &[f32], stride: usize, at: usize, f: [f32; 2]) -> f32 {
     let (p00, p01) = (data[at], data[at + 1]);
     let (p10, p11) = (data[at + stride], data[at + stride + 1]);
     let top = p00 + f[0] * (p01 - p00);

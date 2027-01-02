@@ -55,6 +55,12 @@ const RESOLUTION: usize = 24;
 /// which the photograph is not read: 78 degrees off the normal, where the
 /// square is a fifth as wide as from the front.
 const MIN_FACING_COSINE: f64 = 0.2;
+/// How far about a start that gave nothing the other candidates are not
+/// started from either, in the half-extents of its largest square that passed,
+/// or of its own patch. One that near has its centre in the middle half of a
+/// square that was just tried. The value was chosen and not fitted to a
+/// measurement.
+const SETTLED_SHARE: f64 = 0.5;
 
 /// What a run of [`build_patch_cover`] starts from, how large its patches
 /// grow, which it keeps and when it stops.
@@ -362,9 +368,10 @@ pub enum PatchCoverError {
         /// How many images the value holds.
         image_count: usize,
     },
-    /// The value's tracks and their offsets disagree, with the rule broken,
-    /// which only Rust code that writes them directly can hand in.
-    BadTracks(String),
+    /// A column of the value's points or observations does not match them,
+    /// with the rule broken, which only Rust code that writes the columns
+    /// directly can hand in.
+    BadColumns(String),
     /// A setting of [`PatchCoverOptions`] is outside what the run takes.
     BadOption {
         /// The field.
@@ -408,8 +415,8 @@ impl std::fmt::Display for PatchCoverError {
                 "point {point}'s track names image {image}, and the reconstruction has \
                  {image_count} images"
             ),
-            PatchCoverError::BadTracks(rule) => {
-                write!(f, "the reconstruction's tracks are not valid: {rule}")
+            PatchCoverError::BadColumns(rule) => {
+                write!(f, "the reconstruction's columns are not valid: {rule}")
             }
             PatchCoverError::BadOption {
                 name,
@@ -510,7 +517,9 @@ impl From<RefitPointsError> for PatchCoverError {
 ///
 /// **Each patch is one point** with a measured patch surface, a bitmap
 /// rendered from its reference photograph, a keypoint in every photograph that
-/// observes it, and its height field. The points are in the order of
+/// observes it, and its height field, and with observation readings and a
+/// normal confidence where `recon` has those columns. The result has no point
+/// constraints and no observation confidence. The points are in the order of
 /// [`PatchCoverReport::kept`]. A patch can lie on two objects that meet: only
 /// whether the photographs agree decides how far it reaches.
 ///
@@ -570,10 +579,10 @@ pub fn build_patch_cover(
     options.check()?;
     check_preconditions(recon, images)?;
     recon
-        .point_set
-        .validate_track_points()
+        .validate_observation_columns()
         .and_then(|()| recon.point_set.validate_observation_offsets())
-        .map_err(PatchCoverError::BadTracks)?;
+        .and_then(|()| recon.validate_point_columns())
+        .map_err(PatchCoverError::BadColumns)?;
     let images = &images[..recon.image_count()];
     let [p_starts, p_measure, p_render] = progress.split([0.02, 0.95, 0.03]);
 
@@ -627,7 +636,7 @@ pub fn build_patch_cover(
         let mut phase = p_measure.phase("measure patches");
         let total = candidates.all.len();
         'batches: loop {
-            let batch = queue.next_batch(&mut cover, &photos, options, &mut starts);
+            let batch = queue.next_batch(&mut cover, &photos, options, &mut starts, &phase)?;
             phase.count((total - queue.left()) as u64, Some(total as u64), "points");
             phase.check_cancel()?;
             if batch.is_empty() {
@@ -683,7 +692,9 @@ pub fn build_patch_cover(
 }
 
 /// `recon` without its points: what its cover's patches are measured against
-/// and added to. It holds patch surfaces at [`RESOLUTION`], and none of the
+/// and added to. It holds patch surfaces at [`RESOLUTION`]. It keeps the
+/// observation readings' column and options where `recon` has one, so that the
+/// render at the end reads each observation of the cover, and none of the
 /// columns a cover patch has nothing to say in.
 fn without_points(recon: &SfmrReconstruction) -> SfmrReconstruction {
     let mut out = recon.filter_points_by_mask(&vec![false; recon.point_count()]);
@@ -693,7 +704,6 @@ fn without_points(recon: &SfmrReconstruction) -> SfmrReconstruction {
     set.patch_bitmaps_for_display = false;
     set.point_constraints = None;
     set.observation_confidence = None;
-    set.observation_readings = None;
     set.reference_observations = Some(Vec::new());
     set.display_only_references = None;
     set.patch_parent_point_indexes = None;
@@ -764,8 +774,7 @@ fn take(
     // A start near one that gave nothing would likely give nothing either.
     let settled = match (outcome, tried.passed_half) {
         (StartOutcome::Kept { .. }, _) => 0.0,
-        (_, Some(half)) => 0.5 * half,
-        (_, None) => 0.5 * candidate.half,
+        (_, half) => SETTLED_SHARE * half.unwrap_or(candidate.half),
     };
     for j in grower.candidates.within(&candidate.position, settled) {
         queue.settle(j);

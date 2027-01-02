@@ -12,7 +12,9 @@ use rand::seq::SliceRandom;
 use rand::SeedableRng;
 use sfmtool_sfmr_format::{decode_patch_height, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
 
-use crate::bench::normal::{masked_plane_normal, MaskedPlaneNormalOptions, NormalError};
+use crate::bench::normal::{
+    choose_views, masked_plane_normal, MaskedPlaneNormalOptions, NormalError,
+};
 use crate::bench::steps::track_of_point;
 use crate::camera::PhotographReadError;
 use crate::geometry::viewing_angle::max_viewing_angle;
@@ -24,18 +26,25 @@ use crate::reconstruction::edited::{EditedReconstruction, PointRecord, RecordObs
 use crate::reconstruction::triangulation::triangulate_track;
 
 use super::matching::{offset_of, Match, Matcher, Reach, Surface, Window};
-use super::starts::{Candidates, StartFrame};
+use super::starts::{Candidates, StartFrame, PLANE_TOLERANCE};
 use super::texels::{agreeing_share, holds_up, kept_part, share_of, shown_part, widened, TEXELS};
 use super::{
     square, PatchCoverOptions, SizeOutcome, SizeTried, StartOutcome, MIN_FACING_COSINE, RESOLUTION,
 };
 
-/// The most sizes one start tries.
+/// The most sizes one start tries, which bounds the loop. The first is at least
+/// 36 photograph pixels wide at the default `min_texel_px`, so the eighth, were
+/// every one twice the last, is at least 4,608. Few photographs hold half of a
+/// square that large, and where fewer than three do growth has ended already.
 const MAX_SIZES: usize = 8;
 /// The photographs a size needs, the reference among them: two to measure it
 /// from and one kept back to judge it.
 const MIN_PHOTOGRAPHS: usize = 3;
-/// How often a photograph is asked for its keypoint before it is left out.
+/// How often a photograph is asked for its keypoint before it is left out: once
+/// at the size its track first comes inside the square, and once more at the
+/// next size that asks, whose larger square may match where the smaller did
+/// not. Each time costs a search. The value was chosen and not fitted to a
+/// measurement.
 const MAX_ASKED: usize = 2;
 /// How far a photograph's keypoint is sought before any size has passed, when
 /// the square's depth and tilt are those of the start's group of points.
@@ -63,13 +72,30 @@ const MIN_OBSERVED_SHARE: f64 = 0.5;
 /// The share of the kept texels a photograph must show to observe the patch.
 const MIN_SHOWN_SHARE: f64 = 0.3;
 /// How far in front of the patch's plane a point must be to hide it, in the
-/// patch's half-extents.
+/// patch's half-extents. The patch's own surface rises from the plane, and the
+/// input's points scatter about it, so a point near the plane is as likely on
+/// the patch as in front of it. Where the line is drawn was chosen and not
+/// fitted to a measurement.
 const HIDING_DISTANCE: f64 = 0.3;
+/// A texel's side, in the patch's half-extents.
+const TEXEL: f64 = 2.0 / RESOLUTION as f64;
+/// How far from a square a point may lie for its photographs to be asked about
+/// it, in the square's texels, where [`PLANE_TOLERANCE`] of the start's own
+/// half-extent is less. The square's surface is not measured yet, so its plane
+/// may be off by more than one texel. The value was chosen and not fitted to a
+/// measurement.
+const NEAR_SQUARE_TEXELS: f64 = 2.0;
+/// How far from a measured surface a point may lie and count as on it, in the
+/// surface's texels, where [`PLANE_TOLERANCE`] of the point's own half-extent
+/// is less: the surface has one height a texel, so it says nothing finer.
+const NEAR_SURFACE_TEXELS: f64 = 1.0;
 /// The seed of the choice of the photographs kept back.
 const JUDGES_SEED: u64 = 5;
 /// An observation is set aside while the centre is triangulated where its ray
 /// passes the centre this many times farther than the median ray, as an angle
-/// at the camera.
+/// at the camera. Where keypoints are off by normally distributed errors of one
+/// size in `x` and `y`, one in 2⁹ = 512 misses by three medians, so what is set
+/// aside is nearly always a wrong match.
 const MAX_RAY_MISS: f64 = 3.0;
 
 /// What every start reads.
@@ -241,8 +267,10 @@ impl Grower<'_> {
                 .as_ref()
                 .map_or(&growth.start.patch, |b| &b.surface.patch);
             let patch = square(growth.centre, axes.u_axis, axes.normal(), half);
+            let tolerance =
+                (PLANE_TOLERANCE * candidate.half).max(NEAR_SQUARE_TEXELS * TEXEL * half);
             let wanted: Vec<u32> = self
-                .images_about(k, &patch, (0.5 * candidate.half).max(half / 6.0))
+                .images_about(k, &patch, tolerance)
                 .into_iter()
                 .filter(|&i| {
                     growth.keypoint(i).is_none()
@@ -495,37 +523,25 @@ impl Grower<'_> {
     }
 
     /// At most [`PatchCoverOptions::max_measuring_views`] of `images`, spread
-    /// in angle: the reference, and then each time the one farthest in angle
-    /// from those taken. By image.
+    /// in angle: `reference`, which is one of them, and then each time the one
+    /// farthest in angle from those taken ([`choose_views`]). By image.
     fn spread(&self, centre: &Vector3<f64>, images: Vec<u32>, reference: u32) -> Vec<u32> {
         let most = self.options.max_measuring_views;
-        if images.len() <= most {
+        let first = images.iter().position(|&i| i == reference);
+        let Some(first) = first.filter(|_| images.len() > most) else {
             return images;
-        }
-        let ray =
-            |image: u32| (self.matcher.photos[image as usize].camera.center - centre).normalize();
-        // Per image, the cosine to the nearest one taken.
-        let first = ray(reference);
-        let mut nearest: Vec<(u32, f64)> = images
+        };
+        let directions: Vec<Option<Vector3<f64>>> = images
             .iter()
-            .filter(|&&i| i != reference)
-            .map(|&i| (i, ray(i).dot(&first)))
+            .map(|&i| {
+                let eye = self.matcher.photos[i as usize].camera.center;
+                (eye - centre).try_normalize(0.0)
+            })
             .collect();
-        let mut taken = vec![reference];
-        while taken.len() < most && !nearest.is_empty() {
-            let mut farthest = 0;
-            for k in 1..nearest.len() {
-                if nearest[k].1 < nearest[farthest].1 {
-                    farthest = k;
-                }
-            }
-            let (image, _) = nearest.remove(farthest);
-            let last = ray(image);
-            for (other, cosine) in &mut nearest {
-                *cosine = cosine.max(ray(*other).dot(&last));
-            }
-            taken.push(image);
-        }
+        let mut taken: Vec<u32> = choose_views(&directions, first, most)
+            .into_iter()
+            .map(|k| images[k])
+            .collect();
         taken.sort_unstable();
         taken
     }
@@ -674,7 +690,7 @@ impl Grower<'_> {
                 let (s, t) = (d.dot(&surface.patch.u_axis), d.dot(&surface.patch.v_axis));
                 texel_at(s, t).is_some_and(|texel| kept[texel])
                     && (d.dot(&normal) - surface.height_at(s, t)).abs() * half
-                        <= (0.5 * other.half).max(half / (RESOLUTION as f64 / 2.0))
+                        <= (PLANE_TOLERANCE * other.half).max(NEAR_SURFACE_TEXELS * TEXEL * half)
             })
             .collect();
         let mut images = if on.is_empty() {

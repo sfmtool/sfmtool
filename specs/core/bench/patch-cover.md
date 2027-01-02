@@ -105,7 +105,7 @@ pub enum PatchCoverError {
     NoPosedImage,
     ViewsMissing { got: usize, expected: usize },
     ImageOutOfRange { point: u32, image: u32, image_count: usize },
-    BadTracks(String),
+    BadColumns(String), // a column of the value does not match its points or tracks
     BadOption { name: &'static str, value: f64, expected: &'static str },
     Photograph(PhotographReadError),
     Cancelled,
@@ -122,7 +122,9 @@ pub enum PatchCoverError {
   setting that is too strict. `kept()` is in the order of the result's points,
   so a patch's history is found by its index.
 - **The whole-run refusals are the refit's**
-  ([`refit-points.md`](refit-points.md)), read before any photograph is. A
+  ([`refit-points.md`](refit-points.md)), read before any photograph is, and so
+  is whether the value's columns match its points and observations
+  (`BadColumns`), which only Rust code that writes them directly can break. A
   reconstruction with patches and no usable point is no refusal: its cover is a
   reconstruction with no points.
 - **The thresholds inside the rules over texels are constants.** They were
@@ -256,6 +258,25 @@ each photograph that observes it, whose centre lies on a texel the photograph
 shows. A patch is kept when at least `min_new_share` of its cells are covered by
 no patch before it (`LittleNew` otherwise).
 
+### What the result holds
+
+The image set is the input's, unchanged: the cameras, the poses, the per-image
+adjustments and rolling shutter, the rig, the annotations and the colour model.
+The point set is new:
+
+| Column | In the cover |
+|---|---|
+| position, normal, patch frame | the measured square, its height field's plane |
+| colour, bitmap (24 × 24) | rendered from the reference photograph |
+| patch surface (24 × 24) | always, every point `measured`, with the visibility bits of each observation |
+| `rms_reprojection_error` | the root mean square distance of its keypoints from where its centre projects |
+| keypoints, reference observation | always |
+| observation readings | where the input has them, under the input's options: each observation is read on its own render through the cover patch, and no row is the input's. A row has nothing measured where the options are not ones the crate reads under |
+| `normal_confidence` | where the input has it, 255 for every point, since each normal is measured |
+| point constraints | none. A constraint holds an input point, and no input point is in the cover |
+| observation confidence | none. It rates an input observation, and the cover's are others |
+| parent indexes, view-direction terms, display-only marks | none |
+
 ### Parameters
 
 | Option | Default | Where it comes from |
@@ -314,7 +335,11 @@ A refusal raises `ValueError` with its sentence, and a cancelled `progress`
   each texel, through a surface no reconstruction holds yet, and a reach that is
   a share of the square. `matching` does both from the crate's projection
   through a height field (`WarpMap::from_patch_texel_heights`), photograph reads
-  (`read_source_rect`) and greys.
+  (`read_source_rect`), greys and sample between pixels.
+- **The photographs a size is measured from are chosen by the step's own rule**
+  (`choose_views`), which takes a first view and then each time the one farthest
+  in angle from those taken. The step's first is the view nearest the mean
+  viewing direction; the cover's is the reference photograph.
 - **The centre is triangulated by `triangulate_track`**, which has no weights,
   so an observation whose ray misses by over three times the median is set aside
   and the rest triangulated again.
@@ -346,8 +371,10 @@ over the whole grid, and its variance the difference of two sums of squares.
 [`bench/tests/patch_cover.rs`](../../../crates/sfmtool-core/src/bench/tests/patch_cover.rs)
 covers a textured plane seen by six cameras: where the patches lie and what they
 record, the order of red, green and blue, where a patch ends, the move at the
-end, one thread against many, points at infinity, an empty cover, the refusals,
-the stages and cancellation. The rules over texels and the scores have tests
+end, one thread against many, each way a start can end, the stop rule, the limit
+on the photographs measured from, a point that hides a patch, the image set and
+the columns of the result, points at infinity, an empty cover, the refusals, the
+stages and cancellation. The rules over texels and the scores have tests
 beside them.
 [`test_patch_cover_rust_bindings.py`](../../../tests/rust_bindings/bench/test_patch_cover_rust_bindings.py)
 covers the binding on a few points of the seoul_bull ground truth.

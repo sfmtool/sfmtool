@@ -5,13 +5,19 @@
 //! from 25 degrees off its normal, with a grid of small patches on it to
 //! start from: where the cover's patches lie, how large they are and what
 //! they record, their colours, where they stop, the move at the end, the
-//! thread count, the points that are no start, the refusals of a whole run,
-//! the stages and cancellation.
+//! thread count, what each start can end as, when the run stops, the
+//! photographs a size is measured from, a point that hides a patch, what is
+//! kept of the input, the points that are no start, the refusals of a whole
+//! run, the stages and cancellation.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use sfmtool_sfmr_format::{PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
+use ndarray::Array1;
+use sfmtool_sfmr_format::{
+    FramesMetadata, PatchSurfaceStatus, RigDefinition, RigFrameData, RigsMetadata,
+    PATCH_HEIGHT_EXCLUDED,
+};
 
 use super::fill_surface_gaps::{value_of, Tile};
 use super::scene::{Scene, WORLD};
@@ -23,9 +29,17 @@ use crate::bench::{
 };
 use crate::camera::image::Gamma;
 use crate::camera::remap::{ImageU8, ImageU8Pyramid};
-use crate::camera::{PhotographReadError, TileKey, TiledPhotograph};
+use crate::camera::sampler::SamplerChoice;
+use crate::camera::{
+    CameraModel, PhotographReadError, RollingShutterScanlines, TileKey, TiledPhotograph,
+};
+use crate::patch::member_coherence::MemberCoherenceParams;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Event;
+use crate::reconstruction::data::{
+    observation_reading_options, ImageSet, ObservationReadings, PerImageAdjustments,
+    PointConstraintColumns,
+};
 
 /// The starts' half-extent: 5 px, far under the smallest cover patch.
 const HALF: f64 = 0.1;
@@ -87,6 +101,20 @@ fn patch_of(recon: &SfmrReconstruction, p: usize) -> OrientedPatch {
     );
     let centre = recon.point_set.points[p].position;
     OrientedPatch::new(centre, u.normalize(), v.normalize(), [u.norm(), v.norm()])
+}
+
+/// Three starts close together: measured in one batch, the later ones cover
+/// little that is new, and one at a time they would not be measured.
+fn three_close() -> [Tile; 3] {
+    [tile(-0.3, 0.0), tile(0.0, 0.0), tile(0.3, 0.0)]
+}
+
+/// The report of a run on `tiles` over [`scene`].
+fn report_of(tiles: &[Tile], options: PatchCoverOptions) -> PatchCoverReport {
+    let recon = value_of(scene(), tiles);
+    let (out, report) = run_on(&recon, &scene().views(), &options).expect("a cover");
+    assert_eq!(report.kept().count(), out.point_count());
+    report
 }
 
 /// The images and poses of `a` are those of `b`.
@@ -291,9 +319,7 @@ fn the_move_at_the_end_puts_a_patch_where_its_keypoints_meet() {
 /// One thread and several give the same value and the same report.
 #[test]
 fn the_cover_is_the_same_for_any_thread_count() {
-    // Three starts close together: measured in one batch, the later ones cover
-    // little that is new, and one at a time they would not be measured.
-    let recon = value_of(scene(), &[tile(-0.3, 0.0), tile(0.0, 0.0), tile(0.3, 0.0)]);
+    let recon = value_of(scene(), &three_close());
     let run = || run_on(&recon, &scene().views(), &PatchCoverOptions::default());
     let (many, many_report) = run().expect("a cover");
     let pool = rayon::ThreadPoolBuilder::new()
@@ -306,7 +332,220 @@ fn the_cover_is_the_same_for_any_thread_count() {
         many.content_xxh128().expect("hashes").content_xxh128
     );
     assert_eq!(one_report, many_report);
+    // All three are measured, and the patch of the first leaves the others
+    // little that is new.
     assert_eq!(many_report.measured(), 3);
+    assert_eq!(many_report.stop, PatchCoverStop::NoStartLeft);
+    let ends: Vec<StartOutcome> = many_report.starts.iter().map(|s| s.outcome).collect();
+    assert_eq!(
+        ends,
+        [
+            StartOutcome::Kept { point: 0 },
+            StartOutcome::LittleNew,
+            StartOutcome::LittleNew
+        ]
+    );
+}
+
+/// The run stops after `stop_starts` measured starts that together add less
+/// than `stop_share`, and not before: of three that are measured together at
+/// the defaults, two are taken.
+#[test]
+fn the_run_stops_once_the_last_starts_add_little() {
+    let report = report_of(
+        &three_close(),
+        PatchCoverOptions {
+            stop_share: 1.0,
+            stop_starts: 2,
+            ..PatchCoverOptions::default()
+        },
+    );
+    assert_eq!(report.stop, PatchCoverStop::LittleAdded);
+    assert_eq!((report.candidates, report.measured()), (3, 2));
+}
+
+/// A start whose square an earlier batch covered is not measured, and one that
+/// too few photographs show is no patch.
+#[test]
+fn a_start_can_be_covered_or_seen_by_too_few() {
+    // The second waits for the first, which would take most of its square.
+    let report = report_of(
+        &[tile(0.0, 0.0), tile(0.02, 0.0)],
+        PatchCoverOptions::default(),
+    );
+    assert_eq!(report.starts[0].outcome, StartOutcome::Kept { point: 0 });
+    assert_eq!(report.starts[1].outcome, StartOutcome::Covered);
+    assert!(report.starts[1].sizes.is_empty());
+    assert_eq!((report.starts.len(), report.measured()), (2, 1));
+
+    let report = report_of(
+        &[tile(0.0, 0.0)],
+        PatchCoverOptions {
+            min_observations: 7,
+            ..PatchCoverOptions::default()
+        },
+    );
+    assert_eq!(
+        report.starts[0].outcome,
+        StartOutcome::FewObservations { observations: 6 }
+    );
+}
+
+/// A size is measured from at most `max_measuring_views` photographs. Of the
+/// six, two are kept back, so a limit of four changes nothing and one of two
+/// gives another surface.
+#[test]
+fn a_size_is_measured_from_at_most_the_photographs_asked_for() {
+    let recon = value_of(scene(), &[tile(0.0, 0.0)]);
+    let hash = |max_measuring_views| {
+        let options = PatchCoverOptions {
+            max_measuring_views,
+            ..PatchCoverOptions::default()
+        };
+        let (out, _) = run_on(&recon, &scene().views(), &options).expect("a cover");
+        assert_eq!(out.point_count(), 1);
+        out.content_xxh128().expect("hashes").content_xxh128
+    };
+    let four = hash(4);
+    assert_eq!(four, hash(12));
+    assert_ne!(four, hash(2));
+}
+
+/// A photograph's visibility bits leave out the texel a point of the input
+/// lies in front of in it, and the ones beside it, and no other
+/// photograph's do.
+#[test]
+fn a_point_in_front_of_a_patch_hides_it_in_the_photograph_that_shows_both() {
+    const IMAGE: u32 = 4;
+    let place = WORLD + Vector3::new(0.1, -0.15, 0.0);
+    let eye = scene().views()[IMAGE as usize]
+        .cam_from_world
+        .inverse_translation_origin();
+    // A quarter of the way to the camera, and seen by it alone, so it is no
+    // start.
+    let front = Tile {
+        centre: place + 0.25 * (eye - place),
+        images: vec![IMAGE],
+        ..tile(0.0, 0.0)
+    };
+    let recon = value_of(scene(), &[tile(0.0, 0.0), front]);
+    let (out, report) =
+        run_on(&recon, &scene().views(), &PatchCoverOptions::default()).expect("a cover");
+    assert_eq!((report.unusable_points, out.point_count()), (1, 1));
+    let frame = patch_of(&out, 0);
+    let d = (place - frame.center) / frame.half_extent[0];
+    let (s, t) = (d.dot(&frame.u_axis), d.dot(&frame.v_axis));
+    let index = |x: f64| (x * R as f64 / 2.0) as usize;
+    let (row, col) = (index(1.0 - t), index(1.0 + s));
+    let set = &out.point_set;
+    let surface = set.patch_surface.as_ref().expect("surfaces");
+    let mut read = 0;
+    for (o, seen) in set.tracks.iter().enumerate() {
+        let bits = surface.visibility_y_x_bits.row(o).to_vec();
+        let bits = sfmtool_sfmr_format::unpack_visibility_bits(&bits, R * R);
+        for texel in [row * R + col, (row - 1) * R + col, row * R + col + 1] {
+            assert_eq!(
+                bits[texel],
+                seen.image_index != IMAGE,
+                "image {}",
+                seen.image_index
+            );
+        }
+        read += usize::from(seen.image_index == IMAGE);
+    }
+    assert_eq!(read, 1);
+}
+
+/// The cover keeps the input's image set whole, with its per-image
+/// adjustments, rolling shutter and rig. It reads its own observations where
+/// the input has readings, says its normals are measured where the input says
+/// how far its are, and drops the columns that say nothing of a cover patch.
+#[test]
+fn a_cover_keeps_the_images_and_has_columns_of_its_own() {
+    let mut recon = value_of(scene(), &[tile(0.0, 0.0)]);
+    let images = &mut recon.image_set;
+    // The same lens as the scene's, as the one model that takes a rolling
+    // shutter.
+    images.cameras[0].model = CameraModel::SfmtoolPinhole {
+        focal_length: 200.0,
+        principal_point_x: 80.0,
+        principal_point_y: 80.0,
+        bspline_rho_max: 1.0,
+        bspline: vec![0.0; 4],
+    };
+    images.per_image_adjustments = vec![PerImageAdjustments {
+        focal: true,
+        rolling_shutter: true,
+        rolling_shutter_scanlines: Some(RollingShutterScanlines::Rows),
+        ..Default::default()
+    }];
+    for (i, image) in images.images.iter_mut().enumerate() {
+        image.intrinsic_adjustment.focal = 1e-4 * i as f64;
+        image.intrinsic_adjustment.rolling_shutter = [0.0, 1e-4 * i as f64, 0.0];
+    }
+    let n = images.images.len();
+    images.rig_frame_data = Some(RigFrameData {
+        rigs_metadata: RigsMetadata {
+            rig_count: 1,
+            sensor_count: 1,
+            rigs: vec![RigDefinition {
+                name: "rig".to_string(),
+                sensor_count: 1,
+                sensor_offset: 0,
+                ref_sensor_name: "sensor".to_string(),
+                sensor_names: vec!["sensor".to_string()],
+            }],
+        },
+        sensor_camera_indexes: Array1::zeros(1),
+        sensor_quaternions_wxyz: ndarray::array![[1.0, 0.0, 0.0, 0.0]],
+        sensor_translations_xyz: ndarray::array![[0.0, 0.0, 0.0]],
+        frames_metadata: FramesMetadata {
+            frame_count: n as u32,
+        },
+        rig_indexes: Array1::zeros(n),
+        image_sensor_indexes: Array1::zeros(n),
+        image_frame_indexes: (0..n as u32).collect(),
+    });
+    let set = &mut recon.point_set;
+    let window = MemberCoherenceParams::default().window;
+    let options = observation_reading_options(SamplerChoice::per_view(), R, window);
+    set.observation_readings = Some(ObservationReadings::not_measured(6, options));
+    set.normal_confidence = Some(vec![9]);
+    set.observation_confidence = Some(vec![7; 6]);
+    set.point_constraints = Some(PointConstraintColumns::all_free(1));
+    recon.validate_observation_columns().expect("valid columns");
+    recon.validate_point_columns().expect("valid columns");
+
+    let (out, _) =
+        run_on(&recon, &scene().views(), &PatchCoverOptions::default()).expect("a cover");
+    assert_eq!(out.point_count(), 1);
+    assert_same_images(&out, &recon);
+    let (a, b) = (&out.image_set, &recon.image_set);
+    assert_eq!(a.per_image_adjustments, b.per_image_adjustments);
+    for (a, b) in a.images.iter().zip(&b.images) {
+        assert_eq!(a.intrinsic_adjustment, b.intrinsic_adjustment);
+    }
+    let rig = |set: &ImageSet| format!("{:?}", set.rig_frame_data.as_ref().expect("a rig"));
+    assert_eq!(rig(a), rig(b));
+
+    let set = &out.point_set;
+    let readings = set.observation_readings.as_ref().expect("readings");
+    assert_eq!(readings.options, options);
+    assert_eq!(readings.rows.len(), set.tracks.len());
+    // Each photograph sees the patch 25 degrees off its normal, and the
+    // reference's render is the bitmap itself. The others' scores say little
+    // here, where a texel is wider than the texture's waves.
+    let reference = set.reference_observations.as_ref().expect("references")[0];
+    for (o, row) in readings.rows.iter().enumerate() {
+        let angle = f64::from(row.cos_view_angle).acos().to_degrees();
+        assert!((angle - 25.0).abs() < 2.0, "{row:?}");
+        assert!(row.plain_bitmap_zncc.is_finite() && row.ellipse_axes[0] > 0.0);
+        assert!(o as i32 != reference || row.plain_bitmap_zncc > 0.99);
+    }
+    assert_eq!(set.normal_confidence, Some(vec![u8::MAX]));
+    assert!(set.observation_confidence.is_none() && set.point_constraints.is_none());
+    out.validate_observation_columns().expect("valid columns");
+    out.validate_point_columns().expect("valid columns");
 }
 
 /// A point at infinity and one that a single image observes start nothing and
@@ -400,6 +639,22 @@ fn a_run_that_cannot_start_says_why() {
         refused(&beyond, &views, &defaults),
         PatchCoverError::ImageOutOfRange { image: 9, .. }
     ));
+
+    let mut short = recon.clone();
+    let keypoints = short.point_set.keypoints_xy.take().expect("keypoints");
+    short.point_set.keypoints_xy = Some(keypoints.slice(ndarray::s![..3, ..]).to_owned());
+    let mut few_frames = value_of(scene(), &[tile(0.0, 0.0), tile(0.3, 0.0)]);
+    let u = few_frames.point_set.patch_u_halfvec_xyz.take();
+    few_frames.point_set.patch_u_halfvec_xyz = u.map(|u| u.slice(ndarray::s![..1, ..]).to_owned());
+    for (column, value) in [
+        ("keypoints_xy", &short),
+        ("patch_u_halfvec_xyz", &few_frames),
+    ] {
+        match refused(value, &views, &defaults) {
+            PatchCoverError::BadColumns(rule) => assert!(rule.starts_with(column), "{rule}"),
+            other => panic!("{column}: {other}"),
+        }
+    }
 
     let d = || PatchCoverOptions::default();
     #[rustfmt::skip]
