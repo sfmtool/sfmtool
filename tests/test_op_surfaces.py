@@ -78,6 +78,7 @@ NOT_IN_XFORM = {
     "grown_plane_normal": ONE_TRACK,
     "masked_plane_normal": ONE_TRACK,
     "resect_image": "it takes one image, and no `sfm xform` option edits one image",
+    "build_patch_cover": "no `sfm xform` option replaces every point",
     **{op_id: OWN_TRANSFORM for op_id in OWN_TRANSFORMS},
     **dict.fromkeys(
         ("calibrate_colour_model", "calibrate_uncalibrated_images"),

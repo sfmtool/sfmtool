@@ -279,7 +279,8 @@ Normals ▸` ([edits/refine-all-normals.md](edits/refine-all-normals.md)),
 Track Views...`
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md)), `Prune Covered
 Observations...`
-([edits/prune-covered-observations.md](edits/prune-covered-observations.md)), `Sort Images by Name` ([edits/sort-images.md](edits/sort-images.md)),
+([edits/prune-covered-observations.md](edits/prune-covered-observations.md)), `Build Patch
+Cover...` ([edits/build-patch-cover.md](edits/build-patch-cover.md)), `Sort Images by Name` ([edits/sort-images.md](edits/sort-images.md)),
 `Convert to Embedded Patches`, `Convert to Patch Surfaces` and `Drop Patch
 Surfaces` ([scene-graph.md](scene-graph.md)).
 

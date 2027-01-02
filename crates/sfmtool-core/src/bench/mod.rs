@@ -178,8 +178,9 @@ pub use normal::{
     WorkingMemory, WorkingSizes, MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
 };
 pub use patch_cover::{
-    build_patch_cover, CoverStart, PatchCoverError, PatchCoverOptions, PatchCoverReport,
-    PatchCoverStop, SizeOutcome, SizeTried, StartOutcome,
+    build_patch_cover, build_patch_cover_preconditions, CoverStart, PatchCoverError,
+    PatchCoverOptions, PatchCoverReport, PatchCoverStop, SizeOutcome, SizeTried, StartOutcome,
+    StartOutcomeCounts,
 };
 pub use patch_file::{
     load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,

@@ -35,7 +35,7 @@ the general shape of what a run returns on each output port, `Replaced<T>` and
 op's own declaration, with one description of a task made from it or from a
 `background::Operation` constant not converted yet; and
 Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
-with no settings, and Fill Surface Gaps,
+with no settings, and Fill Surface Gaps, Build Patch Cover,
 Calibrate Colour Model and Calibrate Images Not Calibrated, which have some, from `sfmtool.ops.run`, the
 viewer and MCP by the same code; and
 what one run path needs of any op: checks that

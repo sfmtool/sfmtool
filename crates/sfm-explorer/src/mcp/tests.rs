@@ -259,6 +259,7 @@ fn refused_call_with(
 
 mod annotations;
 mod bench;
+mod build_patch_cover;
 mod catalog;
 mod colour_residuals;
 mod display;

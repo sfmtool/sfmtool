@@ -574,9 +574,9 @@ fn settled(state: &mut AppState) -> (crate::scene_graph::SceneGraphPanel, egui::
     (panel, ctx)
 }
 
-/// `Add Images...` sits directly under `Prune Covered Observations...`, reports
-/// the node its menu was opened on, and opens the dialog on it; on a node with
-/// no workspace it is drawn and dead.
+/// `Add Images...` sits directly under `Build Patch Cover...`, reports the node
+/// its menu was opened on, and opens the dialog on it; on a node with no
+/// workspace it is drawn and dead.
 #[test]
 fn the_entry_reports_its_node_and_is_dead_on_a_node_with_no_workspace() {
     use crate::scene_graph::row_id;
@@ -597,8 +597,8 @@ fn the_entry_reports_its_node_and_is_dead_on_a_node_with_no_workspace() {
         .hit_rect(row_id(id, "add_images"))
         .expect("the reconstruction row's menu offers Add Images");
     let above = panel
-        .hit_rect(row_id(id, "prune_covered_observations"))
-        .expect("the prune entry");
+        .hit_rect(row_id(id, "build_patch_cover"))
+        .expect("the patch cover entry");
     assert!(
         entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
         "{above:?} {entry:?}"

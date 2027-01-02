@@ -22,9 +22,10 @@ dialog"), and the dialog of an op, such as Expand All Track Views
 settings dialog"), Fill Surface Gaps
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md) § "The settings
 dialog"), Calibrate Colour Model and Calibrate Images Not Calibrated
-([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md#the-settings-dialogs))
-and Prune Covered Observations
-([edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
+([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md#the-settings-dialogs)),
+Prune Covered Observations
+([edits/prune-covered-observations.md](edits/prune-covered-observations.md)) and Build
+Patch Cover ([edits/build-patch-cover.md](edits/build-patch-cover.md)).
 
 ## Interface
 

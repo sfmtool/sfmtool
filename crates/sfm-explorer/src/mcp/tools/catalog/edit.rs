@@ -673,6 +673,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
             ],
         ),
+        op_tool(
+            &sfmtool_ops::BuildPatchCover,
+            vec![
+                example(
+                    "Replace the points with a patch cover, at the defaults",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Cover more of the photographs, going on until no start is left",
+                    json!({ "reconstruction_label": DINO, "stop_share": 0 }),
+                ),
+            ],
+        ),
         ToolSpec {
             name: "delete_camera_image",
             description: "Delete one camera image, its observations, and any track left with \

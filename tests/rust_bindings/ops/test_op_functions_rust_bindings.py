@@ -50,8 +50,8 @@ FUNCTIONS = [op_id for op_id in ops.OPS if hasattr(ops, op_id)]
 
 # The ops that take the reconstruction of `few_points` with no setting and no built
 # file. Resect Image needs both and has a test module of its own, and so have Fill
-# Surface Gaps, the calibrations of the colour model and the ops with no settings, which
-# are run on other reconstructions.
+# Surface Gaps, Build Patch Cover, the calibrations of the colour model and the ops with
+# no settings, which are run on other reconstructions.
 RUN_AT_DEFAULTS = [
     op_id
     for op_id in FUNCTIONS
@@ -59,6 +59,7 @@ RUN_AT_DEFAULTS = [
     not in (
         "resect_image",
         "fill_surface_gaps",
+        "build_patch_cover",
         "calibrate_colour_model",
         "calibrate_uncalibrated_images",
     )

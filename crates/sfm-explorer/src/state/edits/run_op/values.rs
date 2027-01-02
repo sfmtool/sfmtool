@@ -27,7 +27,8 @@ pub(crate) struct OpRun {
     /// element and each long list.
     summary: Value,
     /// Each long list by its path, as JSON text. The history's budget neither
-    /// counts nor releases one: it has far fewer entries than there are points.
+    /// counts nor releases one: it has at most one entry per point of the value the
+    /// run read, and an entry is far smaller than what that value holds of a point.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     lists: Vec<(String, String)>,
     /// The values per element, or `None` once the history's budget has released

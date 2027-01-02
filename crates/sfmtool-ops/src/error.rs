@@ -7,8 +7,8 @@ use std::fmt;
 
 use sfmtool_core::analysis::covered_by_finer::CoveredByFinerError;
 use sfmtool_core::bench::{
-    EvaluateError, ExpandTrackViewsError, FillSurfaceGapsError, NormalError, RefineNormalsError,
-    SiftIndexAbsent,
+    EvaluateError, ExpandTrackViewsError, FillSurfaceGapsError, NormalError, PatchCoverError,
+    RefineNormalsError, SiftIndexAbsent,
 };
 use sfmtool_core::reconstruction::colour_model::ColourCalibrationError;
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
@@ -117,6 +117,8 @@ pub enum OpError {
     ExpandTrackViews(ExpandTrackViewsError),
     /// Fill Surface Gaps refused the reconstruction or its settings, or failed.
     FillSurfaceGaps(FillSurfaceGapsError),
+    /// Build Patch Cover refused the reconstruction or its settings, or failed.
+    PatchCover(PatchCoverError),
     /// Calibrate Colour Model or Calibrate Images Not Calibrated refused the
     /// reconstruction or its settings, or failed.
     ColourCalibration(ColourCalibrationError),
@@ -171,7 +173,8 @@ impl OpError {
             OpError::PruneCovered(PruneCoveredError::ZeroMinObservations) => {
                 ParamPath::root().key("min_observations")
             }
-            OpError::FillSurfaceGaps(FillSurfaceGapsError::BadOption { name, .. }) => {
+            OpError::FillSurfaceGaps(FillSurfaceGapsError::BadOption { name, .. })
+            | OpError::PatchCover(PatchCoverError::BadOption { name, .. }) => {
                 ParamPath::root().key(name)
             }
             // The error's text says first that an option of the calibration is
@@ -298,6 +301,17 @@ impl OpError {
                 FillSurfaceGapsError::ViewsMissing { .. }
                 | FillSurfaceGapsError::Photograph(_)
                 | FillSurfaceGapsError::Cancelled => false,
+            },
+            OpError::PatchCover(e) => match e {
+                PatchCoverError::NoKeypoints
+                | PatchCoverError::NoPatchFrames
+                | PatchCoverError::NoPosedImage
+                | PatchCoverError::ImageOutOfRange { .. }
+                | PatchCoverError::BadColumns(_)
+                | PatchCoverError::BadOption { .. } => true,
+                PatchCoverError::ViewsMissing { .. }
+                | PatchCoverError::Photograph(_)
+                | PatchCoverError::Cancelled => false,
             },
             OpError::ColourCalibration(e) => match e {
                 ColourCalibrationError::Options { .. }
@@ -441,6 +455,7 @@ impl fmt::Display for OpError {
             ),
             OpError::ExpandTrackViews(e) => e.fmt(f),
             OpError::FillSurfaceGaps(e) => e.fmt(f),
+            OpError::PatchCover(e) => e.fmt(f),
             OpError::ColourCalibration(e) => e.fmt(f),
             OpError::PruneCovered(e) => e.fmt(f),
             OpError::HoldsPatchSurfaces
@@ -523,6 +538,15 @@ impl From<FillSurfaceGapsError> for OpError {
     }
 }
 
+impl From<PatchCoverError> for OpError {
+    fn from(e: PatchCoverError) -> Self {
+        match e {
+            PatchCoverError::Cancelled => OpError::Cancelled,
+            e => OpError::PatchCover(e),
+        }
+    }
+}
+
 impl From<ColourCalibrationError> for OpError {
     fn from(e: ColourCalibrationError) -> Self {
         match e {
@@ -576,13 +600,14 @@ mod tests {
     #[test]
     fn a_refused_setting_is_named_apart_from_the_reason() {
         use crate::{
-            CalibrateColourModel, DynOp, ExpandAllTrackViews, FillSurfaceGaps,
+            BuildPatchCover, CalibrateColourModel, DynOp, ExpandAllTrackViews, FillSurfaceGaps,
             PruneCoveredObservations,
         };
         use sfmtool_params::serde_json::json;
         let prune: &dyn DynOp = &PruneCoveredObservations;
         let expand: &dyn DynOp = &ExpandAllTrackViews;
         let fill: &dyn DynOp = &FillSurfaceGaps;
+        let cover: &dyn DynOp = &BuildPatchCover;
         let calibrate: &dyn DynOp = &CalibrateColourModel;
         for (op, params, path, why) in [
             (prune, json!({ "ratio": 0.5 }), "ratio", "0.5 is outside"),
@@ -603,6 +628,12 @@ mod tests {
                 json!({ "min_separation": 4 }),
                 "max_separation",
                 "max_separation is 3, and it must be min_separation or more",
+            ),
+            (
+                cover,
+                json!({ "min_zncc": 1 }),
+                "min_zncc",
+                "min_zncc is 1, and it must be above 0 and under 1",
             ),
             (
                 calibrate,
@@ -662,6 +693,7 @@ mod tests {
             OpError::RefineNormals(RefineNormalsError::NoKeypoints),
             OpError::ExpandTrackViews(ExpandTrackViewsError::NoPosedImage),
             OpError::FillSurfaceGaps(FillSurfaceGapsError::NoPatchSurfaces),
+            OpError::PatchCover(PatchCoverError::NoKeypoints),
             OpError::PruneCovered(PruneCoveredError::NoPatchFrames),
             OpError::HoldsPatchSurfaces,
             OpError::NoFramesForPatchSurfaces,
@@ -691,6 +723,7 @@ mod tests {
                 expected: 2,
             }),
             OpError::FillSurfaceGaps(FillSurfaceGapsError::Photograph(photograph())),
+            OpError::PatchCover(PatchCoverError::Photograph(photograph())),
             OpError::Normal(NormalError::Photograph(photograph())),
             OpError::Photograph("changed".into()),
             OpError::UnexpectedOutput {

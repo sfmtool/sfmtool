@@ -24,8 +24,8 @@ use super::scene::{Scene, WORLD};
 use super::textured_scene::{camera, centres, grain, plane, DISTANCE};
 use super::*;
 use crate::bench::{
-    build_patch_cover, PatchCoverError, PatchCoverOptions, PatchCoverReport, PatchCoverStop,
-    SizeOutcome, StartOutcome,
+    build_patch_cover, build_patch_cover_preconditions, CoverStart, PatchCoverError,
+    PatchCoverOptions, PatchCoverReport, PatchCoverStop, SizeOutcome, StartOutcome,
 };
 use crate::camera::image::Gamma;
 use crate::camera::remap::{ImageU8, ImageU8Pyramid};
@@ -334,7 +334,7 @@ fn the_cover_is_the_same_for_any_thread_count() {
     assert_eq!(one_report, many_report);
     // All three are measured, and the patch of the first leaves the others
     // little that is new.
-    assert_eq!(many_report.measured(), 3);
+    assert_eq!(many_report.measured_starts, 3);
     assert_eq!(many_report.stop, PatchCoverStop::NoStartLeft);
     let ends: Vec<StartOutcome> = many_report.starts.iter().map(|s| s.outcome).collect();
     assert_eq!(
@@ -361,7 +361,7 @@ fn the_run_stops_once_the_last_starts_add_little() {
         },
     );
     assert_eq!(report.stop, PatchCoverStop::LittleAdded);
-    assert_eq!((report.candidates, report.measured()), (3, 2));
+    assert_eq!((report.candidates, report.measured_starts), (3, 2));
 }
 
 /// A start whose square an earlier batch covered is not measured, and one that
@@ -376,7 +376,7 @@ fn a_start_can_be_covered_or_seen_by_too_few() {
     assert_eq!(report.starts[0].outcome, StartOutcome::Kept { point: 0 });
     assert_eq!(report.starts[1].outcome, StartOutcome::Covered);
     assert!(report.starts[1].sizes.is_empty());
-    assert_eq!((report.starts.len(), report.measured()), (2, 1));
+    assert_eq!((report.starts.len(), report.measured_starts), (2, 1));
 
     let report = report_of(
         &[tile(0.0, 0.0)],
@@ -407,6 +407,34 @@ fn a_start_can_keep_little_or_measure_nothing() {
         ..d
     };
     assert_eq!(outcome(strict), StartOutcome::NothingMeasured);
+}
+
+/// A report counts its starts by how they ended, under the names of the
+/// outcomes.
+#[test]
+fn a_report_counts_the_starts_by_outcome() {
+    let ends = [
+        StartOutcome::Kept { point: 0 },
+        StartOutcome::Covered,
+        StartOutcome::NothingMeasured,
+        StartOutcome::LittleKept,
+        StartOutcome::FewObservations { observations: 1 },
+        StartOutcome::LittleNew,
+    ];
+    // One start of the first outcome, two of the second, and so on.
+    let starts = ends.iter().enumerate().flat_map(|(i, &outcome)| {
+        std::iter::repeat_n(outcome, i + 1).map(|outcome| CoverStart {
+            source_point: 0,
+            sizes: Vec::new(),
+            kept_share: None,
+            new_cover_share: 0.0,
+            outcome,
+        })
+    });
+    let report = PatchCoverReport::of_starts(starts.collect(), 0.5, PatchCoverStop::NoStartLeft);
+    let expected: Vec<_> = (1..).zip(ends).map(|(n, end)| (end.name(), n)).collect();
+    assert_eq!(report.outcomes.named().to_vec(), expected);
+    assert_eq!((report.patches, report.measured_starts), (1, 0));
 }
 
 /// A size is measured from at most `max_measuring_views` photographs. Of the
@@ -651,6 +679,13 @@ fn a_run_that_cannot_start_says_why() {
         refused(&sift, &views, &defaults),
         PatchCoverError::NoKeypoints
     );
+    // Asked before a photograph is read, the value gets the same answers.
+    let asked = |value: &SfmrReconstruction| {
+        build_patch_cover_preconditions(&EditedReconstruction::new(Arc::new(value.clone())))
+    };
+    assert_eq!(asked(&recon), Ok(()));
+    assert_eq!(asked(&flat), Err(PatchCoverError::NoPatchFrames));
+    assert_eq!(asked(&sift), Err(PatchCoverError::NoKeypoints));
     let mut beyond = recon.clone();
     beyond.point_set.tracks[2].image_index = 9;
     assert!(matches!(

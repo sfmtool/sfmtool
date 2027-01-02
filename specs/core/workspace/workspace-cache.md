@@ -483,7 +483,7 @@ what was given. The class has no method: an op's run asks the requests. It has n
 
 | Reader | Read | Phase |
 |--------|------|-------|
-| The bench's normal steps, Refine All Normals, Expand All Track Views, Drop Patch Surfaces, Fill Surface Gaps, Calibrate Colour Model and Calibrate Images Not Calibrated, inside the run of their ops on every surface, `read_views` in [photographs.rs](../../../crates/sfmtool-ops/src/photographs.rs) | `read_views` | `decode images` |
+| The bench's normal steps, Refine All Normals, Expand All Track Views, Drop Patch Surfaces, Fill Surface Gaps, Build Patch Cover, Calibrate Colour Model and Calibrate Images Not Calibrated, inside the run of their ops on every surface, `read_views` in [photographs.rs](../../../crates/sfmtool-ops/src/photographs.rs) | `read_views` | `decode images` |
 | The viewer's other photometric steps, `ViewSources::decode` in [edits.rs](../../../crates/sfm-explorer/src/state/edits.rs) | `read_views` | `decode images` |
 | *Add Image to Tracks*, `ViewSources::decode_available` | `read_available_views`, then, where the added image was left out, `read_views` of it for the reason | `decode images` |
 | The Track Table's reference picks, `pick_reference` in [picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs) | `read_available_views` of one point's images | none |

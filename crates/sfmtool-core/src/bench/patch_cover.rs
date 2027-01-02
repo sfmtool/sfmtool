@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use nalgebra::{Point3, Vector3};
 use rayon::prelude::*;
+use sfmtool_params::{Params, Values};
 use sfmtool_sfmr_format::PatchSurfaceColumns;
 
 use crate::camera::sampler::{RegionPool, SamplerChoice};
@@ -31,7 +32,7 @@ use crate::reconstruction::edited::EditedReconstruction;
 use crate::{progress_info, progress_note};
 
 use super::normal::MaskedPlaneNormalOptions;
-use super::refit_points::{check_preconditions, RefitPointsError};
+use super::refit_points::{check_edited_value, check_preconditions, RefitPointsError};
 use super::track_at_pixel::ViewCamera;
 
 mod grow;
@@ -67,40 +68,48 @@ const SETTLED_SHARE: f64 = 0.5;
 ///
 /// Sizes are stated against the patch or its texels. `specs/core/bench/patch-cover.md`
 /// § "Parameters" says where each default comes from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Params)]
 pub struct PatchCoverOptions {
     /// The fewest photograph pixels a texel of a patch is wide, which sets the
     /// smallest patch: at 1.5, with 24 texels a side, 36 pixels. A start whose
     /// own patch is smaller is enlarged to it before it is measured. Under one
     /// pixel a texel there is less to measure than texels to measure it at. It
     /// has to be above 0.
+    #[param(label = "Min texel width", range = 0.0.., unit = "px")]
     pub min_texel_px: f64,
     /// The most photographs one size is measured from. The photographs are
-    /// then those most spread in angle. At least 2.
+    /// then those most spread in angle.
+    #[param(range = 2..)]
     pub max_measuring_views: usize,
     /// The score, a zero-mean normalised cross-correlation, over which two
     /// photographs agree: of a whole square where a photograph's keypoint is
-    /// sought, and of each texel where a surface is judged. Above 0 and under
-    /// 1.
+    /// sought, and of each texel where a surface is judged. It has to be above 0
+    /// and under 1.
+    #[param(label = "Min ZNCC", range = 0.0..=1.0)]
     pub min_zncc: f64,
-    /// The share of a patch's texels that must be kept, 0 to 1. A patch kept
-    /// in less of its square is a smaller patch badly placed.
+    /// The share of a patch's texels that must be kept. A patch kept in less of
+    /// its square is a smaller patch badly placed.
+    #[param(range = 0.0..=1.0)]
     pub min_kept_share: f64,
-    /// The observations a patch needs. At least 2.
+    /// The observations a patch needs.
+    #[param(range = 2..)]
     pub min_observations: usize,
-    /// The share of what a patch covers that nothing covered before it, 0 to
-    /// 1.
+    /// The share of what a patch covers that nothing covered before it.
+    #[param(range = 0.0..=1.0)]
     pub min_new_share: f64,
     /// Whether each patch is moved at the end to where its own keypoints
     /// triangulate. Without it, a patch stays at the distance its start's
     /// photographs gave.
     pub recentre: bool,
-    /// The run stops when [`Self::stop_starts`] measured starts in a row
-    /// together cover less than this share of the photographs, 0 to 1. A start
-    /// that is not measured ([`StartOutcome::Covered`]) does not count. At 0
-    /// the run goes on until no start is left.
+    /// The run stops when its last measured starts, as many as the setting after
+    /// this one says, together cover less than this share of the photographs. A
+    /// start that the patches before it cover is not measured and does not count.
+    /// At 0 the run goes on until no start is left.
+    #[param(range = 0.0..=1.0)]
     pub stop_share: f64,
-    /// The measured starts [`Self::stop_share`] is read over. At least 1.
+    /// How many of the last measured starts the share that stops the run is read
+    /// over.
+    #[param(range = 1..)]
     pub stop_starts: usize,
 }
 
@@ -174,7 +183,7 @@ impl PatchCoverOptions {
 }
 
 /// What came of one size of a start's square.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Values)]
 pub enum SizeOutcome {
     /// The photographs kept back agree with the surface measured.
     Passed,
@@ -200,19 +209,20 @@ impl SizeOutcome {
 }
 
 /// One size a start's square was tried at.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
 pub struct SizeTried {
     /// Half the square's side, in world units.
     pub half_extent: f64,
     /// The square's side in its reference photograph were it facing it, in
     /// pixels.
+    #[value(unit = "px")]
     pub side_px: f64,
     /// What came of it.
     pub outcome: SizeOutcome,
 }
 
 /// What came of a start.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Values)]
 pub enum StartOutcome {
     /// Its patch is a point of the result.
     Kept {
@@ -261,10 +271,64 @@ impl StartOutcome {
     }
 }
 
+/// How many starts ended in each way ([`StartOutcome`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Values)]
+pub struct StartOutcomeCounts {
+    /// The start's patch is a point of the result.
+    pub kept: usize,
+    /// The patches before it cover its square, so it was not measured.
+    pub covered: usize,
+    /// No size of its square passed.
+    pub nothing_measured: usize,
+    /// Too little of its square was kept.
+    pub little_kept: usize,
+    /// Too few photographs show its patch.
+    pub few_observations: usize,
+    /// The patches before it cover most of what its patch covers.
+    pub little_new: usize,
+}
+
+impl StartOutcomeCounts {
+    /// Each name of [`StartOutcome::NAMES`], which is its field's, with its count.
+    pub fn named(&self) -> [(&'static str, usize); 6] {
+        let StartOutcomeCounts {
+            kept,
+            covered,
+            nothing_measured,
+            little_kept,
+            few_observations,
+            little_new,
+        } = *self;
+        [
+            ("kept", kept),
+            ("covered", covered),
+            ("nothing_measured", nothing_measured),
+            ("little_kept", little_kept),
+            ("few_observations", few_observations),
+            ("little_new", little_new),
+        ]
+    }
+
+    /// Count one start that ended as `outcome`.
+    fn add(&mut self, outcome: &StartOutcome) {
+        *match outcome {
+            StartOutcome::Kept { .. } => &mut self.kept,
+            StartOutcome::Covered => &mut self.covered,
+            StartOutcome::NothingMeasured => &mut self.nothing_measured,
+            StartOutcome::LittleKept => &mut self.little_kept,
+            StartOutcome::FewObservations { .. } => &mut self.few_observations,
+            StartOutcome::LittleNew => &mut self.little_new,
+        } += 1;
+    }
+}
+
 /// One start of a run.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Values)]
 pub struct CoverStart {
     /// The input's point it started from.
+    // Not among the values: an index there names a point of the reconstruction
+    // the run returned, and this point is not in it.
+    #[value(skip)]
     pub source_point: u32,
     /// The sizes its square was tried at, in order; none where it was not
     /// measured.
@@ -280,7 +344,7 @@ pub struct CoverStart {
 }
 
 /// Why a run started no more patches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Values)]
 pub enum PatchCoverStop {
     /// Every point was started from, or is covered or near a start that gave
     /// nothing.
@@ -301,7 +365,11 @@ impl PatchCoverStop {
 }
 
 /// What a run of [`build_patch_cover`] did.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Every point of the input is counted once, in [`Self::points_at_infinity`],
+/// [`Self::unusable_points`] or [`Self::candidates`].
+/// [`Self::of_starts`] reads the counts of the starts off the list of them.
+#[derive(Debug, Clone, PartialEq, Values)]
 pub struct PatchCoverReport {
     /// The input's points at infinity. A direction is no place on a surface,
     /// so none is a start and none is in the result.
@@ -311,31 +379,54 @@ pub struct PatchCoverReport {
     pub unusable_points: usize,
     /// The points a patch could start from.
     pub candidates: usize,
-    /// The starts, in the order they were taken. A candidate in none of them
-    /// was near a start that gave nothing, or came after the run stopped.
-    pub starts: Vec<CoverStart>,
+    /// The patches, which are the result's points.
+    pub patches: usize,
+    /// The starts that were measured.
+    pub measured_starts: usize,
+    /// How many starts ended in each way.
+    pub outcomes: StartOutcomeCounts,
     /// The share of the posed photographs' area the patches cover.
     pub cover_share: f64,
     /// Why the run stopped.
     pub stop: PatchCoverStop,
+    /// The starts, in the order they were taken. A candidate in none of them
+    /// was near a start that gave nothing, or came after the run stopped. The
+    /// list is `advanced`, for a surface to give on request: it can be as long
+    /// as the input has points.
+    #[value(advanced)]
+    pub starts: Vec<CoverStart>,
 }
 
 impl PatchCoverReport {
+    /// The report of `starts`, with their counts read off them, and no point
+    /// of the input counted.
+    pub fn of_starts(starts: Vec<CoverStart>, cover_share: f64, stop: PatchCoverStop) -> Self {
+        let mut outcomes = StartOutcomeCounts::default();
+        for start in &starts {
+            outcomes.add(&start.outcome);
+        }
+        Self {
+            points_at_infinity: 0,
+            unusable_points: 0,
+            candidates: 0,
+            patches: outcomes.kept,
+            measured_starts: starts.iter().filter(|s| !s.sizes.is_empty()).count(),
+            outcomes,
+            cover_share,
+            stop,
+            starts,
+        }
+    }
+
     /// The starts whose patch is in the result, in the order of their points.
     pub fn kept(&self) -> impl Iterator<Item = &CoverStart> {
         let kept = |s: &&CoverStart| matches!(s.outcome, StartOutcome::Kept { .. });
         self.starts.iter().filter(kept)
     }
 
-    /// How many starts were measured.
-    pub fn measured(&self) -> usize {
-        self.starts.iter().filter(|s| !s.sizes.is_empty()).count()
-    }
-
-    /// How many starts ended as `name` ([`StartOutcome::name`]).
-    pub fn count(&self, name: &str) -> usize {
-        let ended = |s: &&CoverStart| s.outcome.name() == name;
-        self.starts.iter().filter(ended).count()
+    /// How many points the input had.
+    pub fn input_points(&self) -> usize {
+        self.points_at_infinity + self.unusable_points + self.candidates
     }
 }
 
@@ -488,6 +579,35 @@ impl From<RefitPointsError> for PatchCoverError {
             }
         }
     }
+}
+
+/// Whether [`build_patch_cover`] can run on `edited`, its pending point edits
+/// included, judged on the value alone: the refusals that need no photograph,
+/// for a caller that would decode the photographs first to refuse in front of
+/// that work. The settings have a check of their own
+/// ([`PatchCoverOptions::check`]).
+///
+/// It does not hold the value's columns to the rules of the format, which would
+/// read every row; the run does ([`PatchCoverError::BadColumns`]).
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::bench::build_patch_cover_preconditions;
+/// # fn run(edited: &sfmtool_core::EditedReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+/// build_patch_cover_preconditions(edited)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The [`PatchCoverError`] the run would return, a point named by its index in
+/// `edited`.
+pub fn build_patch_cover_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), PatchCoverError> {
+    Ok(check_edited_value(edited)?)
 }
 
 /// Build a **patch cover** of `recon`: a new reconstruction with the same
@@ -678,14 +798,12 @@ pub fn build_patch_cover(
         points_at_infinity: candidates.at_infinity,
         unusable_points: candidates.unusable,
         candidates: candidates.all.len(),
-        starts,
-        cover_share: cover.share(),
-        stop,
+        ..PatchCoverReport::of_starts(starts, cover.share(), stop)
     };
     progress_info!(
         progress,
         "{count} patches from {} starts cover {:.1}% of the photographs",
-        report.measured(),
+        report.measured_starts,
         100.0 * report.cover_share
     );
     Ok((out, report))

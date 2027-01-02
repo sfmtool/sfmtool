@@ -804,6 +804,7 @@ fn a_task_of_an_op_is_what_its_constant_said() {
         ),
         ("drop_colour_model", "Drop colour model", Kind::Edit, Slow),
         ("fill_surface_gaps", "Fill surface gaps", Kind::Edit, Slow),
+        ("build_patch_cover", "Build patch cover", Kind::Edit, Slow),
         (
             "calibrate_colour_model",
             "Calibrate colour model",
@@ -922,7 +923,7 @@ fn every_operation_that_says_it_is_cancellable_really_is() {
     let operations: Vec<_> = ops.chain(constants).collect();
     // An operation that becomes an op leaves one list and joins the other, and
     // each says that it can be cancelled, so the walk skips none.
-    assert_eq!(operations.len(), 36);
+    assert_eq!(operations.len(), 37);
     assert!(operations.iter().all(|operation| operation.cancellable));
     for operation in operations {
         // A quiet task writes no row, so its claim is held on its answer.
@@ -1266,6 +1267,21 @@ fn real_task(operation: TaskDescription) -> RealTask {
             let (_, job) = state
                 .op_job(id, &op)
                 .expect("the fixture holds measured patch surfaces");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // A run of Build Patch Cover, over the same fixture: a textured plane
+        // that its three points start patches on.
+        "Build patch cover" => {
+            let (state, id) = crate::state::edits::gap_state();
+            let op = crate::state::edits::ConfiguredOp::at_defaults(&sfmtool_ops::BuildPatchCover);
+            let (_, job) = state
+                .op_job(id, &op)
+                .expect("the fixture carries keypoints, frames and poses");
             RealTask {
                 state,
                 id,

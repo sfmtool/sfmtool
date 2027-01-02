@@ -8,6 +8,7 @@
 //! that belongs to a family is listed both in [`OPS`] and in its family's
 //! list.
 
+use crate::build_patch_cover::BuildPatchCover;
 use crate::calibrate_colour_model::CalibrateColourModel;
 use crate::calibrate_uncalibrated_images::CalibrateUncalibratedImages;
 use crate::colour_model::DropColourModel;
@@ -32,6 +33,7 @@ pub static OPS: &[&dyn DynOp] = &[
     &DropPatchSurfaces,
     &DropColourModel,
     &FillSurfaceGaps,
+    &BuildPatchCover,
     &CalibrateColourModel,
     &CalibrateUncalibratedImages,
 ];

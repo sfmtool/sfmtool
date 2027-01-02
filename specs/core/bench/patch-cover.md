@@ -26,13 +26,18 @@ parent for its patches.
 The function, its options, its report and its error are in
 [`bench/patch_cover.rs`](../../../crates/sfmtool-core/src/bench/patch_cover.rs),
 re-exported from `sfmtool_core::bench`, and bound as
-`sfmtool.bench.build_patch_cover` (§ "Python binding"). Its parts are in
+`sfmtool.bench.build_patch_cover` (§ "Python binding"). The op Build Patch Cover
+([`../../ops.md`](../../ops.md#the-ops)) runs it on a reconstruction and puts the
+cover in its place, in SfM Explorer
+([`../../gui/edits/build-patch-cover.md`](../../gui/edits/build-patch-cover.md)),
+over MCP and as `sfmtool.ops.build_patch_cover`. Its parts are in
 [`patch_cover/`](../../../crates/sfmtool-core/src/bench/patch_cover): `starts`
 chooses where patches begin, `grow` grows one, `matching` compares two
 photographs through a surface, `texels` holds the rules over a patch's texels,
 `raster` keeps what is covered, and `queue` orders the starts.
 
 ```rust
+#[derive(Params)]
 pub struct PatchCoverOptions {
     pub min_texel_px: f64,
     pub max_measuring_views: usize,
@@ -51,6 +56,11 @@ impl PatchCoverOptions {
     pub fn check(&self) -> Result<(), PatchCoverError>;
 }
 
+// The refusals that need no photograph, for a value with its pending edits.
+pub fn build_patch_cover_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), PatchCoverError>;
+
 pub fn build_patch_cover(
     recon: &SfmrReconstruction,
     images: &[ProjectedImage<'_>],
@@ -59,20 +69,26 @@ pub fn build_patch_cover(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, PatchCoverReport), PatchCoverError>;
 
+#[derive(Values)]
 pub struct PatchCoverReport {
     pub points_at_infinity: usize,
     pub unusable_points: usize, // no patch, or fewer than two posed images
     pub candidates: usize,
-    pub starts: Vec<CoverStart>, // in the order they were taken
-    pub cover_share: f64,        // of the posed photographs' area
-    pub stop: PatchCoverStop,    // NoStartLeft or LittleAdded
+    pub patches: usize,         // the result's points
+    pub measured_starts: usize,
+    pub outcomes: StartOutcomeCounts, // one count per variant of StartOutcome
+    pub cover_share: f64,             // of the posed photographs' area
+    pub stop: PatchCoverStop,         // NoStartLeft or LittleAdded
+    pub starts: Vec<CoverStart>,      // in the order they were taken
 }
 
 impl PatchCoverReport {
+    // The report of `starts`, with their counts read off them.
+    pub fn of_starts(starts: Vec<CoverStart>, cover_share: f64, stop: PatchCoverStop) -> Self;
     // The starts whose patch is in the result, in the order of its points.
     pub fn kept(&self) -> impl Iterator<Item = &CoverStart>;
-    pub fn measured(&self) -> usize;
-    pub fn count(&self, name: &str) -> usize; // by StartOutcome::name
+    // points_at_infinity + unusable_points + candidates
+    pub fn input_points(&self) -> usize;
 }
 
 pub struct CoverStart {
@@ -120,7 +136,9 @@ pub enum PatchCoverError {
 - **The report lists every start.** Which points gave nothing, and at which
   size, is what a reader needs to tell a scene with little texture from a
   setting that is too strict. `kept()` is in the order of the result's points,
-  so a patch's history is found by its index.
+  so a patch's history is found by its index. The counts of the starts are fields,
+  since a surface that reads the report as a run's values may be given the length
+  of the list alone.
 - **The whole-run refusals are the refit's**
   ([`refit-points.md`](refit-points.md)), read before any photograph is, and so
   is whether the value's columns match its points and observations
@@ -371,7 +389,7 @@ over the whole grid, and its variance the difference of two sums of squares.
 [`bench/tests/patch_cover.rs`](../../../crates/sfmtool-core/src/bench/tests/patch_cover.rs)
 covers a textured plane seen by six cameras: where the patches lie and what they
 record, the order of red, green and blue, where a patch ends, the move at the
-end, one thread against many, each way a start can end, the stop rule, the limit
+end, one thread against many, each way a start can end and its count, the stop rule, the limit
 on the photographs measured from, a point that hides a patch, the image set and
 the columns of the result, points at infinity, an empty cover, the refusals, the
 stages and cancellation. The rules over texels and the scores have tests

@@ -196,8 +196,8 @@ A description comes from one of two places
   output has no description, since a run that only measures may be a `Query` or a
   `Display`. The ops are Refine all normals, Expand all track views, Prune covered
   observations, Resect image, Convert to patch surfaces, Drop patch surfaces,
-  Drop colour model, Fill surface gaps, Calibrate colour model and Calibrate images not
-  calibrated, which `AppState::start_op` runs
+  Drop colour model, Fill surface gaps, Build patch cover, Calibrate colour model and
+  Calibrate images not calibrated, which `AppState::start_op` runs
   ([../ops.md](../ops.md#the-surfaces)), and the bench's Grown plane normal and
   Masked plane normal.
 - **A constant of `background::Operation`**, for every other operation in the table. The
@@ -226,6 +226,7 @@ with `AppState::start_quiet_task`. The table's last column says which are.
 | Expand all track views | slow | yes | no |
 | Switch camera model | slow | yes | no |
 | Prune covered observations | slow | yes | no |
+| Build patch cover | slow | yes | no |
 | Add image to tracks | slow | yes | no |
 | Add images | slow | yes | no |
 | Resect image | slow where the run would build cluster patches, fast otherwise | yes | no |
@@ -1331,6 +1332,16 @@ site's fill-in and inside the steps that measure one, and turns the op's
 that cannot be read fails it in its `decode images` phase. A run that writes no
 fill-in lands as `Finished::RanOp`, as one that writes some does.
 
+`Build patch cover` reports the same `decode images` and `materialise`, all from
+inside its op's run, then the core run's `read starts`, `measure patches` (which counts
+the points that are decided and sets its fraction), `render patches` and the same `read
+regions` ([edits/build-patch-cover.md](edits/build-patch-cover.md)). It polls the flag in
+the same places, the core polling inside `sfmtool_core::bench::build_patch_cover` in
+front of each stage and of each batch of starts and inside the steps that measure one,
+and turns the op's `OpError::Cancelled` into `Finished::Cancelled`. A photograph that
+cannot be read fails it in its `decode images` phase. A run that keeps no patch lands as
+`Finished::RanOp`, as one that keeps some does.
+
 `Refine all normals` reports the same `decode images` and `materialise`, all from
 inside its op's run, then
 the core refinement's `refine normals` (which counts the points and sets its
@@ -1395,15 +1406,16 @@ the end of the range it is handed, and the collector never lets the fraction go
 back, so a step that handed it the whole range would show a full bar from the
 moment the photographs were read until the step ended. Each step splits its
 range first and hands the decode one part: `Refit all points`, `Refine all
-normals`, `Fill surface gaps`, `Expand all track views` and the two colour calibrations
-give it 1 part in 10 and the run over the
-points or the sites, or the calibration, the other 9, since that is most of the run; the
+normals`, `Fill surface gaps`, `Expand all track views`, `Build patch cover` and the two
+colour calibrations give it 1 part in 10 and the run over the
+points, the sites or the starts, or the calibration, the other 9, since that is most of the run; the
 bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs), and
 `READ_AND_STEP` in [normal.rs](../../crates/sfmtool-ops/src/normal.rs) for the
 bench's normal steps, whose ops read their own photographs, as those of `Refine all
-normals`, `Fill surface gaps`, `Expand all track views` and the two colour calibrations do), because a
+normals`, `Fill surface gaps`, `Expand all track views`, `Build patch cover` and the two
+colour calibrations do), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` splits the half the
 decode leaves again (`READ_AND_FIND` in
