@@ -391,6 +391,24 @@ fn a_start_can_be_covered_or_seen_by_too_few() {
     );
 }
 
+/// A start that keeps less of its square than asked for is no patch, and one
+/// whose photographs agree at no size was not measured.
+#[test]
+fn a_start_can_keep_little_or_measure_nothing() {
+    let outcome = |options| report_of(&[tile(0.0, 0.0)], options).starts[0].outcome;
+    let d = PatchCoverOptions::default();
+    let strict = PatchCoverOptions {
+        min_kept_share: 1.0,
+        ..d.clone()
+    };
+    assert_eq!(outcome(strict), StartOutcome::LittleKept);
+    let strict = PatchCoverOptions {
+        min_zncc: 0.9999,
+        ..d
+    };
+    assert_eq!(outcome(strict), StartOutcome::NothingMeasured);
+}
+
 /// A size is measured from at most `max_measuring_views` photographs. Of the
 /// six, two are kept back, so a limit of four changes nothing and one of two
 /// gives another surface.

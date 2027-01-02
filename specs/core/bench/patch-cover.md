@@ -266,7 +266,7 @@ The point set is new:
 
 | Column | In the cover |
 |---|---|
-| position, normal, patch frame | the measured square, its height field's plane |
+| position, normal, patch frame | the centre, the normal and the sides of the measured square, which its heights are measured from |
 | colour, bitmap (24 × 24) | rendered from the reference photograph |
 | patch surface (24 × 24) | always, every point `measured`, with the visibility bits of each observation |
 | `rms_reprojection_error` | the root mean square distance of its keypoints from where its centre projects |
