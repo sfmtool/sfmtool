@@ -17,10 +17,10 @@ which is not checked in.
 
 | Input | Points | Their cover | Cover patches | Cover share | Observations | Starts measured | Step runs | Time, s |
 |---|---|---|---|---|---|---|---|---|
-| `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr` | 623 | 25% | 63 | 22.5% | 277 | 247 | 468 | 24 |
-| `seattle_backyard_colmap_g_solve_subset_v01.sfmr` | 966 | 34% | 68 | 40.3% | 549 | 175 | 525 | 35 |
-| `dino_dog_toy_colmap_i_solve_subset_v01.sfmr` | 6,626 | 26% | 260 | 39.1% | 6,732 | 444 | 1,656 | 121 |
-| the converged solve | 16,423 | 34% | 225 | 45.1% | 6,423 | 436 | 1,637 | 117 |
+| `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr` | 623 | 25% | 62 | 22.4% | 273 | 249 | 472 | 25 |
+| `seattle_backyard_colmap_g_solve_subset_v01.sfmr` | 966 | 34% | 68 | 40.3% | 549 | 175 | 525 | 36 |
+| `dino_dog_toy_colmap_i_solve_subset_v01.sfmr` | 6,626 | 26% | 260 | 39.1% | 6,732 | 444 | 1,656 | 113 |
+| the converged solve | 16,423 | 34% | 225 | 45.1% | 6,423 | 436 | 1,637 | 117 to 131 |
 
 *Their cover* is the share of the photographs the input's own patches lie on, and
 a *step run* is one size measured by the masked-plane normal step.
@@ -37,7 +37,7 @@ the planes of their own neighbours.
 
 | Input | Judged | Right | Right without the move at the end |
 |---|---|---|---|
-| seoul_bull | 30 | 90% | 59% (of 27) |
+| seoul_bull | 29 | 90% | 58% (of 26) |
 | seattle_backyard | 29 | 69% | 52% (of 29) |
 | dino_dog_toy | 109 | 94% | 86% (of 106) |
 | the converged solve | 175 | 97% | 86% (of 172) |
@@ -93,6 +93,10 @@ cover against starts lie within two points of one another up to where each
 run stops, and a run stops when 40 starts together add under 0.5%, which the
 later part of every run comes near several times. A caller who wants the last
 few percent sets `stop_share` to 0.
+
+On a small file the order of the starts matters too, since a start that gives
+nothing also settles the points near it: on seattle_backyard's solve, other batch
+sizes and another way of ordering the starts gave covers of 35% to 45%.
 
 16 is kept because past it little time a start is saved, and on a small file a
 larger batch measures more starts whose place another in the batch takes: on

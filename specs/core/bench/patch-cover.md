@@ -30,7 +30,7 @@ re-exported from `sfmtool_core::bench`, and bound as
 [`patch_cover/`](../../../crates/sfmtool-core/src/bench/patch_cover): `starts`
 chooses where patches begin, `grow` grows one, `matching` compares two
 photographs through a surface, `texels` holds the rules over a patch's texels,
-and `raster` keeps what is covered.
+`raster` keeps what is covered, and `queue` orders the starts.
 
 ```rust
 pub struct PatchCoverOptions {
@@ -237,7 +237,7 @@ triangulate, when their rays are more than 4 degrees apart and the place is
 within its half-extent. The heights go with it, and the keypoints stay.
 
 On four solves this raised the share of cover patches whose surface lies where
-independent points say from 59 to 90%, from 52 to 69%, from 86 to 94% and from
+independent points say from 58 to 90%, from 52 to 69%, from 86 to 94% and from
 86 to 97%
 ([`patch-cover-measurements.md`](patch-cover-measurements.md) § "The move at the
 end").

@@ -23,7 +23,7 @@ use crate::bench::{
 };
 use crate::camera::image::Gamma;
 use crate::camera::remap::{ImageU8, ImageU8Pyramid};
-use crate::camera::TiledPhotograph;
+use crate::camera::{PhotographReadError, TileKey, TiledPhotograph};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Event;
 
@@ -291,7 +291,9 @@ fn the_move_at_the_end_puts_a_patch_where_its_keypoints_meet() {
 /// One thread and several give the same value and the same report.
 #[test]
 fn the_cover_is_the_same_for_any_thread_count() {
-    let recon = value_of(scene(), &grid(2));
+    // Three starts close together: measured in one batch, the later ones cover
+    // little that is new, and one at a time they would not be measured.
+    let recon = value_of(scene(), &[tile(-0.3, 0.0), tile(0.0, 0.0), tile(0.3, 0.0)]);
     let run = || run_on(&recon, &scene().views(), &PatchCoverOptions::default());
     let (many, many_report) = run().expect("a cover");
     let pool = rayon::ThreadPoolBuilder::new()
@@ -304,6 +306,7 @@ fn the_cover_is_the_same_for_any_thread_count() {
         many.content_xxh128().expect("hashes").content_xxh128
     );
     assert_eq!(one_report, many_report);
+    assert_eq!(many_report.measured(), 3);
 }
 
 /// A point at infinity and one that a single image observes start nothing and
@@ -342,6 +345,22 @@ fn a_reconstruction_with_no_usable_point_gives_an_empty_cover() {
     let none = recon.filter_points_by_mask(&[false; 3]);
     let (out, _) = run_on(&none, &scene().views(), &options).expect("a cover");
     assert_eq!(out.point_count(), 0);
+}
+
+/// A start whose own patch is a thousandth of a pixel wide is measured at the
+/// smallest size a cover patch has, and covers as much as any other.
+#[test]
+fn a_start_with_a_tiny_patch_is_measured_at_the_smallest_size() {
+    let tiny = Tile {
+        half: 1e-5,
+        ..tile(0.0, 0.0)
+    };
+    let recon = value_of(scene(), &[tiny]);
+    let (out, report) =
+        run_on(&recon, &scene().views(), &PatchCoverOptions::default()).expect("a cover");
+    assert_eq!(out.point_count(), 1, "{report:?}");
+    let first = report.starts[0].sizes[0].side_px;
+    assert!((36.0..72.0 * 1.2).contains(&first), "{first} px");
 }
 
 /// Each precondition of a whole run that does not hold is refused by name.
@@ -399,6 +418,34 @@ fn a_run_that_cannot_start_says_why() {
         let error = refused(&recon, &views, &options);
         assert!(error.to_string().starts_with(field), "{field}: {error}");
     }
+}
+
+/// A photograph that lacks the pixels a start reads fails the run with the
+/// read's error.
+#[test]
+fn a_photograph_that_cannot_be_read_fails_the_run() {
+    let whole = TiledPhotograph::cut(scene().pyramid(1), 64);
+    let corner = TileKey {
+        level: 0,
+        col: 0,
+        row: 0,
+    };
+    let corner = whole.tile(corner, &Progress::none()).expect("a tile");
+    let broken =
+        TiledPhotograph::from_tiles(whole.layout().clone(), [corner]).expect("the layout's tile");
+    let mut views = scene().views();
+    views[1].source = &broken;
+    let recon = value_of(scene(), &[tile(0.0, 0.0)]);
+    let error = run_on(&recon, &views, &PatchCoverOptions::default()).err();
+    assert!(
+        matches!(
+            error,
+            Some(PatchCoverError::Photograph(
+                PhotographReadError::NeedsTiles { .. }
+            ))
+        ),
+        "{error:?}"
+    );
 }
 
 /// The run names its stages, counts the candidates it decides, and writes
